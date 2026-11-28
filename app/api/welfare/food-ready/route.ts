@@ -14,18 +14,13 @@ const ALARM_UNITS = ['welfare', 'november_den'] as const
 
 /**
  * Welfare "Food is Ready" alarm.
- * Broadcasts a high-priority notification to every officer participating in the
- * given program today (falls back to all active officers when the program has
- * no explicit assignments).
+ * Broadcasts a high-priority notification to every officer assigned to the
+ * given programme. A programme with nobody assigned is refused: it never widens
+ * to the whole organisation. Only an alarm sent with no programme at all goes
+ * to every active officer.
  */
 export async function POST(req: NextRequest) {
     try {
-        // One alarm per two minutes per IP — this is a loud broadcast
-        const limitCheck = await checkRateLimit(req, 'welfare-food-ready', 1, 2 * 60 * 1000)
-        if (!limitCheck.success) {
-            return NextResponse.json({ error: 'Food alarm was just sent. Please wait before sending again.' }, { status: 429 })
-        }
-
         const supabase = await createClient()
         const { data: { user } } = await supabase.auth.getUser()
         if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -56,7 +51,16 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Forbidden: Welfare or leadership access required' }, { status: 403 })
         }
 
-        // Resolve recipients: program participants first, all active officers as fallback
+        // One alarm per two minutes per sender: this is a loud broadcast. Counted
+        // only for a signed-in, permitted sender, so a refused or signed-out
+        // attempt from the same venue Wi-Fi cannot block the real alarm.
+        const limitCheck = await checkRateLimit(req, `welfare-food-ready:${user.id}`, 1, 2 * 60 * 1000)
+        if (!limitCheck.success) {
+            return NextResponse.json({ error: 'Food alarm was just sent. Please wait before sending again.' }, { status: 429 })
+        }
+
+        // Recipients: the programme's assigned officers, or every active officer
+        // when the alarm is sent with no programme.
         let recipientIds: string[] = []
         let programName: string | null = null
 
@@ -71,11 +75,18 @@ export async function POST(req: NextRequest) {
             recipientIds = Array.from(new Set((assignments ?? []).map((a: any) => a.user_id).filter(Boolean)))
         }
 
-        if (recipientIds.length === 0) {
+        if (program_id && recipientIds.length === 0) {
+            return NextResponse.json({
+                error: `No officers are assigned to ${programName ?? 'this programme'} yet, so there is nobody to alert. Assign officers to the programme first.`,
+            }, { status: 400 })
+        }
+
+        if (!program_id) {
             const { data: activeUsers } = await db
                 .from('users')
                 .select('id')
                 .eq('is_active', true)
+                .eq('activation_status', 'active')
                 .eq('is_directory_hidden', false)
             recipientIds = (activeUsers ?? []).map((u: any) => u.id)
         } else {
@@ -83,6 +94,8 @@ export async function POST(req: NextRequest) {
                 .from('users')
                 .select('id')
                 .in('id', recipientIds)
+                .eq('is_active', true)
+                .eq('activation_status', 'active')
                 .eq('is_directory_hidden', false)
             const visibleIds = new Set((visibleRecipients ?? []).map((u: any) => u.id))
             recipientIds = recipientIds.filter((id) => visibleIds.has(id))
