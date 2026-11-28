@@ -119,7 +119,10 @@ export async function POST(request: NextRequest) {
     }
 
     // 4. End every existing session: whoever held the old password is signed out.
-    const { error: signOutError } = await adminClient.auth.admin.signOut(resetReq.user_id, 'global')
+    // auth.admin.signOut() takes the user's own JWT, not a user id, so that call
+    // always failed and old sessions survived a reset. revoke_user_sessions is
+    // the service-role function toggle-activation already uses for this.
+    const { error: signOutError } = await (adminClient as any).rpc('revoke_user_sessions', { target_user: resetReq.user_id })
     if (signOutError) console.warn('[reset-password/confirm] Could not revoke sessions:', signOutError.message)
 
     await db
