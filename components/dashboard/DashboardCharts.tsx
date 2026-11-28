@@ -18,6 +18,7 @@ import {
   CartesianGrid,
   Tooltip,
 } from "recharts";
+import { officerRoleLabel } from "@/lib/officer-directory";
 
 type JourneyStatusDatum = {
   status: string;
@@ -58,10 +59,9 @@ const INCIDENT_SEVERITY_LABELS: Record<string, string> = {
   critical: "Critical",
 };
 
-const formatRoleLabel = (role: string) =>
-  role
-    .replace(/_/g, " ")
-    .replace(/\b\w/g, (c) => c.toUpperCase());
+// The officer directory's own labels ("Head, November (Den)"), so the chart
+// never shows raw role keys such as "Head Noscar Den".
+const formatRoleLabel = (role: string) => (role === "unknown" ? "Unknown" : officerRoleLabel(role));
 
 const CHART_COLORS = {
   primary: "#F26522",
@@ -469,39 +469,24 @@ export function DashboardCharts() {
             {roleData.length === 0 ? (
               <p className="text-xs text-muted-foreground">No officers found.</p>
             ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart key={animationKey} data={animatedRoleData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
-                  <XAxis
-                    dataKey="role"
-                    tickFormatter={(v) => formatRoleLabel(v)}
-                    tick={{ fontSize: 10 }}
-                    axisLine={false}
-                    tickLine={false}
-                    interval={0}
-                    angle={-30}
-                    textAnchor="end"
-                    height={50}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    formatter={(value: any, _name, ctx: any) => [value, "Officers"]}
-                    labelFormatter={(label) => formatRoleLabel(label)}
-                    cursor={{ stroke: CHART_COLORS.primary, strokeWidth: 1 }}
-                  />
-                  <Line
-                    type="monotone"
-                    dataKey="count"
-                    stroke={CHART_COLORS.primary}
-                    strokeWidth={2}
-                    dot={{ r: 3, strokeWidth: 1, stroke: "#ffffff" }}
-                    activeDot={{ r: 5 }}
-                    isAnimationActive={true}
-                    animationDuration={700}
-                    animationEasing="ease-out"
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+              // A ranked list, not a line: roles are categories with no order
+              // between them, and two dozen slanted axis labels overlapped
+              // into an unreadable band.
+              <ul className="h-full space-y-1.5 overflow-y-auto pr-1" aria-label="Officers by role">
+                {[...animatedRoleData].sort((x, y) => y.count - x.count).map((entry) => {
+                  const total = roleData.find((d) => d.role === entry.role)?.count ?? 0
+                  const max = Math.max(...roleData.map((d) => d.count), 1)
+                  return (
+                    <li key={entry.role} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2rem] items-center gap-2 text-xs">
+                      <span className="truncate text-muted-foreground" title={formatRoleLabel(entry.role)}>{formatRoleLabel(entry.role)}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+                        <span className="block h-full rounded-full" style={{ width: `${Math.max((entry.count / max) * 100, total > 0 ? 3 : 0)}%`, backgroundColor: CHART_COLORS.primary }} />
+                      </span>
+                      <span className="text-right font-semibold tabular-nums text-foreground">{total}</span>
+                    </li>
+                  )
+                })}
+              </ul>
             )}
           </CardContent>
         </Card>
