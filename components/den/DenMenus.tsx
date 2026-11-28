@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { UtensilsCrossed, Plus, Pencil, Trash2, Star, CalendarDays, Store } from "lucide-react"
+import { todayInLagos } from "@/lib/lagos-date"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -70,7 +71,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
   const [form, setForm] = useState({
     title: "",
     program_id: "",
-    menu_date: new Date().toISOString().slice(0, 10),
+    menu_date: todayInLagos(),
     meal_type: "lunch",
     itemsText: "",
     notes: "",
@@ -133,7 +134,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
     },
   })
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayInLagos()
   const filtered = useMemo(
     () => menus.filter(m =>
       (selectedProgram === "all" || m.program_id === selectedProgram) &&

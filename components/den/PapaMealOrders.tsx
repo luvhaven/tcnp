@@ -20,6 +20,7 @@ import {
 import {
   ClipboardList, Check, ChevronDown, Store, Utensils, ShieldAlert, Loader2, Send, Undo2,
 } from "lucide-react"
+import { todayInLagos } from "@/lib/lagos-date"
 
 const supabase = createClient()
 
@@ -50,7 +51,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 export default function PapaMealOrders({ canOrder, selectedProgram, currentUserId }: Props) {
   const queryClient = useQueryClient()
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayInLagos()
   const [orderDate, setOrderDate] = useState(today)
   const [mealType, setMealType] = useState<string>("lunch")
   const [openPapaId, setOpenPapaId] = useState<string | null>(null)

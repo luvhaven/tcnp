@@ -40,6 +40,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
+import { todayInLagos } from "@/lib/lagos-date"
 
 type Program = {
   id: string
@@ -143,7 +144,9 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
         .eq('assignment_type', 'nest')
         .eq('is_active', true)
         .limit(1)
-        .single()
+        // maybeSingle: most officers have no Nest posting, and .single()
+        // turned that normal case into a 406 error on every visit.
+        .maybeSingle()
       return data?.nest_id || null
     }
   })
@@ -409,7 +412,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
       assignment_type: 'nest',
       program_id: selectedNest.program_id,
       is_active: true,
-      assigned_date: new Date().toISOString().split('T')[0]
+      assigned_date: todayInLagos()
     })
   }
 

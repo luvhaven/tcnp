@@ -9,6 +9,7 @@ import DenTeam from "@/components/den/DenTeam"
 import { useDenTeam, type DenTeamMember } from "@/hooks/useDenTeam"
 import type { DenTab } from "@/lib/den"
 import { createClient } from "@/lib/supabase/client"
+import { todayInLagos } from "@/lib/lagos-date"
 
 type Props = {
   dens: any[]
@@ -35,7 +36,7 @@ async function countRows(build: () => PromiseLike<{ count: number | null; error:
 export default function DenOverview({ dens, selectedProgram, programName, canManageTeam, onNavigate, onOpenProfile, currentUserId }: Props) {
   const supabase = createClient()
   const db = supabase as any
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayInLagos()
   const scoped = selectedProgram !== "all"
   const { data: team } = useDenTeam()
 

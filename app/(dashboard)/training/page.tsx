@@ -35,6 +35,7 @@ import { ErrorState } from "@/components/ui/error-state"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
+import { todayInLagos } from "@/lib/lagos-date"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -121,7 +122,7 @@ function TrainingContent() {
     topic: "",
     description: "",
     location: "",
-    session_date: new Date().toISOString().slice(0, 10),
+    session_date: todayInLagos(),
     start_time: "",
     end_time: "",
     speakersText: "",
@@ -180,7 +181,7 @@ function TrainingContent() {
 
   const [showAllPast, setShowAllPast] = useState(false)
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = todayInLagos()
   const upcoming = useMemo(() => sessions.filter(s => s.session_date >= today), [sessions, today])
   const past = useMemo(() => sessions.filter(s => s.session_date < today).reverse(), [sessions, today])
 

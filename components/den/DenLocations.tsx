@@ -22,6 +22,7 @@ import { useDenTeam, type DenTeamMember } from "@/hooks/useDenTeam"
 import { DEN_ACCESS_LABEL } from "@/lib/den"
 import { notifyError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
+import { todayInLagos } from "@/lib/lagos-date"
 
 export type DenProgram = { id: string; name: string; status: string }
 
@@ -141,7 +142,7 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
         assignment_type: "theatre",
         program_id: assignTo.program_id,
         is_active: true,
-        assigned_date: new Date().toISOString().split("T")[0],
+        assigned_date: todayInLagos(),
       }])
       if (error) throw error
     },

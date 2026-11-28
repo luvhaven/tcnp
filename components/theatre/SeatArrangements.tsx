@@ -23,6 +23,7 @@ import {
 } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Armchair, Plus, Pencil, Trash2, CalendarDays, Landmark, ListOrdered, UserPlus, X, TriangleAlert } from "lucide-react"
+import { todayInLagos } from "@/lib/lagos-date"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -116,7 +117,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
   const [form, setForm] = useState({
     program_id: "",
     theatre_id: "",
-    arrangement_date: new Date().toISOString().slice(0, 10),
+    arrangement_date: todayInLagos(),
     session_name: "",
     session_order: "1",
     rowsText: "",
@@ -391,7 +392,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     setForm({
       program_id: filterProgram !== "all" ? filterProgram : "",
       theatre_id: "",
-      arrangement_date: filterDate || new Date().toISOString().slice(0, 10),
+      arrangement_date: filterDate || todayInLagos(),
       session_name: "",
       session_order: "1",
       rowsText: "Row A: , , , \nRow B: , , , ",
