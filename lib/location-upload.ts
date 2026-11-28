@@ -94,8 +94,27 @@ function scheduleRetry() {
   }, RETRY_MS)
 }
 
+/**
+ * At most one upload every 10 seconds per device, the cadence the native app
+ * already uses. watchPosition can deliver a fix every second while walking:
+ * sending each one cost a database write per officer per second and made
+ * every open Command map reload on each write. The newest fix always wins, so
+ * the map is never more than one interval behind.
+ */
+const MIN_UPLOAD_INTERVAL_MS = 10_000
+let lastSendStartedAt = 0
+let throttleTimer: ReturnType<typeof setTimeout> | null = null
+
 async function drain() {
   if (inFlight || !pending) return
+  const wait = lastSendStartedAt + MIN_UPLOAD_INTERVAL_MS - Date.now()
+  if (wait > 0) {
+    if (!throttleTimer && typeof window !== 'undefined') {
+      throttleTimer = setTimeout(() => { throttleTimer = null; void drain() }, wait)
+    }
+    return
+  }
+  lastSendStartedAt = Date.now()
   const job = pending
   pending = null
   const canShare = createLocationSharingGuard()

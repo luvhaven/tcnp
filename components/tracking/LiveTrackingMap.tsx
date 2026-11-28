@@ -223,9 +223,24 @@ export default function LiveTrackingMap() {
     // double effect) must not join a topic the previous run is still tearing down.
     const channelSuffix = Math.random().toString(36).slice(2, 10)
     loadData()
+    // Many officers moving at once produce a burst of location rows. Reload
+    // the pins at most once every 3 seconds instead of once per row.
+    // The first change reloads at once; the rest of a burst share one reload.
+    let locationReloadTimer: number | null = null
+    let lastLocationReload = 0
+    const scheduleLocationReload = () => {
+      const wait = lastLocationReload + 3000 - Date.now()
+      if (wait <= 0) { lastLocationReload = Date.now(); void loadUserLocations(); return }
+      if (locationReloadTimer !== null) return
+      locationReloadTimer = window.setTimeout(() => {
+        locationReloadTimer = null
+        lastLocationReload = Date.now()
+        void loadUserLocations()
+      }, wait)
+    }
     const locationChannel = supabase
       .channel(`user-locations-realtime-${channelSuffix}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_locations' }, () => loadUserLocations())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_locations' }, scheduleLocationReload)
       .subscribe()
     const journeyChannel = supabase
       .channel(`journeys-realtime-${channelSuffix}`)
@@ -236,6 +251,7 @@ export default function LiveTrackingMap() {
       supabase.removeChannel(locationChannel)
       supabase.removeChannel(journeyChannel)
       clearInterval(interval)
+      if (locationReloadTimer !== null) window.clearTimeout(locationReloadTimer)
     }
   }, [])
 
