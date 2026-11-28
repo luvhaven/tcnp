@@ -5,6 +5,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
+import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
 
 const MAX_RECIPIENTS = 50
 const MAX_MESSAGE_AGE_MS = 10 * 60 * 1000
@@ -22,11 +23,13 @@ function notificationId(messageId: string, recipientId: string) {
 /** Stored message mentions are filtered through exact room membership before notifying. */
 export async function POST(req: NextRequest) {
   try {
-    const limitCheck = await checkRateLimit(req, 'chat-mention-notify', 30, 60 * 1000)
-    if (!limitCheck.success) return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
     const supabase = await createClient()
     const { data: { user } } = await supabase.auth.getUser()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    // Per sender, not per IP: officers at one venue share a single public
+    // address, and a shared limit silently dropped their mention alerts.
+    const limitCheck = await checkRateLimit(req, `chat-mention-notify:${user.id}`, 30, 60 * 1000)
+    if (!limitCheck.success) return NextResponse.json({ error: 'Too many requests' }, { status: 429 })
     const body = await req.json().catch(() => null)
     const messageId = typeof body?.messageId === 'string' ? body.messageId : ''
     if (!UUID_PATTERN.test(messageId)) return NextResponse.json({ error: 'messageId is required' }, { status: 400 })
@@ -84,6 +87,20 @@ export async function POST(req: NextRequest) {
         for (const assignment of assigned ?? []) permitted.add(assignment.user_id)
       }
       ;(memberships ?? []).forEach((membership: { user_id: string }) => permitted.add(membership.user_id))
+      // Officers who are in the room automatically (a Papa's duty officers, a
+      // programme's available duty officers) are members too, exactly as the
+      // room-members route and SQL can_access_chat_room() count them. Without
+      // this a mentioned duty officer got no inbox entry and no push.
+      const removals = await getChatRemovals(db, { programId: message.program_id, papaId: message.papa_id })
+      if (removals.supported) {
+        const automatic = message.papa_id
+          ? await getPapaDutyOfficerIds(db, message.papa_id)
+          : await getAvailableProgramDutyOfficerIds(db, message.program_id)
+        for (const id of automatic) if (recipientIds.includes(id)) permitted.add(id)
+        // A removal overrides every automatic rule, for non-admins.
+        const admins = new Set(candidates.filter(recipient => isPlatformAdministrator(recipient.role, recipient.has_admin_access)).map(recipient => recipient.id))
+        for (const row of removals.rows) if (!admins.has(row.user_id)) permitted.delete(row.user_id)
+      }
     }
     // Private message recipients originate from the stored mentions list above;
     // room membership is still required even if somebody was @mentioned by id.

@@ -18,6 +18,7 @@ function load(path, imports = {}) {
 
 const utils = load('lib/utils.ts')
 const programMembership = load('lib/chat-program-membership.ts')
+const autoMembership = load('lib/chat-auto-membership.ts')
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const PROGRAM = id(1), PAPA = id(2), MESSAGE = id(3), CALLER = id(4), AUTHOR = id(5)
 const MEMBER = id(6), PAPA_MEMBER = id(7), EXECUTIVE = id(8), OUTSIDER = id(9)
@@ -53,7 +54,7 @@ function api(options = {}) {
       return { data: config.message, error: null }
     }
     if (table === 'notifications') return { count: config.existing, error: null }
-    let data = table === 'users' ? config.recipients : table === 'chat_room_memberships' ? config.memberships : table === 'current_title_assignments' ? config.assignments : []
+    let data = table === 'users' ? config.recipients : table === 'chat_room_memberships' ? config.memberships : table === 'current_title_assignments' ? config.assignments : (config.tables?.[table] ?? [])
     for (const [method, key, value] of query.filters) {
       data = data.filter(row => method === 'in' ? value.includes(row[key]) : row[key] === value)
     }
@@ -67,7 +68,7 @@ function api(options = {}) {
       eq(key, value) { query.filters.push(['eq', key, value]); return this },
       is(key, value) { query.filters.push(['is', key, value]); return this },
       in(key, value) { query.filters.push(['in', key, value]); return this },
-      lte() { return this }, order() { return this },
+      lte() { return this }, order() { return this }, or() { return this }, neq() { return this },
       range(start, end) { query.range = [start, end]; return this },
       update(value) { query.action = 'update'; query.value = value; return this },
       delete() { query.action = 'delete'; return this },
@@ -90,6 +91,7 @@ function api(options = {}) {
     '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: !config.rateLimited }) },
     '@/lib/utils': utils,
     '@/lib/chat-program-membership': programMembership,
+    '@/lib/chat-auto-membership': autoMembership,
   }
   const admin = load('app/api/admin/chat/route.ts', imports)
   const mentions = load('app/api/chat/mention-notifications/route.ts', imports)
@@ -202,6 +204,23 @@ test('program membership does not grant Papa notifications, including for privat
   assert.equal(response.status, 200)
   assert.deepEqual([...app.notifications.values()].map(row => row.user_id).sort(), [PAPA_MEMBER, EXECUTIVE].sort())
   assert.match([...app.notifications.values()][0].metadata.url, new RegExp(`papaId=${PAPA}`))
+})
+
+test('a Papa room mention reaches the duty officers who are in the room automatically, unless removed', async () => {
+  const JOURNEY = id(50)
+  const app = api({ recipients: [recipient(MEMBER), recipient(OUTSIDER), recipient(PAPA_MEMBER)], tables: {
+    journeys: [{ id: JOURNEY, papa_id: PAPA, program_id: PROGRAM, assigned_duty_officer_id: MEMBER, assigned_do_id: null }],
+    journey_duty_officers: [
+      { journey_id: JOURNEY, user_id: OUTSIDER, status: 'acknowledged' },
+      { journey_id: JOURNEY, user_id: PAPA_MEMBER, status: 'rejected' },
+    ],
+    chat_room_removals: [{ program_id: PROGRAM, papa_id: PAPA, user_id: OUTSIDER }],
+  } })
+  Object.assign(app.config.message, { papa_id: PAPA, mentions: [MEMBER, OUTSIDER, PAPA_MEMBER] })
+  const response = await app.mentions.POST(app.request({ messageId: MESSAGE }))
+  assert.equal(response.status, 200)
+  // The lead DO is notified; the removed DO and the one who rejected the duty are not.
+  assert.deepEqual([...app.notifications.values()].map(row => row.user_id), [MEMBER])
 })
 
 test('program assignment enables main-room mentions only, never Papa or another program', async () => {
