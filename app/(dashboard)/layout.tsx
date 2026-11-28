@@ -103,13 +103,12 @@ export default function DashboardLayout({
   // screen and under "More". See [data-immersive] in globals.css.
   const pathname = usePathname() ?? ""
   const immersive = /^\/(chat|tracking\/live)(\/|$)/.test(pathname)
-  // Every other page keeps its normal scrolling layout but gives up the app
-  // header on phones; the bell, location switch and Log out are in "More".
-  const headerless = !immersive
-  // The four tab pages also drop their own title block: the lit tab already
-  // names the page. Pages opened from "More" have no lit tab, so they keep a
-  // one-line title to say where the officer is.
-  const tabPage = /^\/(dashboard|my-operations|incidents)(\/|$)/.test(pathname)
+  // Every other page keeps the header (date, role, bell, profile) and its own
+  // title. Hiding them everywhere was tried and reversed: the header is how
+  // officers orient themselves. The [data-headerless] and [data-tab-page]
+  // styles in globals.css remain for any page that later opts in.
+  const headerless = false
+  const tabPage = false
   const drawerRef = useRef<HTMLDivElement>(null)
   const drawerTriggerRef = useRef<HTMLElement | null>(null)
   const isClient = useIsClient()
