@@ -565,7 +565,9 @@ function IncidentsContent() {
                   </span>
                 )}
               </button>
-              {(!isClosedStatus(incident.status) || canManage) && (
+              {/* Only leadership can change an incident (the database refuses
+                  everyone else), so only leadership is offered Resolve. */}
+              {canManage && (
                 <div className="flex gap-2 px-4 pb-4">
                   {!isClosedStatus(incident.status) && (
                     <Button
@@ -722,7 +724,7 @@ function IncidentsContent() {
                   {/* Actions */}
                   <td className="py-4 px-4">
                     <div className="flex justify-end gap-1.5">
-                      {!isClosedStatus(incident.status) && (
+                      {canManage && !isClosedStatus(incident.status) && (
                         <Button
                           variant="outline"
                           size="sm"
