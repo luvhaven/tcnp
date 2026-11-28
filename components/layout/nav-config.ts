@@ -6,6 +6,7 @@ import type { ComponentType } from "react"
 import { canAccessCommandCentre, canApproveSignups, isPlatformAdministrator, type SignupApproverMembership } from "@/lib/utils"
 import { canApproveProgramAdditions } from "@/lib/program-additions"
 import { isCommandAuthority } from "@/lib/unit-access"
+import { canViewOfficerParticipation } from "@/lib/officer-participation"
 import {
   LayoutDashboard,
   Users,
@@ -200,9 +201,10 @@ export function getVisibleNav(
     visibleList = visibleList.filter(n => n.href !== "/command")
   }
 
-  // The Officers page admits platform administrators only; Command and the
-  // heads of operations would be sent straight back to the dashboard.
-  if (!isPlatformAdministrator(role, hasAdminAccess)) {
+  // The Officers page admits platform administrators (the full directory) and
+  // the Head of Command (officer participation only); other Command staff and
+  // the heads of operations would be sent straight back to the dashboard.
+  if (!isPlatformAdministrator(role, hasAdminAccess) && !canViewOfficerParticipation(role, hasAdminAccess)) {
     visibleList = visibleList.filter(n => n.href !== "/officers")
   }
 

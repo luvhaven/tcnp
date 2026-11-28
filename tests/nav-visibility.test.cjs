@@ -64,8 +64,10 @@ test('the SOP manual is in everyone\'s navigation', () => {
 test('Officers is offered only to those the page admits', () => {
   assert.ok(hrefs('admin', null, []).includes('/officers'))
   assert.ok(hrefs('viewer', null, [], true).includes('/officers'))
-  // Command and the heads of operations used to see a link that bounced them to the dashboard.
-  for (const role of ['command', 'head_of_command', 'head_of_operations']) {
+  // The Head of Command is admitted for officer participation (not the directory).
+  assert.ok(hrefs('head_of_command', null, []).includes('/officers'))
+  // Other Command staff and the heads of operations used to see a link that bounced them to the dashboard.
+  for (const role of ['command', 'head_of_operations']) {
     assert.ok(!hrefs(role, null, []).includes('/officers'), role)
   }
 })

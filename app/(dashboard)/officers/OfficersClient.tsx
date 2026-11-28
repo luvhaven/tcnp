@@ -31,6 +31,7 @@ import { isPermanentOwnerEmail } from "@/lib/platform-owner"
 import { OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
 import { useSearchParams } from "next/navigation"
 import { PasswordResetRequestsTab } from "@/components/officers/PasswordResetRequestsTab"
+import { OfficerParticipation } from "@/components/officers/OfficerParticipation"
 import { bulkAssignToasts, programChatRemovedIds } from "@/lib/chat-room-restore"
 import { OFFICER_ROLE_OPTIONS, OFFICER_CATEGORIES, officerRoleLabel, canonicalOfficerRole, officerAccountStatus, leadershipSummary, filterDirectoryOfficers, toggleVisibleOfficerSelection, officerCSVCell, officerCategoryId, adminNeedsOscar, ADMIN_NEEDS_OSCAR_MESSAGE, ADMIN_WITHOUT_OSCAR } from '@/lib/officer-directory'
 
@@ -189,11 +190,11 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const canManageOfficers = Boolean(currentUser && isPlatformAdministrator(currentUser.role, currentUser.has_admin_access))
   const canAssignElevatedAccess = currentUser?.role === 'super_admin'
 
-  const [activeTab, setActiveTab] = useState(['directory', 'manage', 'pending', 'resets'].includes(searchParams.get('tab') || '') ? searchParams.get('tab')! : 'directory')
+  const [activeTab, setActiveTab] = useState(['directory', 'manage', 'pending', 'resets', 'participation'].includes(searchParams.get('tab') || '') ? searchParams.get('tab')! : 'directory')
 
   useEffect(() => {
     const tabParam = searchParams.get('tab')
-    if (tabParam && ['directory', 'manage', 'pending', 'resets'].includes(tabParam)) {
+    if (tabParam && ['directory', 'manage', 'pending', 'resets', 'participation'].includes(tabParam)) {
       setActiveTab(tabParam)
     }
     if (searchParams.get('status') === 'online') setFilterStatus('online')
@@ -957,6 +958,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 </Badge>
               )}
             </TabsTrigger>}
+            {canManageOfficers && <TabsTrigger value="participation">Participation</TabsTrigger>}
           </TabsList>
           <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
             {canManageOfficers && (
@@ -1655,6 +1657,11 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
         {canManageOfficers && (
           <TabsContent value="resets" className="space-y-4">
             <PasswordResetRequestsTab />
+          </TabsContent>
+        )}
+        {canManageOfficers && (
+          <TabsContent value="participation" className="space-y-4">
+            <OfficerParticipation />
           </TabsContent>
         )}
       </Tabs>

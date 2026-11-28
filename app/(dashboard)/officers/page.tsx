@@ -4,6 +4,8 @@ import { createClient } from '@/lib/supabase/server'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
 import OfficersClient from './OfficersClient'
+import { canViewOfficerParticipation } from '@/lib/officer-participation'
+import { OfficerParticipationPage } from '@/components/officers/OfficerParticipationPage'
 
 export default async function OfficersPage() {
   const supabase = await createClient()
@@ -16,7 +18,13 @@ export default async function OfficersPage() {
     .eq('id', user.id)
     .maybeSingle()
 
-  if (!caller || caller.activation_status !== 'active' || caller.is_active === false || !isPlatformAdministrator(caller.role, caller.has_admin_access)) {
+  if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
+    redirect('/dashboard')
+  }
+  if (!isPlatformAdministrator(caller.role, caller.has_admin_access)) {
+    // The Head of Command sees who took part in which programme, and nothing
+    // else here: the directory below carries contact details and is not read.
+    if (canViewOfficerParticipation(caller.role, caller.has_admin_access)) return <OfficerParticipationPage />
     redirect('/dashboard')
   }
 
