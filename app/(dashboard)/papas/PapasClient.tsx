@@ -36,6 +36,7 @@ import {
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import PapaFormTabs from "@/components/papas/PapaFormTabs"
+import { fromLocalInputValue } from "@/lib/den-work"
 import PapaPhotoStep from "@/components/papas/PapaPhotoStep"
 import PapaDetailsView from "@/components/papas/PapaDetailsView"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
@@ -231,8 +232,10 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       const papaData = {
         ...rest,
         program_id: event_id || null,
-        flight_departure_time: rest.flight_departure_time || null,
-        flight_arrival_time: rest.flight_arrival_time || null,
+        // The form holds wall-clock values with no offset. Sent as they are,
+        // the database read them as UTC and every time showed an hour late.
+        flight_departure_time: fromLocalInputValue(rest.flight_departure_time || ''),
+        flight_arrival_time: fromLocalInputValue(rest.flight_arrival_time || ''),
         speaking_schedule: speaking_schedule || [],
         personal_assistants: personal_assistants || []
       }

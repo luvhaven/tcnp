@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Lock, Plus, X } from 'lucide-react'
 import { MIC_PREF_OPTIONS } from '@/lib/constants/papaBriefingFields'
 import { PASSPORT_COUNTRY_MAX, PASSPORT_NUMBER_MAX } from '@/lib/papa-privacy'
+import { toLocalInputValue } from '@/lib/den-work'
 
 /** Compact tab labels on phones so all five fit in a 3-column grid. */
 const PHONE_TAB = 'min-w-0 whitespace-normal px-1.5 text-xs sm:whitespace-nowrap sm:px-3 sm:text-sm'
@@ -111,8 +112,11 @@ export default function PapaFormTabs({
     phone: initialData?.phone || '',
     flight_number: initialData?.flight_number || '',
     airline: initialData?.airline || '',
-    flight_departure_time: initialData?.flight_departure_time || '',
-    flight_arrival_time: initialData?.flight_arrival_time || '',
+    // Stored as timestamps; a datetime-local input only accepts the
+    // 'YYYY-MM-DDTHH:mm' wall-clock form, so a stored value is converted (an
+    // ISO string with an offset rendered as an empty field).
+    flight_departure_time: toLocalInputValue(initialData?.flight_departure_time),
+    flight_arrival_time: toLocalInputValue(initialData?.flight_arrival_time),
     arrival_city: initialData?.arrival_city || '',
     arrival_country: initialData?.arrival_country || '',
     nationality: initialData?.nationality || '',
@@ -359,7 +363,7 @@ export default function PapaFormTabs({
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="flight_departure_time">Departure Time (Local)</Label>
+                  <Label htmlFor="flight_departure_time">Departure Time (your local time)</Label>
                   <Input
                     id="flight_departure_time"
                     type="datetime-local"
@@ -378,7 +382,7 @@ export default function PapaFormTabs({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="flight_arrival_time">Arrival Time (Dest Local)</Label>
+                  <Label htmlFor="flight_arrival_time">Arrival Time (your local time)</Label>
                   <Input
                     id="flight_arrival_time"
                     type="datetime-local"
