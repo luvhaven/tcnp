@@ -91,9 +91,11 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
     queryFn: async () => {
       const { data, error } = await db
         .from("unit_tasks")
-        .select("id, project_id, title, description, assigned_to, due_at, status, completed_at, created_at, project:unit_projects!inner(program_id, project_type)")
+        .select("id, project_id, title, description, assigned_to, due_at, status, completed_at, created_at, project:unit_projects!inner(program_id, project_type, unit:units!inner(slug))")
         .eq("project.program_id", programId)
         .eq("project.project_type", "programme_operation")
+        // Other units keep programme tasks too; the Den lists only its own.
+        .eq("project.unit.slug", "november_den")
         .neq("status", "cancelled")
       if (error) throw error
       return ((data ?? []) as DenTask[]).sort((a, b) => compareDenTasks(a, b))

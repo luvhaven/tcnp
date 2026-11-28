@@ -50,9 +50,11 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
     queryFn: async () => {
       const [tasks, shifts] = await Promise.all([
         db.from("unit_tasks")
-          .select("id, project_id, title, description, assigned_to, due_at, status, completed_at, created_at, project:unit_projects!inner(program_id, project_type, program:programs(name))")
+          .select("id, project_id, title, description, assigned_to, due_at, status, completed_at, created_at, project:unit_projects!inner(program_id, project_type, program:programs(name), unit:units!inner(slug))")
           .eq("assigned_to", currentUserId)
           .eq("project.project_type", "programme_operation")
+          // Every unit has programme projects now; only the Den's belong here.
+          .eq("project.unit.slug", "november_den")
           .in("status", ["todo", "in_progress", "blocked"]),
         db.from("den_shift_members")
           .select("*, shift:den_shifts!inner(id, title, starts_at, ends_at, program:programs(name))")

@@ -15,8 +15,8 @@ export async function downloadRunSheet(db: Db, programId: string, programName: s
     db.rpc('den_programme_team', { target_program: programId }),
     db.from('den_shifts').select('title, starts_at, ends_at, officers_needed, members:den_shift_members(user_id)').eq('program_id', programId).order('starts_at'),
     db.from('unit_tasks')
-      .select('title, assigned_to, due_at, status, project:unit_projects!inner(program_id, project_type)')
-      .eq('project.program_id', programId).eq('project.project_type', 'programme_operation')
+      .select('title, assigned_to, due_at, status, project:unit_projects!inner(program_id, project_type, unit:units!inner(slug))')
+      .eq('project.program_id', programId).eq('project.project_type', 'programme_operation').eq('project.unit.slug', 'november_den')
       .in('status', ['todo', 'in_progress', 'blocked']).order('due_at', { ascending: true, nullsFirst: false }),
     db.from('den_checklists').select('title, items:den_checklist_items(label, position, done_at)').eq('program_id', programId).order('created_at'),
   ])
