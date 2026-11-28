@@ -36,6 +36,28 @@ function normalizeMessage(row: any): WireMessage {
 }
 
 const SELECT_MESSAGE = '*, users:sender_id(full_name, oscar, role)'
+
+/**
+ * True when a realtime UPDATE row differs from the message we hold only in its
+ * read receipts. Any other difference (or a column we cannot compare) returns
+ * false, and the caller re-reads the row as before.
+ */
+function onlyReadReceiptChanged(current: Record<string, any>, next: Record<string, any>): boolean {
+  const sameIds = (a: unknown, b: unknown) => JSON.stringify(chatIds(a)) === JSON.stringify(chatIds(b))
+  for (const key of Object.keys(next)) {
+    if (key === 'read_by' || key === 'updated_at') continue
+    if (!(key in current)) return false
+    const before = current[key], after = next[key]
+    if (key === 'mentions') { if (!sameIds(before, after)) return false; continue }
+    if (before === after || (before == null && after == null)) continue
+    if (typeof before === 'string' && typeof after === 'string') {
+      const a = Date.parse(before), b = Date.parse(after)
+      if (!Number.isNaN(a) && a === b && /^\d{4}-\d{2}-\d{2}[T ]/.test(before) && /^\d{4}-\d{2}-\d{2}[T ]/.test(after)) continue
+    }
+    if (JSON.stringify(before) !== JSON.stringify(after)) return false
+  }
+  return !sameIds(current.read_by, next.read_by)
+}
 const PAGE_SIZE = 50
 
 export function useChatConversation(scope: ConversationScope) {
@@ -212,6 +234,14 @@ export function useChatConversation(scope: ConversationScope) {
         if (payload.eventType === 'DELETE') {
           setMessages(previous => previous.filter(message => message.id !== payload.old.id))
         } else if (matchesConversation(payload.new as any, { programId, papaId, team })) {
+          // A read receipt changes nothing but read_by. Merging it from the
+          // event saves one REST read per reader per message in a busy room.
+          const current = payload.eventType === 'UPDATE' ? messagesRef.current.find(message => message.id === payload.new.id) : undefined
+          if (current && onlyReadReceiptChanged(current, payload.new)) {
+            const readBy = chatIds(payload.new.read_by)
+            setMessages(previous => previous.map(message => message.id === current.id ? { ...message, read_by: readBy } : message))
+            return
+          }
           void reconcileMessage(payload.new.id)
         }
       })
@@ -271,9 +301,16 @@ export function useChatConversation(scope: ConversationScope) {
 
   const notifyMentions = useCallback(async (messageId: string) => {
     try {
-      await fetch('/api/chat/mention-notifications', {
+      const send = () => fetch('/api/chat/mention-notifications', {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId }),
       })
+      const response = await send()
+      // One retry when the shared limit or the server refused: the route is
+      // idempotent per message, so a repeat can never notify twice.
+      if (response.status === 429 || response.status >= 500) {
+        await new Promise(resolve => window.setTimeout(resolve, 4000))
+        await send()
+      }
     } catch { /* A notification failure never resends a delivered chat message. */ }
   }, [])
 
@@ -381,7 +418,9 @@ export function useChatConversation(scope: ConversationScope) {
   return {
     me, messages: allowed ? messages : [], members: membersQuery.data?.members ?? [], membersData: membersQuery.data,
     loading: userLoading || membersQuery.isPending || (allowed && loading),
-    error: membersQuery.error && !denied ? 'Conversation access could not be checked. Please retry.' : error,
+    // A failed background re-check keeps the conversation on screen: only a room
+    // whose members were never read shows the access error.
+    error: membersQuery.error && !denied && !membersQuery.data ? 'Conversation access could not be checked. Please retry.' : error,
     denied, allowed, hasMore, loadingEarlier, connection,
     reactions: reactionsQuery.data ?? {},
     retry: () => { void membersQuery.refetch(); if (allowed) void loadMessages() },
