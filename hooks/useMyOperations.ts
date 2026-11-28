@@ -132,6 +132,16 @@ export function journeyInUnitScope(journey: ScopedJourney, unitSlugs: readonly s
   return Boolean(journey.program_id)
 }
 
+/**
+ * A programme that is finished (completed or archived) no longer belongs on
+ * My Operations: not its card, and not its journeys feed. The officer's title
+ * assignment stays on record (it is their participation history), so the
+ * programme's own status decides, not the assignment.
+ */
+export function isOpenProgramStatus(status: string | null | undefined): boolean {
+  return status !== 'completed' && status !== 'archived'
+}
+
 function toActiveProgram(p: any, extra: Pick<ActiveProgram, 'assigned_title' | 'assigned_unit' | 'assigned_at'>): ActiveProgram {
   return {
     id: p.id,
@@ -240,7 +250,7 @@ export function useMyOperations() {
       const programIds = new Set<string>()
       for (const row of titleRes.data || []) {
         const p = row.programs
-        if (p && !programIds.has(p.id)) {
+        if (p && !programIds.has(p.id) && isOpenProgramStatus(p.status)) {
           programIds.add(p.id)
           programs.push(toActiveProgram(p, {
             assigned_title: row.official_titles?.name || null,
@@ -262,7 +272,7 @@ export function useMyOperations() {
         const byId = new Map<string, any>((progRows || []).map((p: any) => [p.id, p]))
         for (const row of fallbackRows) {
           const p = byId.get(row.program_id)
-          if (p && !programIds.has(p.id)) {
+          if (p && !programIds.has(p.id) && isOpenProgramStatus(p.status)) {
             programIds.add(p.id)
             programs.push(toActiveProgram(p, {
               assigned_title: row.title_name || null,
@@ -329,8 +339,22 @@ export function useMyOperations() {
       if (activeRes.error) throw activeRes.error
       if (completedRes.error) console.error('Completed assignments read failed:', completedRes.error)
 
-      const rawActive: any[] = activeRes.data || []
+      let rawActive: any[] = activeRes.data || []
       const rawCompleted: any[] = completedRes.data || []
+
+      // A journey left open inside a programme that has since been completed
+      // or archived goes with its programme. Only programmes not already known
+      // to be open need checking, so this is usually no request at all.
+      const unknownProgramIds = Array.from(new Set<string>(
+        rawActive.map(j => j.program_id).filter((id: string | null) => id && !programIds.has(id))
+      ))
+      if (unknownProgramIds.length > 0) {
+        const { data: statusRows, error: statusError } = await (supabase as any)
+          .from('programs').select('id, status').in('id', unknownProgramIds)
+        if (statusError) console.error('programme status read failed:', statusError)
+        const closed = new Set<string>((statusRows || []).filter((p: any) => !isOpenProgramStatus(p.status)).map((p: any) => p.id))
+        if (closed.size > 0) rawActive = rawActive.filter(j => !j.program_id || !closed.has(j.program_id))
+      }
       const allIds = [...rawActive, ...rawCompleted].map(j => j.id)
       const completedIds = rawCompleted.map(j => j.id)
 
@@ -456,6 +480,9 @@ export function useMyOperations() {
         // program_id, so take every change and rely on the debounce.
         .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, scheduleReload)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'journey_duty_officers', filter: `user_id=eq.${uid}` }, scheduleReload)
+        // A programme marked completed or archived leaves this page at once,
+        // without waiting for the officer to reload.
+        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'programs' }, scheduleReload)
         .subscribe((status) => {
           if (!active) return
           if (status === 'SUBSCRIBED') setChannelStatus('live')
