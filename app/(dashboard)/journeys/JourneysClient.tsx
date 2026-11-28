@@ -281,6 +281,10 @@ export default function JourneysClient({
   // An edited list is authoritative (it may be empty); an untouched one keeps
   // the journey's existing lead.
   const [doListTouched, setDOListTouched] = useState(false)
+  // True when the journey's duty officer team could not be read for editing.
+  // The form then shows the lead only, and saving that untouched list would
+  // delete every other officer from the journey.
+  const doTeamLoadFailed = useRef(false)
 
   const [formData, setFormData] = useState({
     papa_id: '',
@@ -376,6 +380,26 @@ export default function JourneysClient({
     setSelectedDOs([])
     setTeamLeadId('')
     setDOListTouched(false)
+  }
+
+  const resetJourneyForm = () => {
+    setFormData({
+      papa_id: '', secondary_papa_ids: [], assigned_cheetah_id: '', program_id: '',
+      journey_type: 'airport_to_nest_to_theatre', assigned_duty_officer_id: '',
+      assigned_nest_id: '', assigned_eagle_square_id: '', origin: '',
+      destination: '', scheduled_departure: '', scheduled_arrival: '',
+      etd: '', eta: '', notes: ''
+    })
+    resetDOState()
+  }
+
+  // Create always opens blank. The create and edit dialogs share one form
+  // state, so without this a journey just opened for editing came back as a
+  // pre-filled "new" journey and could be saved as a near-duplicate.
+  const openCreateDialog = () => {
+    setSelectedJourney(null)
+    resetJourneyForm()
+    setCreateDialogOpen(true)
   }
 
   useEffect(() => {
@@ -636,8 +660,10 @@ export default function JourneysClient({
       initialDOs = [initialLead]
     }
 
+    doTeamLoadFailed.current = false
     try {
       const res = await fetch(`/api/journey-duty-officers?journey_id=${journey.id}`)
+      if (!res.ok) doTeamLoadFailed.current = true
       if (res.ok) {
         const json = await res.json()
         if (json.duty_officers && json.duty_officers.length > 0) {
@@ -647,6 +673,7 @@ export default function JourneysClient({
         }
       }
     } catch {
+      doTeamLoadFailed.current = true
       console.warn("Using legacy DO assignment scalar")
     }
 
@@ -749,7 +776,7 @@ export default function JourneysClient({
 
       // Sync DO assignments. An edited list is always sent, even when empty,
       // so removing every DO actually clears them.
-      if (doListTouched || selectedDOs.length > 0) {
+      if (doListTouched || (selectedDOs.length > 0 && !doTeamLoadFailed.current)) {
         try {
           const doPayload = selectedDOs.map(uid => ({ user_id: uid, is_lead: uid === (lead ?? '') }))
           const response = await fetch('/api/journey-duty-officers', {
@@ -769,8 +796,9 @@ export default function JourneysClient({
       } else {
         toast.success('Journey updated successfully!')
       }
+      setEditDialogOpen(false)
       setSelectedJourney(null)
-      resetDOState()
+      resetJourneyForm()
       resetPage()
       loadJourneys(false)
     } catch (error: any) {
@@ -827,7 +855,25 @@ export default function JourneysClient({
         if (eventError) console.warn('Journey event not logged:', eventError)
       }
 
-      toast.success(`Call-sign ${newStatus.toUpperCase()} executed!`)
+      // A Broken Arrow always leaves a critical incident, exactly as it does
+      // when a duty officer declares it from My Operations.
+      if (newStatus === 'broken_arrow') {
+        const { error: incidentError } = await (supabase as any).from('incidents').insert({
+          journey_id: journey.id,
+          type: 'BROKEN ARROW',
+          severity: 'critical',
+          description: `BROKEN ARROW declared from the Journeys page. Major incident — Cheetah immobilized. Logged at ${new Date(now).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' })}.`,
+          status: 'open',
+          reported_by: user?.id ?? null,
+          created_by: user?.id ?? null,
+        })
+        if (incidentError) {
+          console.warn('Broken Arrow incident not logged:', incidentError)
+          toast.warning('Broken Arrow is set, but the incident record could not be saved. Log it on the Incidents page.')
+        }
+      }
+
+      toast.success(`Call-sign ${newStatus.replace(/_/g, ' ').toUpperCase()} executed!`)
       // Close the dialog too: clearing the journey alone left an empty dialog open.
       setCallSignDialogOpen(false)
       setSelectedJourney(null)
@@ -880,6 +926,9 @@ export default function JourneysClient({
         first_course: ['chapman', 'broken_arrow', 'cancelled'],
         chapman: ['dessert', 'broken_arrow', 'cancelled'],
         dessert: ['completed', 'broken_arrow', 'cancelled'],
+        // Broken Arrow resumes with Cocktail once the Cheetah moves again
+        // (NEXT_CALL_SIGN in lib/constants/call-signs.ts), or is cancelled.
+        broken_arrow: ['cocktail', 'cancelled'],
       },
       airport_to_theatre: {
         planned: ['cocktail', 'broken_arrow', 'cancelled'],
@@ -1032,7 +1081,7 @@ export default function JourneysClient({
         title="Journeys"
         description="Manage all Papa journeys and call-signs."
         actions={canCreateJourney && (
-          <Button onClick={() => setCreateDialogOpen(true)}>
+          <Button onClick={openCreateDialog}>
             <Plus aria-hidden="true" />
             Create Journey
           </Button>
@@ -1115,7 +1164,7 @@ export default function JourneysClient({
                   title="No active journeys"
                   description={canCreateJourney ? "Create a new journey to get started" : "Journeys will appear here once they are planned."}
                   action={canCreateJourney && (
-                    <Button onClick={() => setCreateDialogOpen(true)}>
+                    <Button onClick={openCreateDialog}>
                       <Plus className="mr-2 h-4 w-4" />
                       Create Journey
                     </Button>
@@ -1636,7 +1685,7 @@ export default function JourneysClient({
               </div>
 
               <div className="space-y-2">
-                {selectedJourney.papa_id && <DutyJourneyActions journey={selectedJourney} onChanged={() => { setSelectedJourney(null); void loadJourneys(false) }} />}
+                {selectedJourney.papa_id && <DutyJourneyActions journey={selectedJourney} onChanged={() => { setCallSignDialogOpen(false); setSelectedJourney(null); void loadJourneys(false) }} />}
                 <Label>Available Call-Signs:</Label>
                 <div className="grid gap-2">
                   {getAvailableCallSigns(selectedJourney.status, selectedJourney.journey_type).filter(sign => !selectedJourney.papa_id || sign !== 'completed').map((callSign) => (

@@ -209,7 +209,14 @@ test('editing a journey reports failed Papa and DO saves and can clear every DO'
   assert.match(update, /if \(deleteError\) throw deleteError/)
   assert.match(update, /if \(insertError\) throw insertError/)
   assert.match(update, /if \(!response\.ok\) throw new Error/)
-  assert.match(update, /if \(doListTouched \|\| selectedDOs\.length > 0\)/)
+  // An edited list is always sent (so every DO can be cleared). An untouched
+  // list is sent only when the team was actually read: after a failed read the
+  // form holds the lead alone, and saving that would drop everyone else.
+  assert.match(update, /if \(doListTouched \|\| \(selectedDOs\.length > 0 && !doTeamLoadFailed\.current\)\)/)
+  assert.match(journeys, /if \(!res\.ok\) doTeamLoadFailed\.current = true/)
+  // A saved edit closes its dialog, and Create always opens blank.
+  assert.match(update, /setEditDialogOpen\(false\)\s+setSelectedJourney\(null\)\s+resetJourneyForm\(\)/)
+  assert.doesNotMatch(journeys, /onClick=\{\(\) => setCreateDialogOpen\(true\)\}/)
   assert.match(update, /toast\.warning\(`Journey updated, but/)
   // Raw selects are 16px on phones so iOS does not zoom in on focus.
   assert.doesNotMatch(journeys, /<select[^>]*px-3 py-2 text-sm ring-offset/)
