@@ -984,6 +984,15 @@ html[data-tcnp-native] .app-header [aria-controls="app-sidebar-drawer"] {
   display: none;
 }
 
+/* An open dialog owns the screen. The floating install card sat above dialogs
+   and covered their fields (it hid Status in Add Program on a phone). */
+body:has([role="dialog"]) .install-prompt,
+body:has([role="alertdialog"]) .install-prompt,
+/* A mission assignment waiting for Accept / Reject is the only ask that matters. */
+body:has(.mission-assignment-alert) .install-prompt {
+  display: none;
+}
+
 /* On phones, keep floating notices above the My Operations distress bar
    (components/operations/DistressButton) rather than over it. */
 @media (max-width: 767px) {
