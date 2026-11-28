@@ -126,12 +126,43 @@ async function status() {
 
 async function remove() {
   const existing = await authUsersByEmail()
-  for (const [email, user] of existing) {
-    if (!email.endsWith(`@${DOMAIN}`)) continue
-    await admin.from('users').delete().eq('id', user.id)
-    const { error } = await admin.auth.admin.deleteUser(user.id)
-    console.log(error ? `failed ${email}: ${error.message}` : `removed ${email}`)
+  const qaAuth = [...existing].filter(([email]) => email.endsWith(`@${DOMAIN}`)).map(([email, user]) => ({ email, id: user.id }))
+  const { data: profiles, error } = await admin.from('users').select('id,email').like('email', `%@${DOMAIN}`)
+  if (error) throw error
+  const ids = [...new Set([...qaAuth.map(u => u.id), ...profiles.map(u => u.id)])]
+  if (!ids.length) return console.log('No QA accounts to remove.')
+
+  // Rows that belong to the QA accounts themselves, cleared first so the
+  // profile delete is not refused. The same tables the app's own delete-user
+  // route clears, plus the accounts' unit memberships and sign-up decisions.
+  // Audit log entries are records of what was done and are left alone.
+  const owned = [
+    ['signup_decisions', 'user_id'], ['signup_decisions', 'decided_by'], ['unit_memberships', 'user_id'],
+    ['journey_duty_officers', 'user_id'], ['title_assignments', 'user_id'], ['noscar_assignments', 'user_id'],
+    ['user_locations', 'user_id'], ['push_subscriptions', 'user_id'], ['message_reactions', 'user_id'],
+    ['notifications', 'user_id'], ['chat_messages', 'sender_id'], ['mission_responses', 'user_id'],
+    ['password_reset_requests', 'user_id'],
+  ]
+  for (const [table, column] of owned) {
+    const { error: e, count } = await admin.from(table).delete({ count: 'exact' }).in(column, ids)
+    if (e) console.log(`  note: ${table}.${column}: ${e.message}`)
+    else if (count) console.log(`  cleared ${count} from ${table}.${column}`)
   }
+  await admin.from('users').update({ created_by: null }).in('created_by', ids)
+
+  let failed = 0
+  for (const id of ids) {
+    const email = profiles.find(u => u.id === id)?.email || qaAuth.find(u => u.id === id)?.email || id
+    const profile = await admin.from('users').delete().eq('id', id)
+    if (profile.error) { failed++; console.log(`FAILED ${email} profile: ${profile.error.message}`); continue }
+    const auth = await admin.auth.admin.deleteUser(id)
+    if (auth.error && !/not found|does not exist/i.test(auth.error.message)) { failed++; console.log(`FAILED ${email} sign-in record: ${auth.error.message}`); continue }
+    console.log('removed', email)
+  }
+  console.log(failed ? `
+${failed} account(s) could not be removed.` : `
+${ids.length} QA accounts removed.`)
+  if (failed) process.exitCode = 1
 }
 
 const command = process.argv[2]
