@@ -333,7 +333,17 @@ export default function DashboardPage() {
             .limit(5))
 
           if (journeyError) { stage = "assigned_journeys"; throw journeyError }
-          return { list: (myJourneysList || []) as any[], count: (myCount || 0) as number }
+          // The papas table is closed to most officers, so the embedded Papa is
+          // null for the duty officer escorting them. papas_basic (name and
+          // title, readable by every officer) fills it in.
+          const list = (myJourneysList || []) as any[]
+          const nameless = Array.from(new Set(list.filter(j => j.papa_id && !j.papas).map(j => j.papa_id as string)))
+          if (nameless.length) {
+            const { data: basic } = await (supabase as any).from("papas_basic").select("id, full_name, title").in("id", nameless)
+            const byId = new Map<string, any>((basic || []).map((row: any) => [row.id, row]))
+            for (const journey of list) if (journey.papa_id && !journey.papas) journey.papas = byId.get(journey.papa_id) ?? null
+          }
+          return { list, count: (myCount || 0) as number }
         }
 
         // Only Command/Admin receive cross-program metrics or journey details.

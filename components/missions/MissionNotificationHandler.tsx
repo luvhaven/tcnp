@@ -67,7 +67,17 @@ export default function MissionNotificationHandler() {
                 .eq('status', 'pending')
 
             if (error) throw error
-            return data || []
+            // The papas table is closed to most officers, so the embedded Papa is
+            // null for the officer being assigned and the alarm read "Unknown
+            // Principal". papas_basic (name and title) is readable by everyone.
+            const rows = (data || []) as any[]
+            const nameless = Array.from(new Set(rows.filter(row => row.journeys?.papa_id && !row.journeys.papas).map(row => row.journeys.papa_id as string)))
+            if (nameless.length) {
+                const { data: basic } = await (supabase as any).from('papas_basic').select('id, full_name, title').in('id', nameless)
+                const byId = new Map<string, any>((basic || []).map((row: any) => [row.id, row]))
+                for (const row of rows) if (row.journeys?.papa_id && !row.journeys.papas) row.journeys.papas = byId.get(row.journeys.papa_id) ?? null
+            }
+            return rows
         },
         enabled: !!session?.user?.id,
         refetchInterval: 30000 // Poll every 30 seconds as fallback
@@ -159,7 +169,7 @@ export default function MissionNotificationHandler() {
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
                             key={assignment.id}
-                            className="bg-zinc-950 border border-orange-500/50 shadow-2xl shadow-orange-500/20 rounded-xl overflow-hidden p-0 animate-in slide-in-from-bottom flex flex-col relative"
+                            className="mission-assignment-alert bg-zinc-950 border border-orange-500/50 shadow-2xl shadow-orange-500/20 rounded-xl overflow-hidden p-0 animate-in slide-in-from-bottom flex flex-col relative"
                         >
                             <div className="absolute top-0 left-0 w-1 h-full bg-orange-500 animate-pulse" />
                             <div className="p-4 pl-5">

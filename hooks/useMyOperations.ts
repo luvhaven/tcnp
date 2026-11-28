@@ -360,7 +360,25 @@ export function useMyOperations() {
           driverMap[row.journey_id] = { driver_name: row.driver_name ?? null, driver_phone: row.driver_phone ?? null }
         }
       }
-      const enrich = (j: any): OpsJourney => ({ ...j, duty_officers: doMap[j.id] || [], driver: driverMap[j.id] ?? null })
+      // The full papas table is closed to most officers by RLS (stage-scoped),
+      // so the embedded Papa comes back null for the very duty officer who is
+      // escorting them and the mission read "Unknown Papa". papas_basic is the
+      // name-and-title view every officer may read; fill the gap from it.
+      const namelessPapaIds = Array.from(new Set(
+        [...rawActive, ...rawCompleted].filter(j => j.papa_id && !j.papas).map(j => j.papa_id as string)
+      ))
+      const papaNames: Record<string, { full_name: string; title: string }> = {}
+      if (namelessPapaIds.length) {
+        const basicRes = await (supabase as any).from('papas_basic').select('id, full_name, title').in('id', namelessPapaIds)
+        if (basicRes.error) console.warn('Papa names read failed (non-critical):', basicRes.error)
+        for (const row of basicRes.data || []) papaNames[row.id] = { full_name: row.full_name, title: row.title ?? '' }
+      }
+      const enrich = (j: any): OpsJourney => ({
+        ...j,
+        papas: j.papas ?? (j.papa_id ? papaNames[j.papa_id] ?? null : null),
+        duty_officers: doMap[j.id] || [],
+        driver: driverMap[j.id] ?? null,
+      })
 
       const active = rawActive.map(enrich).filter(j => isAdminUser || journeyInUnitScope(j, unitSlugs, user.id))
       const completed = rawCompleted.map(enrich).filter(j => isOwnAssignment(j, user.id))
