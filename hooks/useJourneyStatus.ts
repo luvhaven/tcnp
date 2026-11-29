@@ -7,6 +7,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { offlineQueue } from '@/lib/offline-queue'
 import { CALL_SIGN_KEY_TO_DB_ENUM, getCallSignLabel, type CallSignKey } from '@/lib/constants/call-signs'
 import type { DOCompletionReason, DOReturnDestination } from '@/lib/duty-workflow'
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { haptic, hapticSuccess, hapticWarning } from '@/lib/haptics'
 
 export const STATUS_CALL_SIGNS: CallSignKey[] = [
@@ -281,6 +282,11 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onSuccess: (result, variables) => {
       onChangedRef.current?.()
       hapticSuccess()
+      // Command, the other duty officers and the unit at the other end are
+      // alerted once the change has reached the server.
+      if (!result.queued && !variables.isUndo) {
+        broadcastJourneyUpdate(journeyId, result.callSign === 'broken_arrow' ? 'broken_arrow' : 'call_sign', String(result.callSign))
+      }
       const label = getCallSignLabel(result.callSign)
       if (result.queued) {
         toast.info(OFFLINE_SAVED_MESSAGE, { description: variables.isUndo ? 'Undo' : label })
@@ -333,6 +339,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onSuccess: (journey: any) => {
       queryClient.setQueryData(['journeyStatus', journeyId], journey)
       onChangedRef.current?.()
+      broadcastJourneyUpdate(journeyId, 'completed')
       toast.success('Journey marked as complete')
     }
   })
@@ -346,6 +353,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onSuccess: (journey: any) => {
       queryClient.setQueryData(['journeyStatus', journeyId], journey)
       onChangedRef.current?.()
+      broadcastJourneyUpdate(journeyId, 'return_started')
       toast.success('Return escort recorded — remain with Papa until duty is complete')
     },
     onError: () => toast.error('Return escort could not be recorded. Check your connection and theatre arrival, then retry.'),

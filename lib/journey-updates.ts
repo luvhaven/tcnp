@@ -1,0 +1,192 @@
+/**
+ * Who hears about a journey's progress, and what they are told.
+ *
+ * Command and the administrators follow every journey. The other duty
+ * officers on it hear every move. The unit at the other end hears the moves it
+ * has to act on: Alpha when a Papa leaves or heads back to Eagle Square,
+ * November (Nest) when a Papa leaves or heads back to the Nest, Victor when a
+ * Papa sets off for, reaches or leaves the Theatre. Unit members hear only if
+ * they are on the programme's team; unit heads always hear.
+ */
+export type JourneyUpdateEvent = 'call_sign' | 'broken_arrow' | 'return_started' | 'completed' | 'acknowledged'
+
+export type JourneyForUpdate = {
+  journey_type?: string | null
+  origin: string | null
+  destination: string | null
+  assigned_theatre_id?: string | null
+  assigned_nest_id?: string | null
+  assigned_eagle_square_id?: string | null
+  do_return_destination: string | null
+  do_completion_reason: string | null
+}
+
+export type UnitMember = { userId: string; unit: string | undefined; isHead: boolean }
+
+const SIGN_TEXT: Record<string, { label: string; meaning: string }> = {
+  first_course: { label: 'First Course', meaning: 'the movement is under way' },
+  cocktail: { label: 'Cocktail', meaning: 'the Papa is in transit' },
+  chapman: { label: 'Chapman', meaning: 'the Papa has arrived at the Theatre gate' },
+  dessert: { label: 'Dessert', meaning: 'the Papa is leaving the Theatre' },
+  blue_cocktail: { label: 'Blue Cocktail', meaning: 'mild traffic' },
+  red_cocktail: { label: 'Red Cocktail', meaning: 'heavy traffic' },
+  re_order: { label: 'Re-order', meaning: 'route change' },
+}
+
+const COMPLETION_TEXT: Record<string, string> = {
+  nest_settled: 'the Papa is settled at the Nest',
+  flight_departed: "the Papa has boarded and the flight has departed",
+  flight_landed: "the Papa's flight has landed",
+  papa_departed: 'the Papa has left in his own transport',
+}
+
+const has = (value: string | null | undefined, pattern: RegExp) => pattern.test(value ?? '')
+
+export function journeyTouches(journey: JourneyForUpdate) {
+  return {
+    eagleSquare: has(journey.origin, /eagle|airport/i) || has(journey.destination, /eagle|airport/i)
+      || Boolean(journey.assigned_eagle_square_id) || journey.do_return_destination === 'eagle_square',
+    nest: has(journey.origin, /nest|hotel/i) || has(journey.destination, /nest|hotel/i)
+      || Boolean(journey.assigned_nest_id) || journey.do_return_destination === 'nest',
+    theatre: has(journey.origin, /theatre|theater|venue|church/i) || has(journey.destination, /theatre|theater|venue|church/i)
+      || Boolean(journey.assigned_theatre_id),
+  }
+}
+
+/** Which units need to hear this move. */
+export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: string, journey: JourneyForUpdate) {
+  const touches = journeyTouches(journey)
+  const units = new Set<string>()
+  if (event === 'acknowledged') return units
+  if (event === 'broken_arrow') {
+    if (touches.eagleSquare) units.add('alpha')
+    if (touches.nest) units.add('november_nest')
+    if (touches.theatre) units.add('victor')
+    return units
+  }
+  if (event === 'return_started') {
+    units.add(journey.do_return_destination === 'eagle_square' ? 'alpha' : 'november_nest')
+    if (touches.theatre) units.add('victor')
+    return units
+  }
+  if (event === 'completed') {
+    if (journey.do_completion_reason === 'nest_settled') units.add('november_nest')
+    if (journey.do_completion_reason === 'flight_departed' || journey.do_completion_reason === 'flight_landed') units.add('alpha')
+    return units
+  }
+  // Call signs: only the moves a unit acts on, not traffic reports. An
+  // airport pickup opens with Cocktail (in transit from Eagle Square); First
+  // Course is the departure from the Nest for the Theatre.
+  const fromEagle = has(journey.origin, /eagle|airport/i)
+  const viaNest = fromEagle && (journey.journey_type || 'airport_to_nest_to_theatre') === 'airport_to_nest_to_theatre'
+  if (callSign === 'cocktail' && fromEagle) {
+    units.add('alpha')
+    if (viaNest) units.add('november_nest')
+  }
+  if (callSign === 'first_course') {
+    if (touches.nest) units.add('november_nest')
+    if (touches.theatre) units.add('victor')
+  }
+  if (callSign === 'chapman' && touches.theatre) units.add('victor')
+  if (callSign === 'dessert') {
+    if (touches.theatre) units.add('victor')
+    if (touches.nest) units.add('november_nest')
+  }
+  return units
+}
+
+const UNIT_ROUTE: Record<string, string> = { alpha: '/alpha', november_nest: '/nests', victor: '/victor' }
+
+export function journeyUpdateAudience(input: {
+  event: JourneyUpdateEvent
+  callSign: string
+  journey: JourneyForUpdate
+  actorId: string
+  leaderIds: string[]
+  dutyOfficerIds: string[]
+  programmeTeamIds: string[]
+  unitMembers: UnitMember[]
+}) {
+  const out = new Map<string, string>()
+  const add = (userId: string, url: string) => {
+    if (userId && userId !== input.actorId && !out.has(userId)) out.set(userId, url)
+  }
+  for (const id of input.dutyOfficerIds) add(id, '/my-operations')
+  for (const id of input.leaderIds) add(id, input.event === 'broken_arrow' ? '/incidents' : '/operations-monitor')
+  const units = unitsForJourneyUpdate(input.event, input.callSign, input.journey)
+  const team = new Set(input.programmeTeamIds)
+  for (const member of input.unitMembers) {
+    if (!member.unit || !units.has(member.unit)) continue
+    if (member.isHead || team.has(member.userId)) add(member.userId, UNIT_ROUTE[member.unit])
+  }
+  return [...out].map(([userId, url]) => ({ userId, url }))
+}
+
+export function journeyUpdateMessage(input: {
+  event: JourneyUpdateEvent
+  callSign: string
+  journey: JourneyForUpdate
+  papaName: string
+  actorName: string
+}) {
+  const { event, callSign, journey, papaName, actorName } = input
+  if (event === 'broken_arrow') {
+    return {
+      type: 'broken_arrow', kind: 'journey_broken_arrow',
+      title: `BROKEN ARROW: ${papaName}`,
+      message: `${actorName} declared Broken Arrow (distress) on ${papaName}'s journey. Respond now.`,
+    }
+  }
+  if (event === 'return_started') {
+    const toEagle = journey.do_return_destination === 'eagle_square'
+    return {
+      type: 'call_sign', kind: 'journey_return',
+      title: toEagle ? `To Eagle Square: ${papaName}` : `Back to the Nest: ${papaName}`,
+      message: toEagle
+        ? `${actorName} is escorting ${papaName} to Eagle Square for departure.`
+        : `${actorName} is escorting ${papaName} back to the Nest.`,
+    }
+  }
+  if (event === 'completed') {
+    const reason = COMPLETION_TEXT[journey.do_completion_reason ?? ''] ?? 'the duty is complete'
+    return {
+      type: 'call_sign', kind: 'journey_completed',
+      title: `Duty complete: ${papaName}`,
+      message: `${actorName} closed the duty: ${reason}. This journey is accomplished.`,
+    }
+  }
+  if (event === 'acknowledged') {
+    return {
+      type: 'call_sign', kind: 'journey_accepted',
+      title: `Duty accepted: ${papaName}`,
+      message: `${actorName} accepted the duty for ${papaName}.`,
+    }
+  }
+  const sign = SIGN_TEXT[callSign] ?? { label: callSign, meaning: 'new status' }
+  return {
+    type: 'call_sign', kind: 'journey_call_sign',
+    title: `${sign.label}: ${papaName}`,
+    message: `${actorName} reported ${sign.label}: ${sign.meaning} (${papaName}).`,
+  }
+}
+
+/**
+ * Sends the alert for a change the screen has just saved. It never throws and
+ * never blocks the officer: the change itself is already recorded.
+ */
+export function broadcastJourneyUpdate(journeyId: string | null | undefined, event: JourneyUpdateEvent, callSign?: string | null) {
+  if (!journeyId || typeof fetch === 'undefined') return
+  // One retry after a busy moment or a dropped connection. The server ignores
+  // a repeat of an alert it already sent.
+  const send = (attempt: number) => fetch('/api/journeys/notify', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ journey_id: journeyId, event, call_sign: callSign ?? undefined }),
+    keepalive: true,
+  }).then((response) => {
+    if (response.status >= 500 && attempt === 0) setTimeout(() => void send(1), 4000)
+  }).catch(() => {
+    if (attempt === 0) setTimeout(() => void send(1), 4000)
+  })
+  void send(0)
+}

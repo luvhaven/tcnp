@@ -117,6 +117,15 @@ export function isMyOpsWorkNotification(n: { type?: string | null; metadata?: un
   return n.type === 'reminder' && (meta?.kind === undefined || meta?.kind === null)
 }
 
+/**
+ * Journey progress alerts (call signs, return escort, completion, acceptance,
+ * Broken Arrow) sent by /api/journeys/notify. Each recipient's row carries the
+ * screen that fits their part: Command the Ops Monitor, a duty officer My
+ * Operations, a unit its own page.
+ */
+export const JOURNEY_UPDATE_KINDS = new Set(['journey_call_sign', 'journey_return', 'journey_completed', 'journey_accepted', 'journey_broken_arrow'])
+const JOURNEY_UPDATE_ROUTES = new Set(['/operations-monitor', '/my-operations', '/alpha', '/nests', '/victor', '/incidents', '/tracking/live'])
+
 /** Unit task and programme-team notifications, which carry metadata.unit_slug. */
 const UNIT_TASK_KINDS = new Set(['unit_task_assigned', 'unit_task_status', 'unit_task_reminder'])
 
@@ -129,6 +138,9 @@ export function resolveNotificationRoute(n: AppNotification): string | null {
   const url = n.metadata?.url
   if (typeof url === 'string' && url.startsWith('/chat?') && !/[\\\r\n]/.test(url)) return url
   const kind = n.metadata?.kind
+  if (typeof kind === 'string' && JOURNEY_UPDATE_KINDS.has(kind)) {
+    return typeof url === 'string' && JOURNEY_UPDATE_ROUTES.has(url) ? url : '/operations-monitor'
+  }
   // An unknown unit still lands somewhere useful rather than nowhere.
   if (typeof kind === 'string' && UNIT_TASK_KINDS.has(kind)) return unitWorkRoute(n.metadata?.unit_slug, 'tasks') ?? '/my-operations'
   if (kind === 'unit_programme_grant') {
@@ -203,6 +215,10 @@ export function describeNotificationForDevice(
   const kind = n.metadata?.kind
   const url = n.metadata?.url
   if (n.type === 'broken_arrow') return { title: 'Emergency: Broken Arrow', body: 'An officer has signalled distress. Open TCNP now and respond.' }
+  if (kind === 'journey_completed') return { title: 'Duty complete', body: "A duty officer has closed a Papa's journey. Open TCNP to see the timeline." }
+  if (kind === 'journey_accepted') return { title: 'Duty accepted', body: 'A duty officer has accepted a journey assignment. Open TCNP to follow it.' }
+  if (kind === 'journey_return') return { title: 'Return escort under way', body: 'A duty officer is escorting a Papa back. Open TCNP to follow the journey.' }
+  if (kind === 'journey_call_sign') return { title: 'Journey call sign', body: 'A journey has reported a new status. Open TCNP to follow it.' }
   if (kind === 'mission_request') return { title: 'Availability request', body: 'Leadership is asking who can serve. Open TCNP and confirm whether you are available.' }
   if (kind === 'food_ready') return { title: 'Food is ready', body: 'Welfare has called mealtime. Head to the serving point.' }
   if (kind === 'mention') return { title: 'You were mentioned in chat', body: 'Someone needs your attention. Open the conversation to read and reply.' }

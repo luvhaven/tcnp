@@ -22,6 +22,7 @@ import {
 import { cn } from '@/lib/utils'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { dutyCompletionReasons, isSelfArrival, needsReturnEscort, type DOReturnDestination } from '@/lib/duty-workflow'
 
 /** Direction glyph per movement phase — identity carried by form, not colour. */
@@ -146,6 +147,7 @@ export default function CurrentMissionCard({
         .eq('journey_id', journey.id)
         .eq('user_id', currentUserId)
       if (error) throw error
+      broadcastJourneyUpdate(journey.id, 'acknowledged')
       onAcknowledged({ status: 'acknowledged', acknowledged_at })
       celebrate('Assignment accepted — remain with Papa until duty is complete')
       onChanged()

@@ -7,6 +7,7 @@ import { AnimatePresence, motion } from "framer-motion"
 import { ShieldAlert, CheckCircle2, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { Button } from "@/components/ui/button"
 
   function playAlarm() {
@@ -122,11 +123,14 @@ export default function MissionNotificationHandler() {
 
     const acceptMutation = useMutation({
         mutationFn: async (assignmentId: string) => {
-            const { error } = await supabase
+            const { data, error } = await (supabase as any)
                 .from('journey_duty_officers')
                 .update({ status: 'acknowledged', acknowledged_at: new Date().toISOString() })
                 .eq('id', assignmentId)
+                .select('journey_id')
+                .maybeSingle()
             if (error) throw error
+            broadcastJourneyUpdate(data?.journey_id, 'acknowledged')
             return assignmentId
         },
         onSuccess: () => {

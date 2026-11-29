@@ -34,6 +34,7 @@ import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { toast } from 'sonner'
 import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { isOwnAssignment } from '@/hooks/useMyOperations'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
@@ -494,6 +495,8 @@ export default function JourneyStatusTable() {
                 if (evErr && isEventOnly) throw evErr
             }
 
+            if (newCallSign === 'broken_arrow') broadcastJourneyUpdate(selectedJourney.id, 'broken_arrow')
+            else if (eventEnum) broadcastJourneyUpdate(selectedJourney.id, 'call_sign', newCallSign)
             playCallSignChime()
             toast.success(
                 isEventOnly

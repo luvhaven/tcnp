@@ -49,6 +49,7 @@ import { CALL_SIGN_KEY_TO_DB_ENUM, type CallSignKey } from "@/lib/constants/call
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { usePagination } from "@/hooks/usePagination"
 import OperationalReadiness from "@/components/journeys/OperationalReadiness"
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
 
 /**
@@ -893,6 +894,10 @@ export default function JourneysClient({
           toast.warning('Broken Arrow is set, but the incident record could not be saved. Log it on the Incidents page.')
         }
       }
+
+      // Command, the duty officers and the unit at the other end are alerted.
+      if (newStatus === 'broken_arrow') broadcastJourneyUpdate(journey.id, 'broken_arrow')
+      else if (eventType) broadcastJourneyUpdate(journey.id, 'call_sign', newStatus)
 
       toast.success(`Call-sign ${newStatus.replace(/_/g, ' ').toUpperCase()} executed!`)
       // Close the dialog too: clearing the journey alone left an empty dialog open.
