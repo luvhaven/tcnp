@@ -23,6 +23,7 @@ import { cn } from '@/lib/utils'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
+import { useLocationSharing } from '@/hooks/useLocationSharing'
 import { dutyCompletionReasons, isSelfArrival, needsReturnEscort, type DOReturnDestination } from '@/lib/duty-workflow'
 
 /** Direction glyph per movement phase — identity carried by form, not colour. */
@@ -90,6 +91,7 @@ export default function CurrentMissionCard({
   const isPendingAcknowledge = myDORecord?.status === 'pending'
   const isPlanned = status === 'planned' || status === 'scheduled'
   const isTerminal = TERMINAL.includes(status)
+  const locationSharing = useLocationSharing()
   const isBrokenArrow = status === 'broken_arrow'
 
   const papaName = journey.papas ? `${journey.papas.title ?? ''} ${journey.papas.full_name}`.trim() : 'Unassigned Papa'
@@ -281,6 +283,31 @@ export default function CurrentMissionCard({
             <p className="rounded-lg bg-muted/40 p-3 text-sm text-muted-foreground">
               Journey is <strong>{status.replace(/_/g, ' ')}</strong>. No further call signs available.
             </p>
+          )}
+
+          {/* Command follows the escort on Live Tracking only while location is shared. */}
+          {!isPendingAcknowledge && !isTerminal && (
+            locationSharing.enabled ? (
+              <p className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-300">
+                <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Location is on. Command can follow this escort on Live Tracking.
+              </p>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
+                <p className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
+                  <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  Location is off. Turn it on so Command can follow you and the Papa.
+                </p>
+                <button
+                  type="button"
+                  disabled={locationSharing.pending}
+                  onClick={() => void locationSharing.setEnabled(true)}
+                  className="min-h-11 rounded-lg bg-primary px-4 font-medium text-primary-foreground disabled:opacity-50"
+                >
+                  {locationSharing.pending ? 'Turning on…' : 'Turn on location'}
+                </button>
+              </div>
+            )
           )}
 
           {/* Next action + the rest of the call signs */}
