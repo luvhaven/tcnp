@@ -275,22 +275,26 @@ export default function LiveTrackingMap() {
       const { data, error } = await (supabase as any).rpc('get_active_user_locations')
       if (error) throw error
 
+      // Which Papa each officer is escorting right now: every duty officer on a
+      // journey that has set off and is not finished (a Broken Arrow is still
+      // an escort), from the duty team, not only the lead.
       const { data: activeJourneys } = await supabase
         .from('journeys')
-        .select('assigned_duty_officer_id, assigned_do_id, papas:papa_id (full_name)')
-        .not('status', 'in', '(completed,cancelled,broken_arrow)')
+        .select('assigned_duty_officer_id, assigned_do_id, is_deleted, papas:papa_id (title, full_name), journey_duty_officers (user_id, status)')
+        .not('status', 'in', '(completed,cancelled,planned,scheduled,planning)')
 
       const userToPapaMap = new Map<string, string>()
       activeJourneys?.forEach((j: any) => {
-        const doId = j.assigned_duty_officer_id || j.assigned_do_id
-        if (doId && j.papas?.full_name) userToPapaMap.set(doId, j.papas.full_name)
+        const papa = j.papas?.full_name ? [j.papas.title, j.papas.full_name].filter(Boolean).join(' ') : null
+        if (!papa || j.is_deleted) return
+        const team = (j.journey_duty_officers ?? []).filter((d: any) => d.status !== 'rejected').map((d: any) => d.user_id)
+        const lead = j.assigned_duty_officer_id || j.assigned_do_id
+        for (const id of lead ? [...team, lead] : team) if (id) userToPapaMap.set(id, papa)
       })
 
       const enrichedData = (data || []).map((loc: UserLocation) => ({
         ...loc,
-        papa_name: (loc.role === 'delta_oscar' || loc.oscar?.toLowerCase().includes('do'))
-          ? (userToPapaMap.get(loc.user_id) || null)
-          : null
+        papa_name: userToPapaMap.get(loc.user_id) || null,
       }))
 
       if (requestId !== locationRequest.current) return true
