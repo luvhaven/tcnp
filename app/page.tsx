@@ -6,8 +6,8 @@ import packageInfo from '@/package.json'
 import './landing.css'
 
 export const metadata: Metadata = {
-  title: { absolute: 'TCNP Central: the Protocol team app for Android, iPhone, Windows and Mac' },
-  description: 'Journeys, live tracking and alerts for The Covenant Nation Protocol team. Get TCNP Central on Android, iPhone, Windows and Mac.',
+  title: { absolute: 'TCNP Central: the central app for The Covenant Nation Protocol team' },
+  description: 'Programmes, guests, every unit’s workspace, live operations, chat and reports for The Covenant Nation Protocol team, in one app on Android, iPhone, Windows and Mac.',
 }
 
 /** Only a real https link is ever offered as a download. */

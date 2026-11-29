@@ -10,7 +10,6 @@
   --l-muted: #a3aec2;
   --l-orange: #f26522;
   --l-amber: #ffb347;
-  --l-teal: #2dd4bf;
   background: var(--l-ink);
   color: var(--l-text);
   overflow-x: clip;
@@ -27,8 +26,8 @@
 
 .landing-aurora {
   background:
-    radial-gradient(60% 45% at 78% 8%, rgba(45, 212, 191, 0.28), transparent 70%),
-    radial-gradient(45% 40% at 18% 0%, rgba(59, 130, 246, 0.22), transparent 70%),
+    radial-gradient(60% 45% at 78% 8%, rgba(255, 179, 71, 0.16), transparent 70%),
+    radial-gradient(45% 40% at 18% 0%, rgba(255, 255, 255, 0.06), transparent 70%),
     radial-gradient(50% 45% at 85% 92%, rgba(242, 101, 34, 0.32), transparent 70%);
   animation: landing-aurora 14s ease-in-out infinite alternate;
   mix-blend-mode: screen;
@@ -103,7 +102,97 @@
 
 .landing :focus-visible { outline: 2px solid var(--l-amber); outline-offset: 3px; }
 
+/* Headline accent */
+.landing-gradient-text {
+  background: linear-gradient(90deg, #ffd08a, #ff8a3d 45%, #f26522 75%, #ff8a3d);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: landing-sheen 8s ease-in-out infinite alternate;
+}
+@keyframes landing-sheen { to { background-position: 100% 0; } }
+
+/* Faint blueprint grid that fades out towards the edges */
+.landing-grid {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 56px 56px;
+  -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, black, transparent 75%);
+  mask-image: radial-gradient(ellipse 70% 60% at 50% 40%, black, transparent 75%);
+}
+
+.landing-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  border: 1px solid rgba(242, 101, 34, 0.35);
+  background: rgba(242, 101, 34, 0.1);
+  color: var(--l-amber);
+  border-radius: 9999px;
+  padding: 0.4rem 0.95rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+/* Unit and phase cards: one brand accent for all, as an "r g b" triplet */
+.landing-unit {
+  --accent: 242 101 34;
+  background:
+    radial-gradient(120% 80% at 0% 0%, rgb(var(--accent) / 0.12), transparent 55%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02));
+  border: 1px solid var(--l-line);
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1), border-color 0.4s, box-shadow 0.4s;
+}
+.landing-unit:hover {
+  transform: translate3d(0, -5px, 0);
+  border-color: rgb(var(--accent) / 0.6);
+  box-shadow: 0 28px 70px -28px rgb(var(--accent) / 0.55);
+}
+.landing-unit-icon {
+  display: grid;
+  place-items: center;
+  width: 3.25rem;
+  height: 3.25rem;
+  border-radius: 1rem;
+  color: rgb(var(--accent));
+  background: linear-gradient(135deg, rgb(var(--accent) / 0.28), rgb(var(--accent) / 0.08));
+  box-shadow: inset 0 0 0 1px rgb(var(--accent) / 0.35), 0 10px 30px -12px rgb(var(--accent) / 0.7);
+  transition: transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1);
+}
+.landing-unit:hover .landing-unit-icon { transform: scale(1.08) rotate(-4deg); }
+.landing-unit-role { color: rgb(var(--accent)); }
+
+/* Hero platform mockup */
+.landing-window { animation: landing-window 9s ease-in-out infinite; }
+@keyframes landing-window {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(0, -8px, 0); }
+}
+.landing-chip { animation: landing-chip 6s ease-in-out infinite; }
+.landing-chip-2 { animation-delay: -3s; }
+@keyframes landing-chip {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50%      { transform: translate3d(0, -10px, 0); }
+}
+.landing-bar { animation: landing-bar 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) 0.6s both; transform-origin: left; }
+@keyframes landing-bar { from { transform: scaleX(0); } }
+
+/* Scroll reveal, only once the page script has marked the root
+   (an animation, not a transition, so hover effects keep their own timing;
+   "backwards" fill hands the card back to its normal styles once it lands). */
+.landing-js [data-reveal]:not(.is-in) { opacity: 0; }
+.landing-js [data-reveal].is-in { animation: landing-reveal 0.85s cubic-bezier(0.2, 0.7, 0.2, 1) var(--d, 0ms) backwards; }
+@keyframes landing-reveal {
+  from { opacity: 0; transform: translate3d(0, 28px, 0); }
+  to   { opacity: 1; transform: none; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .landing-hero-image, .landing-aurora, .landing-rise, .landing-float, .landing-route, .landing-travel, .landing-ping, .landing-marquee { animation: none; }
-  .landing-card, .landing-cta { transition: none; }
+  .landing-hero-image, .landing-aurora, .landing-rise, .landing-float, .landing-route, .landing-travel, .landing-ping, .landing-marquee,
+  .landing-gradient-text, .landing-window, .landing-chip, .landing-bar { animation: none; }
+  .landing-card, .landing-cta, .landing-unit, .landing-unit-icon { transition: none; }
 }
