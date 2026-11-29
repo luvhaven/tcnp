@@ -35,6 +35,7 @@ import {
   ScrollText,
   Radar,
   UserCheck,
+  Trophy,
 } from "lucide-react"
 
 export type NavItem = { name: string; href: string; icon: ComponentType<{ className?: string }> }
@@ -85,6 +86,7 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [
       { name: "Officers", href: "/officers", icon: UserCircle },
       { name: "Approvals", href: "/approvals", icon: UserCheck },
+      { name: "Awards & Feedback", href: "/recognition", icon: Trophy },
     ],
   },
   {
@@ -117,7 +119,7 @@ export const ALL_NAV = NAV_SECTIONS.flatMap(s => s.items)
 /** Pages every authenticated user always sees */
 const BASE_HREFS = [
   "/dashboard", "/my-operations", "/outbox", "/chat", "/programs", "/guide", "/sop",
-  "/training", "/compliance", "/welfare",
+  "/training", "/compliance", "/welfare", "/recognition",
   "/profile", "/change-password", "/settings",
 ]
 
