@@ -192,6 +192,16 @@ export default function JourneysClient({
   const [officers, setOfficers] = useState<any[]>(initialOfficers)
   const [nests, setNests] = useState<any[]>(initialNests)
   const [eagleSquares, setEagleSquares] = useState<any[]>(initialEagleSquares)
+  // Venues for the journey's Theatre: Victor sees the Papa once a journey
+  // names the Theatre, and the duty rules use it to require a return escort.
+  const [theatres, setTheatres] = useState<{ id: string; name: string }[]>([])
+  useEffect(() => {
+    let cancelled = false
+    void (supabase as any).from('theatres').select('id, name').order('name').then(({ data }: { data: { id: string; name: string }[] | null }) => {
+      if (!cancelled && data) setTheatres(data)
+    })
+    return () => { cancelled = true }
+  }, [supabase])
   // Start in the loading state when the server could not supply the first
   // page, so "No active journeys" is never shown for a list we never read.
   const serverJourneysMissing = useRef(initialJourneys == null)
@@ -301,6 +311,7 @@ export default function JourneysClient({
     assigned_duty_officer_id: '',
     assigned_nest_id: '',
     assigned_eagle_square_id: '',
+    assigned_theatre_id: '',
     origin: '',
     destination: '',
     scheduled_departure: '',
@@ -392,7 +403,7 @@ export default function JourneysClient({
     setFormData({
       papa_id: '', secondary_papa_ids: [], assigned_cheetah_id: '', program_id: '',
       journey_type: 'airport_to_nest_to_theatre', assigned_duty_officer_id: '',
-      assigned_nest_id: '', assigned_eagle_square_id: '', origin: '',
+      assigned_nest_id: '', assigned_eagle_square_id: '', assigned_theatre_id: '', origin: '',
       destination: '', scheduled_departure: '', scheduled_arrival: '',
       etd: '', eta: '', notes: ''
     })
@@ -581,6 +592,7 @@ export default function JourneysClient({
         program_id: formData.program_id || null,
         assigned_nest_id: formData.assigned_nest_id || null,
         assigned_eagle_square_id: formData.assigned_eagle_square_id || null,
+        assigned_theatre_id: formData.assigned_theatre_id || null,
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
         scheduled_departure: formData.scheduled_departure || null,
@@ -632,7 +644,7 @@ export default function JourneysClient({
       setFormData({
         papa_id: '', secondary_papa_ids: [], assigned_cheetah_id: '', program_id: '',
         journey_type: 'airport_to_nest_to_theatre', assigned_duty_officer_id: '',
-        assigned_nest_id: '', assigned_eagle_square_id: '', origin: '',
+        assigned_nest_id: '', assigned_eagle_square_id: '', assigned_theatre_id: '', origin: '',
         destination: '', scheduled_departure: '', scheduled_arrival: '',
         etd: '', eta: '', notes: ''
       })
@@ -711,6 +723,7 @@ export default function JourneysClient({
       assigned_duty_officer_id: initialLead,
       assigned_nest_id: journey.assigned_nest_id || '',
       assigned_eagle_square_id: journey.assigned_eagle_square_id || '',
+      assigned_theatre_id: journey.assigned_theatre_id || '',
       origin: journey.origin || '',
       destination: journey.destination || '',
       scheduled_departure: journey.scheduled_departure ? new Date(journey.scheduled_departure).toISOString().slice(0, 16) : '',
@@ -749,6 +762,7 @@ export default function JourneysClient({
         program_id: formData.program_id || null,
         assigned_nest_id: formData.assigned_nest_id || null,
         assigned_eagle_square_id: formData.assigned_eagle_square_id || null,
+        assigned_theatre_id: formData.assigned_theatre_id || null,
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
         scheduled_departure: formData.scheduled_departure || null,
@@ -1586,6 +1600,52 @@ export default function JourneysClient({
                   <option value="Nest">Nest</option>
                   <option value="Theatre">Theatre</option>
                   <option value="Self-Driven">Self-Driven</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Which Eagle Square, Nest and Theatre: the units at each end see the Papa from these. */}
+            <div className="grid gap-4 md:grid-cols-3">
+              <div className="space-y-2">
+                <Label htmlFor="create_eagle_square">Eagle Square</Label>
+                <select
+                  id="create_eagle_square"
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  value={formData.assigned_eagle_square_id}
+                  onChange={(e) => setFormData({ ...formData, assigned_eagle_square_id: e.target.value })}
+                >
+                  <option value="">Not via Eagle Square</option>
+                  {eagleSquares.map((square) => (
+                    <option key={square.id} value={square.id}>{square.name}{square.code ? ` (${square.code})` : ''}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="create_nest">Nest</Label>
+                <select
+                  id="create_nest"
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  value={formData.assigned_nest_id}
+                  onChange={(e) => setFormData({ ...formData, assigned_nest_id: e.target.value })}
+                >
+                  <option value="">Not via a Nest</option>
+                  {nests.map((nest) => (
+                    <option key={nest.id} value={nest.id}>{nest.name}</option>
+                  ))}
+                </select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="create_theatre">Theatre</Label>
+                <select
+                  id="create_theatre"
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  value={formData.assigned_theatre_id}
+                  onChange={(e) => setFormData({ ...formData, assigned_theatre_id: e.target.value })}
+                >
+                  <option value="">Not to a Theatre</option>
+                  {theatres.map((theatre) => (
+                    <option key={theatre.id} value={theatre.id}>{theatre.name}</option>
+                  ))}
                 </select>
               </div>
             </div>
