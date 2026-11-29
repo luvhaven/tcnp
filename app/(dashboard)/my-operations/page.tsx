@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import DOHelpPanel from '@/components/operations/DOHelpPanel'
 import DOFeedbackForm from '@/components/operations/DOFeedbackForm'
+import DriverRatings from '@/components/operations/DriverRatings'
 import DOPresentationAssets from '@/components/operations/DOPresentationAssets'
 import CurrentMissionCard from '@/components/operations/CurrentMissionCard'
 import MissionStrip from '@/components/operations/MissionStrip'
@@ -323,6 +324,7 @@ export default function MyOperationsPage() {
                 ))}
               </ul>
             )}
+            <DriverRatings journeys={completedAssignments} userId={userId} />
           </TabsContent>
         </Tabs>
       )}
