@@ -46,7 +46,7 @@ test('fresh signups and unavailable storage default to location off without an o
 function toggleDevice(config = {}) {
   const p = preference('off')
   const requests = [], errors = [], readyEvents = []
-  const serverRequests = []
+  const serverRequests = [], statusChecks = []
   let serverEnabled = false, failServer = false
   let releaseOn
   p.window.dispatchEvent = event => readyEvents.push(event.type)
@@ -63,11 +63,20 @@ function toggleDevice(config = {}) {
     },
     require: name => {
       if (name === '@/lib/native-shell') return { isNativeShell: () => Boolean(config.native), requestNativeLocationPermission: async () => config.native }
+      // The status check reads Supabase directly, not /api/location-sharing.
+      if (name === '@/lib/supabase/client') return { createClient: () => ({
+        auth: { getSession: async () => ({ data: { session: { user: { id: 'officer' } } } }) },
+        rpc: (fn, args) => ({ abortSignal: async () => {
+          statusChecks.push({ fn, args })
+          if (failServer) return { data: null, error: { message: 'Offline' } }
+          return { data: serverEnabled, error: null }
+        } }),
+      }) }
       assert.equal(name, '@/lib/location-sharing'); return p.store
     },
   })
   toggleModule.setLocationSharingUser('officer')
-  return { ...p, requests, errors, readyEvents, serverRequests, toggleModule, setOffline: value => { failServer = value }, releaseOn: () => releaseOn?.(), serverEnabled: () => serverEnabled, toggle: value => toggleModule.toggleLocationSharing(value, message => errors.push(message)) }
+  return { ...p, requests, errors, readyEvents, serverRequests, statusChecks, toggleModule, setOffline: value => { failServer = value }, releaseOn: () => releaseOn?.(), serverEnabled: () => serverEnabled, toggle: value => toggleModule.toggleLocationSharing(value, message => errors.push(message)) }
 }
 
 test('the profile toggle requests GPS synchronously on opt-in and stays off after denial', async () => {
@@ -160,6 +169,20 @@ test('a phone whose account shares but whose own switch is off is told, never si
   assert.deepEqual(seen, [false])
   p.toggleModule.setLocationSharingUser('another-officer')
   assert.equal(p.toggleModule.getServerSharing(), null, 'a new sign-in forgets the previous account')
+})
+
+test('the periodic sharing check asks Supabase for the signed-in officer, never a Vercel function', async () => {
+  const p = toggleDevice()
+  await p.toggleModule.refreshLocationSharing()
+  // The module runs in its own vm context, so compare by value, not prototype.
+  assert.equal(JSON.stringify(p.statusChecks), JSON.stringify([{ fn: 'location_sharing_is_enabled', args: { target_user_id: 'officer' } }]))
+  assert.equal(p.serverRequests.length, 0, 'no /api/location-sharing call')
+  assert.equal(p.toggleModule.getServerSharing(), false)
+  p.setOffline(true)
+  p.store.setLocationSharingEnabled(true)
+  await p.toggleModule.refreshLocationSharing()
+  assert.equal(p.store.isLocationSharingEnabled(), true, 'a failed check never changes this device')
+  assert.equal(p.toggleModule.getServerSharing(), false, 'and keeps the last known answer')
 })
 
 test('a rejected upload makes the phone re-check sharing instead of failing silently', () => {

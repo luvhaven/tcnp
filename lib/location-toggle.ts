@@ -1,5 +1,6 @@
 import { createLocationSharingGuard, isLocationSharingEnabled, setLocationSharingEnabled } from '@/lib/location-sharing'
 import { isNativeShell, requestNativeLocationPermission } from '@/lib/native-shell'
+import { createClient } from '@/lib/supabase/client'
 
 const PENDING_KEY = 'tcnp-location-unpublish-pending'
 const IDLE = { pending: false, requested: false, error: null as string | null }
@@ -50,6 +51,25 @@ async function serverRequest(method: 'GET' | 'POST', enabled?: boolean, userId =
   const body = await response.json().catch(() => ({}))
   if (!response.ok) throw new Error(body.error || 'Could not update location sharing. Please retry.')
   return body as { enabled: boolean; userId: string }
+}
+/**
+ * Ask Supabase directly whether this officer shares their location. Every open
+ * app checks about once a minute; going through /api/location-sharing made
+ * each check a Vercel function call (plus an auth-server lookup), which alone
+ * could use most of the free Vercel plan during a busy programme. The
+ * function only answers for the signed-in officer's own id here, and turning
+ * sharing on or off still goes through the server route.
+ */
+async function readServerSharing() {
+  const supabase = createClient()
+  const { data: { session } } = await supabase.auth.getSession()
+  const userId = session?.user?.id
+  if (!userId) throw new Error('Sign in to check location sharing.')
+  const { data, error } = await (supabase as any)
+    .rpc('location_sharing_is_enabled', { target_user_id: userId })
+    .abortSignal(AbortSignal.timeout(10000))
+  if (error) throw new Error('Could not check location sharing. Please retry.')
+  return { enabled: data === true, userId }
 }
 function saveChoice(enabled: boolean) {
   const owner = currentUserId
@@ -140,7 +160,7 @@ export async function refreshLocationSharing() {
     if (pendingOff || version !== intent) return
   }
   try {
-    const remote = await serverRequest('GET')
+    const remote = await readServerSharing()
     if (version !== intent || (currentUserId && remote.userId !== currentUserId)) return
     if (!currentUserId) setLocationSharingUser(remote.userId)
     setServerSharing(remote.enabled)
