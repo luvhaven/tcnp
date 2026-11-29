@@ -130,6 +130,7 @@ type Journey = {
   assigned_do?: { full_name: string; oscar: string } | null
   nests?: { name: string } | null
   eagle_squares?: { name: string; code: string } | null
+  journey_duty_officers?: { user_id: string; status: string }[] | null
   do_return_destination?: string | null
 }
 
@@ -137,6 +138,10 @@ type Journey = {
 // journeys in Cocktail (Papa in transit) and other early statuses until the
 // DO sent a later call sign.
 const FINISHED_JOURNEY_STATUSES = new Set(['completed', 'cancelled'])
+
+/** The lead duty officer, or any officer on the journey's duty team who has accepted it. */
+const isOnDutyTeam = (journey: Journey, userId: string) => journey.assigned_do_id === userId
+  || Boolean(journey.journey_duty_officers?.some(row => row.user_id === userId && row.status === 'acknowledged'))
 const isActiveJourneyStatus = (status?: string | null) => !!status && !FINISHED_JOURNEY_STATUSES.has(status)
 
 type JourneyTab = 'active' | 'completed'
@@ -466,7 +471,8 @@ export default function JourneysClient({
         assigned_do:users!journeys_assigned_duty_officer_id_fkey (full_name),
         nests (name),
         eagle_squares (name, code),
-        programs (name, status)
+        programs (name, status),
+        journey_duty_officers (user_id, status)
       `)
         // Soft-deleted journeys are hidden, as in My Operations and Ops Monitor.
         .or('is_deleted.is.null,is_deleted.eq.false')
@@ -813,7 +819,7 @@ export default function JourneysClient({
   const handleCallSign = async (journey: Journey, newStatus: string) => {
     try {
       const canUpdate = resolvedRole && resolvedUserId
-        ? canManageJourney(resolvedRole, journey.assigned_do_id === resolvedUserId)
+        ? canManageJourney(resolvedRole, isOnDutyTeam(journey, resolvedUserId))
         : false
 
       if (!canUpdate) {
@@ -968,7 +974,7 @@ export default function JourneysClient({
   // One rule for opening the call-sign dialog, showing its actions and
   // executing a call sign (handleCallSign applies the same check).
   const canUpdateJourney = (journey: Journey | null) => journey && resolvedRole && resolvedUserId
-    ? canManageJourney(resolvedRole, journey.assigned_do_id === resolvedUserId)
+    ? canManageJourney(resolvedRole, isOnDutyTeam(journey, resolvedUserId))
     : false
   const canUpdateSelectedJourney = canUpdateJourney(selectedJourney)
 
