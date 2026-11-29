@@ -130,6 +130,7 @@ type Journey = {
   assigned_do?: { full_name: string; oscar: string } | null
   nests?: { name: string } | null
   eagle_squares?: { name: string; code: string } | null
+  do_return_destination?: string | null
 }
 
 // Everything that isn't finished is live. A fixed allow-list here once hid
@@ -917,10 +918,25 @@ export default function JourneysClient({
 
 
 
-  const getAvailableCallSigns = (currentStatus: string, journeyType?: string | null) => {
+  const getAvailableCallSigns = (currentStatus: string, journeyType?: string | null, returnDestination?: string | null, origin?: string | null) => {
+    // Once the duty officer is escorting the Papa back (Nest or Eagle Square),
+    // they close the duty from My Operations with the final checkpoint.
+    if (returnDestination) return ['broken_arrow', 'cancelled']
     const type = journeyType || 'airport_to_nest_to_theatre'
+    // Same order as My Operations (nextCallSignFor in lib/constants/call-signs.ts).
+    // From Eagle Square via the Nest: Cocktail (in transit) → First Course
+    // (Nest to Theatre) → Chapman (Theatre gate) → Dessert (leaving). From the
+    // Nest: First Course → Cocktail → Chapman → Dessert.
+    const fromNest = /nest|hotel/i.test(origin ?? '')
     const workflows: Record<string, Record<string, string[]>> = {
-      airport_to_nest_to_theatre: {
+      airport_to_nest_to_theatre: fromNest ? {
+        planned: ['first_course', 'broken_arrow', 'cancelled'],
+        first_course: ['cocktail', 'broken_arrow', 'cancelled'],
+        cocktail: ['chapman', 'broken_arrow', 'cancelled'],
+        chapman: ['dessert', 'broken_arrow', 'cancelled'],
+        dessert: ['completed', 'broken_arrow', 'cancelled'],
+        broken_arrow: ['cocktail', 'cancelled'],
+      } : {
         planned: ['cocktail', 'broken_arrow', 'cancelled'],
         cocktail: ['first_course', 'broken_arrow', 'cancelled'],
         first_course: ['chapman', 'broken_arrow', 'cancelled'],
@@ -1688,7 +1704,7 @@ export default function JourneysClient({
                 {selectedJourney.papa_id && <DutyJourneyActions journey={selectedJourney} onChanged={() => { setCallSignDialogOpen(false); setSelectedJourney(null); void loadJourneys(false) }} />}
                 <Label>Available Call-Signs:</Label>
                 <div className="grid gap-2">
-                  {getAvailableCallSigns(selectedJourney.status, selectedJourney.journey_type).filter(sign => !selectedJourney.papa_id || sign !== 'completed').map((callSign) => (
+                  {getAvailableCallSigns(selectedJourney.status, selectedJourney.journey_type, selectedJourney.do_return_destination, selectedJourney.origin).filter(sign => !selectedJourney.papa_id || sign !== 'completed').map((callSign) => (
                     <Button
                       key={callSign}
                       variant={callSign === 'broken_arrow' ? 'destructive' : 'outline'}

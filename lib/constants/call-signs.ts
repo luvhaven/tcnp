@@ -143,6 +143,24 @@ export const NEXT_CALL_SIGN: Partial<Record<string, NextMovement>> = {
     broken_arrow: 'cocktail',
 }
 
+/** Eagle Square → Nest → Theatre: the default journey type when it starts at the airport. */
+export const isAirportViaNest = (origin: string | null | undefined, journeyType?: string | null) =>
+    /eagle|airport/i.test(origin ?? '') && (journeyType || 'airport_to_nest_to_theatre') === 'airport_to_nest_to_theatre'
+
+/**
+ * The expected next movement sign. Usually First Course → Cocktail → Chapman →
+ * Dessert; an airport pickup that lodges at the Nest first runs Cocktail (from
+ * Eagle Square) → First Course (Nest to Theatre) → Chapman → Dessert, the same
+ * order the Journeys page offers.
+ */
+export const nextCallSignFor = (status: string, origin: string | null | undefined, journeyType?: string | null): NextMovement | null => {
+    if (isAirportViaNest(origin, journeyType)) {
+        if (status === 'cocktail') return 'first_course'
+        if (status === 'first_course') return 'chapman'
+    }
+    return NEXT_CALL_SIGN[status] ?? null
+}
+
 /**
  * First movement call sign when a planned journey starts, per SOP TCNP.01.05:
  *   First Course = departure from Nest to Theatre
@@ -154,6 +172,9 @@ export const NEXT_CALL_SIGN: Partial<Record<string, NextMovement>> = {
 export const firstCallSignFor = (origin: string | null | undefined, destination: string | null | undefined): CallSignKey => {
     const dest = (destination ?? '').toLowerCase()
     const from = (origin ?? '').toLowerCase()
+    // Airport pickup: the Papa is in transit from Eagle Square first
+    // (Cocktail). First Course is only ever the departure from the Nest.
+    if (/eagle|airport/.test(from)) return 'cocktail'
     // Theatre / venue bound → First Course
     if (dest.includes('theatre') || dest.includes('theater') || dest.includes('venue') || dest.includes('church')) return 'first_course'
     // Returning to the Nest / hotel → Dessert

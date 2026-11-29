@@ -16,7 +16,7 @@ import DistressButton from '@/components/operations/DistressButton'
 import { useJourneyStatus, STATUS_CALL_SIGNS, EVENT_CALL_SIGNS } from '@/hooks/useJourneyStatus'
 import type { DutyOfficer, OpsJourney } from '@/hooks/useMyOperations'
 import {
-  CALL_SIGNS, NEXT_CALL_SIGN, firstCallSignFor, getCallSignLabel, getCallSignVisual,
+  CALL_SIGNS, nextCallSignFor, firstCallSignFor, getCallSignLabel, getCallSignVisual,
   SEVERITY_SOFT, type CallSignDirection, type CallSignKey,
 } from '@/lib/constants/call-signs'
 import { cn } from '@/lib/utils'
@@ -117,7 +117,7 @@ export default function CurrentMissionCard({
   const completionReasons = dutyCompletionReasons(journey, returnDestination)
   const needsReturnChoice = hasPapa && needsReturnEscort(journey) && !returnDestination
   const canChooseReturn = hasPapa && !selfArrival && (status === 'chapman' || status === 'dessert' || Boolean(returnDestination))
-  let next = isPlanned ? firstSign : NEXT_CALL_SIGN[status] ?? null
+  let next = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type)
   if (needsReturnChoice && (status === 'chapman' || status === 'dessert')) next = null
   if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
 
