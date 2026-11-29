@@ -110,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     console.warn('Session check failed (suppressed):', err)
                 }
             }
-        }, 30000) // Check every 30 seconds
+        }, 120_000) // Every 2 minutes: each check reads the database for every open app
 
         return () => clearInterval(checkSession)
     }, [supabase, pathname])

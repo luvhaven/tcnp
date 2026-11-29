@@ -284,7 +284,8 @@ export function useChatConversation(scope: ConversationScope) {
       void queryClient.invalidateQueries({ queryKey: memberKey })
       void reconcileVisibleHistory()
     }
-    const consistencyTimer = window.setInterval(() => { void reconcileVisibleHistory() }, 15_000)
+    // Realtime carries changes; this re-check only catches rows that became unreadable.
+    const consistencyTimer = window.setInterval(() => { void reconcileVisibleHistory() }, 60_000)
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
     document.addEventListener('visibilitychange', onVisible)

@@ -1,5 +1,8 @@
-export const OFFICER_PRESENCE_REFRESH_MS = 30_000
-export const OFFICER_ONLINE_WINDOW_MS = 120_000
+// Each open app writes one heartbeat per refresh. On the Nano database every
+// write counts, so beat once a minute and allow three minutes of silence (a
+// throttled background tab can miss a beat) before showing an officer offline.
+export const OFFICER_PRESENCE_REFRESH_MS = 60_000
+export const OFFICER_ONLINE_WINDOW_MS = 180_000
 
 type OfficerPresence = {
   is_online?: boolean | null
