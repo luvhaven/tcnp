@@ -17,6 +17,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from "@/lib/notify"
+import DriverProfileDialog, { Stars, useDriverProfileSummaries } from "@/components/tango/DriverProfileDialog"
 
 // ─── Pure helpers (mirrored by supabase/migrations/20261116193000_tango_drivers.sql) ───
 
@@ -335,6 +336,8 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
   const today = lagosDate(new Date()) as string
 
   const [search, setSearch] = useState("")
+  const [profileDriver, setProfileDriver] = useState<RosterDriver | null>(null)
+  const summaries = useDriverProfileSummaries(canView)
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<DriverForm>(emptyDriverForm)
@@ -631,11 +634,20 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
             return (
               <li key={driver.id} className="min-w-0 rounded-xl border bg-card p-4">
                 <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                  {summaries.data?.photoById.get(driver.id)
+                    ? <img src={summaries.data.photoById.get(driver.id)} alt="" className="h-11 w-11 shrink-0 rounded-full border object-cover" />
+                    : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true">{driver.full_name.slice(0, 1)}</span>}
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{driver.full_name}</p>
                     <a href={`tel:${driver.phone}`} className="mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 text-sm text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400 sm:min-h-0" aria-label={`Call ${driver.full_name}`}>
                       <Phone className="h-3.5 w-3.5" aria-hidden="true" />{driver.phone}
                     </a>
+                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                      {(() => { const r = summaries.data?.ratingById.get(driver.id); return <Stars value={r ? r.total / r.count : null} label={`${driver.full_name}'s rating`} /> })()}
+                      <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setProfileDriver(driver)}>Profile and history</Button>
+                    </div>
+                  </div>
                   </div>
                   {canEdit && (
                     <div className="flex shrink-0 gap-1">
@@ -853,6 +865,14 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
           </form>
         </DialogContent>
       </Dialog>
+
+      <DriverProfileDialog
+        driver={profileDriver}
+        onOpenChange={(open) => { if (!open) setProfileDriver(null) }}
+        canEdit={canEdit}
+        programs={programs}
+        cheetahs={cheetahs}
+      />
     </div>
   )
 }

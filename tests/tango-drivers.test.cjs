@@ -288,6 +288,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     '@/lib/notify': { notifyError: (error, message) => calls.push({ op: 'error', message, error }), UserFacingError },
     sonner: { toast: { success: message => calls.push({ op: 'toast', message }) } },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
+    '@/components/tango/DriverProfileDialog': { __esModule: true, default: () => null, Stars: () => null, useDriverProfileSummaries: () => ({ data: undefined }) },
     '@/components/ui/select': selectAPI,
     '@/components/ui/badge': { Badge: passthrough('span') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label, className }) => h('button', { onClick, type, disabled, 'aria-label': label, className }, children) },
