@@ -4,7 +4,7 @@
  * PresenceHeartbeat
  *
  * - Sets is_online = true immediately on mount (with last_seen)
- * - Pings last_seen + is_online every 30s while app is open
+ * - Pings last_seen + is_online every 60s while app is open
  * - Keeps signed-in background tabs online; sets offline on page unload
  */
 
@@ -18,12 +18,19 @@ export function PresenceHeartbeat() {
     let intervalId: ReturnType<typeof setInterval> | null = null
     let stopped = false
 
+    let lastOnlineBeat = 0
+
     const updatePresence = async (online: boolean) => {
       if (online && stopped) return
       try {
-        const { data: { user } } = await supabase.auth.getUser()
+        // Read the stored session instead of getUser(): getUser() calls the auth
+        // server, which queries the database, on every beat. Row-level security
+        // still limits the update to the signed-in officer's own row.
+        const { data: { session } } = await supabase.auth.getSession()
+        const user = session?.user
         if (!user) return
         if (online && stopped) return
+        if (online) lastOnlineBeat = Date.now()
         await (supabase as any)
           .from('users')
           .update({ last_seen: new Date().toISOString(), is_online: online })
@@ -34,7 +41,8 @@ export function PresenceHeartbeat() {
     }
 
     const handleVisibilityChange = () => {
-      if (!document.hidden) void updatePresence(true)
+      // Phones switch apps constantly; only beat if the last one is going stale.
+      if (!document.hidden && Date.now() - lastOnlineBeat > OFFICER_PRESENCE_REFRESH_MS / 2) void updatePresence(true)
     }
 
     const handleBeforeUnload = () => {
@@ -52,7 +60,7 @@ export function PresenceHeartbeat() {
     // Go online immediately
     void updatePresence(true)
 
-    // Keep alive every 30s
+    // Keep alive every 60s
     intervalId = setInterval(() => void updatePresence(true), OFFICER_PRESENCE_REFRESH_MS)
 
     document.addEventListener('visibilitychange', handleVisibilityChange)
