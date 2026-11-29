@@ -116,7 +116,7 @@ export default function CommandFlightMap() {
     void refresh()
   }, [refresh])
 
-  const refreshAfterSeconds = watch?.refreshAfterSeconds ?? 900
+  const refreshAfterSeconds = watch?.refreshAfterSeconds ?? 30
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible") void refresh()
@@ -219,7 +219,7 @@ export default function CommandFlightMap() {
             <div className="border-b px-4 py-3">
               <p className="text-xs font-semibold">Papa flights in tracking window</p>
               <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                {watch?.authenticatedProvider ? "OpenSky authenticated · 2-minute provider refresh" : "OpenSky anonymous · 15-minute provider refresh to stay within the published free quota"}
+                {`Live positions · refreshes every ${refreshAfterSeconds} seconds`}
               </p>
             </div>
             <div className="flex-1 space-y-2 p-3 lg:max-h-[21rem] lg:overflow-y-auto">
@@ -270,7 +270,7 @@ export default function CommandFlightMap() {
               })}
             </div>
             <div className="border-t px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-              <p>Source: <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a>. ADS-B coverage varies by route; map positions are informational and may be delayed.</p>
+              <p>Sources: <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://adsb.lol/" target="_blank" rel="noreferrer">ADSB.lol</a> live feed, with <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a> as fallback. Flight numbers are matched to the code the aircraft broadcasts (BA 75 → BAW75). ADS-B coverage varies by route; positions are informational.</p>
               <p className="mt-1">Provider snapshot: {formatTimestamp(watch?.providerDataAt ?? null)}</p>
             </div>
           </aside>

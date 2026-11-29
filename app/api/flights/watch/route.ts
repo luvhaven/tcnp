@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { canAccessCommandCentre } from '@/lib/utils'
+import { canAccessCommandCentre, isAdmin } from '@/lib/utils'
+import { fetchActiveUnitMemberships, unitAccess } from '@/lib/unit-access'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { findOpenSkyFlightState, isWithinFlightTrackingWindow, type OpenSkyVector } from '@/lib/flight-tracking'
+import { lookupLiveFlight } from '@/lib/live-flight-feed'
 
 export const dynamic = 'force-dynamic'
 
@@ -11,6 +13,8 @@ const OPENSKY_API = 'https://opensky-network.org/api/states/all'
 const OPENSKY_TOKEN_URL = 'https://auth.opensky-network.org/auth/realms/opensky-network/protocol/openid-connect/token'
 const ANONYMOUS_REFRESH_SECONDS = 15 * 60
 const AUTHENTICATED_REFRESH_SECONDS = 2 * 60
+// The per-flight live feed is cheap, so screens refresh every 30 seconds.
+const LIVE_REFRESH_SECONDS = 30
 const TRACKING_WINDOW_MS = 6 * 60 * 60 * 1000
 
 type FlightWatchTarget = {
@@ -29,6 +33,10 @@ type FlightWatchTarget = {
 }
 
 let cachedToken: { value: string; expiresAt: number } | null = null
+// One world-wide OpenSky snapshot shared by every viewer, used only for flights
+// the live feed cannot see, so the small anonymous quota is not spent every
+// 30 seconds.
+let openSkySnapshot: { at: number; ttlMs: number; time: number | null; states: OpenSkyVector[] } | null = null
 
 async function getOpenSkyToken() {
   const clientId = process.env.OPENSKY_CLIENT_ID
@@ -58,11 +66,6 @@ async function getOpenSkyToken() {
 }
 
 export async function GET(request: Request) {
-  const rateLimit = await checkRateLimit(request, 'command-flight-watch', 10, 60_000)
-  if (!rateLimit.success) {
-    return NextResponse.json({ error: 'Flight watch is refreshing too often. Try again shortly.' }, { status: 429 })
-  }
-
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -77,9 +80,21 @@ export async function GET(request: Request) {
     if (callerError || !caller || caller.activation_status !== 'active' || caller.is_active === false) {
       return NextResponse.json({ error: 'Active account required' }, { status: 403 })
     }
-    // Role only: an Oscar reading "Command" grants nothing.
-    if (!canAccessCommandCentre(caller.role, null, caller.has_admin_access)) {
-      return NextResponse.json({ error: 'Command or administrator access required' }, { status: 403 })
+    // Command, administrators and Alpha (the Eagle Square unit) follow Papa
+    // flights. Role or Alpha unit membership only: an Oscar label grants nothing.
+    let allowed = canAccessCommandCentre(caller.role, null, caller.has_admin_access)
+      || isAdmin(caller.role, caller.has_admin_access)
+    if (!allowed) {
+      const { memberships } = await fetchActiveUnitMemberships(supabase as any, user.id)
+      allowed = unitAccess(memberships, 'alpha', { role: caller.role, hasAdminAccess: caller.has_admin_access }).isMember
+    }
+    if (!allowed) {
+      return NextResponse.json({ error: 'Command, Alpha or administrator access required' }, { status: 403 })
+    }
+    // Per officer, so a room of officers on one Wi-Fi network does not lock each other out.
+    const rateLimit = await checkRateLimit(request, `command-flight-watch:${user.id}`, 8, 60_000)
+    if (!rateLimit.success) {
+      return NextResponse.json({ error: 'Flight watch is refreshing too often. Try again shortly.' }, { status: 429 })
     }
 
     const admin = createAdminClient() as any
@@ -96,15 +111,14 @@ export async function GET(request: Request) {
       return NextResponse.json({
         source: 'OpenSky Network',
         authenticatedProvider: Boolean(process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIENT_SECRET),
-        refreshAfterSeconds: process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIENT_SECRET
-          ? AUTHENTICATED_REFRESH_SECONDS : ANONYMOUS_REFRESH_SECONDS,
+        refreshAfterSeconds: LIVE_REFRESH_SECONDS,
         providerDataAt: null,
         flights: [],
       }, { headers: { 'Cache-Control': 'private, no-store' } })
     }
 
     const [papasResult, legsResult] = await Promise.all([
-      admin.from('papas').select('id, title, full_name, is_deleted').in('id', papaIds),
+      admin.from('papas').select('id, title, full_name, is_deleted, arrival_country').in('id', papaIds),
       admin.from('flight_legs')
         .select('id, itinerary_id, flight_number, adsb_callsign, icao24, airline, departure_airport, arrival_airport, scheduled_departure, scheduled_arrival, status')
         .in('itinerary_id', itineraryIds)
@@ -130,7 +144,9 @@ export async function GET(request: Request) {
         callsign: leg.adsb_callsign || leg.flight_number,
         icao24: leg.icao24?.toLowerCase() ?? null,
         airline: leg.airline,
-        departureAirport: leg.departure_airport,
+        // The Papa-form sync writes the arrival country into departure_airport;
+        // show "Origin pending" rather than a wrong origin.
+        departureAirport: leg.departure_airport && leg.departure_airport !== papa.arrival_country ? leg.departure_airport : null,
         arrivalAirport: leg.arrival_airport,
         scheduledDeparture: leg.scheduled_departure,
         scheduledArrival: leg.scheduled_arrival,
@@ -142,43 +158,66 @@ export async function GET(request: Request) {
       return NextResponse.json({
         source: 'OpenSky Network',
         authenticatedProvider: Boolean(process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIENT_SECRET),
-        refreshAfterSeconds: process.env.OPENSKY_CLIENT_ID && process.env.OPENSKY_CLIENT_SECRET
-          ? AUTHENTICATED_REFRESH_SECONDS : ANONYMOUS_REFRESH_SECONDS,
+        refreshAfterSeconds: LIVE_REFRESH_SECONDS,
         providerDataAt: null,
         flights: [],
       }, { headers: { 'Cache-Control': 'private, no-store' } })
     }
 
-    const token = await getOpenSkyToken()
-    const refreshAfterSeconds = token ? AUTHENTICATED_REFRESH_SECONDS : ANONYMOUS_REFRESH_SECONDS
-    const headers = new Headers({ 'User-Agent': 'TCNP-Protocol-Central-Application/4.4' })
-    if (token) headers.set('Authorization', `Bearer ${token}`)
-    const response = await fetch(OPENSKY_API, {
-      headers,
-      next: { revalidate: refreshAfterSeconds },
-      signal: AbortSignal.timeout(12_000),
-    })
-    if (!response.ok) {
-      const retryAfter = response.headers.get('x-rate-limit-retry-after-seconds')
-        || response.headers.get('retry-after')
+    const live = await Promise.all(flights.map((flight) => lookupLiveFlight({
+      icao24: flight.icao24, callsign: flight.callsign, flightNumber: flight.flightNumber,
+    })))
+
+    let vectors: OpenSkyVector[] = []
+    let providerTime: number | null = null
+    let token: string | null = null
+    let openSkyError: { status: number; retryAfter: string | null } | null = null
+    if (live.some((state) => !state)) {
+      token = await getOpenSkyToken().catch(() => null)
+      const ttlMs = (token ? AUTHENTICATED_REFRESH_SECONDS : ANONYMOUS_REFRESH_SECONDS) * 1000
+      if (openSkySnapshot && Date.now() - openSkySnapshot.at < openSkySnapshot.ttlMs) {
+        vectors = openSkySnapshot.states
+        providerTime = openSkySnapshot.time
+      } else {
+        const headers = new Headers({ 'User-Agent': 'TCNP-Protocol-Central-Application/4.4' })
+        if (token) headers.set('Authorization', `Bearer ${token}`)
+        const response = await fetch(OPENSKY_API, { headers, cache: 'no-store', signal: AbortSignal.timeout(12_000) })
+          .catch(() => null)
+        if (response?.ok) {
+          const data = await response.json() as { time?: number; states?: OpenSkyVector[] | null }
+          vectors = data.states ?? []
+          providerTime = data.time ?? null
+          openSkySnapshot = { at: Date.now(), ttlMs, time: providerTime, states: vectors }
+        } else {
+          // Keep the last snapshot rather than blanking the map.
+          if (openSkySnapshot) { vectors = openSkySnapshot.states; providerTime = openSkySnapshot.time }
+          openSkyError = {
+            status: response?.status ?? 502,
+            retryAfter: response?.headers.get('x-rate-limit-retry-after-seconds') || response?.headers.get('retry-after') || null,
+          }
+        }
+      }
+    }
+
+    if (openSkyError && live.every((state) => !state) && !vectors.length) {
+      const { status, retryAfter } = openSkyError
       return NextResponse.json({
-        error: response.status === 429
-          ? 'OpenSky rate limit reached. The last known flight positions are retained.'
-          : `OpenSky could not provide flight positions (${response.status}).`,
+        error: status === 429
+          ? 'Flight data providers are rate limiting us. The last known positions are retained.'
+          : 'Flight positions are temporarily unavailable. Try again shortly.',
         retryAfterSeconds: retryAfter ? Number(retryAfter) : null,
       }, {
-        status: response.status === 429 ? 429 : 502,
+        status: status === 429 ? 429 : 502,
         headers: { 'Cache-Control': 'private, no-store', ...(retryAfter ? { 'Retry-After': retryAfter } : {}) },
       })
     }
 
-    const data = await response.json() as { time?: number; states?: OpenSkyVector[] | null }
-    const vectors = data.states ?? []
-    const flightsWithState = flights.map((flight: FlightWatchTarget) => {
-      const state = findOpenSkyFlightState(vectors, flight)
+    const flightsWithState = flights.map((flight: FlightWatchTarget, index: number) => {
+      const state = live[index] ?? findOpenSkyFlightState(vectors, flight)
       const lastContact = state?.[4] ?? null
       return {
         ...flight,
+        source: live[index] ? 'ADSB.lol' : state ? 'OpenSky Network' : null,
         state: state ? {
           icao24: state[0],
           callsign: state[1]?.trim() || null,
@@ -193,12 +232,14 @@ export async function GET(request: Request) {
         } : null,
       }
     })
+    const newestLive = live.reduce<number | null>((latest, state) => state && (!latest || state[4] > latest) ? state[4] : latest, null)
+    const dataAt = newestLive ?? providerTime
 
     return NextResponse.json({
-      source: 'OpenSky Network',
+      source: live.some(Boolean) ? 'ADSB.lol live feed (OpenSky fallback)' : 'OpenSky Network',
       authenticatedProvider: Boolean(token),
-      refreshAfterSeconds,
-      providerDataAt: data.time ? new Date(data.time * 1000).toISOString() : null,
+      refreshAfterSeconds: LIVE_REFRESH_SECONDS,
+      providerDataAt: dataAt ? new Date(dataAt * 1000).toISOString() : null,
       flights: flightsWithState,
     }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {

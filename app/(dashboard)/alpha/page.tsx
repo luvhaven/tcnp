@@ -8,6 +8,7 @@ import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import AOArrivalTimeline from "@/components/eagles/AOArrivalTimeline"
 import FlightSearch from "@/components/eagles/FlightSearch"
 import PapaFlightMonitor from "@/components/aviation/PapaFlightMonitor"
+import CommandFlightMap from "@/components/aviation/CommandFlightMap"
 import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -156,10 +157,11 @@ function AlphaContent() {
                 </TabsContent>
 
                 <TabsContent value="tracking" className="space-y-6">
+                    <CommandFlightMap />
                     <FlightSearch />
                     <PapaFlightMonitor
                         title="Alpha Papa flight watch"
-                        description="Exact, itinerary-scoped OpenSky tracking for Papa arrivals. Schedule estimates are never presented as confirmed live positions."
+                        description="Live tracking for Papa arrivals, matched by flight number. Schedule estimates are never presented as confirmed live positions."
                     />
                 </TabsContent>
 

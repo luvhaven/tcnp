@@ -9,7 +9,7 @@ const source = fs.readFileSync('lib/flight-tracking.ts', 'utf8')
 vm.runInNewContext(ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText, { exports: moduleUnderTest.exports, module: moduleUnderTest, require })
-const { findOpenSkyFlightState, isWithinFlightTrackingWindow, normalizeFlightId } = moduleUnderTest.exports
+const { findOpenSkyFlightState, flightCallsignCandidates, isWithinFlightTrackingWindow, normalizeFlightId } = moduleUnderTest.exports
 
 const state = ({ icao24, callsign, contact, latitude = 10, longitude = 20 }) => [
   icao24, callsign, 'Nigeria', null, contact, longitude, latitude, 10_000, false, 220, 90, 0, null, 10_000, null, false, 0,
@@ -45,4 +45,16 @@ test('flight watch window excludes distant schedules and un-timed inactive itine
   assert.equal(isWithinFlightTrackingWindow('2026-09-28T10:00:00Z', '2026-09-28T12:00:00Z', 'scheduled', now), false)
   assert.equal(isWithinFlightTrackingWindow(null, null, 'scheduled', now), false)
   assert.equal(isWithinFlightTrackingWindow(null, null, 'active', now), true)
+})
+
+test('a ticket flight number matches the callsign the aircraft broadcasts', () => {
+  assert.deepEqual([...flightCallsignCandidates('BA 075')], ['BA075', 'BAW75', 'BAW075', 'BA75'])
+  assert.ok(flightCallsignCandidates('KL587').includes('KLM587'))
+  assert.ok(flightCallsignCandidates('P4 7121').includes('APK7121'))
+  assert.deepEqual([...flightCallsignCandidates('BAW75')], ['BAW75'])
+  assert.deepEqual([...flightCallsignCandidates('BAW075')], ['BAW075', 'BAW75'])
+  assert.deepEqual([...flightCallsignCandidates(null, '')], [])
+  const broadcast = state({ icao24: 'abc123', callsign: 'BAW75  ', contact: 10 })
+  assert.equal(findOpenSkyFlightState([broadcast], { icao24: null, callsign: 'BA 75' }), broadcast)
+  assert.equal(findOpenSkyFlightState([broadcast], { icao24: null, callsign: 'BA 76' }), null)
 })

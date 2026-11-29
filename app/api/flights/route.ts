@@ -3,20 +3,14 @@ import { createClient } from '@/lib/supabase/server'
 import { canAccessCommandCentre, isAdmin } from '@/lib/utils'
 import { fetchActiveUnitMemberships, unitAccess } from '@/lib/unit-access'
 import { checkRateLimit } from '@/lib/security/rate-limit'
+import { flightCallsignCandidates, normalizeFlightId } from '@/lib/flight-tracking'
+import { lookupLiveFlight } from '@/lib/live-flight-feed'
 
 export const dynamic = 'force-dynamic'
 
 const OPENSKY_BASE_URL = 'https://opensky-network.org/api'
 
 export async function GET(request: Request) {
-    const rateLimit = await checkRateLimit(request, 'flight-search', 30, 60_000)
-    if (!rateLimit.success) {
-        return NextResponse.json({ error: 'Too many flight searches. Try again shortly.' }, {
-            status: 429,
-            headers: { 'Cache-Control': 'private, no-store' },
-        })
-    }
-
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
     if (authError || !user) {
@@ -43,6 +37,14 @@ export async function GET(request: Request) {
     if (!allowed) {
         return NextResponse.json({ error: 'Alpha, Command, or administrator access required' }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } })
     }
+    // Per officer, so officers sharing one Wi-Fi network do not lock each other out.
+    const rateLimit = await checkRateLimit(request, `flight-search:${user.id}`, 30, 60_000)
+    if (!rateLimit.success) {
+        return NextResponse.json({ error: 'Too many flight searches. Try again shortly.' }, {
+            status: 429,
+            headers: { 'Cache-Control': 'private, no-store' },
+        })
+    }
 
     const { searchParams } = new URL(request.url)
     const icao24 = searchParams.get('icao24')
@@ -61,6 +63,15 @@ export async function GET(request: Request) {
     }
 
     try {
+        // A single flight comes from the live per-flight feed first (seconds
+        // old, no daily quota); OpenSky is the fallback.
+        if ((callsign || icao24) && !bounds) {
+            const live = await lookupLiveFlight({ icao24, callsign })
+            if (live) {
+                return NextResponse.json({ time: Math.floor(Date.now() / 1000), states: [live], source: 'ADSB.lol' }, { headers: { 'Cache-Control': 'private, no-store' } })
+            }
+        }
+
         let apiUrl = `${OPENSKY_BASE_URL}/states/all`
 
         if (icao24) {
@@ -92,9 +103,10 @@ export async function GET(request: Request) {
 
         // If client requested a specific callsign, we filter it server-side to avoid sending 30MB of data
         if (callsign && data.states) {
-            const searchTerm = callsign.toLowerCase().trim()
+            // The ticket number ("BA75") and the broadcast callsign ("BAW75") both match.
+            const candidates = new Set(flightCallsignCandidates(callsign))
             const matchingStates = data.states.filter((state: any[]) =>
-                state[1] !== null && state[1].toLowerCase().replace(/\s/g, '') === searchTerm.replace(/\s/g, '')
+                state[1] !== null && candidates.has(normalizeFlightId(state[1]))
             )
             return NextResponse.json({
                 time: data.time,

@@ -423,6 +423,7 @@ async function renderPage(t, { url, alphaAccess, commandAccess = {} }) {
     '@/components/eagles/AOArrivalTimeline': { __esModule: true, default: props => { seen.timelineProps = props; return React.createElement('div', null, 'timeline-card') } },
     '@/components/eagles/FlightSearch': { __esModule: true, default: () => null },
     '@/components/aviation/PapaFlightMonitor': { __esModule: true, default: () => null },
+    '@/components/aviation/CommandFlightMap': { __esModule: true, default: () => null },
     '@/lib/notify': { notifyError() {} },
   })
   const Page = compile(PAGE, imports, { window: dom.window }).default
