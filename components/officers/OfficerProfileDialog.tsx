@@ -460,7 +460,7 @@ export function OfficerProfileDialog({
                 <Card>
                   <CardHeader className="pb-3">
                     <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <User className="h-4 w-4 text-primary" /> Identity & Protocol Unit
+                      <User className="h-4 w-4 text-primary" /> Identity, Oscar & Team
                     </CardTitle>
                   </CardHeader>
                   <CardContent className="space-y-2.5 text-xs">
@@ -469,16 +469,16 @@ export function OfficerProfileDialog({
                       <span className="font-medium">{mergedOfficer.full_name || "—"}</span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Oscar Unit:</span>
+                      <span className="text-muted-foreground">Oscar:</span>
                       {canManage ? (
                         <Select value={assignmentDraft.oscar} onValueChange={(oscar) => setAssignmentDraft((draft) => ({ ...draft, oscar }))}>
-                          <SelectTrigger className="h-8 w-44 text-xs"><SelectValue placeholder="Select unit" /></SelectTrigger>
+                          <SelectTrigger className="h-8 w-44 text-xs"><SelectValue placeholder="Select Oscar" /></SelectTrigger>
                           <SelectContent>{OSCAR_UNITS.map((unit) => <SelectItem key={unit} value={unit}>{unit}</SelectItem>)}</SelectContent>
                         </Select>
                       ) : <span className="font-medium">{normalizeOscarLabel(mergedOfficer.oscar) || "—"}</span>}
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Protocol Team:</span>
+                      <span className="text-muted-foreground">Team:</span>
                       {canManage ? (
                         <Select value={assignmentDraft.team || "unassigned"} onValueChange={(team) => setAssignmentDraft((draft) => ({ ...draft, team: team === "unassigned" ? "" : team }))}>
                           <SelectTrigger className="h-8 w-44 text-xs"><SelectValue placeholder="Select team" /></SelectTrigger>

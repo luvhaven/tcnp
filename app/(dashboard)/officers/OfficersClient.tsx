@@ -23,7 +23,7 @@ import { notifyError, UserFacingError } from '@/lib/notify'
 import { looksLikeImage, photoToJpeg, uploadErrorForUser } from '@/lib/headshot-image'
 import { motion, AnimatePresence } from "framer-motion"
 import { OfficerProfileDialog } from "@/components/officers/OfficerProfileDialog"
-import { cn, isExecutiveRole, isPlatformAdministrator, oscarToRole, privilegedAccessLabel } from "@/lib/utils"
+import { cn, isExecutiveRole, isPlatformAdministrator, normalizeOscarLabel, oscarToRole, privilegedAccessLabel } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
@@ -310,12 +310,12 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const roleFilterOptions = Array.from(new Set([...roles.map(role => role.value), ...officers.map(officer => canonicalOfficerRole(officer.role))]))
     .map(value => ({ value, label: getRoleLabel(value) }))
   const exportToCSV = () => {
-    const headers = ['Full Name', 'Email', 'Phone', 'OSCAR', 'Role', 'Unit', 'Status']
+    const headers = ['Full Name', 'Email', 'Phone', 'Oscar', 'Role', 'Team', 'Status']
     const csvContent = [
       headers.join(','),
       ...filteredOfficers.filter(o => activeTab !== 'pending' || o.activation_status === 'pending')
         .filter(o => activeTab !== 'directory' || o.activation_status !== 'pending').map((o: Officer) => [
-          o.full_name, o.email, o.phone, o.oscar, getRoleLabel(o.role), o.unit, officerAccountStatus(o)
+          o.full_name, o.email, o.phone, normalizeOscarLabel(o.oscar || o.unit), getRoleLabel(o.role), o.team, officerAccountStatus(o)
         ].map(officerCSVCell).join(','))
     ].join('\n')
 
@@ -862,7 +862,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 </Badge>
               </div>
               {category.id === 'leadership' && <p className="text-sm text-muted-foreground">{leadershipSummary(categoryOfficers)}</p>}
-              {category.id === ADMIN_WITHOUT_OSCAR && <p className="text-sm text-muted-foreground">Every admin must belong to an Oscar. Edit each of these officers and choose their Oscar so they appear under their unit.</p>}
+              {category.id === ADMIN_WITHOUT_OSCAR && <p className="text-sm text-muted-foreground">Every admin must belong to an Oscar. Edit each of these officers and choose their Oscar so they appear in the right group.</p>}
               <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <AnimatePresence>
                   {categoryOfficers.map(renderCard)}
@@ -1064,7 +1064,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                     <TableHeader className="bg-muted/50">
                       <TableRow>
                         <TableHead>Officer</TableHead>
-                        <TableHead>Department / Unit</TableHead>
+                        <TableHead>Oscar</TableHead>
                         <TableHead>Role</TableHead>
                         <TableHead>Team</TableHead>
                         <TableHead>Status</TableHead>
@@ -1442,16 +1442,16 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                               <span className="font-medium">{officer.phone}</span>
                             </div>
                           )}
-                          {officer.oscar && (
+                          {(officer.oscar || officer.unit) && (
                             <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">OSCAR:</span>
-                              <Badge variant="outline">{officer.oscar}</Badge>
+                              <span className="text-muted-foreground">Oscar:</span>
+                              <Badge variant="outline">{normalizeOscarLabel(officer.oscar || officer.unit)}</Badge>
                             </div>
                           )}
-                          {officer.unit && (
+                          {officer.team && (
                             <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Unit:</span>
-                              <Badge variant="secondary">{officer.unit}</Badge>
+                              <span className="text-muted-foreground">Team:</span>
+                              <Badge variant="secondary" className="capitalize">{officer.is_team_head ? '★ ' : ''}{officer.team}</Badge>
                             </div>
                           )}
                         </div>
@@ -1514,7 +1514,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                     <TableRow>
                       <TableHead>Officer</TableHead>
                       <TableHead>Requested Role</TableHead>
-                      <TableHead>OSCAR</TableHead>
+                      <TableHead>Oscar</TableHead>
                       <TableHead>Phone</TableHead>
                       <TableHead>Status</TableHead>
                       <TableHead className="text-right">Actions</TableHead>
@@ -1624,8 +1624,14 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                             )}
                             {officer.oscar && (
                               <div className="flex items-center justify-between">
-                                <span className="text-muted-foreground">OSCAR:</span>
-                                <Badge variant="outline">{officer.oscar}</Badge>
+                                <span className="text-muted-foreground">Oscar:</span>
+                                <Badge variant="outline">{normalizeOscarLabel(officer.oscar)}</Badge>
+                              </div>
+                            )}
+                            {officer.team && (
+                              <div className="flex items-center justify-between">
+                                <span className="text-muted-foreground">Team:</span>
+                                <Badge variant="secondary" className="capitalize">{officer.team}</Badge>
                               </div>
                             )}
                           </div>
@@ -1694,7 +1700,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               <Input id="phone" type="tel" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
             </div>
             <div className="space-y-2">
-              <Label htmlFor="role">Role / OSCAR *</Label>
+              <Label htmlFor="role">Role / Oscar *</Label>
               <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
                 <SelectTrigger id="role">
                   <SelectValue placeholder="Select a role..." />
@@ -1721,7 +1727,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 </SelectContent>
               </Select>
               <p id="additional-access-description" className="text-xs text-muted-foreground">
-                {isExecutiveRole(formData.role) ? 'Executive OSCAR and team are assigned automatically. Executives can participate across all teams and OSCARs.' : 'Admin access can be added to any officer role by the Super Admin.'}
+                {isExecutiveRole(formData.role) ? 'Executive Oscar and team are assigned automatically. Executives can participate across all teams and Oscars.' : 'Admin access can be added to any officer role by the Super Admin.'}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -1909,7 +1915,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                   <Label>Protocol Officers *</Label>
                   <span className="text-xs text-muted-foreground">{assignForm.officer_ids.length} selected</span>
                 </div>
-                <Input id="officer_search" placeholder="Filter by name, email, OSCAR or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="text-sm mb-2" />
+                <Input id="officer_search" placeholder="Filter by name, email, Oscar or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="text-sm mb-2" />
                 <div className="max-h-[250px] overflow-y-auto space-y-1 border rounded-md p-2 bg-background/50">
                   {filteredOfficersForAssign.length === 0 ? (
                     <p className="text-xs text-center text-muted-foreground py-4">No officers found matching search.</p>
