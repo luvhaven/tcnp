@@ -3,7 +3,7 @@ export type DOCompletionReason = 'nest_settled' | 'flight_departed' | 'flight_la
 
 export const DO_COMPLETION_LABELS: Record<DOCompletionReason, string> = {
   nest_settled: 'Papa is settled at the Nest',
-  flight_departed: 'Papa’s flight has taken off',
+  flight_departed: 'Papa has boarded and the flight has taken off',
   flight_landed: 'Papa’s flight has landed',
   papa_departed: 'Papa has left in his own transport',
 }
