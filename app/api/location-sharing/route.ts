@@ -8,6 +8,8 @@ async function caller() {
   const { data: { user }, error } = await db.auth.getUser()
   return error || !user ? null : { db: db as any, user }
 }
+// Kept for apps still running older code; current apps read the status from
+// Supabase directly (lib/location-toggle.ts) so the check costs no Vercel call.
 export async function GET() {
   const auth = await caller()
   if (!auth) return reply({ error: 'Sign in to manage your location sharing.' }, 401)
