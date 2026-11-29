@@ -115,6 +115,22 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
     onError: (error) => notifyError(error, "The award could not be updated"),
   })
 
+  // Deleting an award removes its nominees and votes with it (a rehearsal, or
+  // one added by mistake). The winner is cleared first so nothing points at a
+  // nominee being removed.
+  const deleteCategory = useMutation({
+    mutationFn: async (category: AwardCategory) => {
+      if (category.winner_user_id) {
+        const { error: clearError } = await (supabase as any).from("award_categories").update({ winner_user_id: null }).eq("id", category.id)
+        if (clearError) throw clearError
+      }
+      const { error } = await (supabase as any).from("award_categories").delete().eq("id", category.id)
+      if (error) throw error
+    },
+    onSuccess: () => { toast.success("Award deleted"); refresh() },
+    onError: (error) => notifyError(error, "The award could not be deleted"),
+  })
+
   const removeNominee = useMutation({
     mutationFn: async (id: string) => {
       const { error } = await (supabase as any).from("award_nominees").delete().eq("id", id)
@@ -240,6 +256,9 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
                       if (await confirm({ message: `Declare ${name} the winner of ${category.name} with ${tally[top.user_id] ?? 0} votes?` })) setStatus.mutate({ category, status: "closed", winner: top.user_id })
                     }}><Crown className="h-4 w-4" aria-hidden="true" />Declare the winner from the votes</Button>
                   )}
+                  <Button type="button" size="sm" variant="ghost" className="ml-auto text-destructive" disabled={deleteCategory.isPending} onClick={async () => {
+                    if (await confirm({ title: "Delete this award?", message: `${category.name} and all its nominees and votes will be removed. This cannot be undone.`, confirmText: "Delete award", variant: "destructive" })) deleteCategory.mutate(category)
+                  }}>Delete award</Button>
                 </div>
               )}
             </CardContent>
