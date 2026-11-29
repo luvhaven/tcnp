@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
-import { isPlatformAdministrator, OFFICER_TEAMS } from '@/lib/utils'
+import { isPlatformAdministrator } from '@/lib/utils'
+import { isChatTeamValue, oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { getHeadedUnitSlugs } from '@/lib/chat-oscar-rooms'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const TEAMS: readonly string[] = OFFICER_TEAMS.map(team => team.value)
 type Scope = { programId: string | null; papaId: string | null; team: string | null; messageId: string | null; all: boolean }
 
 function parseScope(input: Record<string, unknown>): Scope | null {
@@ -18,7 +19,7 @@ function parseScope(input: Record<string, unknown>): Scope | null {
     }
   }
   if (input.team != null && input.team !== '') {
-    if (typeof input.team !== 'string' || !TEAMS.includes(input.team)) return null
+    if (!isChatTeamValue(input.team)) return null
     scope.team = input.team
   }
   if (scope.papaId && !scope.programId) return null
@@ -141,7 +142,11 @@ export async function POST(request: Request) {
       .select('id, sender_id, team, flagged, flagged_by, deleted_at').eq('id', messageId).maybeSingle()
     if (readError || !message) return NextResponse.json({ error: 'Message not found or no longer accessible.' }, { status: 404 })
     const isAuthor = message.sender_id === user.id
-    const isTeamModerator = !!message.team && callerData.team === message.team && callerData.is_team_head === true
+    // Room moderators: a team's head in its team room, an Oscar's head in its Oscar room.
+    const oscarSlug = oscarSlugFromChatTeam(message.team)
+    const isTeamModerator = oscarSlug
+      ? !platformAdmin && (await getHeadedUnitSlugs(supabase, user.id)).has(oscarSlug)
+      : !!message.team && callerData.team === message.team && callerData.is_team_head === true
 
     if (action === 'soft_delete') {
       if (!platformAdmin && !isAuthor && !isTeamModerator) {

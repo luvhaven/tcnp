@@ -6,6 +6,8 @@ import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
 import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
+import { oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 
 const MAX_RECIPIENTS = 50
 const MAX_MESSAGE_AGE_MS = 10 * 60 * 1000
@@ -71,7 +73,12 @@ export async function POST(req: NextRequest) {
     const candidates = (activeRecipients ?? []) as { id: string; role: string | null; has_admin_access: boolean; team: string | null }[]
     const permitted = new Set(candidates.filter(recipient => isPlatformAdministrator(recipient.role, recipient.has_admin_access)).map(recipient => recipient.id))
 
-    if (message.team) {
+    const oscarSlug = oscarSlugFromChatTeam(message.team)
+    if (oscarSlug) {
+      const { levels, error: oscarError } = await getOscarMemberLevels(db, oscarSlug)
+      if (oscarError) throw oscarError
+      candidates.filter(recipient => levels.has(recipient.id)).forEach(recipient => permitted.add(recipient.id))
+    } else if (message.team) {
       candidates.filter(recipient => recipient.team === message.team).forEach(recipient => permitted.add(recipient.id))
     } else if (message.program_id) {
       let membershipQuery = db.from('chat_room_memberships').select('user_id')

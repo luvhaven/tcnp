@@ -1,6 +1,6 @@
 import { isPlatformAdministrator, OFFICER_TEAMS } from '@/lib/utils'
 
-export type ChatRoomKind = 'team' | 'program' | 'papa'
+export type ChatRoomKind = 'team' | 'oscar' | 'program' | 'papa'
 
 export type ChatRoomScope = {
   programId: string | null
@@ -24,7 +24,7 @@ export type ChatRoomMember = {
   photo_url: string | null
   is_online: boolean
   last_seen: string | null
-  accessType: 'executive' | 'admin' | 'member' | 'team' | 'program' | 'duty'
+  accessType: 'executive' | 'admin' | 'member' | 'team' | 'oscar' | 'head' | 'program' | 'duty'
   /** Said "available" to this program's mission request. */
   available?: boolean
   /** Removed from this room by an admin; adding them back restores access. */
@@ -42,6 +42,29 @@ export type ChatRoomMembersResponse = {
   canManageMembers: boolean
   /** Automatic (program/DO) members can be removed too. */
   canRemoveAutomatic?: boolean
+}
+
+/**
+ * Oscar rooms live in chat_messages.team as 'oscar:<unit slug>' (see
+ * supabase/migrations/20261129150000_oscar_chat_rooms.sql). Echo is no longer
+ * a standalone Oscar and has no room.
+ */
+export const OSCAR_CHAT_PREFIX = 'oscar:'
+
+export function oscarChatTeam(slug: string): string {
+  return `${OSCAR_CHAT_PREFIX}${slug}`
+}
+
+/** The unit slug of an Oscar room's team value, or null for anything else. */
+export function oscarSlugFromChatTeam(team: string | null | undefined): string | null {
+  if (!team?.startsWith(OSCAR_CHAT_PREFIX)) return null
+  const slug = team.slice(OSCAR_CHAT_PREFIX.length)
+  return /^[a-z_]+$/.test(slug) && slug !== 'echo' ? slug : null
+}
+
+/** A team value that names a room: an officer team or an Oscar. */
+export function isChatTeamValue(team: unknown): team is string {
+  return typeof team === 'string' && (OFFICER_TEAMS.some(item => item.value === team) || oscarSlugFromChatTeam(team) !== null)
 }
 
 export const CHAT_UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -70,7 +93,7 @@ export function parseChatRoomScope(value: {
   const papaId = value.papaId == null || value.papaId === '' ? null : value.papaId
   const team = value.team == null || value.team === '' ? null : value.team
   if (team !== null) {
-    if (programId !== null || papaId !== null || !OFFICER_TEAMS.some(item => item.value === team)) return null
+    if (programId !== null || papaId !== null || !isChatTeamValue(team)) return null
     return { programId: null, papaId: null, team: team as string }
   }
   if (typeof programId !== 'string' || !CHAT_UUID_PATTERN.test(programId)) return null
@@ -79,7 +102,7 @@ export function parseChatRoomScope(value: {
 }
 
 export function getChatRoomId(scope: ChatRoomScope): string {
-  if (scope.team) return `team:${scope.team}`
+  if (scope.team) return oscarSlugFromChatTeam(scope.team) ? scope.team : `team:${scope.team}`
   if (scope.papaId) return `papa:${scope.papaId}`
   return `program:${scope.programId}`
 }

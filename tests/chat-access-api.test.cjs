@@ -19,6 +19,10 @@ function load(path, imports = {}) {
 const utils = load('lib/utils.ts')
 const programMembership = load('lib/chat-program-membership.ts')
 const autoMembership = load('lib/chat-auto-membership.ts')
+const access = load('lib/chat-access.ts', { '@/lib/utils': utils })
+const unitAccess = load('lib/unit-access.ts')
+const oscarRooms = load('lib/chat-oscar-rooms.ts', { '@/lib/unit-access': unitAccess, '@/lib/chat-access': access })
+const unitRow = (userId, slug, level = 'member') => ({ user_id: userId, access_level: level, status: 'active', units: { slug, is_active: true }, 'units.slug': slug, 'units.is_active': true })
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const PROGRAM = id(1), PAPA = id(2), MESSAGE = id(3), CALLER = id(4), AUTHOR = id(5)
 const MEMBER = id(6), PAPA_MEMBER = id(7), EXECUTIVE = id(8), OUTSIDER = id(9)
@@ -92,6 +96,8 @@ function api(options = {}) {
     '@/lib/utils': utils,
     '@/lib/chat-program-membership': programMembership,
     '@/lib/chat-auto-membership': autoMembership,
+    '@/lib/chat-access': access,
+    '@/lib/chat-oscar-rooms': oscarRooms,
   }
   const admin = load('app/api/admin/chat/route.ts', imports)
   const mentions = load('app/api/chat/mention-notifications/route.ts', imports)
@@ -149,9 +155,33 @@ test('authors can remove their visible messages; team heads only moderate their 
   }
 })
 
+test('an Oscar head moderates only their own Oscar room; members and other heads cannot', async () => {
+  const message = room => ({ id: MESSAGE, sender_id: AUTHOR, team: room, deleted_at: null })
+  for (const [level, room, status] of [['head', 'oscar:alpha', 200], ['head', 'oscar:tango', 403], ['member', 'oscar:alpha', 403], ['head', 'wisdom', 403]]) {
+    const app = api({ message: message(room), tables: { unit_memberships: [unitRow(CALLER, 'alpha', level)] } })
+    const result = await app.admin.POST(app.request({ action: 'soft_delete', messageId: MESSAGE }))
+    assert.equal(result.status, status, `${level} on ${room}`)
+    if (status === 200) assert.equal(app.writes[0].value.deleted_by_admin, true)
+  }
+  // A captain moderates every Oscar room without belonging to it.
+  const captain = api({ role: 'captain', message: message('oscar:tango') })
+  assert.equal((await captain.admin.POST(captain.request({ action: 'soft_delete', messageId: MESSAGE }))).status, 200)
+})
+
+test('Oscar mentions notify only that Oscar and the executives', async () => {
+  const app = api({
+    message: { ...api().config.message, program_id: null, team: 'oscar:alpha', mentions: [MEMBER, OUTSIDER, EXECUTIVE] },
+    recipients: [recipient(MEMBER, 'alpha_oscar'), recipient(OUTSIDER), recipient(EXECUTIVE, 'captain')],
+    tables: { unit_memberships: [unitRow(MEMBER, 'alpha'), unitRow(OUTSIDER, 'tango')] },
+  })
+  const result = await app.mentions.POST(app.request({ messageId: MESSAGE }))
+  assert.equal(result.status, 200)
+  assert.deepEqual([...app.notifications.values()].map(row => row.user_id).sort(), [MEMBER, EXECUTIVE].sort())
+})
+
 test('chat actions reject ambiguous and malformed scopes and limit Papa operations to that exact room', async () => {
   const app = api({ role: 'captain' })
-  for (const body of [{}, { programId: 'bad' }, { papaId: PAPA }, { programId: PROGRAM, team: 'wisdom' }, { team: 'unknown' }, { programId: PROGRAM, all: true }]) {
+  for (const body of [{}, { programId: 'bad' }, { papaId: PAPA }, { programId: PROGRAM, team: 'wisdom' }, { team: 'unknown' }, { team: 'oscar:echo' }, { team: 'oscar:../x' }, { programId: PROGRAM, all: true }]) {
     assert.equal((await app.admin.POST(app.request({ action: 'archive', ...body }))).status, 400)
   }
   assert.equal(app.adminCreated(), 0)

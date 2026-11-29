@@ -309,6 +309,8 @@ function ui(options = {}) {
     sonner: { toast: { error(message) { errors.push(message) } } },
     '@/hooks/useChatConversation': { useChatConversation: () => chat },
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
+    '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
+    '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },

@@ -19,6 +19,9 @@ const utils = load('lib/utils.ts')
 const programMembership = load('lib/chat-program-membership.ts')
 const autoMembership = load('lib/chat-auto-membership.ts')
 const access = load('lib/chat-access.ts', { '@/lib/utils': utils })
+const unitAccess = load('lib/unit-access.ts')
+const unitRow = (userId, slug, level = 'member') => ({ user_id: userId, access_level: level, status: 'active', units: { slug, is_active: true }, 'units.slug': slug, 'units.is_active': true })
+const UNITS = [{ slug: 'alpha', name: 'Alpha Oscar', is_active: true }, { slug: 'echo', name: 'Echo Oscar', is_active: true }, { slug: 'tango', name: 'Tango Oscar', is_active: true }, { slug: 'welfare', name: 'Welfare Oscar', is_active: false }]
 const json = (body, init = {}) => ({ body, status: init.status ?? 200, headers: init.headers })
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const PROGRAM = id(1), OTHER_PROGRAM = id(2), ARCHIVED = id(3), PAPA = id(4), OTHER_PAPA = id(5)
@@ -45,13 +48,14 @@ function app(options = {}) {
       if (config.failTable === table) return { data: null, error: { message: 'Unavailable' } }
       // Before migration 20261031121000 the removals table does not exist.
       if (table === 'chat_room_removals' && !config.removals) return { data: null, error: { code: '42P01', message: 'relation "public.chat_room_removals" does not exist' } }
-      const extraTables = { chat_room_removals: config.removals, mission_requests: config.missionRequests, mission_responses: config.missionResponses, journeys: config.journeys, journey_duty_officers: config.journeyDutyOfficers, journey_papas: config.journeyPapas }
+      const extraTables = { chat_room_removals: config.removals, mission_requests: config.missionRequests, mission_responses: config.missionResponses, journeys: config.journeys, journey_duty_officers: config.journeyDutyOfficers, journey_papas: config.journeyPapas, units: config.units, unit_memberships: config.unitMemberships }
       let data = table in extraTables ? extraTables[table] ?? [] : table === 'programs' ? config.programs : table === 'papas' ? config.papas : table === 'users' ? config.users : table === 'current_title_assignments' ? config.assignments : config.memberships
       for (const [op, field, value] of query.filters) {
         data = data.filter(row => op === 'in' ? value.includes(row[field]) : op === 'neq' ? row[field] !== value : op === 'is' ? (row[field] ?? null) === value : op === 'or' ? field(row) : row[field] === value)
       }
       if (query.range) data = data.slice(query.range[0], query.range[1] + 1)
-      if (query.columns && query.columns !== '*') {
+      // Embedded joins (units!inner(...)) keep the whole mock row.
+      if (query.columns && query.columns !== '*' && !query.columns.includes('(')) {
         const fields = query.columns.split(',').map(field => field.trim())
         data = data.map(row => Object.fromEntries(fields.filter(field => field in row).map(field => [field, row[field]])))
       }
@@ -82,7 +86,11 @@ function app(options = {}) {
       then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) },
     }
   }
-  const db = { from: table => from('service', table) }
+  const db = {
+    from: table => from('service', table),
+    // Oscar rooms need migration 20261129150000; config.oscarRooms says it is applied.
+    rpc: async name => name === 'is_chat_oscar_unit' && config.oscarRooms ? { data: true, error: null } : { data: null, error: { code: 'PGRST202', message: 'missing' } },
+  }
   const auth = {
     from: table => from('auth', table),
     rpc: async (name, args) => { rpcCalls.push({ name, args }); return { data: config.allowed, error: config.rpcError ? { message: 'Unavailable' } : null } },
@@ -104,7 +112,9 @@ function app(options = {}) {
     },
     '@/lib/presence': { isOfficerOnline: user => user.is_online === true },
     '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: !config.rateLimited }) },
+    '@/lib/unit-access': unitAccess,
   }
+  imports['@/lib/chat-oscar-rooms'] = load('lib/chat-oscar-rooms.ts', imports)
   const rooms = load('app/api/chat/rooms/route.ts', imports)
   const members = load('app/api/chat/room-members/route.ts', imports)
   const request = (body, query = `?programId=${PROGRAM}`) => ({ url: `https://app.test/api/chat/room-members${query}`, json: async () => body })
@@ -360,4 +370,43 @@ test('membership mutations run as the caller and preserve exact program/Papa bou
   }
   assert.equal((await app({ role: 'captain', writeError: { code: '23505' } }).members.POST(app().request({ programId: PROGRAM, userId: MEMBER }))).status, 200)
   assert.equal((await app({ role: 'captain', rateLimited: true }).members.POST(app().request({ programId: PROGRAM, userId: MEMBER }))).status, 429)
+})
+
+const plain = value => JSON.parse(JSON.stringify(value))
+
+test('Oscar room scopes: oscar:<unit> is valid, Echo and malformed values are not', () => {
+  assert.equal(access.getChatRoomId(access.parseChatRoomScope({ team: 'oscar:alpha' })), 'oscar:alpha')
+  assert.equal(access.getChatRoomId(access.parseChatRoomScope({ team: 'oscar:november_den' })), 'oscar:november_den')
+  for (const team of ['oscar:echo', 'oscar:', 'oscar:Alpha', 'oscar:a:b', 'oscar:../x']) assert.equal(access.parseChatRoomScope({ team }), null, team)
+  assert.equal(access.parseChatRoomScope({ team: 'oscar:alpha', programId: PROGRAM }), null)
+})
+
+test('officers see only their own Oscar rooms; executives and admins see every active Oscar except Echo', async () => {
+  const unitMemberships = [unitRow(CALLER, 'tango')]
+  const officer = app({ oscarRooms: true, units: UNITS, unitMemberships })
+  const mine = (await officer.rooms.GET()).body.rooms.filter(room => room.kind === 'oscar')
+  assert.deepEqual(plain(mine.map(room => [room.id, room.label, room.team])), [['oscar:tango', 'Tango Oscar', 'oscar:tango']])
+  const captain = app({ role: 'captain', oscarRooms: true, units: UNITS, unitMemberships })
+  // The caller's own Oscar first, then the rest; Echo and inactive units never.
+  assert.deepEqual((await captain.rooms.GET()).body.rooms.filter(room => room.kind === 'oscar').map(room => room.id).join(), 'oscar:tango,oscar:alpha')
+  const before = app({ role: 'captain', units: UNITS, unitMemberships })
+  assert.equal((await before.rooms.GET()).body.rooms.some(room => room.kind === 'oscar'), false, 'hidden until the migration is applied')
+})
+
+test('Oscar members: its members and heads plus every executive; admins only in their own Oscar', async () => {
+  const ADMIN_IN = id(20), ADMIN_OUT = id(21), HEAD = id(22), TANGO = id(23)
+  const users = [user(MEMBER, { role: 'alpha_oscar' }), user(HEAD, { role: 'head_alpha_oscar' }), user(EXECUTIVE, { role: 'vice_captain' }), user(ADMIN_IN, { role: 'admin' }), user(ADMIN_OUT, { role: 'admin' }), user(TANGO), user(HIDDEN, { is_directory_hidden: true })]
+  const unitMemberships = [unitRow(MEMBER, 'alpha'), unitRow(HEAD, 'alpha', 'head'), unitRow(ADMIN_IN, 'alpha'), unitRow(ADMIN_OUT, 'tango'), unitRow(TANGO, 'tango'), unitRow(HIDDEN, 'alpha')]
+  for (const role of ['alpha_oscar', 'captain']) {
+    const system = app({ role, oscarRooms: true, units: UNITS, unitMemberships, users })
+    const result = await system.members.GET(system.request(null, '?team=oscar%3Aalpha'))
+    assert.equal(result.status, 200)
+    const listed = plain(result.body.members.map(member => [member.id, member.accessType]))
+    // Executives, then heads, then everyone else.
+    assert.deepEqual(listed.slice(0, 2), [[EXECUTIVE, 'executive'], [HEAD, 'head']], role)
+    assert.deepEqual(listed.slice(2).sort(), [[ADMIN_IN, 'admin'], [MEMBER, 'oscar']].sort(), role)
+    assert.equal(result.body.canManageMembers, false)
+    assert.equal(result.body.candidates, undefined)
+    assert.deepEqual(plain(system.rpcCalls[0]), { name: 'can_access_chat_room', args: { target_program_id: null, target_papa_id: null, target_team: 'oscar:alpha' } })
+  }
 })

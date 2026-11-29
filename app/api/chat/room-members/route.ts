@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { CHAT_PRIVATE_HEADERS, assertOpenChatScope, chatError, getChatCaller } from '@/lib/chat-server'
-import { CHAT_UUID_PATTERN, canManageChatMemberships, parseChatRoomScope, type ChatRoomMember } from '@/lib/chat-access'
+import { CHAT_UUID_PATTERN, canManageChatMemberships, oscarSlugFromChatTeam, parseChatRoomScope, type ChatRoomMember } from '@/lib/chat-access'
+import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 import { PLATFORM_ACCESS_FILTER, isExecutiveRole } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
 import { checkRateLimit } from '@/lib/security/rate-limit'
@@ -15,6 +16,10 @@ function memberView(user: any, accessType: ChatRoomMember['accessType'], availab
     photo_url: user.photo_url, last_seen: user.last_seen,
     is_online: isOfficerOnline(user), accessType, available, removed,
   }
+}
+
+function oscarRank(member: ChatRoomMember) {
+  return member.accessType === 'executive' ? 0 : member.accessType === 'head' ? 1 : 2
 }
 
 export async function GET(request: Request) {
@@ -39,6 +44,16 @@ export async function GET(request: Request) {
     let availableIds = new Set<string>()
     let removedIds = new Set<string>()
     let removalsSupported = false
+    // Oscar rooms list the Oscar's active members plus every executive. Admins
+    // can open every Oscar room but are listed only in the Oscar they belong to.
+    const oscarSlug = oscarSlugFromChatTeam(scope.team)
+    let oscarLevels = new Map<string, string>()
+    if (oscarSlug) {
+      const result = await getOscarMemberLevels(db, oscarSlug)
+      if (result.error) return chatError('Could not load Oscar members. Please retry.', 500)
+      oscarLevels = result.levels
+      memberIds = [...oscarLevels.keys()]
+    }
     if (!scope.team) {
       let query = db.from('chat_room_memberships').select('user_id').eq('program_id', scope.programId)
       query = scope.papaId ? query.eq('papa_id', scope.papaId) : query.is('papa_id', null)
@@ -78,7 +93,7 @@ export async function GET(request: Request) {
     } else {
       const privileged = await readUsers(() => baseUsers().or(PLATFORM_ACCESS_FILTER))
       let assigned: any[] = []
-      if (scope.team) assigned = await readUsers(() => baseUsers().eq('team', scope.team))
+      if (scope.team && !oscarSlug) assigned = await readUsers(() => baseUsers().eq('team', scope.team))
       else for (let offset = 0; offset < memberIds.length; offset += 100) {
         const ids = memberIds.slice(offset, offset + 100)
         assigned.push(...await readUsers(() => baseUsers().in('id', ids)))
@@ -87,7 +102,14 @@ export async function GET(request: Request) {
     }
     // Team assignments remain operational data; this endpoint never moves users between teams.
     const explicitIds = new Set(memberIds)
-    const members = activeUsers.filter(user => canManageChatMemberships(user.role, user.has_admin_access) || (scope.team ? user.team === scope.team : explicitIds.has(user.id)))
+    const members = oscarSlug
+      ? activeUsers.filter(user => isExecutiveRole(user.role) || oscarLevels.has(user.id))
+        .map(user => memberView(user, isExecutiveRole(user.role) ? 'executive'
+          : oscarLevels.get(user.id) === 'head' ? 'head'
+            : canManageChatMemberships(user.role, user.has_admin_access) ? 'admin' : 'oscar'))
+        // Executives, then the Oscar's head(s), then everyone else by name.
+        .sort((a, b) => oscarRank(a) - oscarRank(b))
+      : activeUsers.filter(user => canManageChatMemberships(user.role, user.has_admin_access) || (scope.team ? user.team === scope.team : explicitIds.has(user.id)))
       .map(user => memberView(
         user,
         canManageChatMemberships(user.role, user.has_admin_access) ? isExecutiveRole(user.role) ? 'executive' : 'admin'

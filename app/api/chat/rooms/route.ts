@@ -4,16 +4,36 @@ import { getAccessibleTeamChats } from '@/lib/utils'
 import { getChatRoomId, isChatProgramOpen, type ChatRoomSummary } from '@/lib/chat-access'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
 import { getAutomaticRoomsForUser, getChatRemovals } from '@/lib/chat-auto-membership'
+import { getOscarChatUnits, oscarChatSupported } from '@/lib/chat-oscar-rooms'
+import { fetchActiveUnitMemberships } from '@/lib/unit-access'
 
 export async function GET() {
   try {
     const caller = await getChatCaller()
     if ('error' in caller) return caller.error
-    const { db, profile, canManageMembers } = caller
+    const { auth, db, profile, canManageMembers } = caller
     const rooms: ChatRoomSummary[] = getAccessibleTeamChats(profile.role, profile.team, profile.has_admin_access).map(team => ({
       id: `team:${team.value}`, kind: 'team', label: team.label,
       programId: null, papaId: null, team: team.value,
     }))
+
+    // Oscar rooms: executives and admins see every Oscar; officers see the
+    // Oscars they are active members of. A failure here hides Oscar rooms only.
+    if (await oscarChatSupported(db)) {
+      const [{ units, error: unitError }, mine] = await Promise.all([
+        getOscarChatUnits(db),
+        fetchActiveUnitMemberships(auth, profile.id),
+      ])
+      if (unitError || (mine.error && !canManageMembers)) console.error('[chat/rooms] Could not load Oscar rooms:', unitError || mine.error)
+      else {
+        // The officer's own Oscar comes first, then the rest alphabetically.
+        const mySlugs = new Set(mine.memberships.map(row => row.slug))
+        for (const unit of [...units.filter(unit => mySlugs.has(unit.slug)), ...units.filter(unit => !mySlugs.has(unit.slug))]) {
+          if (!canManageMembers && !mySlugs.has(unit.slug)) continue
+          rooms.push({ id: unit.team, kind: 'oscar', label: unit.name, programId: null, papaId: null, team: unit.team })
+        }
+      }
+    }
 
     let memberships: { program_id: string; papa_id: string | null }[] = []
     const assignedProgramIds = new Set<string>()

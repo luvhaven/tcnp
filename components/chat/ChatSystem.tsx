@@ -7,6 +7,8 @@ import { AlertCircle, ArrowDown, AtSign, Check, CornerUpLeft, Hash, Loader2, Loc
 import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
+import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
+import { oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { compareChatMessages, conversationKey, newChatMessageId } from '@/lib/chat-conversation'
 import { cn, isPlatformAdministrator, privilegedAccessLabel } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -93,7 +95,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const highlightDone = useRef(false)
   const typing = useChatTyping(roomKey, chat.me?.id, chat.members, chat.allowed && chat.connection !== 'offline')
   const admin = isPlatformAdministrator(chat.me?.role, chat.me?.has_admin_access)
-  const canModerate = admin || Boolean(team && chat.me?.team === team && chat.me?.is_team_head)
+  // Moderators: executives and admins everywhere, a team's head in its team
+  // room, an Oscar's head in its Oscar room (the server checks again).
+  const { memberships } = useMyUnitMemberships()
+  const oscarSlug = oscarSlugFromChatTeam(team)
+  const canModerate = admin || (oscarSlug
+    ? memberships.some(row => row.slug === oscarSlug && row.access_level === 'head')
+    : Boolean(team && chat.me?.team === team && chat.me?.is_team_head))
   const beforeCursor = draft.slice(0, mentionCursor)
   const token = !editingMessage && mentionOpen ? beforeCursor.match(/(?:^|\s)(@@?)([^@\n]{0,40})$/u) : null
   const mentionQuery = token?.[2].toLocaleLowerCase()

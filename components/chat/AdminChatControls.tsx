@@ -49,11 +49,11 @@ export function AdminChatControls({ programId, papaId, programName, team, teamNa
         const doc = new jsPDF()
         doc.setFontSize(14); doc.text(doc.splitTextToSize(`Chat log: ${contextName}`, 180), 14, 16)
         autoTable(doc, { head: [['Date / time', 'Sender', 'Message']], body: rows.map(row => [row.created_at ? new Date(row.created_at).toLocaleString() : '', row.sender?.full_name || 'Officer', row.content]), startY: 35, styles: { fontSize: 9 }, columnStyles: { 0: { cellWidth: 35 }, 1: { cellWidth: 35 } } })
-        await saveFile(doc.output('blob'), `chat-${papaId || programId || team}-${Date.now()}.pdf`)
+        await saveFile(doc.output('blob'), `chat-${(papaId || programId || team || 'room').replace(/[^a-z0-9-]/gi, '-')}-${Date.now()}.pdf`)
       } else {
         const cell = (value: unknown) => { let text = String(value ?? ''); if (/^[=+@\-\t\r]/.test(text)) text = `'${text}`; return `"${text.replaceAll('"', '""')}"` }
         const csv = [['id', 'created_at', 'sender', 'content'], ...rows.map(row => [row.id, row.created_at, row.sender?.full_name || 'Officer', row.content])].map(row => row.map(cell).join(',')).join('\r\n')
-        await saveFile(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }), `chat-${papaId || programId || team}-${Date.now()}.csv`)
+        await saveFile(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8;' }), `chat-${(papaId || programId || team || 'room').replace(/[^a-z0-9-]/gi, '-')}-${Date.now()}.csv`)
       }
       toast.success('Chat exported')
     } catch { toast.error('The export could not finish. Please retry.') }
