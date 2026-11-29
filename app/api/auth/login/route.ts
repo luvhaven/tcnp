@@ -2,7 +2,6 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseRequestTimeout } from '@/lib/supabase/request-timeout'
-import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
 import * as Sentry from '@sentry/nextjs'
 import { supabaseErrorCodeTag } from '@/lib/monitoring/sentry-shared'
@@ -16,7 +15,6 @@ const loginSchema = z.object({
 const LOGIN_SUPABASE_DEADLINE_MS = 7_000
 
 export async function POST(request: Request) {
-  if (!(await checkRateLimit(request, 'login', 10, 60_000)).success) return NextResponse.json({ error: 'Too many attempts. Please wait a minute.' }, { status: 429 })
   let payload: unknown
   try {
     payload = await request.json()
