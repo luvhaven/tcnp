@@ -68,10 +68,15 @@ export async function POST(req: NextRequest) {
             const { data: program } = await db.from('programs').select('name').eq('id', program_id).single()
             programName = program?.name ?? null
 
-            const { data: assignments } = await db
+            const { data: assignments, error: assignmentsError } = await db
                 .from('current_title_assignments')
                 .select('user_id')
                 .eq('program_id', program_id)
+            // A failed read is not an empty team: say so instead of "nobody is assigned".
+            if (assignmentsError) {
+                console.error('Food is Ready: programme team could not be read', assignmentsError)
+                return NextResponse.json({ error: 'The programme team could not be loaded. Try again in a moment.' }, { status: 503 })
+            }
             recipientIds = Array.from(new Set((assignments ?? []).map((a: any) => a.user_id).filter(Boolean)))
         }
 
@@ -82,21 +87,29 @@ export async function POST(req: NextRequest) {
         }
 
         if (!program_id) {
-            const { data: activeUsers } = await db
+            const { data: activeUsers, error: activeError } = await db
                 .from('users')
                 .select('id')
                 .eq('is_active', true)
                 .eq('activation_status', 'active')
                 .eq('is_directory_hidden', false)
+            if (activeError) {
+                console.error('Food is Ready: officers could not be read', activeError)
+                return NextResponse.json({ error: 'Officers could not be loaded. Try again in a moment.' }, { status: 503 })
+            }
             recipientIds = (activeUsers ?? []).map((u: any) => u.id)
         } else {
-            const { data: visibleRecipients } = await db
+            const { data: visibleRecipients, error: visibleError } = await db
                 .from('users')
                 .select('id')
                 .in('id', recipientIds)
                 .eq('is_active', true)
                 .eq('activation_status', 'active')
                 .eq('is_directory_hidden', false)
+            if (visibleError) {
+                console.error('Food is Ready: programme team could not be read', visibleError)
+                return NextResponse.json({ error: 'The programme team could not be loaded. Try again in a moment.' }, { status: 503 })
+            }
             const visibleIds = new Set((visibleRecipients ?? []).map((u: any) => u.id))
             recipientIds = recipientIds.filter((id) => visibleIds.has(id))
         }
