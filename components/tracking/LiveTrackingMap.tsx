@@ -223,35 +223,23 @@ export default function LiveTrackingMap() {
     // double effect) must not join a topic the previous run is still tearing down.
     const channelSuffix = Math.random().toString(36).slice(2, 10)
     loadData()
-    // Many officers moving at once produce a burst of location rows. Reload
-    // the pins at most once every 3 seconds instead of once per row.
-    // The first change reloads at once; the rest of a burst share one reload.
-    let locationReloadTimer: number | null = null
-    let lastLocationReload = 0
-    const scheduleLocationReload = () => {
-      const wait = lastLocationReload + 3000 - Date.now()
-      if (wait <= 0) { lastLocationReload = Date.now(); void loadUserLocations(); return }
-      if (locationReloadTimer !== null) return
-      locationReloadTimer = window.setTimeout(() => {
-        locationReloadTimer = null
-        lastLocationReload = Date.now()
-        void loadUserLocations()
-      }, wait)
-    }
-    const locationChannel = supabase
-      .channel(`user-locations-realtime-${channelSuffix}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'user_locations' }, scheduleLocationReload)
-      .subscribe()
+    // Pins refresh on a timer instead of a live feed of user_locations. With
+    // dozens of officers sharing, every upload was sent to every open map
+    // (each one a realtime message and a reload); uploads arrive at most every
+    // 10 seconds anyway, so polling at that pace looks the same. Hidden tabs
+    // skip the poll and catch up when shown again.
+    const LOCATION_POLL_MS = 10_000
     const journeyChannel = supabase
       .channel(`journeys-realtime-${channelSuffix}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, () => loadJourneys())
       .subscribe()
-    const interval = setInterval(() => loadUserLocations(), 30000)
+    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') void loadUserLocations() }, LOCATION_POLL_MS)
+    const onVisible = () => { if (document.visibilityState === 'visible') void loadUserLocations() }
+    document.addEventListener('visibilitychange', onVisible)
     return () => {
-      supabase.removeChannel(locationChannel)
       supabase.removeChannel(journeyChannel)
       clearInterval(interval)
-      if (locationReloadTimer !== null) window.clearTimeout(locationReloadTimer)
+      document.removeEventListener('visibilitychange', onVisible)
     }
   }, [])
 

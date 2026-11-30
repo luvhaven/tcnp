@@ -124,7 +124,7 @@ function hook(options = {}) {
     from, async removeChannel() {},
     async rpc(name, args) {
       rpcs.push({ name, args })
-      return { error: config.failRpcAt === rpcs.length ? new Error('Read failed') : null }
+      return { data: config.rpcData?.[name]?.(args) ?? null, error: config.failRpcAt === rpcs.length ? new Error('Read failed') : null }
     },
     channel() { const channel = { handlers: [], on(kind, filter, fn) { this.handlers.push({ kind, filter, fn }); return this }, subscribe(fn) { this.status = fn; return this } }; channels.push(channel); return channel },
   }
@@ -192,13 +192,52 @@ test('read receipts deduplicate and process every loaded message in batches of a
   const app = hook()
   await app.runner.flush()
   const ids = Array.from({ length: 250 }, (_, i) => uuid(i + 100))
+  app.rpcs.length = 0
+  const marks = () => app.rpcs.filter(call => call.name === 'mark_chat_messages_read')
   await app.runner.current.markRead([...ids, ids[0]])
-  assert.deepEqual(app.rpcs.map(call => call.args.message_ids.length), [100, 100, 50])
-  assert.deepEqual(app.rpcs.flatMap(call => Array.from(call.args.message_ids)), ids)
+  assert.deepEqual(marks().map(call => call.args.message_ids.length), [100, 100, 50])
+  assert.deepEqual(marks().flatMap(call => Array.from(call.args.message_ids)), ids)
   app.rpcs.length = 0
   app.config.failRpcAt = 2
   await assert.rejects(app.runner.current.markRead(ids), /Read failed/)
-  assert.equal(app.rpcs.length, 2)
+  assert.equal(marks().length, 2)
+  app.runner.unmount()
+})
+
+test('opening a room marks the whole room read in one call, with no unread-id query', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const roomReads = app.rpcs.filter(call => call.name === 'mark_chat_room_read')
+  assert.equal(roomReads.length, 1)
+  assert.deepEqual({ ...roomReads[0].args }, { target_program_id: PROGRAM, target_papa_id: null, target_team: null })
+  assert.ok(!app.reads.some(query => query.table === 'chat_messages' && query.columns === 'id' && !query.filters.some(([method]) => method === 'in')), 'no per-message unread scan')
+  assert.ok(app.runner.current.messages.every(message => message.sender_id === ME || message.read_by.includes(ME)), 'loaded messages show as read straight away')
+  app.runner.unmount()
+})
+
+test('read ticks come from get_chat_message_reads for the loaded messages, never from a live UPDATE per reader', async () => {
+  const app = hook({ rpcData: { get_chat_message_reads: args => Array.from(args.message_ids, id => ({ message_id: id, user_id: uuid(77) })) } })
+  await app.runner.flush()
+  const calls = app.rpcs.filter(call => call.name === 'get_chat_message_reads')
+  assert.ok(calls.length >= 1)
+  assert.deepEqual(Array.from(calls[0].args.message_ids), [MESSAGE])
+  assert.ok(app.runner.current.messages[0].read_by.includes(uuid(77)))
+  app.runner.unmount()
+})
+
+test('a new message from a known member is shown from the realtime event without re-reading it', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const before = app.reads.length
+  const handler = app.channels[0].handlers.find(handler => handler.filter.table === 'chat_messages').fn
+  handler({ eventType: 'INSERT', new: row(uuid(80), { created_at: '2026-10-25T11:00:00.000+00:00', users: undefined }) })
+  await app.runner.flush()
+  assert.equal(app.reads.length, before, 'no REST read per viewer per message')
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.id), [MESSAGE, uuid(80)])
+  // An unknown sender is still read through the API so their name is right.
+  handler({ eventType: 'INSERT', new: row(uuid(81), { sender_id: uuid(99), created_at: '2026-10-25T12:00:00.000+00:00' }) })
+  await app.runner.flush()
+  assert.equal(app.reads.length, before + 1)
   app.runner.unmount()
 })
 

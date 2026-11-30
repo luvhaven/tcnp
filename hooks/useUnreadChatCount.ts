@@ -8,10 +8,10 @@ import { uniqueTopic } from '@/lib/realtime/topic'
  * used to run its own query, poll and realtime channel, which doubled the
  * load, and the count query is one of the most expensive the app makes.
  *
- * - A new message from someone else refetches the count, spread over a few
- *   seconds so every open app does not query at the same moment.
+ * - A new message from someone else adds one locally; no query.
  * - Marking messages read (ChatSystem's tcnp:chat-read) and returning to the
- *   app refetch straight away.
+ *   app re-count straight away (get_unread_message_count, which checks room
+ *   access once per room).
  * - A slow poll, only while the app is visible, catches anything missed,
  *   including deleted or archived messages, which no longer trigger a
  *   refetch on every open app as they happen.
@@ -54,16 +54,11 @@ function startCounter(): () => void {
     const uid = userId
     pending = (async () => {
       try {
-        // Count through row-level security so only rooms this officer can open
-        // are included. The old get_unread_message_count RPC counted every
-        // unread message in the database (other rooms, old test chats).
-        const { count: unread, error } = await (supabase as any)
-          .from('chat_messages')
-          .select('id', { count: 'exact', head: true })
-          .neq('sender_id', uid)
-          .is('deleted_at', null)
-          .or('is_archived.is.null,is_archived.eq.false')
-          .or(`read_by.is.null,read_by.not.cs.${JSON.stringify([uid])}`)
+        // Counts only rooms this officer can open, checking access once per
+        // room. Counting through row-level security checked it once per
+        // message, which grew slower with every message sent.
+        const { data: unread, error } = await (supabase as any)
+          .rpc('get_unread_message_count', { user_uuid: uid })
         if (error) throw error
         if (!stopped && userId === uid) setCount(typeof unread === 'number' ? unread : 0)
       } catch (error) {
@@ -109,7 +104,14 @@ function startCounter(): () => void {
         schema: 'public',
         table: 'chat_messages',
         filter: `sender_id=neq.${userId}`
-      }, () => scheduleRefetch(NEW_MESSAGE_SPREAD_MS))
+      }, (payload: { new?: { deleted_at?: unknown; is_archived?: unknown } }) => {
+        if (payload?.new?.deleted_at || payload?.new?.is_archived) return
+        // Realtime only delivers messages this officer may read, so a new
+        // one is simply one more unread: no count query per message on every
+        // open app. A count already in flight might miss it, so re-count then.
+        if (pending) scheduleRefetch(NEW_MESSAGE_SPREAD_MS)
+        else setCount(count + 1)
+      })
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
           // Catch up on anything missed while the connection was down.
