@@ -4,6 +4,7 @@ import { useEffect } from 'react'
 import * as Sentry from '@sentry/nextjs'
 
 import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { setPostHogOfficer } from '@/lib/monitoring/posthog-browser'
 
 /**
  * Attaches the signed-in officer's identity to every Sentry event.
@@ -37,6 +38,9 @@ export function SentryUserContext() {
             // which screens a user can reach at all.
             profile_complete: String(Boolean(user.profile_completed_at)),
         })
+
+        // PostHog gets the id and unit only: no email.
+        setPostHogOfficer({ id: user.id, role: user.role, unit: user.oscar, team: user.team })
     }, [user])
 
     return null

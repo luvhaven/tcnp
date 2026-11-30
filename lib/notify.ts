@@ -10,7 +10,7 @@
  */
 
 import { toast } from 'sonner'
-import * as Sentry from '@sentry/nextjs'
+import { reportError } from '@/lib/monitoring/report-error'
 
 export type ErrorKind =
   | 'duplicate'
@@ -138,7 +138,7 @@ export function notifyError(err: unknown, fallback: string, opts: NotifyErrorOpt
   if (kind === 'unknown' && !userFacing && opts.report !== false) {
     try {
       const error = err instanceof Error ? err : new Error(field(err, 'message') || fallback)
-      Sentry.captureException(error, {
+      reportError(error, {
         level: 'error',
         tags: { source: 'notifyError', ...(field(err, 'code') ? { 'supabase.code': field(err, 'code') } : {}), ...opts.tags },
         extra: { fallback },

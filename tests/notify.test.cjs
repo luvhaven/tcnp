@@ -14,7 +14,7 @@ function load({ onLine = true, nodeEnv = 'production' } = {}) {
   const reports = []
   const stubs = {
     sonner: { toast: { error: (message, opts) => toasts.push({ message, opts }) } },
-    '@sentry/nextjs': { captureException: (error, ctx) => reports.push({ error, ctx }) },
+    '@/lib/monitoring/report-error': { reportError: (error, ctx) => reports.push({ error, ctx }) },
   }
   const mod = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/notify.ts', 'utf8'), {

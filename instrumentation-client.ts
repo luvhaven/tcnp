@@ -24,6 +24,11 @@ import {
   resolveEnvironment,
   resolveRelease,
 } from '@/lib/monitoring/sentry-shared'
+import { startPostHog } from '@/lib/monitoring/posthog-browser'
+
+// PostHog error tracking runs alongside Sentry. This only adds two error
+// listeners; PostHog's code downloads when the first error happens. No key, no-op.
+startPostHog()
 
 const dsn = resolveDsn(process.env.NEXT_PUBLIC_SENTRY_DSN)
 

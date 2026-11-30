@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
-import * as Sentry from '@sentry/nextjs'
+import { reportError } from '@/lib/monitoring/report-error'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { AlertTriangle, Home, RefreshCcw } from 'lucide-react'
@@ -29,7 +29,7 @@ export default function Error({
 
     useEffect(() => {
         console.error('Dashboard Error:', error)
-        Sentry.captureException(error, { tags: { boundary: 'dashboard-error' } })
+        reportError(error, { tags: { boundary: 'dashboard-error' } })
     }, [error])
 
     const recover = () => {

@@ -20,7 +20,7 @@ export async function register() {
   }
 }
 
-export const onRequestError: Instrumentation.onRequestError = (
+export const onRequestError: Instrumentation.onRequestError = async (
   error,
   request,
   context,
@@ -29,4 +29,13 @@ export const onRequestError: Instrumentation.onRequestError = (
   if (isNextNavigationSignal(error)) return
 
   Sentry.captureRequestError(error, request, context)
+
+  // PostHog alongside Sentry (Node.js runtime only; no key, no-op). Next.js
+  // asks for async work here to be awaited; it gives up after 3 seconds.
+  if (process.env.NEXT_RUNTIME === 'nodejs') {
+    const { capturePostHogServerError } = await import('@/lib/monitoring/posthog-server')
+    await capturePostHogServerError(error, {
+      tags: { route: context.routePath, route_type: context.routeType, method: request.method },
+    })
+  }
 }

@@ -289,7 +289,7 @@ function loginRoute(profile) {
     '@/lib/supabase/request-timeout': { isSupabaseRequestTimeout: () => false },
     '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }) },
     '@/lib/platform-owner': { isPermanentOwnerEmail: () => false },
-    '@sentry/nextjs': { captureException() {} },
+    '@/lib/monitoring/report-server-error': { reportServerError() {} },
     '@/lib/monitoring/sentry-shared': { supabaseErrorCodeTag: code => code },
     '@/lib/utils': utils,
   })

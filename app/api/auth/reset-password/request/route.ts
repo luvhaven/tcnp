@@ -9,7 +9,7 @@ import {
   RESET_TOKEN_TTL_MS,
   setResetCookie,
 } from '@/lib/security/reset-token'
-import * as Sentry from '@sentry/nextjs'
+import { reportServerError } from '@/lib/monitoring/report-server-error'
 
 const requestSchema = z.object({
   email: z.string().trim().email().transform((v) => v.toLowerCase()),
@@ -176,7 +176,7 @@ export async function POST(request: NextRequest) {
     return submittedResponse(resetToken)
   } catch (err: any) {
     console.error('[reset-password/request] Unexpected error:', err)
-    Sentry.captureException(err)
+    reportServerError(err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
