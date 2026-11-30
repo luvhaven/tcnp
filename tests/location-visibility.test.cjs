@@ -93,7 +93,8 @@ test('actual Live Tracking removes the self marker immediately and cannot restor
  assert.equal(document.querySelector('[data-marker-user="self"]'), null)
  await act(async () => document.getElementById('map-location-sharing').click())
  assert.equal(document.querySelector('[data-marker-user="self"]'), null, 're-enabling must not resurrect a cached last-known position')
+ assert.equal(callbacks.length, 0, 'the map polls; it no longer listens to every location upload live')
  serverRows = original
- await act(async () => callbacks[0]())
+ await act(async () => document.querySelector('button[aria-label="Refresh map"]').click())
  assert.ok(document.querySelector('[data-marker-user="self"]'), 'a fresh published fix can appear after enabling')
 })
