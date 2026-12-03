@@ -14,6 +14,7 @@ const roomAccess = fs.readFileSync('supabase/migrations/20261025210000_explicit_
 const oscarRooms = fs.readFileSync('supabase/migrations/20261129150000_oscar_chat_rooms.sql', 'utf8')
 const chatReads = fs.readFileSync('supabase/migrations/20261130120000_chat_reads_off_realtime.sql', 'utf8')
 const recentBadge = fs.readFileSync('supabase/migrations/20261202120000_unread_badge_recent_window.sql', 'utf8')
+const roomCheckOnce = fs.readFileSync('supabase/migrations/20261203140000_chat_room_checks_once.sql', 'utf8')
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ALPHA_MEMBER = uuid(10), ALPHA_HEAD = uuid(11), TANGO_MEMBER = uuid(12), EXECUTIVE = uuid(13), ADMIN = uuid(14), INACTIVE = uuid(15)
 const ALPHA = uuid(30), TANGO = uuid(31), ECHO = uuid(32), RETIRED = uuid(33)
@@ -212,6 +213,54 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
     const indexes = (await db.query(`SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='chat_messages' AND indexdef LIKE '%(created_at)%'`)).rows
     assert.equal(indexes.length, 1, 'one created_at index, not one per run')
     await db.exec(`DELETE FROM public.chat_messages WHERE id IN ('${OLD}','${RECENT}')`)
+  })
+
+  await t.test('the badge and read ticks check room access once per room, not once per message', async () => {
+    // The database may move the room check inside the grouping, where it runs
+    // for every message. Found in a 50-officer load test: 213 ms per count
+    // instead of 3 ms, and four fifths of all database time.
+    const BUSY = Array.from({ length: 12 }, (_, n) => uuid(300 + n))
+    await db.exec(`
+      SELECT set_config('test.jwt','{"role":"service_role"}',false);
+      INSERT INTO public.chat_messages(id,sender_id,team,content) VALUES
+        ${BUSY.map(id => `('${id}','${ALPHA_HEAD}','oscar:alpha','busy room')`).join(',')};
+      SELECT set_config('test.jwt','',false);
+      SET track_functions = 'all';
+    `)
+    // The counter only grows, so each count is measured as a difference.
+    const checksSoFar = async () => Number(await scalar(`SELECT coalesce(sum(calls), 0) FROM pg_stat_xact_user_functions WHERE funcname = 'can_access_chat_room'`))
+    const count = () => as(ALPHA_MEMBER, async () => {
+      await db.exec('BEGIN')
+      try {
+        const start = await checksSoFar()
+        const total = await unread(ALPHA_MEMBER)
+        return { total, checks: await checksSoFar() - start }
+      } finally { await db.exec('ROLLBACK') }
+    })
+    const ticks = () => as(ALPHA_MEMBER, async () => {
+      await db.exec('BEGIN')
+      try {
+        const start = await checksSoFar()
+        const rows = await readsFor([...BUSY, TANGO_MSG])
+        return { rows, checks: await checksSoFar() - start }
+      } finally { await db.exec('ROLLBACK') }
+    })
+    await db.exec(`INSERT INTO public.chat_message_reads(message_id, user_id) VALUES ('${BUSY[0]}','${ALPHA_HEAD}'), ('${BUSY[1]}','${ALPHA_HEAD}')`)
+    const before = await count()
+    const ticksBefore = await ticks()
+    assert.ok(ticksBefore.checks >= 12, `before the fix every message is checked (${ticksBefore.checks} checks)`)
+    assert.equal(before.total, 12)
+    assert.ok(before.checks >= 12, `before the fix every message is checked (${before.checks} checks)`)
+    await db.exec(roomCheckOnce)
+    await db.exec(roomCheckOnce) // repeatable
+    const after = await count()
+    assert.equal(after.total, 12, 'the count itself does not change')
+    assert.equal(after.checks, 2, 'one check for each of the two rooms with recent messages')
+    const ticksAfter = await ticks()
+    assert.deepEqual(ticksAfter.rows, ticksBefore.rows, 'the same read ticks as before')
+    assert.deepEqual(ticksAfter.rows, [`${BUSY[0]}:${ALPHA_HEAD}`, `${BUSY[1]}:${ALPHA_HEAD}`])
+    assert.equal(ticksAfter.checks, 2, 'one check per room, including the room the officer cannot open')
+    await db.exec(`RESET track_functions; DELETE FROM public.chat_messages WHERE id IN (${BUSY.map(id => `'${id}'`).join(',')})`)
   })
 
   await t.test('receipts follow their message and reader when either is deleted', async () => {
