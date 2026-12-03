@@ -15,6 +15,8 @@ const oscarRooms = fs.readFileSync('supabase/migrations/20261129150000_oscar_cha
 const chatReads = fs.readFileSync('supabase/migrations/20261130120000_chat_reads_off_realtime.sql', 'utf8')
 const recentBadge = fs.readFileSync('supabase/migrations/20261202120000_unread_badge_recent_window.sql', 'utf8')
 const roomCheckOnce = fs.readFileSync('supabase/migrations/20261203140000_chat_room_checks_once.sql', 'utf8')
+const runningCount = fs.readFileSync('supabase/migrations/20261203150000_unread_badge_running_count.sql', 'utf8')
+const feedHints = fs.readFileSync('supabase/migrations/20261203160000_chat_feed_hints.sql', 'utf8')
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ALPHA_MEMBER = uuid(10), ALPHA_HEAD = uuid(11), TANGO_MEMBER = uuid(12), EXECUTIVE = uuid(13), ADMIN = uuid(14), INACTIVE = uuid(15)
 const ALPHA = uuid(30), TANGO = uuid(31), ECHO = uuid(32), RETIRED = uuid(33)
@@ -261,6 +263,189 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
     assert.deepEqual(ticksAfter.rows, [`${BUSY[0]}:${ALPHA_HEAD}`, `${BUSY[1]}:${ALPHA_HEAD}`])
     assert.equal(ticksAfter.checks, 2, 'one check per room, including the room the officer cannot open')
     await db.exec(`RESET track_functions; DELETE FROM public.chat_messages WHERE id IN (${BUSY.map(id => `'${id}'`).join(',')})`)
+  })
+
+  await t.test('the badge keeps a running count and only reads messages newer than it', async () => {
+    // Counting read every message of the last 7 days on every call, so it
+    // slowed down as a programme went on (6 ms at 1,200 messages, 14 ms at 1,900).
+    const OLD_ONE = uuid(401), OLD_TWO = uuid(402), FRESH = uuid(403), BACKLOG = uuid(404)
+    const asBackend = sql => db.exec(`SELECT set_config('test.jwt','{"role":"service_role"}',false); ${sql}; SELECT set_config('test.jwt','',false);`)
+    await asBackend(`INSERT INTO public.chat_messages(id,sender_id,team,content,created_at) VALUES
+      ('${OLD_ONE}','${ALPHA_HEAD}','oscar:alpha','ten minutes old',now() - interval '10 minutes'),
+      ('${OLD_TWO}','${ALPHA_HEAD}','oscar:alpha','ten minutes old',now() - interval '10 minutes')`)
+    await as(ALPHA_MEMBER, async () => assert.equal(await unread(ALPHA_MEMBER), 2, 'still correct before the change'))
+    await db.exec(runningCount)
+    await db.exec(runningCount) // repeatable
+    const stored = async userId => (await db.query(
+      `SELECT base_count, computed_at::text AS computed_at, counted_through < now() - interval '50 seconds' AS leaves_out_the_last_minute
+       FROM public.chat_unread_cache WHERE user_id = $1`, [userId])).rows[0]
+    const checksSoFar = async () => Number(await scalar(`SELECT coalesce(sum(calls), 0) FROM pg_stat_xact_user_functions WHERE funcname = 'can_access_chat_room'`))
+    const countWithChecks = () => as(ALPHA_MEMBER, async () => {
+      await db.exec('BEGIN')
+      try {
+        const start = await checksSoFar()
+        const total = await unread(ALPHA_MEMBER)
+        return { total, checks: await checksSoFar() - start }
+      } finally { await db.exec('ROLLBACK') }
+    })
+
+    // A read-only caller gets the right number and nothing is stored.
+    await as(ALPHA_MEMBER, async () => {
+      await db.exec('BEGIN READ ONLY')
+      try { assert.equal(await unread(ALPHA_MEMBER), 2) } finally { await db.exec('ROLLBACK') }
+    })
+    assert.equal(await stored(ALPHA_MEMBER), undefined)
+
+    // The first call counts in full and stores the result.
+    await as(ALPHA_MEMBER, async () => assert.equal(await unread(ALPHA_MEMBER), 2))
+    const first = await stored(ALPHA_MEMBER)
+    assert.equal(first.base_count, 2)
+    assert.equal(first.leaves_out_the_last_minute, true, 'a message still being saved is never missed')
+
+    // A new message is added on top of the stored count; nothing is recounted.
+    await asBackend(`INSERT INTO public.chat_messages(id,sender_id,team,content) VALUES ('${FRESH}','${ALPHA_HEAD}','oscar:alpha','just now')`)
+    await db.exec(`SET track_functions = 'all'`)
+    // TANGO_MSG, in a room this officer cannot open, is also only seconds old.
+    assert.deepEqual(await countWithChecks(), { total: 3, checks: 2 }, 'one check for each of the two rooms with a new message')
+    assert.deepEqual(await stored(ALPHA_MEMBER), first, 'the stored count is untouched')
+
+    // Reading that new message needs no recount either.
+    await as(ALPHA_MEMBER, () => db.query('SELECT public.mark_chat_messages_read($1::uuid[])', [[FRESH, OWN]]))
+    assert.deepEqual(await stored(ALPHA_MEMBER), first)
+    assert.deepEqual(await countWithChecks(), { total: 2, checks: 1 }, 'the two older unread messages come from the stored count; their room is not checked again')
+    await db.exec('RESET track_functions')
+
+    // Reading a message the stored count includes makes the next call recount.
+    await as(ALPHA_MEMBER, () => db.query('SELECT public.mark_chat_messages_read($1::uuid[])', [[OLD_ONE]]))
+    assert.equal((await stored(ALPHA_MEMBER)).computed_at, '-infinity')
+    await as(ALPHA_MEMBER, async () => assert.equal(await unread(ALPHA_MEMBER), 1))
+    const second = await stored(ALPHA_MEMBER)
+    assert.equal(second.base_count, 1)
+    assert.notEqual(second.computed_at, first.computed_at)
+
+    // A change nobody read their way into shows at the next full count.
+    await asBackend(`UPDATE public.chat_messages SET deleted_at = now() WHERE id = '${OLD_TWO}';
+      INSERT INTO public.chat_messages(id,sender_id,team,content,created_at) VALUES ('${BACKLOG}','${ALPHA_HEAD}','oscar:alpha','ten minutes old',now() - interval '10 minutes')`)
+    await as(ALPHA_MEMBER, async () => assert.equal(await unread(ALPHA_MEMBER), 1, 'the stored count answers for up to 5 minutes'))
+    await db.exec(`UPDATE public.chat_unread_cache SET computed_at = now() - interval '6 minutes' WHERE user_id = '${ALPHA_MEMBER}'`)
+    await as(ALPHA_MEMBER, async () => assert.equal(await unread(ALPHA_MEMBER), 1, 'OLD_TWO is gone, BACKLOG has arrived'))
+    assert.equal((await stored(ALPHA_MEMBER)).base_count, 1)
+
+    // Opening the room clears the badge at once.
+    await as(ALPHA_MEMBER, async () => {
+      assert.equal(await scalar(`SELECT public.mark_chat_room_read(NULL, NULL, 'oscar:alpha')`), 1)
+      assert.equal(await unread(ALPHA_MEMBER), 0)
+      assert.equal(await scalar(`SELECT public.mark_chat_room_read(NULL, NULL, 'oscar:alpha')`), 0)
+    })
+    assert.equal((await stored(ALPHA_MEMBER)).base_count, 0)
+
+    // The stored counts are private, and one officer cannot touch another's.
+    await as(ALPHA_MEMBER, async () => {
+      await assert.rejects(db.query('SELECT * FROM public.chat_unread_cache'), error => error.code === '42501')
+      await assert.rejects(db.query('SELECT public.settle_chat_unread_cache($1, $2::uuid[])', [ALPHA_HEAD, [OLD_ONE]]), error => error.code === '42501')
+      await assert.rejects(db.query('SELECT public.lock_chat_unread_cache($1)', [ALPHA_HEAD]), error => error.code === '42501')
+      assert.equal(await unread(ALPHA_HEAD), 0, 'nobody can read another officer\'s badge')
+    })
+    assert.equal(await stored(ALPHA_HEAD), undefined, 'and asking stores nothing for them')
+    await as(INACTIVE, async () => assert.equal(await unread(INACTIVE), 0))
+    assert.equal(await stored(INACTIVE), undefined)
+    // The head has not read the member's own message.
+    await as(ALPHA_HEAD, async () => assert.equal(await unread(ALPHA_HEAD), 1))
+    await db.exec(`DELETE FROM public.chat_messages WHERE id IN ('${OLD_ONE}','${OLD_TWO}','${FRESH}','${BACKLOG}')`)
+  })
+
+  await t.test('a saved, edited or deleted message sends the room a hint with no content', async () => {
+    const PROGRAM = uuid(40), PAPA = uuid(41), CASCADE_PAPA = uuid(42)
+    const asBackend = sql => db.exec(`SELECT set_config('test.jwt','{"role":"service_role"}',false); ${sql}; SELECT set_config('test.jwt','',false);`)
+    await db.exec(feedHints)
+    await db.exec(feedHints) // repeatable
+    assert.equal(Number(await scalar(`SELECT count(*) FROM pg_trigger WHERE tgname = 'chat_messages_broadcast_hint'`)), 1)
+
+    // Without a working realtime.send the message is still saved.
+    const UNSENT = uuid(500)
+    await as(ALPHA_MEMBER, () => db.query(`INSERT INTO public.chat_messages(id,sender_id,team,content) VALUES ($1,$2,'oscar:alpha','no realtime')`, [UNSENT, ALPHA_MEMBER]))
+    await db.exec(`
+      CREATE TABLE realtime.sent(n serial, payload jsonb, event text, topic text, private boolean);
+      CREATE FUNCTION realtime.send(payload jsonb, event text, topic text, private boolean DEFAULT true) RETURNS void LANGUAGE plpgsql AS $$
+      BEGIN
+        IF payload->>'message_id' = '${uuid(599)}' THEN RAISE EXCEPTION 'realtime is down'; END IF;
+        INSERT INTO realtime.sent(payload, event, topic, private) VALUES (payload, event, topic, private);
+      END $$;
+      INSERT INTO public.programs VALUES ('${PROGRAM}','active');
+      INSERT INTO public.papas VALUES ('${PAPA}','${PROGRAM}',false),('${CASCADE_PAPA}','${PROGRAM}',false);
+      ALTER TABLE public.chat_messages DROP CONSTRAINT chat_messages_papa_id_fkey,
+        ADD CONSTRAINT chat_messages_papa_id_fkey FOREIGN KEY (papa_id) REFERENCES public.papas(id) ON DELETE CASCADE;
+    `)
+    const sent = async () => {
+      const rows = (await db.query('SELECT payload, event, topic, private FROM realtime.sent ORDER BY n')).rows
+      await db.exec('DELETE FROM realtime.sent')
+      return rows.map(row => `${row.topic} ${row.event} ${row.private} ${row.payload.op} ${row.payload.message_id} ${Object.keys(row.payload).sort()}`)
+    }
+    const hint = (topic, id, op) => `${topic} message true ${op} ${id} message_id,op`
+
+    // One hint per room kind, named like conversationKey() in the app.
+    const OSCAR = uuid(501), TEAM = uuid(502), IN_PROGRAM = uuid(503), IN_PAPA = uuid(504), RESTRICTED = uuid(505), WITH_PAPA = uuid(506), DOWN = uuid(599)
+    await as(ALPHA_MEMBER, () => db.query(`INSERT INTO public.chat_messages(id,sender_id,team,content) VALUES ($1,$2,'oscar:alpha','secret words')`, [OSCAR, ALPHA_MEMBER]))
+    await asBackend(`INSERT INTO public.chat_messages(id,sender_id,team,program_id,papa_id,content,is_private,mentions) VALUES
+      ('${TEAM}','${ALPHA_MEMBER}','strength',NULL,NULL,'team',false,'[]'),
+      ('${IN_PROGRAM}','${ALPHA_MEMBER}',NULL,'${PROGRAM}',NULL,'program',false,'[]'),
+      ('${IN_PAPA}','${ALPHA_MEMBER}',NULL,'${PROGRAM}','${PAPA}','papa',false,'[]'),
+      ('${RESTRICTED}','${ALPHA_HEAD}','oscar:alpha',NULL,NULL,'restricted',true,'["${ALPHA_MEMBER}"]'),
+      ('${DOWN}','${ALPHA_MEMBER}','oscar:alpha',NULL,NULL,'sent while realtime failed',false,'[]'),
+      ('${WITH_PAPA}','${ALPHA_MEMBER}',NULL,'${PROGRAM}','${CASCADE_PAPA}','goes with its Papa',false,'[]')`)
+    assert.deepEqual(await sent(), [
+      hint('chat-feed:oscar:alpha', OSCAR, 'INSERT'),
+      hint('chat-feed:team:strength', TEAM, 'INSERT'),
+      hint(`chat-feed:program:${PROGRAM}`, IN_PROGRAM, 'INSERT'),
+      hint(`chat-feed:papa:${PAPA}`, IN_PAPA, 'INSERT'),
+      hint(`chat-feed:papa:${CASCADE_PAPA}`, WITH_PAPA, 'INSERT'),
+    ], 'id and kind of change only; restricted messages are never hinted; a failed hint loses nothing')
+    assert.equal(Number(await scalar(`SELECT count(*) FROM public.chat_messages WHERE id IN ('${DOWN}','${UNSENT}')`)), 2, 'both messages were saved')
+
+    // Edits and removals are hinted; receipts and archiving are not.
+    await asBackend(`
+      UPDATE public.chat_messages SET read_by = '["${ALPHA_HEAD}"]', updated_at = now() WHERE id = '${OSCAR}';
+      UPDATE public.chat_messages SET is_archived = true WHERE id = '${TEAM}';
+      UPDATE public.chat_messages SET content = 'edited' WHERE id = '${RESTRICTED}';
+      UPDATE public.chat_messages SET content = 'edited' WHERE id = '${OSCAR}';
+      UPDATE public.chat_messages SET deleted_at = now() WHERE id = '${IN_PROGRAM}';
+      DELETE FROM public.chat_messages WHERE id IN ('${IN_PAPA}', '${RESTRICTED}');
+      DELETE FROM public.papas WHERE id = '${CASCADE_PAPA}'`)
+    assert.deepEqual((await sent()).sort(), [
+      hint('chat-feed:oscar:alpha', OSCAR, 'UPDATE'),
+      hint(`chat-feed:program:${PROGRAM}`, IN_PROGRAM, 'UPDATE'),
+      hint(`chat-feed:papa:${PAPA}`, IN_PAPA, 'DELETE'),
+      hint('chat-feed:oscar:alpha', RESTRICTED, 'DELETE'),
+    ].sort(), 'a deletion carries only the id; a room emptied with its Papa sends nothing')
+    assert.equal(Number(await scalar(`SELECT count(*) FROM public.chat_messages WHERE id = '${WITH_PAPA}'`)), 0)
+
+    // Only officers who can open the room may listen, and no app can send.
+    const feed = name => scalar('SELECT public.can_receive_chat_feed($1)', [name])
+    const listen = async name => {
+      await db.query(`SELECT set_config('test.topic', $1, false)`, [name])
+      return Number(await scalar('SELECT count(*) FROM realtime.messages'))
+    }
+    await db.exec(`DELETE FROM realtime.messages; INSERT INTO realtime.messages(extension) VALUES ('broadcast')`)
+    await as(ALPHA_MEMBER, async () => {
+      assert.equal(await feed('chat-feed:oscar:alpha'), true)
+      assert.equal(await feed('chat-feed:team:strength'), true)
+      for (const name of ['chat-feed:oscar:tango', 'chat-feed:team:wisdom', 'chat-feed:oscar:alpha:x', 'chat-room:oscar:alpha', 'oscar:alpha', null]) {
+        assert.equal(await feed(name), false, String(name))
+      }
+      // The test database has a broad "everything" policy on realtime.messages:
+      // the guards must hold even then.
+      assert.equal(await listen('chat-feed:oscar:alpha'), 1)
+      assert.equal(await listen('chat-feed:oscar:tango'), 0)
+      assert.equal(await listen('dashboard-deletions'), 1, 'other topics are not affected')
+      await db.query(`SELECT set_config('test.topic', 'chat-feed:oscar:alpha', false)`)
+      await assert.rejects(db.exec(`INSERT INTO realtime.messages(extension) VALUES ('broadcast')`), error => error.code === '42501', 'hints come from the database only')
+      await db.query(`SELECT set_config('test.topic', 'chat-room:oscar:alpha', false)`)
+      await db.exec(`INSERT INTO realtime.messages(extension) VALUES ('broadcast')`) // typing still works
+    })
+    await as(TANGO_MEMBER, async () => assert.equal(await listen('chat-feed:oscar:alpha'), 0))
+    await as(EXECUTIVE, async () => assert.equal(await listen('chat-feed:oscar:tango'), 2, 'executives can open every Oscar (two rows by now)'))
+    await as(INACTIVE, async () => assert.equal(await listen('chat-feed:oscar:alpha'), 0))
+    await db.query(`SELECT set_config('test.topic', '', false)`)
   })
 
   await t.test('receipts follow their message and reader when either is deleted', async () => {

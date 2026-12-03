@@ -91,6 +91,8 @@ function hook(options = {}) {
   const runner = lifecycle(), browser = surface()
   const config = { rows: [row()], members: [{ id: MEMBER }], ...options }
   const reads = [], inserts = [], rpcs = [], fetches = [], channels = [], invalidations = [], queries = {}
+  // The room's hint feed and the listener it shares with the badge and banner.
+  const feed = { rooms: [], hint: null, stopped: 0 }, shared = { users: [], insert: null, stopped: 0 }
   const user = { id: ME, role: 'tango_oscar' }
   const membersData = { members: config.members }
   const queryClient = { async invalidateQueries(input) { invalidations.push(input) } }
@@ -137,10 +139,12 @@ function hook(options = {}) {
     '@/lib/supabase/client': { createClient: () => supabase },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
     '@/lib/realtime/topic': { uniqueTopic: input => input },
+    '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint) => { feed.rooms.push(roomKey); feed.hint = onHint; return () => { feed.stopped += 1 } } },
+    '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
   }, { ...browser, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
   runner.setRender(() => hookModule.useChatConversation({ programId: PROGRAM }))
-  return { runner, browser, config, reads, inserts, rpcs, fetches, channels, invalidations, queries }
+  return { runner, browser, config, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared }
 }
 
 test('keyset pagination traverses hundreds of messages with identical timestamps without gaps', () => {
@@ -239,6 +243,65 @@ test('a new message from a known member is shown from the realtime event without
   await app.runner.flush()
   assert.equal(app.reads.length, before + 1)
   app.runner.unmount()
+})
+
+test('an open room is told about messages by hints, and reads each burst of them in one request', async () => {
+  const app = hook()
+  await app.runner.flush()
+  assert.deepEqual(app.feed.rooms, [`program:${PROGRAM}`], 'one feed, for this room')
+  // Postgres Changes makes Supabase check access once per listener for every
+  // message, so the room only keeps it for restricted messages.
+  const binding = app.channels[0].handlers.find(handler => handler.filter.table === 'chat_messages')
+  assert.equal(binding.filter.filter, 'is_private=eq.true')
+
+  const first = row(uuid(82), { created_at: '2026-10-25T11:00:00.000+00:00', users: undefined })
+  const second = row(uuid(83), { created_at: '2026-10-25T11:00:01.000+00:00', users: undefined })
+  app.config.rows.push(first, second)
+  const before = app.reads.length
+  app.feed.hint({ messageId: first.id, op: 'INSERT' })
+  app.feed.hint({ messageId: second.id, op: 'INSERT' })
+  app.feed.hint({ messageId: MESSAGE, op: 'INSERT' }) // already on screen
+  assert.equal(app.reads.length, before, 'nothing is read until the burst has settled')
+  app.browser.runTimers()
+  await app.runner.flush()
+  const hintReads = app.reads.slice(before).filter(query => query.table === 'chat_messages' && query.columns === '*')
+  assert.equal(hintReads.length, 1, 'one request for the whole burst')
+  assert.deepEqual(Array.from(hintReads[0].filters.find(([method]) => method === 'in')[2]), [first.id, second.id])
+  assert.ok(hintReads[0].filters.some(([method, field, value]) => method === 'eq' && field === 'program_id' && value === PROGRAM), 'read inside this room only')
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.id), [MESSAGE, first.id, second.id])
+
+  // An edit is read again; a message this officer may no longer read goes.
+  app.config.rows = app.config.rows.filter(item => item.id !== second.id).map(item => item.id === first.id ? { ...item, content: 'Edited' } : item)
+  app.feed.hint({ messageId: first.id, op: 'UPDATE' })
+  app.feed.hint({ messageId: second.id, op: 'UPDATE' })
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => `${message.id}:${message.content}`), [`${MESSAGE}:Message`, `${first.id}:Edited`])
+
+  // A deletion needs no read at all.
+  const beforeDelete = app.reads.length
+  app.feed.hint({ messageId: first.id, op: 'DELETE' })
+  await app.runner.flush()
+  assert.equal(app.reads.length, beforeDelete)
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.id), [MESSAGE])
+
+  app.runner.unmount()
+  assert.equal(app.feed.stopped, 1, 'the feed closes with the room')
+})
+
+test('the listener shared with the badge keeps the room live if a hint is missed', async () => {
+  const app = hook()
+  await app.runner.flush()
+  assert.deepEqual(app.shared.users, [ME])
+  const before = app.reads.length
+  app.shared.insert(row(uuid(84), { created_at: '2026-10-25T11:00:00.000+00:00', users: undefined }))
+  app.shared.insert(row(uuid(85), { program_id: uuid(999) })) // another room
+  app.shared.insert(row(MESSAGE, { content: 'Already shown' }))
+  await app.runner.flush()
+  assert.equal(app.reads.length, before, 'shown from the event, without a read')
+  assert.deepEqual(Array.from(app.runner.current.messages, message => `${message.id}:${message.content}`), [`${MESSAGE}:Message`, `${uuid(84)}:Message`])
+  app.runner.unmount()
+  assert.equal(app.shared.stopped, 1)
 })
 
 test('reconnect clears stale history immediately and replaces it with fresh authorized rows', async () => {

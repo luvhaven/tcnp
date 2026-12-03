@@ -9,9 +9,11 @@
  *     location-sharing check every 60 s
  *   - unread badge: realtime INSERT listener, a 60 s poll and a re-count after
  *     each mark-read
- *   - one chat room with everyone in it: realtime listener, the first 50
- *     messages, read ticks every 20 s, the 60 s consistency check, marking
- *     received messages read, and sending messages at the chosen rate
+ *   - one chat room with everyone in it: the room's private hint feed and
+ *     one read per burst of hints, a realtime listener for restricted
+ *     messages only, the first 50 messages, read ticks every 20 s, the 60 s
+ *     consistency check, marking received messages read, and sending
+ *     messages at the chosen rate
  *   - map viewers polling get_active_user_locations every 10 s: 2 all the
  *     time, the other viewers 40% of the time
  * The chat-members request and other Vercel routes are not included: they run
@@ -149,7 +151,7 @@ async function timed(name, run) {
 }
 const pct = (sorted, p) => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * p))] : 0
 
-const sent = new Map() // message id -> { at, chat: Set, badge: Set }
+const sent = new Map() // message id -> { at, hint: Set, chat: Set, badge: Set }
 function delivered(kind, id, officer) {
   const m = sent.get(id)
   if (!m) return
@@ -168,9 +170,9 @@ function report(final = false) {
   const expected = old.length * (OFFICERS - 1)
   const got = kind => old.reduce((n, m) => n + m[kind].size, 0)
   const share = kind => expected ? `${(100 * got(kind) / expected).toFixed(1)}%` : 'n/a'
-  console.log(`\n── ${final ? 'FINAL' : new Date().toISOString().slice(11, 19)} ── ${old.length} messages checked; delivered to chat ${share('chat')}, to badge ${share('badge')}`)
+  console.log(`\n── ${final ? 'FINAL' : new Date().toISOString().slice(11, 19)} ── ${old.length} messages checked; hinted ${share('hint')}, shown in chat ${share('chat')}, to badge ${share('badge')}`)
   console.log(lines.join('\n'))
-  return { lines, delivery: { messages: old.length, chat: share('chat'), badge: share('badge') } }
+  return { lines, delivery: { messages: old.length, hint: share('hint'), chat: share('chat'), badge: share('badge') } }
 }
 
 // ── one simulated officer ───────────────────────────────────────────────────
@@ -202,11 +204,32 @@ function officer(env, i, userId, client, endAt) {
   void unread()
   every(60_000, () => void unread())
 
-  // Badge: new messages from others.
+  // A channel that fails to join shows up as an error line in the report.
+  const joining = name => (status, error) => {
+    if (status === 'SUBSCRIBED') record(`join ${name}`, 0, true)
+    else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') record(`join ${name}`, 0, false, error ?? status)
+  }
+  // A message is on screen in the room once, whichever way it arrived.
+  const shown = new Set()
+  const own = new Set()
+  const show = (id, senderId) => {
+    if (!id || shown.has(id)) return
+    shown.add(id)
+    messageIds = [...messageIds.slice(-199), id]
+    if (senderId === userId) return
+    delivered('chat', id, i)
+    toMark.push(id)
+  }
+
+  // Badge: new messages from others. The open room shares this listener, so
+  // a message whose hint was missed still appears.
   client.channel(`chat-unread-${userId}-${randomUUID()}`)
     .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages', filter: `sender_id=neq.${userId}` },
-      payload => delivered('badge', payload.new?.id, i))
-    .subscribe()
+      payload => {
+        delivered('badge', payload.new?.id, i)
+        if (payload.new?.team === TEAM) show(payload.new.id, payload.new.sender_id)
+      })
+    .subscribe(joining('badge listener'))
 
   // Chat room.
   const SELECT = '*, users:sender_id(full_name, oscar, role)'
@@ -214,17 +237,35 @@ function officer(env, i, userId, client, endAt) {
   void timed('chat open (50 msgs)', () => room(client.from('chat_messages').select(SELECT))
     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(50))
     .then(({ data }) => { messageIds = (data ?? []).map(m => m.id).reverse() })
+  // The room's hint feed: an id and the kind of change. The message itself
+  // is read through the API, one request per burst of hints. "realtime hint"
+  // is send -> hint; "realtime chat" is send -> the message is on screen.
+  const hinted = new Set()
+  let hintTimer = null
+  const readHinted = () => {
+    hintTimer = null
+    const ids = [...hinted]
+    hinted.clear()
+    void timed('hint read', () => room(client.from('chat_messages').select('*')).in('id', ids))
+      .then(({ data }) => { for (const row of data ?? []) show(row.id, row.sender_id) })
+  }
+  client.channel(`chat-feed:team:${TEAM}`, { config: { private: true } })
+    .on('broadcast', { event: 'message' }, ({ payload }) => {
+      const id = payload?.message_id
+      if (payload?.op !== 'INSERT' || !id) return
+      if (!own.has(id)) delivered('hint', id, i)
+      if (shown.has(id)) return
+      hinted.add(id)
+      hintTimer ??= setTimeout(readHinted, 50)
+    })
+    .subscribe(joining('room feed'))
+  // Restricted messages are not hinted; the room listens for those alone.
   client.channel(`chat-data-${TEAM}-${randomUUID()}`)
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages', filter: `team=eq.${TEAM}` }, payload => {
-      if (payload.eventType !== 'INSERT') return
-      const id = payload.new?.id
-      messageIds = [...messageIds.slice(-199), id]
-      if (payload.new?.sender_id === userId) return
-      delivered('chat', id, i)
-      toMark.push(id)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages', filter: 'is_private=eq.true' }, payload => {
+      if (payload.eventType === 'INSERT' && payload.new?.team === TEAM) show(payload.new.id, payload.new.sender_id)
     })
     .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_room_memberships', filter: `user_id=eq.${userId}` }, () => {})
-    .subscribe()
+    .subscribe(joining('room listener'))
   every(20_000, () => {
     const ids = messageIds.slice(-100)
     if (ids.length) void timed('read ticks', () => client.rpc('get_chat_message_reads', { message_ids: ids }))
@@ -249,7 +290,9 @@ function officer(env, i, userId, client, endAt) {
     const sendOne = () => {
       if (Date.now() >= endAt) return
       const id = randomUUID()
-      sent.set(id, { at: Date.now(), chat: new Set(), badge: new Set() })
+      sent.set(id, { at: Date.now(), hint: new Set(), chat: new Set(), badge: new Set() })
+      own.add(id)
+      shown.add(id) // the sender sees their own message straight away
       void timed('chat send', () => client.from('chat_messages').insert({
         id, sender_id: userId, content: `Load test ${new Date().toISOString()}`, mentions: [], is_private: false,
         program_id: null, papa_id: null, team: TEAM, reply_to_id: null,
@@ -271,6 +314,7 @@ function officer(env, i, userId, client, endAt) {
 
   return async () => {
     timers.forEach(clearTimeout)
+    clearTimeout(hintTimer)
     await client.from('users').update({ is_online: false }).eq('id', userId)
     await client.removeAllChannels()
   }
@@ -280,6 +324,15 @@ function officer(env, i, userId, client, endAt) {
 async function run() {
   const env = readEnv()
   if (!env.LOADTEST_PASSWORD) fail('Run "seed" first.')
+  // Every phone keeps its own connection open. Node closes idle connections
+  // after 4 s, so when 80 officers read the same new message at once most of
+  // them paid for a fresh connection first (measured: 0.5 s instead of 0.2 s
+  // for 80 trivial requests). Keep them open so the times are the server's.
+  const dispatcherKey = Symbol.for('undici.globalDispatcher.1')
+  await fetch(`${env.STAGING_URL}/auth/v1/health`).catch(() => {})
+  const Dispatcher = globalThis[dispatcherKey]?.constructor
+  if (Dispatcher) globalThis[dispatcherKey] = new Dispatcher({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 600_000 })
+  else console.warn('Connections are not kept open: burst reads will look slower than they are.')
   const endAt = Date.now() + RAMP_MS + MINUTES * 60_000
   console.log(`${OFFICERS} officers over ${RAMP_MS / 1000}s, then ${MINUTES} min; ${MESSAGES_PER_MINUTE} messages/min; ${VIEWERS} map viewers (${ALWAYS_VIEWING} always).`)
   const stops = []
