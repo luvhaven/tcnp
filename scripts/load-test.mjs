@@ -324,6 +324,15 @@ function officer(env, i, userId, client, endAt) {
 async function run() {
   const env = readEnv()
   if (!env.LOADTEST_PASSWORD) fail('Run "seed" first.')
+  // Every phone keeps its own connection open. Node closes idle connections
+  // after 4 s, so when 80 officers read the same new message at once most of
+  // them paid for a fresh connection first (measured: 0.5 s instead of 0.2 s
+  // for 80 trivial requests). Keep them open so the times are the server's.
+  const dispatcherKey = Symbol.for('undici.globalDispatcher.1')
+  await fetch(`${env.STAGING_URL}/auth/v1/health`).catch(() => {})
+  const Dispatcher = globalThis[dispatcherKey]?.constructor
+  if (Dispatcher) globalThis[dispatcherKey] = new Dispatcher({ keepAliveTimeout: 60_000, keepAliveMaxTimeout: 600_000 })
+  else console.warn('Connections are not kept open: burst reads will look slower than they are.')
   const endAt = Date.now() + RAMP_MS + MINUTES * 60_000
   console.log(`${OFFICERS} officers over ${RAMP_MS / 1000}s, then ${MINUTES} min; ${MESSAGES_PER_MINUTE} messages/min; ${VIEWERS} map viewers (${ALWAYS_VIEWING} always).`)
   const stops = []
