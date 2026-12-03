@@ -191,14 +191,14 @@ test('real notification banner, inbox and feedback controls work together withou
  })
  await t.test('chat-page foreground suppresses routine noise, background still alerts, and mentions share a delivery key', async () => {
   const message = { id: 'chat-one', sender_id: 'other-officer', content: 'Hello team', mentions: [], program_id: 'program' }
-  await act(async () => channels.find(channel => channel.name === 'global-chat-notify').INSERT({ new: message }))
+  await act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: message }))
   assert.equal(toasts.size, 0)
   documentHasFocus = false
-  await act(async () => channels.find(channel => channel.name === 'global-chat-notify').INSERT({ new: message }))
+  await act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: message }))
   assert.equal(systemAlerts.length, 1)
   assert.ok(systemAlerts[0].onClickUrl.includes('programId=program'))
   documentHasFocus = true
-  await act(async () => channels.find(channel => channel.name === 'global-chat-notify').INSERT({ new: { ...message, mentions: ['officer'] } }))
+  await act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: { ...message, mentions: ['officer'] } }))
   assert.equal(toasts.size, 1)
   await act(async () => channels.find(channel => channel.name === 'notifications:officer').INSERT({ new: { ...base, id: 'stored-mention', metadata: { message_id: 'chat-one', kind: 'mention', url: '/chat?programId=program' } } }))
   assert.equal(toasts.size, 1)
