@@ -46,6 +46,20 @@ export async function POST(request: Request) {
           { status: timedOut ? 504 : 503 }
         )
       }
+      // Sign-in runs on the server, so the sign-in service sees every officer
+      // as coming from a few addresses and can rate-limit a morning rush. That
+      // is not a wrong password and must not be reported as one.
+      if (error && (error.status === 429 || error.code === 'over_request_rate_limit')) {
+        console.warn('[auth/login] Sign-in rate limit reached')
+        Sentry.captureException(error, {
+          level: 'warning',
+          tags: { feature: 'auth', auth_stage: 'password_auth', auth_outcome: 'rate_limited' },
+        })
+        return NextResponse.json(
+          { error: 'Many officers are signing in right now. Your details were not checked. Please wait a minute and try again.' },
+          { status: 429, headers: { 'Retry-After': '60' } }
+        )
+      }
       return NextResponse.json({ error: 'Invalid email or password.' }, { status: 401 })
     }
 

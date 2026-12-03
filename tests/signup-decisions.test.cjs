@@ -274,11 +274,11 @@ test('POST: admins approve anyone, Command reopens, and database refusals keep t
 
 // ─── login, signup and toggle-activation routes ────────────────────────────
 
-function loginRoute(profile) {
+function loginRoute(profile, signIn = { data: { user: { id: 'u1', email: 'person@x.test' } }, error: null }) {
   let signedOut = false
   const client = {
     auth: {
-      signInWithPassword: async () => ({ data: { user: { id: 'u1', email: 'person@x.test' } }, error: null }),
+      signInWithPassword: async () => signIn,
       signOut: async () => { signedOut = true },
     },
     ...fakeDb(() => ({ data: profile, error: null })),
@@ -305,6 +305,17 @@ test('login tells a declined person their signup was not approved', async () => 
   assert.equal((await loginRoute({ activation_status: 'pending', is_active: false }).run()).body.error, 'Your account is awaiting admin approval.')
   assert.match((await loginRoute({ activation_status: 'deactivated', is_active: false }).run()).body.error, /inactive or restricted/)
   assert.equal((await loginRoute({ activation_status: 'active', is_active: true }).run()).status, 200)
+})
+
+test('a sign-in rush is reported as busy, never as a wrong password', async () => {
+  const limited = loginRoute(null, { data: { user: null }, error: { status: 429, code: 'over_request_rate_limit', message: 'Request rate limit reached' } })
+  const res = await limited.run()
+  assert.equal(res.status, 429)
+  assert.match(res.body.error, /wait a minute and try again/)
+  assert.doesNotMatch(res.body.error, /Invalid email or password/)
+  const wrong = await loginRoute(null, { data: { user: null }, error: { status: 400, code: 'invalid_credentials', message: 'Invalid login credentials' } }).run()
+  assert.equal(wrong.status, 401)
+  assert.equal(wrong.body.error, 'Invalid email or password.')
 })
 
 function signupRoute(existingStatus, oscar = 'Tango Oscar', fullName = 'Person') {
