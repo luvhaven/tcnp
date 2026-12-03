@@ -65,3 +65,6 @@ public/worker-*.js.map
 
 # generated reports (contain personal data)
 /exports/
+
+# Load-test reports (scripts/load-test.mjs)
+load-test-*.txt
