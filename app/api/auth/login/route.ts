@@ -51,7 +51,7 @@ export async function POST(request: Request) {
       // is not a wrong password and must not be reported as one.
       if (error && (error.status === 429 || error.code === 'over_request_rate_limit')) {
         console.warn('[auth/login] Sign-in rate limit reached')
-        Sentry.captureException(error, {
+        reportServerError(error, {
           level: 'warning',
           tags: { feature: 'auth', auth_stage: 'password_auth', auth_outcome: 'rate_limited' },
         })
