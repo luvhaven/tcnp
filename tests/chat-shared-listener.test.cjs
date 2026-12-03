@@ -100,3 +100,73 @@ test('the chat room list is not polled through the server every few seconds', ()
   const page = fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8')
   assert.match(page, /staleTime: 30_000, refetchInterval: 60_000/)
 })
+
+// The room feed (lib/realtime/chat-feed.ts): hints on a private topic.
+function feedHarness() {
+  const joined = [], left = []
+  let finishLeaving = null
+  const client = {
+    channel(name, options) {
+      const channel = { name, options, event: null, deliver: null, subscribed: false,
+        on(type, filter, fn) { channel.event = `${type}:${filter.event}`; channel.deliver = fn; return channel },
+        subscribe() { channel.subscribed = true; joined.push(channel); return channel } }
+      return channel
+    },
+    removeChannel(channel) { left.push(channel); return new Promise(resolve => { finishLeaving = resolve }) },
+  }
+  const { listenForChatFeed } = compile('lib/realtime/chat-feed.ts', { '@/lib/supabase/client': { createClient: () => client } })
+  return { listenForChatFeed, joined, left, finishLeaving: () => finishLeaving?.() }
+}
+
+test('the room feed joins the room\'s private topic and passes on only well-formed hints', async () => {
+  const { listenForChatFeed, joined } = feedHarness()
+  const hints = []
+  listenForChatFeed('oscar:alpha', hint => hints.push(`${hint.op} ${hint.messageId}`))
+  await tick()
+  assert.equal(joined.length, 1)
+  assert.equal(joined[0].name, 'chat-feed:oscar:alpha')
+  assert.equal(joined[0].options.config.private, true, 'Supabase checks room access when the app joins')
+  assert.equal(joined[0].event, 'broadcast:message')
+
+  const id = '00000000-0000-4000-8000-000000000001'
+  joined[0].deliver({ payload: { message_id: id, op: 'INSERT' } })
+  joined[0].deliver({ payload: { message_id: id, op: 'DELETE', id: 'added-by-the-server' } })
+  for (const payload of [undefined, {}, { message_id: id }, { message_id: id, op: 'TRUNCATE' }, { message_id: 'id=eq.1', op: 'INSERT' }, { message_id: 7, op: 'INSERT' }]) {
+    joined[0].deliver({ payload })
+  }
+  assert.deepEqual(hints, [`INSERT ${id}`, `DELETE ${id}`])
+})
+
+test('a room that is reopened waits for the old feed to finish leaving', async () => {
+  const { listenForChatFeed, joined, left, finishLeaving } = feedHarness()
+  const first = [], second = []
+  const stop = listenForChatFeed('team:strength', hint => first.push(hint.messageId))
+  await tick()
+  stop()
+  listenForChatFeed('team:strength', hint => second.push(hint.messageId))
+  await tick()
+  assert.deepEqual([joined.length, left.length], [1, 1], 'the same topic is not joined again while it is leaving')
+  finishLeaving()
+  await tick(); await tick()
+  assert.equal(joined.length, 2)
+  const id = '00000000-0000-4000-8000-000000000002'
+  joined[0].deliver({ payload: { message_id: id, op: 'INSERT' } })
+  joined[1].deliver({ payload: { message_id: id, op: 'INSERT' } })
+  assert.deepEqual([first, second], [[], [id]], 'a stopped feed delivers nothing')
+})
+
+test('a feed stopped before it joined never joins', async () => {
+  const { listenForChatFeed, joined, left } = feedHarness()
+  listenForChatFeed('team:swift', () => {})()
+  await tick()
+  assert.deepEqual([joined.length, left.length], [0, 0])
+})
+
+test('an open room no longer listens to every chat message through Postgres Changes', () => {
+  const room = fs.readFileSync('hooks/useChatConversation.ts', 'utf8')
+  assert.match(room, /listenForChatFeed\(roomKey,/)
+  assert.match(room, /table: 'chat_messages', filter: 'is_private=eq\.true'/)
+  assert.doesNotMatch(room, /team=eq\.|program_id=eq\.\$\{programId\}`\s*\n\s*const channel/, 'no per-room listener on all messages')
+  const loadTest = fs.readFileSync('scripts/load-test.mjs', 'utf8')
+  assert.match(loadTest, /chat-feed:team:\$\{TEAM\}/, 'the load test measures the same path as the app')
+})

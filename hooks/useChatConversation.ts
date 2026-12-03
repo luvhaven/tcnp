@@ -5,6 +5,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { uniqueTopic } from '@/lib/realtime/topic'
+import { listenForChatFeed } from '@/lib/realtime/chat-feed'
+import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
 import type { ChatRoomMember, ChatRoomMembersResponse } from '@/lib/chat-access'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
@@ -63,6 +65,8 @@ const PAGE_SIZE = 50
 // ticks on screen are refreshed this often while the room is open.
 const READS_REFRESH_MS = 20_000
 const READS_BATCH = 200
+// Hints that arrive together are read in one request.
+const HINT_BATCH_MS = 50
 
 /** Union of two id lists; returns the first list unchanged when nothing is new. */
 function mergeIds(current: string[], extra: string[]): string[] {
@@ -289,30 +293,82 @@ export function useChatConversation(scope: ConversationScope) {
     let cancelled = false
     let subscribed = false
     let interrupted = false
-    const filter = team ? `team=eq.${team}` : `program_id=eq.${programId}`
+    const scope = { programId, papaId, team }
+    const removeMessages = (ids: string[]) => {
+      if (!ids.length) return
+      const gone = new Set(ids)
+      setMessages(previous => previous.some(message => gone.has(message.id)) ? previous.filter(message => !gone.has(message.id)) : previous)
+    }
+    // Shows a complete message row, filling in the sender from the member
+    // list instead of reading the sender again. False when the row needs the
+    // full read (unknown sender, or a removed message an administrator sees).
+    const showRow = (row: any): boolean => {
+      const sender = membersRef.current.find(member => member.id === row.sender_id)
+      if (!sender || row.is_archived || row.deleted_at) return false
+      const message = normalizeMessage({ ...row, users: { full_name: sender.full_name, oscar: sender.oscar, role: sender.role } })
+      setMessages(previous => {
+        const map = new Map(previous.map(item => [item.id, item]))
+        const held = map.get(message.id)
+        map.set(message.id, held ? { ...message, read_by: mergeIds(message.read_by, held.read_by) } : message)
+        return [...map.values()].sort(compareChatMessages)
+      })
+      return true
+    }
+
+    // New, edited and removed messages are announced by a hint on the room's
+    // private topic (id and kind of change only). The message itself is read
+    // here, under row-level security, in one request per burst of hints.
+    const hinted = new Set<string>()
+    let hintTimer: ReturnType<typeof setTimeout> | null = null
+    const readHinted = async () => {
+      hintTimer = null
+      const ids = [...hinted]
+      hinted.clear()
+      const generation = historyGeneration.current
+      try {
+        for (let offset = 0; offset < ids.length; offset += 100) {
+          const batch = ids.slice(offset, offset + 100)
+          const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select('*')).in('id', batch)
+          if (cancelled || readError || !allowedRef.current || generation !== historyGeneration.current) return
+          const rows = new Map<string, any>((data ?? []).map((row: any) => [row.id, row]))
+          // Not returned: this officer may not (or no longer) read it.
+          removeMessages(batch.filter(id => !rows.has(id) || rows.get(id).is_archived))
+          for (const row of rows.values()) {
+            if (!row.is_archived && !showRow(row)) void reconcileMessage(row.id)
+          }
+        }
+      } catch { /* The shared listener and the consistency check still catch up. */ }
+    }
+    const stopFeed = listenForChatFeed(roomKey, hint => {
+      if (cancelled) return
+      if (hint.op === 'DELETE') { removeMessages([hint.messageId]); return }
+      // Already on screen: this officer's own send, or the shared listener.
+      if (hint.op === 'INSERT' && messagesRef.current.some(message => message.id === hint.messageId)) return
+      hinted.add(hint.messageId)
+      hintTimer ??= setTimeout(() => { void readHinted() }, HINT_BATCH_MS)
+    })
+    // The listener the badge and banner already hold delivers every new
+    // message from other officers, a little later. It costs nothing extra and
+    // keeps the room live if a hint is ever missed.
+    const stopInserts = listenForChatInserts(me.id, {
+      onInsert: message => {
+        if (cancelled || !matchesConversation(message as any, scope)) return
+        if (messagesRef.current.some(held => held.id === message.id)) return
+        if (!showRow(message)) void reconcileMessage(message.id)
+      },
+    })
+
     const channel = supabase.channel(uniqueTopic(`chat-data-${roomKey}`))
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages', filter }, payload => {
+      // Restricted messages are never hinted. They still arrive here, checked
+      // by row-level security for each listener, and there are few of them.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_messages', filter: 'is_private=eq.true' }, payload => {
         if (cancelled) return
         if (payload.eventType === 'DELETE') {
-          setMessages(previous => previous.filter(message => message.id !== payload.old.id))
-        } else if (matchesConversation(payload.new as any, { programId, papaId, team })) {
+          removeMessages([payload.old.id])
+        } else if (matchesConversation(payload.new as any, scope)) {
           // A new message arrives complete in the event (realtime only sends
-          // rows this officer may read). Fill in the sender from the member
-          // list instead of re-reading the row: one REST read per viewer per
-          // message adds up in a busy room. Unknown senders are read as before.
-          if (payload.eventType === 'INSERT') {
-            const sender = membersRef.current.find(member => member.id === payload.new.sender_id)
-            if (sender && !payload.new.is_archived && !payload.new.deleted_at) {
-              const message = normalizeMessage({ ...payload.new, users: { full_name: sender.full_name, oscar: sender.oscar, role: sender.role } })
-              setMessages(previous => {
-                const map = new Map(previous.map(item => [item.id, item]))
-                const held = map.get(message.id)
-                map.set(message.id, held ? { ...message, read_by: mergeIds(message.read_by, held.read_by) } : message)
-                return [...map.values()].sort(compareChatMessages)
-              })
-              return
-            }
-          }
+          // rows this officer may read). Unknown senders are read as before.
+          if (payload.eventType === 'INSERT' && showRow(payload.new)) return
           // Legacy clients may still rewrite read_by; merge it without a read.
           const current = payload.eventType === 'UPDATE' ? messagesRef.current.find(message => message.id === payload.new.id) : undefined
           if (current && onlyReadReceiptChanged(current, payload.new)) {
@@ -379,9 +435,12 @@ export function useChatConversation(scope: ConversationScope) {
       document.removeEventListener('visibilitychange', onVisible)
       window.clearInterval(consistencyTimer)
       window.clearInterval(readsTimer)
+      if (hintTimer) clearTimeout(hintTimer)
+      stopFeed()
+      stopInserts()
       void supabase.removeChannel(channel)
     }
-  }, [allowed, me?.id, programId, papaId, team, roomKey, supabase, reconcileMessage, reconcileVisibleHistory, refreshReads, queryClient, reactionKey, memberKey, loadMessages])
+  }, [allowed, me?.id, programId, papaId, team, roomKey, supabase, scopeQuery, reconcileMessage, reconcileVisibleHistory, refreshReads, queryClient, reactionKey, memberKey, loadMessages])
 
   const notifyMentions = useCallback(async (messageId: string) => {
     try {
