@@ -2,6 +2,7 @@
 
 import React from 'react'
 import * as Sentry from '@sentry/nextjs'
+import { reportError } from '@/lib/monitoring/report-error'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { AlertTriangle } from 'lucide-react'
@@ -33,7 +34,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
 
         // Without this the boundary swallows the crash: the user sees the
         // fallback card, recovers, and we never learn the error happened.
-        Sentry.captureException(error, {
+        reportError(error, {
             contexts: {
                 react: { componentStack: errorInfo.componentStack },
             },

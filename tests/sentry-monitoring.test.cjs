@@ -208,7 +208,7 @@ test('a slow profile read never becomes a cached signed-out officer', () => {
   assert.ok(authThrow >= 0 && authThrow < missingSession)
 
   const profileThrow = hook.indexOf('if (isSupabaseRequestTimeout(error)) throw error')
-  const capture = hook.indexOf('Sentry.captureException(error', profileThrow)
+  const capture = hook.indexOf('reportError(error', profileThrow)
   const ownerFallback = hook.indexOf('const isPermanentOwner', profileThrow)
   assert.ok(profileThrow > authThrow)
   assert.ok(profileThrow < ownerFallback && profileThrow < capture)
@@ -328,7 +328,7 @@ test('a signed-out visitor on the dashboard is routed, not reported', () => {
   const noUser = page.indexOf('if (!currentUser?.id) {')
   const sessionCheck = page.indexOf('supabase.auth.getSession()', noUser)
   const redirect = page.indexOf('router.replace("/login")', noUser)
-  const capture = page.indexOf('Sentry.captureException(err', noUser)
+  const capture = page.indexOf('reportError(err', noUser)
   assert.ok(noUser >= 0 && sessionCheck > noUser)
   // The redirect decides the no-session case before anything reaches Sentry.
   assert.ok(redirect > sessionCheck && redirect < capture)

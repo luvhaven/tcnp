@@ -209,6 +209,32 @@ Expected silences, by design:
   see errors.
 - Browser extension frames are dropped via `DENY_URLS`.
 
+## PostHog (alongside Sentry)
+
+Every error also goes to PostHog, which allows unlimited team members and
+100,000 errors a month on its free plan. Sentry is unchanged.
+
+- **Setup:** create a PostHog project in the **EU** region, copy the project
+  API key (`phc_...`) into Vercel as `NEXT_PUBLIC_POSTHOG_KEY` and redeploy.
+  No key means PostHog stays off.
+- **Errors only.** Page views, click tracking, recordings, surveys and feature
+  flags are all off and not even loaded. No cookies (memory only).
+- **Downloaded only when needed:** PostHog's code (about 133 KB compressed)
+  is fetched only when the first error happens on that phone, so phones with
+  no errors download nothing and the first screen is never slowed.
+- **Not through Vercel:** the browser sends straight to `eu.i.posthog.com`
+  (allowed in `connect-src`). Server errors are sent after the response.
+- **Capped:** each open app sends the same error at most 5 times a minute and
+  50 errors in all, so a crash loop cannot use up the free allowance.
+- **Privacy:** officer id, role, unit and team only; no names or emails.
+  Sign-in tokens are removed from page addresses.
+- **Code:** handled errors go through `reportError`
+  (`lib/monitoring/report-error.ts`) in the browser and `reportServerError`
+  in Route Handlers, which send to both. Uncaught errors are caught by
+  `startPostHog` and `onRequestError`.
+- **Stack traces are minified** in PostHog: source maps are uploaded to Sentry
+  only, then deleted from the deploy.
+
 ## Tuning
 
 | Variable                                  | Default | Effect                                 |

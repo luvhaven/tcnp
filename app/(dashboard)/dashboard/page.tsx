@@ -33,7 +33,7 @@ import { CountUp } from "@/components/ui/count-up"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { ErrorState } from "@/components/ui/error-state"
 import { EmptyState } from "@/components/ui/empty-state"
-import * as Sentry from "@sentry/nextjs"
+import { reportError } from "@/lib/monitoring/report-error"
 import { retryTransientRead } from "@/lib/supabase/error-utils"
 
 // ─── Lazy-loaded charts ────────────────────────────────────────────────────────
@@ -290,7 +290,7 @@ export default function DashboardPage() {
             .limit(1)
 
           if (programError) {
-            Sentry.captureException(programError, {
+            reportError(programError, {
               level: "warning",
               tags: { feature: "dashboard", dashboard_stage: "active_program" },
             })
@@ -409,7 +409,7 @@ export default function DashboardPage() {
       if (sequence !== loadSequence.current) return
       setLoadError(true)
       console.error("Dashboard load failed at stage:", stage, err)
-      Sentry.captureException(err, {
+      reportError(err, {
         tags: { feature: "dashboard", dashboard_stage: stage },
       })
     } finally {

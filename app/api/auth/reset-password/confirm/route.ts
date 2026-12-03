@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { clearResetCookie, hashResetToken, readResetToken } from '@/lib/security/reset-token'
-import * as Sentry from '@sentry/nextjs'
+import { reportServerError } from '@/lib/monitoring/report-server-error'
 
 const confirmSchema = z.object({
   newPassword: z.string().min(6, 'Password must be at least 6 characters').max(4096),
@@ -161,7 +161,7 @@ export async function POST(request: NextRequest) {
     return response
   } catch (err: any) {
     console.error('[reset-password/confirm] Unexpected error:', err)
-    Sentry.captureException(err)
+    reportServerError(err)
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import * as Sentry from '@sentry/nextjs'
+import { setPostHogOfficer } from '@/lib/monitoring/posthog-browser'
 import { createClient } from '@/lib/supabase/client'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
 import { useRouter, usePathname } from 'next/navigation'
@@ -33,6 +34,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     // Stop attributing errors to the officer who just left;
                     // on shared devices this would blame the wrong person.
                     Sentry.setUser(null)
+                    setPostHogOfficer(null)
                     router.push('/login')
                 } else if (event === 'TOKEN_REFRESHED') {
                     // Session was refreshed successfully

@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { createClient } from '@/lib/supabase/server'
 import { isSupabaseRequestTimeout } from '@/lib/supabase/request-timeout'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
-import * as Sentry from '@sentry/nextjs'
+import { reportServerError } from '@/lib/monitoring/report-server-error'
 import { supabaseErrorCodeTag } from '@/lib/monitoring/sentry-shared'
 import { SIGNUP_DECLINED_MESSAGE } from '@/lib/utils'
 
@@ -36,7 +36,7 @@ export async function POST(request: Request) {
 
     if (error || !data.user) {
       if (error && (!error.status || error.status >= 500)) {
-        Sentry.captureException(error, {
+        reportServerError(error, {
           tags: { feature: 'auth', auth_stage: 'password_auth' },
         })
         const timedOut = isSupabaseRequestTimeout(error)
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
 
     if (profileError) {
       const isPermanentOwner = isPermanentOwnerEmail(data.user.email)
-      Sentry.captureException(profileError, {
+      reportServerError(profileError, {
         level: isPermanentOwner ? 'warning' : 'error',
         tags: {
           feature: 'auth',
@@ -123,7 +123,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ ok: true })
   } catch (error) {
     console.error('[auth/login] Authentication service failure:', error)
-    Sentry.captureException(error, {
+    reportServerError(error, {
       tags: { feature: 'auth', auth_stage: stage },
     })
     return NextResponse.json(

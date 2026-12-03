@@ -2,7 +2,7 @@
 
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import * as Sentry from '@sentry/nextjs'
+import { reportError } from '@/lib/monitoring/report-error'
 import { createClient } from '@/lib/supabase/client'
 import { isTransientNetworkError } from '@/lib/supabase/error-utils'
 
@@ -54,7 +54,7 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
       onError: (error, query) => {
         const meta = query.meta as SentryQueryMeta | undefined
         if (!meta?.sentry) return
-        Sentry.captureException(error, {
+        reportError(error, {
           level: meta.sentry.level ?? 'error',
           tags: meta.sentry.tags,
         })

@@ -7,6 +7,17 @@ const supabaseHost = process.env.NEXT_PUBLIC_SUPABASE_URL
   ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).hostname
   : '*.supabase.co'
 
+// PostHog error reports go straight from the browser to PostHog (EU), not
+// through Vercel, so its ingestion host must be allowed in connect-src.
+const postHogOrigin = (() => {
+  try {
+    const url = new URL(process.env.NEXT_PUBLIC_POSTHOG_HOST || 'https://eu.i.posthog.com')
+    return url.protocol === 'https:' ? url.origin : 'https://eu.i.posthog.com'
+  } catch {
+    return 'https://eu.i.posthog.com'
+  }
+})()
+
 const securityHeaders = [
   { key: 'X-Frame-Options', value: 'DENY' },
   { key: 'X-Content-Type-Options', value: 'nosniff' },
@@ -29,7 +40,7 @@ const securityHeaders = [
       // Leaflet loads basemap and traffic tiles as cross-origin image requests.
       // Explicitly allow the tile hosts here so a production CSP does not
       // silently block the live map even though img-src permits their images.
-      `connect-src 'self' https://${supabaseHost} wss://${supabaseHost} https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://opensky-network.org https://www.youtube.com https://www.youtube-nocookie.com`,
+      `connect-src 'self' https://${supabaseHost} wss://${supabaseHost} https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://opensky-network.org https://www.youtube.com https://www.youtube-nocookie.com ${postHogOrigin}`,
       // Workers: self + blob (Next.js SW, Leaflet workers)
       "worker-src 'self' blob:",
       // Privacy-enhanced YouTube embeds are used by the members-only Training workspace.

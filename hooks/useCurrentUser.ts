@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/client'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
 import { isTransientNetworkError, isMissingSessionError } from '@/lib/supabase/error-utils'
 import { isSupabaseRequestTimeout } from '@/lib/supabase/request-timeout'
-import * as Sentry from '@sentry/nextjs'
+import { reportError } from '@/lib/monitoring/report-error'
 import { supabaseErrorCodeTag } from '@/lib/monitoring/sentry-shared'
 
 export type CurrentUser = {
@@ -61,7 +61,7 @@ export function useCurrentUser() {
                 // report nothing and let consumers render the logged-out view.
                 if (isMissingSessionError(authError)) return null
 
-                Sentry.captureException(authError, {
+                reportError(authError, {
                     tags: { feature: 'current-user', profile_stage: 'auth_user' },
                 })
                 return null
@@ -93,7 +93,7 @@ export function useCurrentUser() {
                 if (isSupabaseRequestTimeout(error)) throw error
 
                 const isPermanentOwner = isPermanentOwnerEmail(user.email)
-                Sentry.captureException(error, {
+                reportError(error, {
                     level: isPermanentOwner ? 'warning' : 'error',
                     tags: {
                         feature: 'current-user',
