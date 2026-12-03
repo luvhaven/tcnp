@@ -13,6 +13,7 @@ try {
 const roomAccess = fs.readFileSync('supabase/migrations/20261025210000_explicit_chat_room_access.sql', 'utf8')
 const oscarRooms = fs.readFileSync('supabase/migrations/20261129150000_oscar_chat_rooms.sql', 'utf8')
 const chatReads = fs.readFileSync('supabase/migrations/20261130120000_chat_reads_off_realtime.sql', 'utf8')
+const recentBadge = fs.readFileSync('supabase/migrations/20261202120000_unread_badge_recent_window.sql', 'utf8')
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ALPHA_MEMBER = uuid(10), ALPHA_HEAD = uuid(11), TANGO_MEMBER = uuid(12), EXECUTIVE = uuid(13), ADMIN = uuid(14), INACTIVE = uuid(15)
 const ALPHA = uuid(30), TANGO = uuid(31), ECHO = uuid(32), RETIRED = uuid(33)
@@ -118,6 +119,8 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
   `)
   await db.exec(chatReads)
   await db.exec(chatReads) // repeatable
+  await db.exec(recentBadge)
+  await db.exec(recentBadge) // repeatable
 
   async function as(userId, fn) {
     await db.exec(`RESET ROLE; SELECT set_config('test.user_id','${userId}',false); SELECT set_config('test.jwt','{"role":"authenticated"}',false); SET ROLE authenticated;`)
@@ -190,6 +193,25 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
     const left = (await db.query('SELECT id FROM public.user_locations ORDER BY id')).rows.map(row => row.id)
     assert.deepEqual(left, [uuid(202), uuid(203)], 'the silent-officer alert still sees the last 12 hours; the live pin stays')
     await as(ALPHA_MEMBER, () => assert.rejects(db.query('SELECT public.prune_location_history()'), error => error.code === '42501'))
+  })
+
+  await t.test('the badge counts the last 7 days only; opening the room still marks older messages read', async () => {
+    const OLD = uuid(108), RECENT = uuid(109)
+    await db.exec(`
+      SELECT set_config('test.jwt','{"role":"service_role"}',false);
+      INSERT INTO public.chat_messages(id,sender_id,team,content,created_at) VALUES
+        ('${OLD}','${ALPHA_HEAD}','oscar:alpha','eight days old',now() - interval '8 days'),
+        ('${RECENT}','${ALPHA_HEAD}','oscar:alpha','six days old',now() - interval '6 days');
+      SELECT set_config('test.jwt','',false);
+    `)
+    await as(ALPHA_MEMBER, async () => {
+      assert.equal(await unread(ALPHA_MEMBER), 1, 'only the message from the last 7 days counts')
+      assert.equal(await scalar(`SELECT public.mark_chat_room_read(NULL, NULL, 'oscar:alpha')`), 2, 'both are marked read')
+      assert.equal(await unread(ALPHA_MEMBER), 0)
+    })
+    const indexes = (await db.query(`SELECT indexname FROM pg_indexes WHERE schemaname='public' AND tablename='chat_messages' AND indexdef LIKE '%(created_at)%'`)).rows
+    assert.equal(indexes.length, 1, 'one created_at index, not one per run')
+    await db.exec(`DELETE FROM public.chat_messages WHERE id IN ('${OLD}','${RECENT}')`)
   })
 
   await t.test('receipts follow their message and reader when either is deleted', async () => {

@@ -35,7 +35,10 @@ function ChatContent() {
       if (!response.ok) throw new Error(body.error || 'Conversations could not load.')
       return body
     },
-    enabled: Boolean(me), staleTime: 0, refetchInterval: 15000, retry: 1,
+    // The list changes rarely, and room, membership and deletion events refresh
+    // it straight away. Each request runs about ten database queries on the
+    // server, so the timer is only a slow safety net.
+    enabled: Boolean(me), staleTime: 30_000, refetchInterval: 60_000, retry: 1,
   })
   const rooms = query.isError ? [] : query.data?.rooms ?? []
   const requestedProgram = params.get('programId') || params.get('program')

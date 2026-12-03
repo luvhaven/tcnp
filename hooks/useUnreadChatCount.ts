@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { uniqueTopic } from '@/lib/realtime/topic'
+import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 
 /**
  * One unread-chat counter per open app, shared by every component that shows
@@ -45,7 +45,7 @@ function startCounter(): () => void {
   let stopped = false
   let pending: Promise<void> | null = null
   let refetchTimer: ReturnType<typeof setTimeout> | null = null
-  let channel: ReturnType<typeof supabase.channel> | null = null
+  let stopListening: (() => void) | null = null
 
   const fetchUnread = () => {
     if (stopped || !userId) return Promise.resolve()
@@ -80,8 +80,8 @@ function startCounter(): () => void {
   const onVisible = () => { if (document.visibilityState === 'visible') scheduleRefetch() }
 
   const closeChannel = () => {
-    if (channel) void supabase.removeChannel(channel)
-    channel = null
+    stopListening?.()
+    stopListening = null
   }
 
   const bindUser = (nextUserId: string | null) => {
@@ -96,23 +96,18 @@ function startCounter(): () => void {
     let subscribedOnce = false
     // Only new messages from others can raise the count. Read receipts and
     // edits are UPDATEs, which are not listened to: every one of them used to
-    // be sent to every open app.
-    channel = supabase
-      .channel(uniqueTopic(`chat-unread-${userId}`))
-      .on('postgres_changes', {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'chat_messages',
-        filter: `sender_id=neq.${userId}`
-      }, (payload: { new?: { deleted_at?: unknown; is_archived?: unknown } }) => {
-        if (payload?.new?.deleted_at || payload?.new?.is_archived) return
+    // be sent to every open app. The listener is shared with the chat banner
+    // (lib/realtime/chat-inserts), so each app holds one, not two.
+    stopListening = listenForChatInserts(userId, {
+      onInsert: (message) => {
+        if (message.deleted_at || message.is_archived) return
         // Realtime only delivers messages this officer may read, so a new
         // one is simply one more unread: no count query per message on every
         // open app. A count already in flight might miss it, so re-count then.
         if (pending) scheduleRefetch(NEW_MESSAGE_SPREAD_MS)
         else setCount(count + 1)
-      })
-      .subscribe((status) => {
+      },
+      onStatus: (status) => {
         if (status === 'SUBSCRIBED') {
           // Catch up on anything missed while the connection was down.
           if (subscribedOnce) scheduleRefetch(NEW_MESSAGE_SPREAD_MS)
@@ -121,7 +116,8 @@ function startCounter(): () => void {
           console.warn('Unread count subscription interrupted:', status)
           scheduleRefetch(NEW_MESSAGE_SPREAD_MS)
         }
-      })
+      },
+    })
   }
 
   // The stored session is enough to know who is signed in; getUser() would
