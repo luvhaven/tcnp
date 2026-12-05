@@ -52,8 +52,8 @@ type PapaDutyRow = DutyJourney & {
   do_completion_reason?: string | null
 }
 
-/** One Papa's participation in one programme. */
-export const papaDutyKey = (journey: Pick<PapaDutyRow, 'papa_id' | 'program_id'>) => `${journey.program_id ?? ''}:${journey.papa_id ?? ''}`
+/** One Papa's participation (a Papa record belongs to one programme). */
+export const papaDutyKey = (journey: Pick<PapaDutyRow, 'papa_id'>) => `papa:${journey.papa_id ?? ''}`
 
 const THEATRE_WORDS = /theatre|theater|venue|church/i
 
@@ -81,13 +81,17 @@ export function finishedPapaParticipations(journeys: PapaDutyRow[]): Set<string>
   return new Set(Array.from(ended).filter(key => !open.has(key)))
 }
 
+const finishedAt = (journey: { completed_at?: string | null; status_updated_at?: string | null }) => {
+  const at = Date.parse(journey.completed_at ?? journey.status_updated_at ?? '')
+  return Number.isFinite(at) ? at : 0
+}
+
 /**
- * Sorts the DO's completed journeys into post-op reports: one per Papa per
- * programme (the most recent journey stands for it), due only once that
- * Papa's participation is over. A journey with no Papa is its own report.
- * `completed` is newest first.
+ * Sorts the DO's completed journeys into post-op reports: exactly one per
+ * Papa, filed against his last trip and due only once his participation is
+ * over. A journey with no Papa is its own report.
  */
-export function postOpReports<T extends { id: string; papa_id?: string | null; program_id?: string | null }>(
+export function postOpReports<T extends { id: string; papa_id?: string | null; completed_at?: string | null; status_updated_at?: string | null }>(
   completed: T[],
   submittedIds: ReadonlySet<string>,
   finished: ReadonlySet<string>,
@@ -100,7 +104,9 @@ export function postOpReports<T extends { id: string; papa_id?: string | null; p
     else groups.set(key, [journey])
   }
   const due: T[] = [], submitted: T[] = [], waiting: T[] = []
-  groups.forEach((group, key) => {
+  groups.forEach((unsorted, key) => {
+    // Last trip first: the report is written at the end of the Papa's last trip.
+    const group = unsorted.slice().sort((a, b) => finishedAt(b) - finishedAt(a))
     const reported = group.find(journey => submittedIds.has(journey.id))
     if (reported) submitted.push(reported)
     else if (!group[0].papa_id || finished.has(key)) due.push(group[0])

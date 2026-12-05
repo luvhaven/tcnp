@@ -49,3 +49,18 @@ test('one post-op report per Papa, due only once his participation is over', () 
   assert.equal(sent.due.length, 0)
   assert.deepEqual(ids(sent.submitted), ['arrival'])
 })
+
+test('never two post-op reports for one Papa: one, on his last trip', () => {
+  const arrival = leg('arrival', { origin: 'Eagle Square', destination: 'Nest', do_completion_reason: 'nest_settled', completed_at: '2026-12-05T09:00:00Z' })
+  const theatre = leg('theatre', { origin: 'Nest', destination: 'Theatre', do_completion_reason: 'nest_settled', completed_at: '2026-12-05T15:00:00Z' })
+  // A trip recorded without the programme still belongs to the same Papa
+  const departure = leg('departure', { program_id: null, origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'flight_departed', completed_at: '2026-12-06T08:00:00Z' })
+  const trips = [theatre, departure, arrival]
+  const finished = finishedPapaParticipations(trips)
+  assert.equal(finished.size, 1)
+  const { due, waiting, submitted } = postOpReports(trips, new Set(), finished)
+  assert.deepEqual(ids(due), ['departure'])
+  assert.equal(waiting.length + submitted.length, 0)
+  // Once sent against any of his trips, nothing more is due
+  assert.equal(postOpReports(trips, new Set(['departure']), finished).due.length, 0)
+})

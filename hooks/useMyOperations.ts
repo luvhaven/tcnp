@@ -59,6 +59,7 @@ export interface OpsJourney {
   journey_type?: string | null
   do_return_destination?: DOReturnDestination | null
   do_completion_reason?: DOCompletionReason | null
+  completed_at?: string | null
   papas: { full_name: string; title: string } | null
   cheetahs: { id: string; call_sign: string | null; registration_number: string } | null
   nests: { name: string } | null
@@ -74,7 +75,7 @@ const JOURNEY_COLUMNS = `
   scheduled_departure, scheduled_arrival, etd, eta, notes, status_updated_at,
   program_id, papa_id, assigned_duty_officer_id,
   assigned_nest_id, assigned_eagle_square_id, assigned_theatre_id, journey_type,
-  do_return_destination, do_completion_reason,
+  do_return_destination, do_completion_reason, completed_at,
   papas:papas!papa_id(full_name, title),
   cheetahs:cheetahs!assigned_cheetah_id(id, call_sign, registration_number),
   nests:nests!assigned_nest_id(name),
