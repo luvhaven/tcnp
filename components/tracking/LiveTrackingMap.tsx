@@ -268,12 +268,25 @@ export default function LiveTrackingMap() {
       // an escort), from the duty team, not only the lead.
       const { data: activeJourneys } = await supabase
         .from('journeys')
-        .select('assigned_duty_officer_id, assigned_do_id, is_deleted, papas:papa_id (title, full_name), journey_duty_officers (user_id, status)')
+        .select('papa_id, assigned_duty_officer_id, assigned_do_id, is_deleted, papas:papa_id (title, full_name), journey_duty_officers (user_id, status)')
         .not('status', 'in', '(completed,cancelled,planned,scheduled,planning)')
+
+      // The papas table is stage-scoped by RLS, so the embedded Papa can come
+      // back empty for a viewer outside that stage. papas_basic (name and
+      // title) is readable by every officer; fill the gaps from it.
+      const namelessPapaIds = Array.from(new Set<string>(
+        (activeJourneys ?? []).filter((j: any) => j.papa_id && !j.papas?.full_name).map((j: any) => j.papa_id)
+      ))
+      const basicPapas = new Map<string, { title: string | null; full_name: string }>()
+      if (namelessPapaIds.length > 0) {
+        const { data: basicRows } = await (supabase as any).from('papas_basic').select('id, title, full_name').in('id', namelessPapaIds)
+        for (const row of basicRows ?? []) basicPapas.set(row.id, row)
+      }
 
       const userToPapaMap = new Map<string, string>()
       activeJourneys?.forEach((j: any) => {
-        const papa = j.papas?.full_name ? [j.papas.title, j.papas.full_name].filter(Boolean).join(' ') : null
+        const papaRow = j.papas?.full_name ? j.papas : basicPapas.get(j.papa_id)
+        const papa = papaRow?.full_name ? [papaRow.title, papaRow.full_name].filter(Boolean).join(' ') : null
         if (!papa || j.is_deleted) return
         const team = (j.journey_duty_officers ?? []).filter((d: any) => d.status !== 'rejected').map((d: any) => d.user_id)
         const lead = j.assigned_duty_officer_id || j.assigned_do_id

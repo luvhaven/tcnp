@@ -54,10 +54,12 @@ const buildPopupContent = (
   const statusLabel = escapeHtml(status.label)
   const roleLabel = escapeHtml(roleDisplay.label)
   const papaName = location.papa_name ? escapeHtml(location.papa_name) : null
-  const isDO = location.oscar?.toLowerCase().includes('do') || location.role === 'delta_oscar'
-  const titleDisplay = (isDO && papaName) ? `${name} - Papa ${papaName}` : name
-  const papaLine = (isDO && papaName)
-    ? `<p style="font-size:11px;color:#2563EB;font-weight:600;margin:2px 0 6px">📋 Papa ${papaName}</p>`
+  // papa_name is set only for an officer on the duty team of a journey that is
+  // under way, so it alone marks them as that Papa's DO right now, whatever
+  // their own unit or Oscar is.
+  const titleDisplay = papaName ? `${name} - ${papaName}` : name
+  const papaLine = papaName
+    ? `<p style="font-size:11px;color:#2563EB;font-weight:600;margin:2px 0 6px">📋 DO for ${papaName}</p>`
     : ''
 
   const speedLine =
