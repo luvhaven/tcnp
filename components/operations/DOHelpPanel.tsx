@@ -12,116 +12,6 @@ import { cn } from '@/lib/utils'
 import { SITREP_CODES } from '@/lib/constants/call-signs'
 import Link from 'next/link'
 
-// ─── SITREP Timer ────────────────────────────────────────────────────────────
-// Deadline-based rather than counting interval ticks: phones throttle or pause
-// setInterval in a backgrounded tab, so a tick counter drifts minutes behind
-// real time — exactly when an officer has the screen off between SITREPs.
-const SITREP_INTERVAL_MS = 5 * 60 * 1000 // 5 minutes
-
-function SitrepTimer() {
-    // While running: the wall-clock deadline. While paused: the time left.
-    const [deadline, setDeadline] = useState<number | null>(null)
-    const [pausedRemaining, setPausedRemaining] = useState(SITREP_INTERVAL_MS)
-    const [now, setNow] = useState(() => Date.now())
-    const running = deadline !== null
-
-    useEffect(() => {
-        if (deadline === null) return
-        const tick = () => {
-            const t = Date.now()
-            if (t >= deadline) {
-                // Side effects live here, not inside a state updater (which
-                // React may call twice).
-                if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-                    try {
-                        new Notification('SITREP Due', { body: '5 minutes elapsed — send your SITREP now.', icon: '/icon-192.png' })
-                    } catch { /* ignore */ }
-                }
-                if (typeof navigator !== 'undefined') navigator.vibrate?.([200, 100, 200])
-                // Next cycle starts from the missed deadline, not from "now", so
-                // the cadence stays on the 5-minute grid.
-                const missed = Math.floor((t - deadline) / SITREP_INTERVAL_MS) + 1
-                setDeadline(deadline + missed * SITREP_INTERVAL_MS)
-            }
-            setNow(t)
-        }
-        tick()
-        const id = setInterval(tick, 500)
-        // Catch up immediately when the officer turns the screen back on
-        const onVisible = () => { if (document.visibilityState === 'visible') tick() }
-        document.addEventListener('visibilitychange', onVisible)
-        return () => {
-            clearInterval(id)
-            document.removeEventListener('visibilitychange', onVisible)
-        }
-    }, [deadline])
-
-    const remainingMs = deadline !== null ? Math.max(0, deadline - now) : pausedRemaining
-    const remaining = Math.ceil(remainingMs / 1000)
-    const mins = Math.floor(remaining / 60).toString().padStart(2, '0')
-    const secs = (remaining % 60).toString().padStart(2, '0')
-    const pctElapsed = ((SITREP_INTERVAL_MS - remainingMs) / SITREP_INTERVAL_MS) * 100
-    const isCritical = remaining <= 120 // last 2 min
-
-    const toggle = () => {
-        if (deadline !== null) {
-            setPausedRemaining(Math.max(0, deadline - Date.now()))
-            setDeadline(null)
-        } else {
-            setNow(Date.now())
-            setDeadline(Date.now() + pausedRemaining)
-        }
-    }
-    const reset = () => {
-        setDeadline(null)
-        setPausedRemaining(SITREP_INTERVAL_MS)
-    }
-
-    return (
-        <div className="space-y-3">
-            <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-muted-foreground uppercase tracking-wider">5-Min SITREP Timer</span>
-                <Badge variant="outline" className="text-[9px] font-mono">SOP § SITREP</Badge>
-            </div>
-
-            {/* Countdown display */}
-            <div className={cn(
-                'rounded-xl p-4 text-center transition-all',
-                isCritical && running ? 'bg-red-500/10 border border-red-500/30' : 'bg-muted/30 border border-border/40'
-            )}>
-                <div
-                    role="timer"
-                    aria-label={`${mins} minutes ${secs} seconds until next SITREP`}
-                    className={cn(
-                        'text-4xl font-mono font-bold tracking-widest tabular-nums',
-                        isCritical && running ? 'text-red-500' : 'text-foreground'
-                    )}
-                >
-                    {mins}:{secs}
-                </div>
-                <p className="text-sm text-muted-foreground mt-1">Time until next SITREP</p>
-            </div>
-
-            {/* Progress bar */}
-            <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                <div
-                    className={cn('h-full rounded-full transition-all', isCritical && running ? 'bg-red-500' : 'bg-primary')}
-                    style={{ width: `${pctElapsed}%` }}
-                />
-            </div>
-
-            <div className="flex gap-2">
-                <Button variant={running ? 'destructive' : 'default'} onClick={toggle} className="flex-1 gap-1 min-h-11 text-sm">
-                    {running ? <><Pause className="h-4 w-4" />Pause</> : <><Play className="h-4 w-4" />Start</>}
-                </Button>
-                <Button variant="outline" onClick={reset} className="gap-1 min-h-11 text-sm">
-                    <RotateCcw className="h-4 w-4" />Reset
-                </Button>
-            </div>
-        </div>
-    )
-}
-
 // ─── Script viewer ────────────────────────────────────────────────────────────
 type ScriptSection = { title: string; lines: string[] }
 
@@ -222,8 +112,11 @@ export default function DOHelpPanel() {
                 </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-                {/* SITREP Timer */}
-                <SitrepTimer />
+                {/* The SITREP timer runs on the mission card itself, from the moment the journey starts. */}
+                <p className="flex items-start gap-2 rounded-lg border border-border/40 bg-muted/30 p-3 text-sm text-muted-foreground">
+                    <Timer className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                    Send a SITREP to Command every 3 minutes. The timer on your mission card starts by itself when you start the journey.
+                </p>
 
                 <div className="border-t border-border/30 pt-3 space-y-2">
                     {/* Reception Script */}
