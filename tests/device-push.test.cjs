@@ -18,12 +18,14 @@ test('push endpoints cannot become SSRF targets and keys are checked', () => {
 })
 test('DO reason choices respect theatre and return destination', () => {
   const { dutyCompletionReasons: reasons } = load('lib/duty-workflow.ts')
-  assert.equal(reasons({ destination: 'Theatre' }).length, 0)
+  // One journey per leg: a Theatre leg completes when Papa arrives there.
+  assert.deepEqual(Array.from(reasons({ destination: 'Theatre' })), ['arrived_at_destination'])
   assert.deepEqual(Array.from(reasons({ destination: 'Theatre' }, 'nest')), ['nest_settled'])
   assert.deepEqual(Array.from(reasons({ destination: 'Theatre' }, 'eagle_square')), ['flight_departed','flight_landed'])
   assert.deepEqual(Array.from(reasons({ destination: 'Nest', assigned_theatre_id: 'previous-theatre' })), ['nest_settled'])
-  assert.deepEqual(Array.from(reasons({ destination: 'Theatre', origin: 'Self-Driven' })), ['papa_departed'])
-  assert.deepEqual(Array.from(reasons({ destination: 'Theatre', journey_type: 'self_arrival' })), ['papa_departed'])
+  assert.deepEqual(Array.from(reasons({ destination: 'Eagle Square' })), ['arrived_at_destination','flight_departed','flight_landed'])
+  assert.deepEqual(Array.from(reasons({ destination: 'Theatre', origin: 'Self-Driven' })), ['arrived_at_destination','papa_departed'])
+  assert.deepEqual(Array.from(reasons({ destination: 'Theatre', journey_type: 'self_arrival' })), ['arrived_at_destination','papa_departed'])
   assert.deepEqual(Array.from(reasons({ destination: 'Theatre', origin: 'Self-Driven' }, 'nest')), ['nest_settled'])
 })
 test('closed-app worker protects shared devices and routes notification clicks', async () => {
