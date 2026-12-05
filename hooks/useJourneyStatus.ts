@@ -331,13 +331,10 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: ['journeyStatus', journeyId] })
     },
-    onError: (err: any) => {
-      console.error('Journey completion failed:', err)
-      // The database says exactly which checkpoint is missing; show it.
-      const reason = typeof err?.message === 'string' && err.message && !/TypeError/i.test(err.message) ? err.message.slice(0, 160) : null
+    onError: (err) => {
       toast.error(isNetworkFailure(err)
         ? 'No connection — journey not completed. Retry when back online.'
-        : 'Journey could not be completed', { description: reason ?? 'Check the arrival checkpoint and retry.' })
+        : 'Duty could not be completed. Confirm the return escort and final checkpoint.')
     },
     onSuccess: (journey: any) => {
       queryClient.setQueryData(['journeyStatus', journeyId], journey)
