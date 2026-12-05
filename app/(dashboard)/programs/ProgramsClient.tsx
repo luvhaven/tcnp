@@ -18,7 +18,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, MoreHorizontal, Megaphone, Users } from "lucide-react"
 import { format, isValid, parseISO, startOfDay } from "date-fns"
 import { toast } from "sonner"
-import { notifyError } from '@/lib/notify'
+import { notifyError, UserFacingError } from '@/lib/notify'
 import { motion, AnimatePresence } from "framer-motion"
 import ProgramExport from "@/components/programs/ProgramExport"
 import ProgramSchedule from "@/components/programs/ProgramSchedule"
@@ -208,9 +208,14 @@ export default function ProgramsClient({
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error, count } = await supabase.from('programs').delete({ count: 'exact' }).eq('id', id)
-      if (error) throw error
-      if (count !== 1) throw new Error('The program could not be deleted.')
+      // The server removes the programme's own title assignments first; a
+      // direct delete turned them into permanent titles and clashed with
+      // titles officers already held ("That already exists").
+      const response = await fetch(`/api/programs/${id}`, { method: 'DELETE' })
+      if (!response.ok) {
+        const body = await response.json().catch(() => null) as { error?: string } | null
+        throw new UserFacingError(body?.error || 'The program could not be deleted.')
+      }
       return id
     },
     onSuccess: async (deletedId) => {
