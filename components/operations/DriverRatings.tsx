@@ -15,11 +15,12 @@ import { notifyError } from "@/lib/notify"
 type CompletedJourney = { id: string; origin?: string | null; destination?: string | null; papa_id?: string | null; papas?: { full_name?: string | null; title?: string | null } | null }
 
 /**
- * After a duty, the DO rates the driver of the Cheetah that carried the Papa.
- * Writes driver_feedback; the database fills in the driver from the journey's
- * vehicle booking and accepts only the journey's own DOs.
+ * After every trip, the DO rates the driver of the Cheetah that carried the
+ * Papa. Writes driver_feedback; the database fills in the driver from the
+ * journey's vehicle booking and accepts only the journey's own DOs.
+ * `pendingOnly` lists just the trips not yet rated (each disappears once sent).
  */
-export default function DriverRatings({ journeys, userId }: { journeys: CompletedJourney[]; userId: string | null }) {
+export default function DriverRatings({ journeys, userId, pendingOnly = false }: { journeys: CompletedJourney[]; userId: string | null; pendingOnly?: boolean }) {
   const supabase = createClient()
   const ids = journeys.map((j) => j.id)
   const data = useQuery({
@@ -41,6 +42,7 @@ export default function DriverRatings({ journeys, userId }: { journeys: Complete
       ?? data.data.allocations.find((row: any) => row.journey_id === journey.id)
     if (!allocation) return []
     const done = data.data.rated.find((row: any) => row.journey_id === journey.id && row.cheetah_id === allocation.cheetah_id)
+    if (pendingOnly && done) return []
     return [{ journey, allocation, done }]
   })
   if (items.length === 0) return null
@@ -49,7 +51,7 @@ export default function DriverRatings({ journeys, userId }: { journeys: Complete
     <Card>
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-base"><Car className="h-4 w-4" aria-hidden="true" />Rate your driver</CardTitle>
-        <CardDescription>How was the driver of your Cheetah? Tango sees your rating, and the driver profile shows the average.</CardDescription>
+        <CardDescription>{pendingOnly ? `Rate the driver of each trip you have finished${items.length > 1 ? ` (${items.length} to rate)` : ''}.` : 'How was the driver of your Cheetah?'} Tango sees your rating, and the driver profile shows the average.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
         {items.map(({ journey, allocation, done }) => (

@@ -230,6 +230,9 @@ export default function MyOperationsPage() {
         </Card>
       )}
 
+      {/* Rate the driver after every trip, straight away, not only with the post-op report. */}
+      <DriverRatings journeys={completedAssignments} userId={userId} pendingOnly />
+
       {/* ── Supporting material, collapsed until needed ────────────────── */}
       {selected && canUpdateSelected && isPreDeparture(selected.status) && selected.cheetahs?.id && (
         <Section title="Pre-op checklists" icon={ClipboardCheck}>
@@ -337,7 +340,6 @@ export default function MyOperationsPage() {
                 ))}
               </ul>
             )}
-            <DriverRatings journeys={completedAssignments} userId={userId} />
           </TabsContent>
         </Tabs>
       )}
