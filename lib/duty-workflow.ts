@@ -35,3 +35,76 @@ export function dutyCompletionReasons(journey: DutyJourney, returnDestination?: 
   if (/eagle|airport/i.test(journey.destination || '')) return ['flight_departed', 'flight_landed']
   return ['nest_settled', 'flight_departed', 'flight_landed']
 }
+
+// ── Post-op report timing ────────────────────────────────────────────────────
+// A DO writes the post-op report once, after the Papa's whole participation is
+// over and the DO has left him: Papa flew out from Eagle Square, left in his
+// own transport, or was settled back at the Nest after the Theatre and the DO
+// was discharged. Earlier legs (Eagle Square to the Nest on arrival) do not
+// open it, and neither does a finished leg while another journey for the same
+// Papa is still planned or under way.
+
+type PapaDutyRow = DutyJourney & {
+  id: string
+  papa_id?: string | null
+  program_id?: string | null
+  status?: string | null
+  do_completion_reason?: string | null
+}
+
+/** One Papa's participation in one programme. */
+export const papaDutyKey = (journey: Pick<PapaDutyRow, 'papa_id' | 'program_id'>) => `${journey.program_id ?? ''}:${journey.papa_id ?? ''}`
+
+const THEATRE_WORDS = /theatre|theater|venue|church/i
+
+/** This completed journey is where the DO left Papa for good. */
+export function endsPapaParticipation(journey: PapaDutyRow): boolean {
+  const reason = journey.do_completion_reason
+  // Completed before checkpoints were recorded: treat as the end, as before.
+  if (!reason) return true
+  if (reason === 'flight_departed' || reason === 'flight_landed' || reason === 'papa_departed') return true
+  // Settled at the Nest after the Theatre, not on arrival from Eagle Square.
+  if (reason === 'nest_settled') return isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '')
+  return false
+}
+
+/** Keys (papaDutyKey) of the Papas whose participation is over: ended, and nothing left open. */
+export function finishedPapaParticipations(journeys: PapaDutyRow[]): Set<string> {
+  const open = new Set<string>()
+  const ended = new Set<string>()
+  for (const journey of journeys) {
+    if (!journey.papa_id) continue
+    const key = papaDutyKey(journey)
+    if (journey.status === 'completed') { if (endsPapaParticipation(journey)) ended.add(key) }
+    else if (journey.status !== 'cancelled') open.add(key)
+  }
+  return new Set(Array.from(ended).filter(key => !open.has(key)))
+}
+
+/**
+ * Sorts the DO's completed journeys into post-op reports: one per Papa per
+ * programme (the most recent journey stands for it), due only once that
+ * Papa's participation is over. A journey with no Papa is its own report.
+ * `completed` is newest first.
+ */
+export function postOpReports<T extends { id: string; papa_id?: string | null; program_id?: string | null }>(
+  completed: T[],
+  submittedIds: ReadonlySet<string>,
+  finished: ReadonlySet<string>,
+): { due: T[]; submitted: T[]; waiting: T[] } {
+  const groups = new Map<string, T[]>()
+  for (const journey of completed) {
+    const key = journey.papa_id ? papaDutyKey(journey) : `journey:${journey.id}`
+    const group = groups.get(key)
+    if (group) group.push(journey)
+    else groups.set(key, [journey])
+  }
+  const due: T[] = [], submitted: T[] = [], waiting: T[] = []
+  groups.forEach((group, key) => {
+    const reported = group.find(journey => submittedIds.has(journey.id))
+    if (reported) submitted.push(reported)
+    else if (!group[0].papa_id || finished.has(key)) due.push(group[0])
+    else waiting.push(group[0])
+  })
+  return { due, submitted, waiting }
+}

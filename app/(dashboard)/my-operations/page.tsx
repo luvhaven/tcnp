@@ -33,6 +33,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { markMyOpsWorkRead } from '@/hooks/useUnreadAssignments'
 import { createClient } from '@/lib/supabase/client'
 import { canViewLiveTracking, cn } from '@/lib/utils'
+import { postOpReports } from '@/lib/duty-workflow'
 
 const TERMINAL = ['completed', 'cancelled']
 
@@ -44,7 +45,7 @@ const isPreDeparture = (status?: string | null) => !!status && PRE_DEPARTURE.has
 
 export default function MyOperationsPage() {
   const {
-    loading, journeys, activePrograms, completedAssignments, submittedReportIds,
+    loading, journeys, activePrograms, completedAssignments, submittedReportIds, finishedPapaKeys,
     userId, userRole, isAdminUser, liveState,
     loadFailed, reload, patchJourney, patchOwnDutyOfficer, markReportSubmitted,
   } = useMyOperations()
@@ -61,8 +62,13 @@ export default function MyOperationsPage() {
   const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort((a, b) =>
     new Date(a.etd ?? a.scheduled_departure ?? 0).getTime() - new Date(b.etd ?? b.scheduled_departure ?? 0).getTime()
   ), [journeys])
-  const pendingReports = completedAssignments.filter(j => !submittedReportIds.has(j.id))
-  const submittedReports = completedAssignments.filter(j => submittedReportIds.has(j.id))
+  // One post-op report per Papa, due only once his whole participation is over
+  // and the DO has left him (flown out, own transport, or settled at the Nest
+  // after the Theatre). Until then it waits.
+  const { due: pendingReports, submitted: submittedReports, waiting: waitingReports } = useMemo(
+    () => postOpReports(completedAssignments, submittedReportIds, finishedPapaKeys),
+    [completedAssignments, submittedReportIds, finishedPapaKeys]
+  )
 
   // Selection always resolves to one of the officer's OWN active journeys —
   // a stale id (completed, reassigned, or a Program Feed row) falls back to the
@@ -298,7 +304,7 @@ export default function MyOperationsPage() {
           </TabsContent>
 
           <TabsContent value="postop" className="space-y-4">
-            <p className="text-sm text-muted-foreground">Submit your post-operation report after each journey is complete. Required per SOP TCNP.01.08.</p>
+            <p className="text-sm text-muted-foreground">Submit your post-operation report once your duty with the Papa has fully ended: he has flown out from Eagle Square, left in his own transport, or been settled at the Nest and you were discharged. Required per SOP TCNP.01.08.</p>
             {pendingReports.map(j => (
               <DOFeedbackForm
                 key={j.id}
@@ -307,7 +313,14 @@ export default function MyOperationsPage() {
                 onSubmit={() => markReportSubmitted(j.id)}
               />
             ))}
-            {pendingReports.length === 0 && (
+            {waitingReports.length > 0 && (
+              <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
+                {waitingReports.length === 1
+                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his participation is over and you have left him.`
+                  : `${waitingReports.length} post-op reports open once each Papa's participation is over and you have left him.`}
+              </p>
+            )}
+            {pendingReports.length === 0 && waitingReports.length === 0 && (
               <p className="rounded-md border border-success/30 bg-success/5 p-3 text-sm text-success" role="status">
                 All post-op reports are submitted.
               </p>
