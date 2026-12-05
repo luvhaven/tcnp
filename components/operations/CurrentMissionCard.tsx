@@ -20,10 +20,11 @@ import {
   SEVERITY_SOFT, type CallSignDirection, type CallSignKey,
 } from '@/lib/constants/call-signs'
 import { cn } from '@/lib/utils'
+import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
-import { dutyCompletionReasons, isSelfArrival, legArrivalDue } from '@/lib/duty-workflow'
+import { dutyCompletionReasons, isSelfArrival, needsReturnEscort, type DOReturnDestination } from '@/lib/duty-workflow'
 import { SitrepTimer } from '@/components/operations/SitrepTimer'
 
 /** Direction glyph per movement phase — identity carried by form, not colour. */
@@ -76,9 +77,10 @@ export default function CurrentMissionCard({
 }: CurrentMissionCardProps) {
   const supabase = createClient()
   const celebrate = useCelebrate()
+  const confirm = useConfirm()
   const [completionOpen, setCompletionOpen] = useState(false)
   const now = useNow(30_000)
-  const { status: liveStatus, lastUpdated, sending, updateStatus, completeJourney, returnDestination: liveReturnDestination } =
+  const { status: liveStatus, lastUpdated, sending, updateStatus, completeJourney, returnDestination: liveReturnDestination, startReturn } =
     useJourneyStatus(journey.id, { onChanged })
   const [acknowledging, setAcknowledging] = useState(false)
   const ackInFlight = useRef(false)
@@ -117,11 +119,17 @@ export default function CurrentMissionCard({
   const hasPapa = Boolean(journey.papa_id)
   const returnDestination = liveReturnDestination ?? journey.do_return_destination ?? null
   const completionReasons = dutyCompletionReasons(journey, returnDestination)
-  // Each journey is one leg of Papa's stay; once Papa reaches its destination
-  // the next step is to complete it. The way on is the Papa's next journey.
+  const needsReturnChoice = hasPapa && needsReturnEscort(journey) && !returnDestination
+  const canChooseReturn = hasPapa && !selfArrival && (status === 'chapman' || status === 'dessert' || Boolean(returnDestination))
   let next = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type)
-  if (hasPapa && (returnDestination || legArrivalDue(journey, status)) && !isPlanned && !isBrokenArrow) next = 'complete'
+  if (needsReturnChoice && (status === 'chapman' || status === 'dessert')) next = null
+  if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
   const underWay = !isPlanned && !isTerminal && !isPendingAcknowledge
+
+  const escortReturn = async (destination: DOReturnDestination) => {
+    if (!await confirm({ title: 'Start Papa’s return escort?', message: `Confirm Papa has finished speaking and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`, confirmText: 'Record return escort' })) return
+    await startReturn(destination)
+  }
 
   const send = async (key: CallSignKey, notes?: string) => {
     const isEvent = EVENT_CALL_SIGNS.includes(key)
@@ -156,7 +164,7 @@ export default function CurrentMissionCard({
     }
   }
 
-  const otherMovement = CALL_SIGNS.filter(s => STATUS_CALL_SIGNS.includes(s.key) && s.key !== next)
+  const otherMovement = CALL_SIGNS.filter(s => STATUS_CALL_SIGNS.includes(s.key) && s.key !== next && !(needsReturnChoice && status === 'chapman' && ['cocktail','dessert'].includes(s.key)))
   const broadcasts = CALL_SIGNS.filter(s => EVENT_CALL_SIGNS.includes(s.key))
 
   return (
@@ -304,15 +312,11 @@ export default function CurrentMissionCard({
             )
           )}
 
-          {/* Next action + the rest of the call signs */}
           {/* SITREP every 3 minutes, running from the moment the journey starts */}
           <SitrepTimer journeyId={journey.id} underWay={underWay} startedFallback={updatedAt} />
 
-          {hasPapa && !isTerminal && (
-            <p className="rounded-xl border bg-muted/25 p-3 text-sm">
-              Stay with Papa until he arrives at {journey.destination || 'the destination'}, then complete this journey. Papa&apos;s next move is its own journey.
-            </p>
-          )}
+          {/* Next action + the rest of the call signs */}
+          {hasPapa && !isTerminal && <div className="space-y-3 rounded-xl border bg-muted/25 p-3 text-sm"><p>{selfArrival ? 'Papa is travelling in his own transport. Remain with Papa through the speaking engagement. Finish duty after Papa has left in his own transport.' : 'Remain with Papa through the speaking engagement and the return escort. Finish duty after Papa is settled at the Nest, or after confirming the flight has taken off or landed.'}</p>{canChooseReturn && <div className="flex flex-wrap gap-2"><button type="button" disabled={sending || returnDestination === 'nest'} onClick={() => void escortReturn('nest')} className="min-h-11 rounded-lg border bg-card px-3 font-medium disabled:opacity-50">{returnDestination === 'nest' ? 'Escorting to Nest' : 'Escort back to Nest'}</button><button type="button" disabled={sending || returnDestination === 'eagle_square'} onClick={() => void escortReturn('eagle_square')} className="min-h-11 rounded-lg border bg-card px-3 font-medium disabled:opacity-50">{returnDestination === 'eagle_square' ? 'Escorting to Eagle Square' : 'Escort to Eagle Square'}</button></div>}{needsReturnChoice && status === 'chapman' && <p className="text-muted-foreground">Papa is at the theatre. Stay with him until he finishes speaking, then select the return escort.</p>}</div>}
           {!isPendingAcknowledge && !isTerminal && (
             <div className="space-y-3">
               {next && (
@@ -336,7 +340,7 @@ export default function CurrentMissionCard({
                     : <Navigation className="h-5 w-5" aria-hidden />}
                   {isPlanned
                     ? `Start journey — ${getCallSignLabel(firstSign)}`
-                    : next === 'complete' ? `Complete journey — arrived at ${journey.destination || 'destination'}` : `Next: ${getCallSignLabel(next)}`}
+                    : next === 'complete' ? 'Confirm final duty checkpoint' : `Next: ${getCallSignLabel(next)}`}
                 </button>
               )}
 
@@ -371,7 +375,7 @@ export default function CurrentMissionCard({
                         onClick={() => setCompletionOpen(true)}
                         className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 text-sm font-semibold text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                       >
-                        <CheckCircle className="h-4 w-4" aria-hidden />Complete journey
+                        <CheckCircle className="h-4 w-4" aria-hidden />Complete duty
                       </button>
                     )}
                   </div>

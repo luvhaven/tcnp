@@ -87,31 +87,4 @@ test('PostgreSQL keeps DO responsibility through theatre, return escort and veri
     await reject(`SELECT complete_do_journey('${id(15)}','papa_departed')`)
     await db.exec(`SELECT complete_do_journey('${id(15)}','flight_departed')`)
   })
-  await t.test('each leg completes once Papa arrives at its destination, Theatre included', async () => {
-    await db.exec(fs.readFileSync('supabase/migrations/20261205120000_journey_legs_complete_on_arrival.sql', 'utf8'))
-    await db.exec(`INSERT INTO journeys(id,papa_id,status,destination,assigned_theatre_id,assigned_duty_officer_id,origin,journey_type) VALUES
-      ('${id(16)}','${id(90)}','chapman','Theatre','${id(91)}','${id(1)}','Nest','airport_to_nest_to_theatre'),
-      ('${id(17)}','${id(90)}','dessert','Nest',null,'${id(1)}','Theatre','airport_to_nest_to_theatre'),
-      ('${id(18)}','${id(90)}','cocktail','Eagle Square',null,'${id(1)}','Theatre','airport_to_nest_to_theatre'),
-      ('${id(19)}','${id(90)}','first_course','Theatre','${id(91)}','${id(1)}','Nest','airport_to_nest_to_theatre')`)
-    // Nest to Theatre: arrival at the Theatre ends the leg.
-    await db.exec(`SELECT complete_do_journey('${id(16)}','arrived_at_destination')`)
-    const theatreLeg = await row(16)
-    assert.equal(theatreLeg.status, 'completed'); assert.equal(theatreLeg.do_completion_reason, 'arrived_at_destination')
-    assert.equal(theatreLeg.do_return_destination, null); assert.equal(theatreLeg.completed_by, id(1))
-    // Theatre to Nest still confirms settlement.
-    await reject(`SELECT complete_do_journey('${id(17)}','arrived_at_destination')`)
-    await db.exec(`SELECT complete_do_journey('${id(17)}','nest_settled')`)
-    // Theatre to Eagle Square may confirm plain arrival.
-    await db.exec(`SELECT complete_do_journey('${id(18)}','arrived_at_destination')`)
-    assert.equal((await row(18)).status, 'completed')
-    // A direct write follows the same rules, and an unknown checkpoint is refused.
-    await reject(`SELECT complete_do_journey('${id(19)}','teleported')`, '22023')
-    await db.exec(`UPDATE journeys SET status='completed',do_completion_reason='arrived_at_destination' WHERE id='${id(19)}'`)
-    assert.ok((await row(19)).completed_at)
-    // Someone off the duty team still cannot complete a leg.
-    await db.exec(`SELECT set_config('test.admin','true',false); UPDATE journeys SET status='chapman' WHERE id='${id(16)}'; SELECT set_config('test.admin','false',false); SELECT set_config('test.user','${id(2)}',false)`)
-    await reject(`SELECT complete_do_journey('${id(16)}','arrived_at_destination')`, '42501')
-    await db.exec(`SELECT set_config('test.user','${id(1)}',false)`)
-  })
 })

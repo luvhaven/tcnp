@@ -8,7 +8,7 @@ import { notificationService } from '@/lib/services/notificationService'
 import { isAdmin } from '@/lib/utils'
 import { fetchActiveUnitMemberships, memberUnitSlugs } from '@/lib/unit-access'
 import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
-import type { DOCompletionReason, DOReturnDestination } from '@/lib/duty-workflow'
+import { finishedPapaParticipations, type DOCompletionReason, type DOReturnDestination } from '@/lib/duty-workflow'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -174,6 +174,8 @@ export function useMyOperations() {
   const [activePrograms, setActivePrograms] = useState<ActiveProgram[]>([])
   const [completedAssignments, setCompletedAssignments] = useState<OpsJourney[]>([])
   const [submittedReportIds, setSubmittedReportIds] = useState<Set<string>>(() => new Set())
+  // Papas (papaDutyKey) whose whole participation is over: their post-op reports are due.
+  const [finishedPapaKeys, setFinishedPapaKeys] = useState<Set<string>>(() => new Set())
   const [userId, setUserId] = useState<string | null>(null)
   const [userRole, setUserRole] = useState<string | null>(null)
   const [adminGranted, setAdminGranted] = useState(false)
@@ -358,8 +360,13 @@ export function useMyOperations() {
       const allIds = [...rawActive, ...rawCompleted].map(j => j.id)
       const completedIds = rawCompleted.map(j => j.id)
 
-      // DO teams, primary drivers and already-submitted reports, in parallel
-      const [doRes, driverRes, feedbackRes] = await Promise.all([
+      // Every journey of the Papas in the officer's completed duties, to tell
+      // whether each Papa's whole participation is over (post-op timing).
+      const completedPapaIds = Array.from(new Set<string>(rawCompleted.map(j => j.papa_id).filter(Boolean)))
+
+      // DO teams, primary drivers, already-submitted reports and the Papas'
+      // other journeys, in parallel
+      const [doRes, driverRes, feedbackRes, papaJourneysRes] = await Promise.all([
         allIds.length
           ? (supabase as any).from('journey_duty_officers').select(DO_COLUMNS).in('journey_id', allIds)
           : Promise.resolve({ data: [], error: null }),
@@ -369,10 +376,21 @@ export function useMyOperations() {
         completedIds.length
           ? (supabase as any).from('do_feedback_forms').select('journey_id').eq('submitted_by', user.id).in('journey_id', completedIds)
           : Promise.resolve({ data: [], error: null }),
+        completedPapaIds.length
+          ? (supabase as any).from('journeys')
+            .select('id, papa_id, program_id, status, origin, destination, assigned_theatre_id, journey_type, do_completion_reason')
+            .in('papa_id', completedPapaIds)
+            .or('is_deleted.is.null,is_deleted.eq.false')
+          : Promise.resolve({ data: [], error: null }),
       ])
       if (doRes.error) console.error('Duty officer team read failed:', doRes.error)
       if (driverRes.error) console.warn('Driver contact read failed (non-critical):', driverRes.error)
       if (feedbackRes.error) console.error('Submitted report read failed:', feedbackRes.error)
+      if (papaJourneysRes.error) console.warn('Papa journeys read failed; using own journeys only:', papaJourneysRes.error)
+      // Journeys the officer cannot see fall back to their own rows.
+      const papaJourneys = new Map<string, any>()
+      for (const row of [...rawActive, ...rawCompleted, ...(papaJourneysRes.data || [])]) papaJourneys.set(row.id, row)
+      const finishedPapas = finishedPapaParticipations(Array.from(papaJourneys.values()))
 
       const doMap: Record<string, DutyOfficer[]> = {}
       for (const row of doRes.data || []) (doMap[row.journey_id] ??= []).push(row)
@@ -436,6 +454,7 @@ export function useMyOperations() {
       setJourneys(active)
       setCompletedAssignments(completed)
       setSubmittedReportIds(new Set((feedbackRes.data || []).map((r: any) => r.journey_id)))
+      setFinishedPapaKeys(finishedPapas)
       setLoadFailed(false)
     } catch (err) {
       console.error('Error loading operations:', err)
@@ -535,6 +554,7 @@ export function useMyOperations() {
     activePrograms,
     completedAssignments,
     submittedReportIds,
+    finishedPapaKeys,
     userId,
     userRole,
     isAdminUser,
