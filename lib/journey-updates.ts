@@ -8,7 +8,7 @@
  * Papa sets off for, reaches or leaves the Theatre. Unit members hear only if
  * they are on the programme's team; unit heads always hear.
  */
-export type JourneyUpdateEvent = 'call_sign' | 'broken_arrow' | 'return_started' | 'completed' | 'acknowledged'
+export type JourneyUpdateEvent = 'call_sign' | 'broken_arrow' | 'return_started' | 'completed' | 'acknowledged' | 'declined'
 
 export type JourneyForUpdate = {
   journey_type?: string | null
@@ -57,7 +57,7 @@ export function journeyTouches(journey: JourneyForUpdate) {
 export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: string, journey: JourneyForUpdate) {
   const touches = journeyTouches(journey)
   const units = new Set<string>()
-  if (event === 'acknowledged') return units
+  if (event === 'acknowledged' || event === 'declined') return units
   if (event === 'broken_arrow') {
     if (touches.eagleSquare) units.add('alpha')
     if (touches.nest) units.add('november_nest')
@@ -111,6 +111,12 @@ export function journeyUpdateAudience(input: {
   const add = (userId: string, url: string) => {
     if (userId && userId !== input.actorId && !out.has(userId)) out.set(userId, url)
   }
+  // A declined duty is for whoever assigns officers: Command, on the page
+  // where they can assign another. The rest of the team is not disturbed.
+  if (input.event === 'declined') {
+    for (const id of input.leaderIds) add(id, '/journeys')
+    return [...out].map(([userId, url]) => ({ userId, url }))
+  }
   for (const id of input.dutyOfficerIds) add(id, '/my-operations')
   for (const id of input.leaderIds) add(id, input.event === 'broken_arrow' ? '/incidents' : '/operations-monitor')
   const units = unitsForJourneyUpdate(input.event, input.callSign, input.journey)
@@ -153,6 +159,13 @@ export function journeyUpdateMessage(input: {
       type: 'call_sign', kind: 'journey_completed',
       title: `Duty complete: ${papaName}`,
       message: `${actorName} closed the duty: ${reason}. This journey is accomplished.`,
+    }
+  }
+  if (event === 'declined') {
+    return {
+      type: 'call_sign', kind: 'journey_declined',
+      title: `Duty declined: ${papaName}`,
+      message: `${actorName} declined the duty for ${papaName}. Assign another duty officer.`,
     }
   }
   if (event === 'acknowledged') {

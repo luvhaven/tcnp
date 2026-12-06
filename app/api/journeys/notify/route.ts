@@ -23,7 +23,7 @@ export const runtime = 'nodejs'
  * broadcast a status that did not happen, then fans the notice out with the
  * service role, because officers cannot write each other's inbox.
  */
-const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'completed', 'acknowledged'])
+const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'completed', 'acknowledged', 'declined'])
 const STATUS_SIGNS = new Set(['first_course', 'cocktail', 'chapman', 'dessert'])
 const TRAFFIC_SIGNS: Record<string, string> = { blue_cocktail: 'Blue Cocktail', red_cocktail: 'Red Cocktail', re_order: 'Re-order' }
 const LEADERSHIP_ROLES = ['super_admin', 'dev_admin', 'admin', 'captain', 'vice_captain', 'head_of_operations', 'head_of_command', 'command']
@@ -60,7 +60,9 @@ export async function POST(request: Request) {
   if (!journey || journey.is_deleted) return NextResponse.json({ error: 'Journey not found' }, { status: 404 })
   const officers = (duty ?? []) as Array<{ user_id: string; is_lead: boolean; status: string }>
   const onDuty = officers.some((row) => row.user_id === user.id && row.status !== 'rejected')
-  if (!onDuty && !isAdmin(caller.role, caller.has_admin_access)) {
+  // The one thing an officer who declined may announce is that they declined.
+  const declinedIt = event === 'declined' && officers.some((row) => row.user_id === user.id && row.status === 'rejected')
+  if (!onDuty && !declinedIt && !isAdmin(caller.role, caller.has_admin_access)) {
     return NextResponse.json({ error: 'Only the duty officers or Command can announce this journey' }, { status: 403 })
   }
 
@@ -80,10 +82,11 @@ export async function POST(request: Request) {
   else if (event === 'return_started') truthful = Boolean(journey.do_return_destination) && journey.status !== 'completed'
   else if (event === 'completed') truthful = journey.status === 'completed'
   else if (event === 'acknowledged') truthful = officers.some((row) => row.user_id === user.id && row.status === 'acknowledged')
+  else if (event === 'declined') truthful = declinedIt
   if (!truthful) return NextResponse.json({ error: 'The journey is not in that state' }, { status: 409 })
 
   // One notice per change: a repeated tap or a retry does not notify twice.
-  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? callSign : event === 'acknowledged' ? user.id : journey.do_return_destination ?? ''}`
+  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? callSign : event === 'acknowledged' || event === 'declined' ? user.id : journey.do_return_destination ?? ''}`
   const { data: already } = await db.from('notifications').select('id')
     .eq('journey_id', journeyId).eq('metadata->>event_key', eventKey)
     .gte('created_at', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1)

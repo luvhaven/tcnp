@@ -116,15 +116,18 @@ export function BrokenArrowAlert() {
 
   const handleMuteToggle = useCallback(() => {
     const nowMuted = audioManager.toggleMute()
-    // Only restart alarm if unmuting while an active, undismissed alert is currently displayed
-    if (!nowMuted && alert && !dismissed) {
+    // Only restart alarm if unmuting while an active, undismissed, unacknowledged alert is currently displayed
+    if (!nowMuted && alert && !dismissed && !alert.acknowledgedAt) {
       audioManager.startAlarm()
     }
   }, [alert, dismissed])
 
   // Start / stop alarm loop via AudioManager
+  // Once Command has acknowledged, the alarm goes quiet on every screen: the
+  // emergency has an owner. The panel stays, saying who has it, until closed.
+  const acknowledgedAt = alert?.acknowledgedAt ?? null
   useEffect(() => {
-    if (!alert || dismissed) {
+    if (!alert || dismissed || acknowledgedAt) {
       audioManager.stopAlarm()
       return
     }
@@ -133,7 +136,7 @@ export function BrokenArrowAlert() {
     return () => {
       audioManager.stopAlarm()
     }
-  }, [alert, dismissed])
+  }, [alert, dismissed, acknowledgedAt])
 
   // Safety net on unmount: ensure alarm sound is unconditionally killed
   useEffect(() => {
@@ -320,8 +323,13 @@ export function BrokenArrowAlert() {
                   <p className="text-red-400 text-sm font-medium mt-1 tracking-wide">
                     MAJOR INCIDENT DECLARED — ALL UNITS STANDBY
                   </p>
+                  {alert.acknowledgedAt && (
+                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-red-950" role="status">
+                      Command has this. Alarm silenced.
+                    </p>
+                  )}
                   {/* Muted indicator */}
-                  {muted && (
+                  {muted && !alert.acknowledgedAt && (
                     <p className="mt-2 inline-flex items-center gap-1.5 text-xs text-red-300/70 bg-red-900/40 rounded-full px-3 py-1">
                       <VolumeX className="h-3 w-3" />
                       Sound muted — alert is still active
@@ -359,8 +367,8 @@ export function BrokenArrowAlert() {
 
                 {/* Action row: mute toggle + acknowledge */}
                 <div className="flex flex-col sm:flex-row gap-2 justify-center pt-2 w-full">
-                  {/* Mute / Unmute — prominent, labelled */}
-                  <button
+                  {/* Mute / Unmute — prominent, labelled. Nothing to mute once Command has it. */}
+                  {!alert.acknowledgedAt && <button
                     type="button"
                     onClick={handleMuteToggle}
                     className={cn(
@@ -372,7 +380,7 @@ export function BrokenArrowAlert() {
                   >
                     {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
                     {muted ? 'Unmute Alarm' : 'Mute Alarm'}
-                  </button>
+                  </button>}
 
                   {/* Command acknowledges for the record; others close their own alarm. */}
                   {isCommand && !alert.acknowledgedAt ? (

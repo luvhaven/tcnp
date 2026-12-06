@@ -207,7 +207,8 @@ export default function CurrentMissionCard({
         .select('journey_id')
       if (error) throw error
       if (!data?.length) throw new Error('This assignment has already changed.')
-      toast.success('Assignment declined')
+      broadcastJourneyUpdate(journey.id, 'declined')
+      toast.success('Assignment declined. Command has been told.')
       void queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
       onChanged()
     } catch (err: any) {

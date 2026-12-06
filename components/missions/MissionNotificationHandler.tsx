@@ -147,15 +147,19 @@ export default function MissionNotificationHandler() {
 
     const rejectMutation = useMutation({
         mutationFn: async (assignmentId: string) => {
-            const { error } = await supabase
+            const { data, error } = await (supabase as any)
                 .from('journey_duty_officers')
                 .update({ status: 'rejected' })
                 .eq('id', assignmentId)
+                .select('journey_id')
+                .maybeSingle()
             if (error) throw error
+            // Command hears, so another officer can be assigned.
+            broadcastJourneyUpdate(data?.journey_id, 'declined')
             return assignmentId
         },
         onSuccess: () => {
-            toast.success("Mission Rejected.")
+            toast.success("Assignment declined. Command has been told.")
             queryClient.invalidateQueries({ queryKey: ['pending-assignments', session?.user?.id] })
         }
     })
