@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from 'react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, CheckCircle, Crown, Loader2,
+  AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, CheckCircle, CloudOff, Crown, Loader2,
   MapPin, Minus, Navigation, Phone, Play, Shield, Waves,
 } from 'lucide-react'
+import { receiptTime } from '@/lib/journey-report'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -80,7 +81,7 @@ export default function CurrentMissionCard({
   const confirm = useConfirm()
   const [completionOpen, setCompletionOpen] = useState(false)
   const now = useNow(30_000)
-  const { status: liveStatus, lastUpdated, sending, updateStatus, completeJourney, returnDestination: liveReturnDestination, startReturn } =
+  const { status: liveStatus, lastUpdated, sending, lastReport, updateStatus, completeJourney, returnDestination: liveReturnDestination, startReturn } =
     useJourneyStatus(journey.id, { onChanged })
   const [acknowledging, setAcknowledging] = useState(false)
   const ackInFlight = useRef(false)
@@ -310,6 +311,30 @@ export default function CurrentMissionCard({
                 </button>
               </div>
             )
+          )}
+
+          {/* Where the officer's last report stands: on this phone, or received by the server. */}
+          {lastReport && !isTerminal && (
+            <p
+              role="status"
+              className={cn(
+                'flex items-center gap-2 rounded-lg border px-3 py-2 text-sm',
+                lastReport.state === 'queued'
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-100'
+                  : 'border-border bg-muted/30 text-muted-foreground',
+              )}
+            >
+              {lastReport.state === 'queued'
+                ? <CloudOff className="h-4 w-4 shrink-0" aria-hidden />
+                : <CheckCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />}
+              <span>
+                <span className="font-semibold text-foreground">{getCallSignLabel(lastReport.callSign)}</span>
+                {lastReport.state === 'queued'
+                  ? ' saved on this phone · sends when connected'
+                  : ` received by the server at ${receiptTime(lastReport.at)}`}
+                {lastReport.state === 'received' && lastReport.incidentId ? ' · incident opened' : ''}
+              </span>
+            </p>
           )}
 
           {/* SITREP every 3 minutes, running from the moment the journey starts */}

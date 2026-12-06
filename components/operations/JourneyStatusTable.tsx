@@ -29,13 +29,13 @@ import { format, formatDistanceToNow } from 'date-fns'
 import { Search, Radio, Clock, Loader2, ChevronDown, Download, AlertTriangle } from 'lucide-react'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
-import { CALL_SIGNS, getCallSignLabel, SITREP_CODES, CALL_SIGN_KEY_TO_DB_ENUM, type CallSignKey } from '@/lib/constants/call-signs'
+import { CALL_SIGNS, getCallSignLabel, SITREP_CODES } from '@/lib/constants/call-signs'
 import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { toast } from 'sonner'
 import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
-import { broadcastJourneyUpdate } from '@/lib/journey-updates'
-import { isOwnAssignment } from '@/hooks/useMyOperations'
+import { canReportOnJourney, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
+import { useConfirm } from '@/components/providers/ConfirmProvider'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
 // come from journey_events, not journeys.status, so they'd otherwise be invisible
@@ -450,65 +450,60 @@ export default function JourneyStatusTable() {
         audioManager.playChime('success')
     }
 
+    // Same rule as My Operations and the database: a duty officer who has
+    // accepted this journey. Command reads this screen; a pending or declined
+    // officer sees the status only.
+    const canReport = (journey: Journey) => canReportOnJourney(journey as any, currentUser?.id)
+
     const handleCallSignClick = (journey: Journey) => {
-        // Admin is READ-ONLY on Ops Monitor — status changes come from the assigned DO only
-        // Same rule as My Operations: a rejected or released DO row doesn't count.
-        const isAssignedDO = isOwnAssignment(journey as any, currentUser?.id ?? null) ||
-            (!journey.duty_officers?.some(d => d.user_id === currentUser?.id) && currentUser?.id === (journey as any).assigned_do_id)
-
-        if (!isAssignedDO) return   // admin sees the badge but cannot click
-
+        if (!canReport(journey)) return
         setSelectedJourney(journey)
         setCallSignDialogOpen(true)
     }
 
+    const [sendingCallSign, setSendingCallSign] = useState(false)
+    const sendingRef = useRef(false)
+    const confirm = useConfirm()
+
     const handleUpdateCallSign = async (newCallSign: string) => {
-        if (!selectedJourney) return
-
-        // Traffic / route-change signs are live broadcasts — they must NOT overwrite
-        // the journey's movement status, only emit a journey_events row (same rule the
-        // DO's My Operations panel follows), so the two surfaces stay consistent.
-        const isEventOnly = ['blue_cocktail', 'red_cocktail', 're_order'].includes(newCallSign)
+        const journey = selectedJourney
+        if (!journey || !isReportableCallSign(newCallSign)) return
+        // A double click fires twice before React re-renders the disabled state.
+        if (sendingRef.current) return
+        if (newCallSign === 'broken_arrow' && !await confirm({
+            title: 'Declare Broken Arrow?',
+            message: `This declares an emergency on ${journey.papas?.full_name ?? 'this Papa'}'s journey, opens a critical incident and alerts Command.`,
+            confirmText: 'Declare Broken Arrow',
+        })) return
+        sendingRef.current = true
+        setSendingCallSign(true)
         try {
-            const { data: { user } } = await supabase.auth.getUser()
-            const now = new Date().toISOString()
-
-            if (!isEventOnly) {
-                // journey_status enum accepts underscored keys (e.g. 'first_course') ✓
-                const { error } = await (supabase as any)
-                    .from('journeys')
-                    .update({ status: newCallSign, status_updated_at: now, updated_at: now })
-                    .eq('id', selectedJourney.id)
-                if (error) throw error
-            }
-
-            // Log the SITREP event (Title-case call_sign enum). For event-only signs
-            // this is the whole signal, so its error must surface.
-            const eventEnum = CALL_SIGN_KEY_TO_DB_ENUM[newCallSign as CallSignKey]
-            if (eventEnum) {
-                const { error: evErr } = await (supabase as any).from('journey_events').insert({
-                    journey_id: selectedJourney.id,
-                    event_type: eventEnum,
-                    triggered_by: user?.id ?? null,
-                    triggered_at: now,
-                })
-                if (evErr && isEventOnly) throw evErr
-            }
-
-            if (newCallSign === 'broken_arrow') broadcastJourneyUpdate(selectedJourney.id, 'broken_arrow')
-            else if (eventEnum) broadcastJourneyUpdate(selectedJourney.id, 'call_sign', newCallSign)
+            // One request: status, timeline and (for Broken Arrow) the incident
+            // together, with a receipt. This desk screen does not keep an outbox.
+            const outcome = await sendJourneyReport({
+                journeyId: journey.id,
+                callSign: newCallSign,
+                source: 'ops_monitor',
+                seenStatusAt: journey.status_updated_at ?? null,
+            })
+            if (outcome.state !== 'received') return
+            const { receipt } = outcome
             playCallSignChime()
-            toast.success(
-                isEventOnly
-                    ? `${getCallSignLabel(newCallSign)} broadcast sent`
-                    : `Call sign updated to ${getCallSignLabel(newCallSign)}`
-            )
+            const label = getCallSignLabel(newCallSign)
+            toast.success(`${label} received ${receiptTime(receipt.receivedAt)}`, {
+                description: receipt.incidentId ? 'Critical incident opened. Command is being alerted.' : undefined,
+            })
             setCallSignDialogOpen(false)
             setSelectedJourney(null)
             loadActiveJourneys()
         } catch (error: any) {
             console.error('Error updating call sign:', error)
-            toast.error(error.message || 'Failed to update call sign')
+            toast.error(error?.code === '42501'
+                ? 'You can no longer send call signs for this journey.'
+                : error?.message || 'The call sign was not sent. Try again.')
+        } finally {
+            sendingRef.current = false
+            setSendingCallSign(false)
         }
     }
 
@@ -604,7 +599,7 @@ export default function JourneyStatusTable() {
     const renderStatus = (journey: Journey) => {
         const callSign = journey.status || journey.current_call_sign || 'planned'
         const callSignLabel = getCallSignLabel(callSign) || callSign.replace(/_/g, ' ')
-        const canClick = !!(journey.duty_officers?.some(d => d.user_id === currentUser?.id) || currentUser?.id === journey.assigned_duty_officer_id || currentUser?.id === (journey as any).assigned_do_id)
+        const canClick = canReport(journey)
         const broadcast = broadcasts[journey.id]
         return (
             <>
@@ -1056,12 +1051,14 @@ export default function JourneyStatusTable() {
                                 {CALL_SIGNS.filter(cs => cs.category === 'movement').map((callSign) => (
                                     <button
                                         key={callSign.key}
+                                        type="button"
+                                        disabled={sendingCallSign}
                                         onClick={() => handleUpdateCallSign(callSign.key)}
                                         className={cn(
-                                            "p-3 rounded-lg border-2 transition-all hover:scale-105 flex flex-col items-center text-center",
+                                            "p-3 rounded-lg border-2 transition-all hover:scale-105 flex flex-col items-center text-center disabled:cursor-wait disabled:opacity-60",
                                             callSign.color,
                                             "text-white hover:opacity-90",
-                                            selectedJourney?.current_call_sign === callSign.key && "ring-2 ring-primary ring-offset-2"
+                                            selectedJourney?.status === callSign.key && "ring-2 ring-primary ring-offset-2"
                                         )}
                                     >
                                         <div className="w-3 h-3 rounded-full bg-white/30 mb-2" />
@@ -1078,11 +1075,13 @@ export default function JourneyStatusTable() {
                                 {CALL_SIGNS.filter(cs => cs.category === 'incident').map((callSign) => (
                                     <button
                                         key={callSign.key}
+                                        type="button"
+                                        disabled={sendingCallSign}
                                         onClick={() => handleUpdateCallSign(callSign.key)}
                                         className={cn(
-                                            "p-3 rounded-lg border-2 border-destructive/50 transition-all hover:scale-[1.02] flex items-center gap-3",
+                                            "p-3 rounded-lg border-2 border-destructive/50 transition-all hover:scale-[1.02] flex items-center gap-3 disabled:cursor-wait disabled:opacity-60",
                                             "bg-destructive/10 hover:bg-destructive/20 text-destructive",
-                                            selectedJourney?.current_call_sign === callSign.key && "ring-2 ring-destructive ring-offset-2"
+                                            selectedJourney?.status === callSign.key && "ring-2 ring-destructive ring-offset-2"
                                         )}
                                     >
                                         <div className="w-3 h-3 rounded-full bg-destructive" />

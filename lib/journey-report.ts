@@ -1,0 +1,268 @@
+"use client"
+
+import { createClient } from '@/lib/supabase/client'
+import { offlineQueue } from '@/lib/offline-queue'
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
+import { CALL_SIGN_KEY_TO_DB_ENUM, type CallSignKey } from '@/lib/constants/call-signs'
+
+/**
+ * One way to send a call sign from any screen (My Operations, the Journeys
+ * page, the Operations Monitor), with a receipt.
+ *
+ * The database function report_journey_call_sign records the status, the
+ * timeline entry and, for Broken Arrow, the incident in one transaction
+ * (supabase/migrations/20261206120000_journey_report_receipts.sql). The phone
+ * picks the report id first, so a double tap, a lost response or an outbox
+ * replay returns the first receipt rather than a second report.
+ *
+ * One request per call sign (plus the alert), where the screens used to make
+ * three or four.
+ */
+
+export type ReportSource = 'my_operations' | 'ops_monitor' | 'journeys'
+
+export const STATUS_CALL_SIGNS: CallSignKey[] = ['first_course', 'cocktail', 'chapman', 'dessert']
+export const EVENT_CALL_SIGNS: CallSignKey[] = ['blue_cocktail', 'red_cocktail', 're_order']
+const REPORTABLE = new Set<string>([...STATUS_CALL_SIGNS, ...EVENT_CALL_SIGNS, 'broken_arrow'])
+export const isReportableCallSign = (value: string): value is CallSignKey => REPORTABLE.has(value)
+
+export interface JourneyReceipt {
+  reportId: string
+  journeyId: string
+  callSign: CallSignKey
+  /** The journey's status after the report. */
+  status: string | null
+  /** False for traffic broadcasts and for an outbox replay a newer report overtook. */
+  statusChanged: boolean
+  /** When the server recorded it. */
+  receivedAt: string
+  incidentId: string | null
+  /** This report had already been received (a retry). */
+  duplicate: boolean
+}
+
+export type ReportOutcome =
+  | { state: 'received'; receipt: JourneyReceipt }
+  | { state: 'queued'; reportId: string; journeyId: string; callSign: CallSignKey; queuedAt: string }
+
+export interface QueuedJourneyReport {
+  report_id: string
+  journey_id: string
+  call_sign: CallSignKey
+  notes: string | null
+  client_at: string
+  seen_status_at: string | null
+  source: ReportSource
+}
+
+/** A request this long without an answer is treated as a lost connection. */
+const REPORT_TIMEOUT_MS = 15_000
+
+/**
+ * True when a request never reached Supabase or its answer never came back.
+ * Browsers disagree on the wording: Chrome "Failed to fetch", Safari "Load
+ * failed", Firefox "NetworkError when attempting…". postgrest-js turns a
+ * thrown fetch into `{ message: 'TypeError: …' }` (or 'AbortError: …' after
+ * our timeout) rather than rethrowing, so both forms have to be recognised.
+ */
+export function isNetworkFailure(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
+  if (err instanceof TypeError) return true
+  if ((err as { name?: string })?.name === 'AbortError') return true
+  const message = String((err as { message?: unknown })?.message ?? err ?? '')
+  return /TypeError|AbortError|aborted|Load failed|NetworkError|Failed to fetch|fetch failed|Network request failed/i.test(message)
+}
+
+/** The database function is not on this database yet (migration not applied). */
+const isMissingFunction = (err: any) =>
+  err?.code === 'PGRST202' || err?.code === '42883' || /report_journey_call_sign/.test(String(err?.message ?? '')) && /not find|does not exist/i.test(String(err?.message ?? ''))
+
+// ── Receipt listeners: lets the mission card show "received 14:32" for a report
+// the outbox delivered later, without asking the server.
+type ReceiptListener = (receipt: JourneyReceipt) => void
+const receiptListeners = new Set<ReceiptListener>()
+export function onJourneyReceipt(listener: ReceiptListener): () => void {
+  receiptListeners.add(listener)
+  return () => { receiptListeners.delete(listener) }
+}
+function emitReceipt(receipt: JourneyReceipt) {
+  receiptListeners.forEach(listener => {
+    try { listener(receipt) } catch (error) { console.warn('Receipt listener failed:', error) }
+  })
+}
+
+const newReportId = () =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+      const r = Math.random() * 16 | 0
+      return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16)
+    })
+
+function toReceipt(row: any, fallback: QueuedJourneyReport): JourneyReceipt {
+  return {
+    reportId: row?.report_id ?? fallback.report_id,
+    journeyId: row?.journey_id ?? fallback.journey_id,
+    callSign: (row?.call_sign ?? fallback.call_sign) as CallSignKey,
+    status: row?.status ?? null,
+    statusChanged: Boolean(row?.status_changed),
+    receivedAt: row?.received_at ?? new Date().toISOString(),
+    incidentId: row?.incident_id ?? null,
+    duplicate: Boolean(row?.duplicate),
+  }
+}
+
+async function callReportFunction(report: QueuedJourneyReport, replayed: boolean): Promise<JourneyReceipt> {
+  const supabase = createClient() as any
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS) : null
+  try {
+    let request = supabase.rpc('report_journey_call_sign', {
+      p_report_id: report.report_id,
+      p_journey_id: report.journey_id,
+      p_call_sign: report.call_sign,
+      p_notes: report.notes,
+      p_replayed: replayed,
+      p_client_at: report.client_at,
+      p_seen_status_at: report.seen_status_at,
+      p_source: report.source,
+    })
+    if (controller) request = request.abortSignal(controller.signal)
+    const { data, error } = await request
+    if (error) throw error
+    return toReceipt(data, report)
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * Before the migration is applied: the previous browser-side writes, kept so
+ * nothing breaks in the meantime, but now refusing to report success when the
+ * database changed nothing.
+ */
+async function legacyReport(report: QueuedJourneyReport): Promise<JourneyReceipt> {
+  const supabase = createClient() as any
+  const { data: { session } } = await supabase.auth.getSession()
+  const userId = session?.user.id ?? null
+  const now = new Date().toISOString()
+  const movesStatus = report.call_sign === 'broken_arrow' || STATUS_CALL_SIGNS.includes(report.call_sign)
+  let status: string | null = null
+  if (movesStatus) {
+    const { data, error } = await supabase.from('journeys')
+      .update({ status: report.call_sign, status_updated_at: now, updated_at: now })
+      .eq('id', report.journey_id).select('status')
+    if (error) throw error
+    if (!data?.length) throw Object.assign(new Error('You can no longer send call signs for this journey.'), { code: '42501' })
+    status = data[0].status
+  }
+  const { error: eventError } = await supabase.from('journey_events').insert({
+    journey_id: report.journey_id,
+    event_type: CALL_SIGN_KEY_TO_DB_ENUM[report.call_sign],
+    description: report.notes,
+    triggered_by: userId,
+    triggered_at: now,
+  })
+  // A traffic broadcast is nothing but its timeline entry.
+  if (eventError && !movesStatus) throw eventError
+  if (eventError) console.warn('Journey timeline entry not saved:', eventError)
+  let incidentId: string | null = null
+  if (report.call_sign === 'broken_arrow') {
+    const { data, error } = await supabase.from('incidents').insert({
+      journey_id: report.journey_id,
+      type: 'BROKEN ARROW',
+      severity: 'critical',
+      description: `BROKEN ARROW declared from ${report.source.replace(/_/g, ' ')}. Major incident: Cheetah immobilized.${report.notes ? ` Note: ${report.notes}` : ''}`,
+      status: 'open',
+      reported_by: userId,
+      created_by: userId,
+    }).select('id').maybeSingle()
+    if (error) console.warn('Broken Arrow incident not saved:', error)
+    incidentId = data?.id ?? null
+  }
+  return {
+    reportId: report.report_id, journeyId: report.journey_id, callSign: report.call_sign,
+    status, statusChanged: movesStatus, receivedAt: now, incidentId, duplicate: false,
+  }
+}
+
+async function deliver(report: QueuedJourneyReport, replayed: boolean): Promise<JourneyReceipt> {
+  try {
+    return await callReportFunction(report, replayed)
+  } catch (error) {
+    if (isMissingFunction(error)) return legacyReport(report)
+    throw error
+  }
+}
+
+/** Command, the other duty officers and the unit at the other end are told. */
+function announce(receipt: JourneyReceipt) {
+  if (receipt.callSign === 'broken_arrow') broadcastJourneyUpdate(receipt.journeyId, 'broken_arrow')
+  else if (receipt.statusChanged || EVENT_CALL_SIGNS.includes(receipt.callSign)) {
+    broadcastJourneyUpdate(receipt.journeyId, 'call_sign', receipt.callSign)
+  }
+}
+
+/**
+ * Sends a call sign. Resolves with the receipt, or — when the connection is
+ * down or the answer is lost and `allowQueue` is set — with the report saved in
+ * the outbox under the same id, so a later replay cannot record it twice.
+ * Throws when the server refuses it.
+ */
+export async function sendJourneyReport(input: {
+  journeyId: string
+  callSign: CallSignKey
+  notes?: string | null
+  source: ReportSource
+  /** The journey's status_updated_at as this device last saw it (server time). */
+  seenStatusAt?: string | null
+  allowQueue?: boolean
+}): Promise<ReportOutcome> {
+  if (!isReportableCallSign(input.callSign)) throw new Error('Unknown call sign')
+  const report: QueuedJourneyReport = {
+    report_id: newReportId(),
+    journey_id: input.journeyId,
+    call_sign: input.callSign,
+    notes: input.notes?.trim() || null,
+    client_at: new Date().toISOString(),
+    seen_status_at: input.seenStatusAt ?? null,
+    source: input.source,
+  }
+  try {
+    const receipt = await deliver(report, false)
+    announce(receipt)
+    emitReceipt(receipt)
+    return { state: 'received', receipt }
+  } catch (error) {
+    if (!input.allowQueue || !isNetworkFailure(error)) throw error
+    await offlineQueue.addToQueue('journey_report', { ...report, isEmergency: report.call_sign === 'broken_arrow' })
+    return { state: 'queued', reportId: report.report_id, journeyId: report.journey_id, callSign: report.call_sign, queuedAt: report.client_at }
+  }
+}
+
+/** Replays a report from the outbox (lib/sync-service.ts); throws to keep it queued. */
+export async function replayJourneyReport(report: QueuedJourneyReport): Promise<JourneyReceipt> {
+  const receipt = await deliver(report, true)
+  announce(receipt)
+  emitReceipt(receipt)
+  return receipt
+}
+
+/**
+ * Who may send call signs: a duty officer who has accepted this journey (or
+ * the legacy lead with no team row). Mirrors can_confirm_do_duty; a pending or
+ * declined assignment cannot.
+ */
+export function canReportOnJourney(
+  journey: { duty_officers?: Array<{ user_id: string; status?: string | null }> | null; assigned_duty_officer_id?: string | null },
+  userId: string | null | undefined,
+): boolean {
+  if (!userId) return false
+  const own = journey.duty_officers?.find(d => d.user_id === userId)
+  if (own) return (own.status ?? 'acknowledged') === 'acknowledged'
+  return journey.assigned_duty_officer_id === userId
+}
+
+/** "14:32" in the officer's time. */
+export const receiptTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })

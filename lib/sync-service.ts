@@ -5,6 +5,7 @@ import { createClient } from '@/lib/supabase/client'
 import { offlineQueue, type QueuedSubmission } from './offline-queue'
 import { stripPapaPrivateFields } from '@/lib/papa-privacy'
 import { toast } from 'sonner'
+import { replayJourneyReport, type QueuedJourneyReport } from '@/lib/journey-report'
 
 class SyncService {
     private isSyncing = false
@@ -157,6 +158,13 @@ class SyncService {
                 if (result.error || !result.data) throw result.error || new Error('Journey update was not applied.')
                 break
             }
+
+            case 'journey_report':
+                // One transaction on the server, keyed by the report id the phone
+                // chose: a replay can never record the same call sign twice, and
+                // Command is alerted as soon as it lands.
+                await replayJourneyReport(submission.data as QueuedJourneyReport)
+                break
 
             case 'journey_event':
                 await checked(supabase.from('journey_events').upsert([submission.data], { onConflict: 'id', ignoreDuplicates: true }))

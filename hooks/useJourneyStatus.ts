@@ -5,65 +5,30 @@ import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { offlineQueue } from '@/lib/offline-queue'
-import { CALL_SIGN_KEY_TO_DB_ENUM, getCallSignLabel, type CallSignKey } from '@/lib/constants/call-signs'
+import { getCallSignLabel, type CallSignKey } from '@/lib/constants/call-signs'
+import {
+  EVENT_CALL_SIGNS,
+  STATUS_CALL_SIGNS,
+  isNetworkFailure,
+  onJourneyReceipt,
+  receiptTime,
+  sendJourneyReport,
+} from '@/lib/journey-report'
 import type { DOCompletionReason, DOReturnDestination } from '@/lib/duty-workflow'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { haptic, hapticSuccess, hapticWarning } from '@/lib/haptics'
 
-export const STATUS_CALL_SIGNS: CallSignKey[] = [
-  'first_course',
-  'cocktail',
-  'chapman',
-  'dessert',
-]
+export { STATUS_CALL_SIGNS, EVENT_CALL_SIGNS, isNetworkFailure }
 
-export const EVENT_CALL_SIGNS: CallSignKey[] = [
-  'blue_cocktail',
-  'red_cocktail',
-  're_order',
-]
+const OFFLINE_SAVED_MESSAGE = 'Saved on this phone – will send when connected'
 
-// journey_events.event_type is the `call_sign` enum (Title Case + spaces).
-// Single source of truth lives in lib/constants/call-signs.ts.
-const CALL_SIGN_KEY_TO_DB = CALL_SIGN_KEY_TO_DB_ENUM
-
-const OFFLINE_SAVED_MESSAGE = 'Saved offline – will send when connected'
-
-/**
- * True when a write failed because the request never reached Supabase.
- * Browsers disagree on the wording: Chrome "Failed to fetch", Safari "Load
- * failed", Firefox "NetworkError when attempting…". postgrest-js also turns a
- * thrown fetch into `{ message: 'TypeError: …' }` rather than rethrowing, so
- * both the raw TypeError and its stringified form have to be recognised.
- */
-export function isNetworkFailure(err: unknown): boolean {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
-  if (err instanceof TypeError) return true
-  const message = String((err as { message?: unknown })?.message ?? err ?? '')
-  return /TypeError|Load failed|NetworkError|Failed to fetch|fetch failed|Network request failed/i.test(message)
-}
-
-async function logJourneyEvent(
-  supabase: ReturnType<typeof createClient>,
-  journeyId: string,
-  callSign: CallSignKey,
-  notes: string | null | undefined,
-  userId: string | null,
+/** What the officer's last call sign has become: saved on the phone, or received by the server. */
+export interface LastReport {
+  callSign: CallSignKey
+  state: 'queued' | 'received'
+  /** When it was saved on the phone, or when the server received it. */
   at: string
-) {
-  const dbValue = CALL_SIGN_KEY_TO_DB[callSign]
-  if (!dbValue) return // 'completed' and others are not call_sign enum values – skip
-  // Attribute the broadcast to the reporting officer so the Ops Monitor can show
-  // who sent it. This is the ONLY signal event-only call signs (traffic/route)
-  // emit — the journeys.status row doesn't change — so it must not be dropped.
-  const { error } = await (supabase as any).from('journey_events').insert({
-    journey_id: journeyId,
-    event_type: dbValue,        // call_sign enum (Title Case) ✓
-    description: notes ?? null,
-    triggered_by: userId,
-    triggered_at: at,
-  })
-  if (error) throw error   // surfaced by caller; event-only signs depend on this
+  incidentId?: string | null
 }
 
 interface UpdateVariables {
@@ -76,12 +41,17 @@ interface UpdateVariables {
   previousStatus?: string | null
   /** Offer a 5s Undo toast instead of the plain success toast. */
   undoable?: boolean
+  /** The journey's status_updated_at as this device last saw it (server time). */
+  seenStatusAt?: string | null
 }
 
 export interface UpdateResult {
   callSign: string
   isEventOnly: boolean
   queued: boolean
+  /** When the server received it (absent while queued). */
+  receivedAt?: string
+  incidentId?: string | null
 }
 
 export interface UseJourneyStatusOptions {
@@ -100,6 +70,26 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
   // Double taps on a phone fire two clicks before React re-renders the
   // disabled state — this ref is the guard that actually stops the duplicate.
   const inFlight = useRef(false)
+
+  /**
+   * Undo puts back the status from before the officer's last tap. Not a new
+   * SITREP, so no timeline entry. Refuses to claim success when the database
+   * changed nothing.
+   */
+  const restoreStatus = async (status: string): Promise<UpdateResult> => {
+    const now = new Date().toISOString()
+    const updates = { status, status_updated_at: now, updated_at: now }
+    try {
+      const { data, error } = await (supabase as any).from('journeys').update(updates).eq('id', journeyId).select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('You can no longer change this journey.')
+      return { callSign: status, isEventOnly: false, queued: false, receivedAt: now }
+    } catch (err) {
+      if (!isNetworkFailure(err)) throw err
+      await offlineQueue.addToQueue('journey_update', { id: journeyId, updates })
+      return { callSign: status, isEventOnly: false, queued: true }
+    }
+  }
 
   // 1. Fetch Status with React Query
   const { data, isLoading } = useQuery({
@@ -147,108 +137,38 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     }
   }, [journeyId, supabase, queryClient, channelSuffix])
 
+  // The officer's last report and where it stands. A report the outbox
+  // delivers later flips to "received" from the receipt, with no extra request.
+  const [lastReport, setLastReport] = useState<LastReport | null>(null)
+  useEffect(() => onJourneyReceipt(receipt => {
+    if (receipt.journeyId !== journeyId) return
+    setLastReport({ callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId })
+  }), [journeyId])
+
   // 3. React Query Mutations for status updates
   const updateMutation = useMutation({
-    mutationFn: async ({ callSign, notes, isUndo }: UpdateVariables): Promise<UpdateResult> => {
+    mutationFn: async ({ callSign, notes, isUndo, seenStatusAt }: UpdateVariables): Promise<UpdateResult> => {
       const isEventOnly = EVENT_CALL_SIGNS.includes(callSign as CallSignKey)
-      const now = new Date().toISOString()
-      const { data: { session } } = await supabase.auth.getSession()
-      const userId = session?.user.id ?? null
-      let queued = false
+      if (isUndo) return restoreStatus(callSign)
 
-      try {
-        if (!isEventOnly) {
-          // Only update columns that actually exist in the journeys schema.
-          // NOTE: actual_departure / actual_arrival do NOT exist — do NOT include them.
-          const updates: Record<string, any> = {
-            status: callSign,                   // journey_status enum (underscores ✓)
-            status_updated_at: now,             // Ops Monitor "last update" clock
-            updated_at: now,
-          }
-
-          const { error } = await (supabase as any)
-            .from('journeys')
-            .update(updates)
-            .eq('id', journeyId)
-
-          if (error) throw error
-
-          // Event log is secondary for status signs — the status row already
-          // changed and drives the UI, so a failed log here is non-fatal.
-          // An Undo is a correction, not a new SITREP, so it is not logged.
-          if (!isUndo) {
-            try {
-              await logJourneyEvent(supabase, journeyId, callSign as CallSignKey, notes, userId, now)
-            } catch (e) {
-              console.warn('journey_events log failed (non-critical):', e)
-            }
-          }
-        } else {
-          // For event-only broadcasts (traffic / route change) the journey_events
-          // row IS the whole signal — nothing else changes — so a failure here
-          // must surface to the officer, not be swallowed.
-          await logJourneyEvent(supabase, journeyId, callSign as CallSignKey, notes, userId, now)
-        }
-      } catch (err: any) {
-        if (!isNetworkFailure(err)) throw err
-        if (!isEventOnly) {
-          await offlineQueue.addToQueue('journey_update', {
-            id: journeyId,
-            // status_updated_at lets the replay skip this if a newer status
-            // reached the server while the device was offline.
-            updates: { status: callSign, status_updated_at: now, updated_at: now },
-            isEmergency: callSign === 'broken_arrow'
-          })
-        }
-        const dbValue = CALL_SIGN_KEY_TO_DB[callSign as CallSignKey]
-        if (dbValue && !isUndo) {
-          await offlineQueue.addToQueue('journey_event', {
-            journey_id: journeyId,
-            event_type: dbValue,
-            description: notes ?? null,
-            triggered_by: userId,
-            triggered_at: now,
-            isEmergency: callSign === 'broken_arrow',
-          })
-        }
-        queued = true
+      // One request to report_journey_call_sign: status, timeline and (for
+      // Broken Arrow) the incident together, with a receipt. Saved in the
+      // outbox under the same report id when the connection is down.
+      const outcome = await sendJourneyReport({
+        journeyId,
+        callSign: callSign as CallSignKey,
+        notes,
+        source: 'my_operations',
+        seenStatusAt,
+        allowQueue: true,
+      })
+      if (outcome.state === 'queued') {
+        setLastReport({ callSign: outcome.callSign, state: 'queued', at: outcome.queuedAt })
+        return { callSign, isEventOnly, queued: true }
       }
-
-      // ── Auto-log Broken Arrow to incidents ─────────────────────────────────
-      // Creates a CRITICAL incident record automatically so the Incidents page
-      // always has a timestamped record with full context. Queued with the
-      // status when offline, so the distress record is never lost.
-      if (callSign === 'broken_arrow' && !isUndo) {
-        const incident = {
-          journey_id: journeyId,
-          type: 'BROKEN ARROW',
-          severity: 'critical',
-          description: `BROKEN ARROW automatically declared by duty officer. Major incident — Cheetah immobilized. Auto-logged at ${new Date(now).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' })}.`,
-          status: 'open',
-          reported_by: userId,
-          created_by: userId,
-        }
-        try {
-          if (queued) {
-            await offlineQueue.addToQueue('incident', { ...incident, isEmergency: true })
-          } else {
-            const { error } = await (supabase as any).from('incidents').insert(incident)
-            if (error) throw error
-          }
-        } catch (e) {
-          if (!queued && isNetworkFailure(e)) {
-            try {
-              await offlineQueue.addToQueue('incident', { ...incident, isEmergency: true })
-            } catch (queueError) {
-              console.warn('Auto-incident queue failed:', queueError)
-            }
-          } else {
-            console.warn('Auto-incident log failed (non-critical):', e)
-          }
-        }
-      }
-
-      return { callSign, isEventOnly, queued }
+      const { receipt } = outcome
+      setLastReport({ callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId })
+      return { callSign, isEventOnly, queued: false, receivedAt: receipt.receivedAt, incidentId: receipt.incidentId }
     },
     onMutate: async ({ callSign }) => {
       const isEventOnly = EVENT_CALL_SIGNS.includes(callSign as CallSignKey)
@@ -282,27 +202,31 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onSuccess: (result, variables) => {
       onChangedRef.current?.()
       hapticSuccess()
-      // Command, the other duty officers and the unit at the other end are
-      // alerted once the change has reached the server.
-      if (!result.queued && !variables.isUndo) {
-        broadcastJourneyUpdate(journeyId, result.callSign === 'broken_arrow' ? 'broken_arrow' : 'call_sign', String(result.callSign))
-      }
       const label = getCallSignLabel(result.callSign)
       if (result.queued) {
         toast.info(OFFLINE_SAVED_MESSAGE, { description: variables.isUndo ? 'Undo' : label })
         return
       }
       if (variables.isUndo) {
-        toast.success(`Restored ${getCallSignLabel(result.callSign).replace(/_/g, ' ')}`)
+        // The undone report no longer stands, so the card stops showing it.
+        setLastReport(null)
+        toast.success(`Restored ${label.replace(/_/g, ' ')}`)
+        return
+      }
+      // Say what is known: the server has it. Whether Command has read it is
+      // a separate fact.
+      const received = result.receivedAt ? ` · received ${receiptTime(result.receivedAt)}` : ''
+      if (result.callSign === 'broken_arrow') {
+        toast.success(`Broken Arrow${received}`, { description: result.incidentId ? 'Incident opened. Command is being alerted.' : 'Command is being alerted.' })
         return
       }
       if (result.isEventOnly) {
-        toast.success(`📡 ${label} broadcast — relayed to Ops Monitor`)
+        toast.success(`${label} sent${received}`)
         return
       }
       const previous = variables.previousStatus
       if (variables.undoable && previous && previous !== result.callSign) {
-        toast.success(`${label} — call sign relayed`, {
+        toast.success(`${label} sent${received}`, {
           duration: 5000,
           action: {
             label: 'Undo',
@@ -318,7 +242,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
         })
         return
       }
-      toast.success(`${label} — call sign relayed`)
+      toast.success(`${label} sent${received}`)
     }
   })
 
@@ -376,8 +300,10 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     haptic(isDistress ? [200, 100, 200] : 25)
     inFlight.current = true
     try {
-      const previousStatus = (queryClient.getQueryData(['journeyStatus', journeyId]) as { status?: string } | undefined)?.status ?? null
-      return await updateMutation.mutateAsync({ callSign, notes, previousStatus, undoable: opts.undoable })
+      const known = queryClient.getQueryData(['journeyStatus', journeyId]) as { status?: string; status_updated_at?: string | null } | undefined
+      return await updateMutation.mutateAsync({
+        callSign, notes, previousStatus: known?.status ?? null, seenStatusAt: known?.status_updated_at ?? null, undoable: opts.undoable,
+      })
     } catch {
       return null // already surfaced by onError
     } finally {
@@ -406,6 +332,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     completionReason: data?.do_completion_reason ?? null,
     loading: isLoading || updateMutation.isPending || completeMutation.isPending || returnMutation.isPending,
     sending: updateMutation.isPending || completeMutation.isPending || returnMutation.isPending,
+    lastReport,
     updateStatus,
     completeJourney,
     startReturn,

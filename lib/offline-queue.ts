@@ -9,7 +9,7 @@ const STORE_NAME = 'pending_submissions'
 
 export interface QueuedSubmission {
     id: string
-    type: 'journey' | 'incident' | 'papa' | 'program' | 'chat_message' | 'journey_update' | 'journey_event'
+    type: 'journey' | 'incident' | 'papa' | 'program' | 'chat_message' | 'journey_update' | 'journey_event' | 'journey_report'
     data: any
     isEmergency?: boolean
     timestamp: number
