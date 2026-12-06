@@ -112,10 +112,10 @@ export default function DOHelpPanel() {
                 </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
-                {/* The SITREP timer runs on the mission card itself, from the moment the journey starts. */}
+                {/* The SITREP timer and its All normal button are on the mission card itself. */}
                 <p className="flex items-start gap-2 rounded-lg border border-border/40 bg-muted/30 p-3 text-sm text-muted-foreground">
                     <Timer className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
-                    Send a SITREP to Command every 3 minutes. The timer on your mission card starts by itself when you start the journey.
+                    Send a SITREP to Command every 3 minutes while in transit: tap All normal on your mission card, or send a call sign. The timer starts by itself and pauses at the Theatre.
                 </p>
 
                 <div className="border-t border-border/30 pt-3 space-y-2">

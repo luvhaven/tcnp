@@ -337,8 +337,8 @@ export default function CurrentMissionCard({
             </p>
           )}
 
-          {/* SITREP every 3 minutes, running from the moment the journey starts */}
-          <SitrepTimer journeyId={journey.id} underWay={underWay} startedFallback={updatedAt} />
+          {/* SITREP every 3 minutes in transit: the clock and the one-tap check-in */}
+          <SitrepTimer journeyId={journey.id} status={status} underWay={underWay} returning={Boolean(returnDestination)} lastStatusAt={updatedAt} />
 
           {/* Next action + the rest of the call signs */}
           {hasPapa && !isTerminal && <div className="space-y-3 rounded-xl border bg-muted/25 p-3 text-sm"><p>{selfArrival ? 'Papa is travelling in his own transport. Remain with Papa through the speaking engagement. Finish duty after Papa has left in his own transport.' : 'Remain with Papa through the speaking engagement and the return escort. Finish duty after Papa is settled at the Nest, or after confirming the flight has taken off or landed.'}</p>{canChooseReturn && <div className="flex flex-wrap gap-2"><button type="button" disabled={sending || returnDestination === 'nest'} onClick={() => void escortReturn('nest')} className="min-h-11 rounded-lg border bg-card px-3 font-medium disabled:opacity-50">{returnDestination === 'nest' ? 'Escorting to Nest' : 'Escort back to Nest'}</button><button type="button" disabled={sending || returnDestination === 'eagle_square'} onClick={() => void escortReturn('eagle_square')} className="min-h-11 rounded-lg border bg-card px-3 font-medium disabled:opacity-50">{returnDestination === 'eagle_square' ? 'Escorting to Eagle Square' : 'Escort to Eagle Square'}</button></div>}{needsReturnChoice && status === 'chapman' && <p className="text-muted-foreground">Papa is at the theatre. Stay with him until he finishes speaking, then select the return escort.</p>}</div>}

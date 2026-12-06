@@ -34,7 +34,8 @@ import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { toast } from 'sonner'
 import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
-import { canReportOnJourney, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
+import { canReportOnJourney, fetchReportHealth, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
+import { sitrepAge, sitrepHealth } from '@/lib/sitrep'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
@@ -47,6 +48,12 @@ interface LiveBroadcast {
     kind: 'status' | 'broadcast' | 'emergency'
     at: string
     notes: string | null
+}
+// The last report of a journey: a call sign or an "All normal" check-in.
+interface LastReport {
+    at: string
+    label: string | null
+    by: string | null
 }
 // SITREP_CODES.code is the same Title-case value stored in journey_events.event_type
 const SITREP_BY_DB_CODE: Record<string, (typeof SITREP_CODES)[number]> = Object.fromEntries(
@@ -71,6 +78,7 @@ interface Journey {
     eta: string | null
     etd: string | null
     status_updated_at: string
+    do_return_destination?: string | null
     created_at: string
     papas: { full_name: string; title: string; flight_number?: string; flight_departure_time?: string; flight_arrival_time?: string } | null
     cheetahs: { call_sign: string | null; registration_number: string | null } | null
@@ -82,6 +90,14 @@ export default function JourneyStatusTable() {
     const supabase = createClient()
     const [journeys, setJourneys] = useState<Journey[]>([])
     const [broadcasts, setBroadcasts] = useState<Record<string, LiveBroadcast>>({})
+    // Last report per journey, for SITREP health. Loaded with the journeys and
+    // kept current from realtime, never polled per journey.
+    const [reports, setReports] = useState<Record<string, LastReport>>({})
+    // The check-in table exists on this database (migration applied).
+    const [sitrepsLive, setSitrepsLive] = useState(false)
+    // A local clock so "3m ago" and the amber/red states age without requests.
+    const [now, setNow] = useState(() => Date.now())
+    const journeysRef = useRef<Journey[]>([])
     const [loading, setLoading] = useState(true)
     // The last load failed. With no journeys on screen this shows an error
     // instead of "No active journeys", which would be a guess.
@@ -110,6 +126,18 @@ export default function JourneyStatusTable() {
     // True once the profile read succeeds; until then the poll and retry try again,
     // so a one-off failed read doesn't hide Set Times for the whole visit
     const currentUserLoadedRef = useRef(false)
+
+    const noteReport = (journeyId: string, at: string | null | undefined, label: string | null, userId?: string | null) => {
+        const when = at || new Date().toISOString()
+        const by = userId
+            ? journeysRef.current.find(j => j.id === journeyId)?.duty_officers?.find(d => d.user_id === userId)?.users?.full_name ?? null
+            : null
+        setReports(prev => {
+            const known = prev[journeyId]
+            if (known && Date.parse(known.at) >= Date.parse(when)) return prev
+            return { ...prev, [journeyId]: { at: when, label, by } }
+        })
+    }
 
     useEffect(() => {
         let mounted = true
@@ -234,8 +262,11 @@ export default function JourneyStatusTable() {
                     // land here — journeys.status doesn't change for them — so this
                     // is the relay that makes them visible on the monitor.
                     const row = payload.new as any
+                    if (!row?.journey_id) return
+                    // Any call sign is a report: it resets the journey's SITREP clock.
+                    noteReport(row.journey_id, row.triggered_at || row.created_at, row.event_type ?? null, row.triggered_by)
                     const meta = SITREP_BY_DB_CODE[row?.event_type]
-                    if (!row?.journey_id || !meta) return
+                    if (!meta) return
                     setBroadcasts(prev => ({
                         ...prev,
                         [row.journey_id]: {
@@ -286,6 +317,27 @@ export default function JourneyStatusTable() {
             supabase.removeChannel(channel)
         }
     }, [])
+
+    useEffect(() => { journeysRef.current = journeys }, [journeys])
+
+    useEffect(() => {
+        const id = setInterval(() => setNow(Date.now()), 15_000)
+        return () => clearInterval(id)
+    }, [])
+
+    // "All normal" check-ins as they land. Its own channel, opened only once the
+    // table is known to exist, so the main channel never depends on it.
+    useEffect(() => {
+        if (!sitrepsLive) return
+        const channel = supabase
+            .channel(`${channelName}-sitreps`)
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'journey_sitreps' }, (payload) => {
+                const row = payload.new as any
+                if (row?.journey_id) noteReport(row.journey_id, row.reported_at || row.created_at, 'All normal', row.user_id)
+            })
+            .subscribe()
+        return () => { supabase.removeChannel(channel) }
+    }, [sitrepsLive])
 
     const loadCurrentUser = async () => {
         try {
@@ -365,16 +417,43 @@ export default function JourneyStatusTable() {
             setJourneys(rawJourneys.map(j => ({ ...j, duty_officers: doMap[j.id] || [] })))
             setLoadFailed(false)
 
-            // Seed the latest live broadcast (traffic / route / emergency) per journey
-            // so a monitor opened mid-operation shows the last SITREP, not a blank.
-            if (ids.length > 0) {
+            // The last report and the latest live broadcast (traffic / route /
+            // emergency) per journey, in one bounded request, so a monitor opened
+            // mid-operation shows where each journey stands.
+            const health = ids.length > 0 ? await fetchReportHealth(ids).catch(() => null) : []
+            if (health) {
+                if (seq !== loadSeqRef.current) return
+                const seeded: Record<string, LiveBroadcast> = {}
+                const lastReports: Record<string, LastReport> = {}
+                for (const row of health) {
+                    if (row.lastReportAt) lastReports[row.journeyId] = { at: row.lastReportAt, label: row.lastReportLabel, by: row.lastReportBy }
+                    const meta = row.broadcastCode ? SITREP_BY_DB_CODE[row.broadcastCode] : undefined
+                    if (meta && row.broadcastAt) {
+                        seeded[row.journeyId] = { key: meta.key, code: meta.code, meaning: meta.meaning, kind: meta.kind, at: row.broadcastAt, notes: row.broadcastNote }
+                    }
+                }
+                setBroadcasts(seeded)
+                // Keep anything realtime delivered while this load was in flight.
+                setReports(prev => {
+                    const merged = { ...lastReports }
+                    for (const [id, known] of Object.entries(prev)) {
+                        if (merged[id] ? Date.parse(known.at) > Date.parse(merged[id].at) : ids.includes(id)) merged[id] = known
+                    }
+                    return merged
+                })
+                if (ids.length > 0) setSitrepsLive(true)
+            } else if (ids.length > 0) {
+                // Before the SITREP migration is applied: the previous read.
                 const { data: evData } = await (supabase as any)
                     .from('journey_events')
                     .select('journey_id, event_type, description, triggered_at, created_at')
                     .in('journey_id', ids)
                     .order('triggered_at', { ascending: false, nullsFirst: false })
                 const seeded: Record<string, LiveBroadcast> = {}
+                const lastReports: Record<string, LastReport> = {}
                 for (const row of evData || []) {
+                    // Rows are newest-first: the first of each journey is its last report.
+                    if (!lastReports[row.journey_id]) lastReports[row.journey_id] = { at: row.triggered_at || row.created_at, label: row.event_type ?? null, by: null }
                     if (seeded[row.journey_id]) continue // rows are newest-first — keep the first
                     const meta = SITREP_BY_DB_CODE[row.event_type]
                     if (!meta) continue
@@ -387,7 +466,7 @@ export default function JourneyStatusTable() {
                         notes: row.description ?? null,
                     }
                 }
-                if (seq === loadSeqRef.current) setBroadcasts(seeded)
+                if (seq === loadSeqRef.current) { setBroadcasts(seeded); setReports(lastReports) }
             }
         } catch (error) {
             console.error('Error loading journeys:', JSON.stringify(error, null, 2))
@@ -526,8 +605,42 @@ export default function JourneyStatusTable() {
         return journey.assigned_duty_officer_id === uid || (journey as any).assigned_do_id === uid
     }
 
+    const healthOf = (journey: Journey) => sitrepHealth({
+        status: journey.status || journey.current_call_sign,
+        returning: Boolean(journey.do_return_destination),
+        lastReportAt: reports[journey.id]?.at ?? journey.status_updated_at ?? null,
+        now,
+    })
+
+    // Tell Command once when a journey misses its second SITREP in a row. Local
+    // only: no request, and nothing for journeys already overdue when the
+    // monitor was opened.
+    const overdueKey = journeys.filter(j => healthOf(j).state === 'overdue').map(j => j.id).sort().join(',')
+    const knownOverdue = useRef<Set<string> | null>(null)
+    useEffect(() => {
+        if (loading) return
+        const current = new Set(overdueKey ? overdueKey.split(',') : [])
+        const previous = knownOverdue.current
+        knownOverdue.current = current
+        if (!previous) return
+        const fresh = [...current].filter(id => !previous.has(id))
+        if (fresh.length === 0) return
+        const names = fresh.map(id => journeysRef.current.find(j => j.id === id)?.papas?.full_name || 'A journey')
+        try { audioManager.playChime('warning') } catch { /* ignore */ }
+        toast.warning('SITREP overdue', {
+            description: `${names.join(', ')}: no report for over 6 minutes. Call the duty officer.`,
+            duration: 15000,
+        })
+    }, [overdueKey, loading])
+
     const query = searchQuery.trim().toLowerCase()
-    const filteredJourneys = journeys.filter(journey => {
+    // Emergencies first, then journeys that have gone quiet.
+    const urgency = (journey: Journey) =>
+        (journey.status || journey.current_call_sign) === 'broken_arrow' ? 0 : healthOf(journey).state === 'overdue' ? 1 : 2
+    const filteredJourneys = journeys.map((journey, index) => ({ journey, index }))
+        .sort((a, b) => urgency(a.journey) - urgency(b.journey) || a.index - b.index)
+        .map(entry => entry.journey)
+        .filter(journey => {
         // `[].join(' ')` is '' (never nullish), so the old `??` fallback to the
         // legacy lead-DO column was dead code. Search both.
         const doNames = [
@@ -647,6 +760,37 @@ export default function JourneyStatusTable() {
                     </div>
                 )}
             </>
+        )
+    }
+
+    // "SITREP 2m ago": green on time, amber after one missed, red after two.
+    const renderSitrep = (journey: Journey) => {
+        const health = healthOf(journey)
+        if (health.state === 'off') return null
+        const report = reports[journey.id]
+        if (health.state === 'paused') {
+            return <p className="mt-1.5 text-[11px] text-muted-foreground">At the Theatre · SITREPs paused</p>
+        }
+        const detail = report
+            ? `Last report: ${report.label ?? 'report'}${report.by ? ` by ${report.by}` : ''} at ${receiptTime(report.at)}`
+            : 'No report on record for this leg'
+        return (
+            <p
+                title={detail}
+                className={cn(
+                    'mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums',
+                    health.state === 'on_time' && 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300',
+                    health.state === 'late' && 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200',
+                    health.state === 'overdue' && 'border-destructive/50 bg-destructive/15 text-destructive',
+                )}
+            >
+                <Radio className="h-3 w-3" aria-hidden="true" />
+                <span>
+                    SITREP {sitrepAge(health.ageMs)}
+                    {health.state === 'late' && ' · 1 missed'}
+                    {health.state === 'overdue' && ` · ${health.missed} missed`}
+                </span>
+            </p>
         )
     }
 
@@ -898,7 +1042,7 @@ export default function JourneyStatusTable() {
                                                 </p>
                                             )}
                                         </div>
-                                        <div className="max-w-full shrink-0">{renderStatus(journey)}</div>
+                                        <div className="max-w-full shrink-0">{renderStatus(journey)}{renderSitrep(journey)}</div>
                                     </div>
                                     {journey.papas?.flight_number && (
                                         <div className="mt-1">
@@ -978,7 +1122,7 @@ export default function JourneyStatusTable() {
                                                 </div>
                                             </TableCell>
                                             <TableCell>{renderDOTeam(journey)}</TableCell>
-                                            <TableCell>{renderStatus(journey)}</TableCell>
+                                            <TableCell>{renderStatus(journey)}{renderSitrep(journey)}</TableCell>
                                             <TableCell>
                                                 {eta ? (
                                                     <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">

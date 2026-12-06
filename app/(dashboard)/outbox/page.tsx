@@ -16,6 +16,7 @@ const labels: Record<QueuedSubmission['type'], string> = {
   journey: 'Journey', incident: 'Incident report', papa: 'Papa details', program: 'Programme',
   chat_message: 'Chat message', journey_update: 'Journey update', journey_event: 'Journey event',
   journey_report: 'Call sign',
+  journey_sitrep: 'SITREP',
 }
 
 // Emergencies first, then oldest first, so the most urgent work is never below the fold.
