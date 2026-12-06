@@ -27,6 +27,8 @@ function useJourneyStartedAt(journeyId: string, underWay: boolean, fallbackIso: 
         .from('journey_events')
         .select('triggered_at')
         .eq('journey_id', journeyId)
+        // A start that was undone does not start the clock.
+        .is('metadata->>undone_at', null)
         .order('triggered_at', { ascending: true })
         .limit(1)
         .then(({ data }: { data: { triggered_at: string | null }[] | null }) => {
