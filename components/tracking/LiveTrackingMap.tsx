@@ -24,6 +24,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { visibleSharedLocations } from '@/lib/location-visibility'
 import { isLocationSharingEnabled } from '@/lib/location-sharing'
 import { broadcastStatus } from '@/lib/location-broadcast'
+import { FRESHNESS, STALE_MAX_MS, ageLabel, feedDelayed, freshnessOf, seenAt, type Freshness } from '@/lib/location-freshness'
 
 type UserLocation = {
   user_id: string
@@ -38,12 +39,16 @@ type UserLocation = {
   battery_level: number | null
   updated_at: string
   papa_name?: string | null
+  /** Measured by the server at the moment of the read. */
+  age_seconds?: number | null
+  /** When the position was reported, on this viewer's clock (lib/location-freshness). */
+  seen_at: number
 }
 
 type LiveTrackingLeafletProps = {
   center: [number, number]
   locations: UserLocation[]
-  getUserStatus: (updatedAt: string) => { label: string; color: string }
+  getUserStatus: (location: { seen_at?: number }) => { label: string; color: string; fresh: boolean; lastSeen: string }
   getRoleDisplay: (role?: string | null) => { label: string; color: string }
   showTraffic?: boolean
   trafficTileUrl?: string
@@ -62,21 +67,10 @@ type Journey = {
   callSignKey?: CallSignKey | null
 }
 
-type StatusCategory = 'active' | 'stale' | 'offline'
+// One rule for how fresh a pin is, everywhere on this page: lib/location-freshness.
+type StatusCategory = Freshness
 type StatusFilter = 'all' | StatusCategory
-
-const STATUS_METADATA: Record<StatusCategory, { label: string; colorClass: string }> = {
-  active: { label: 'Active', colorClass: 'bg-green-500' },
-  stale: { label: 'Stale', colorClass: 'bg-orange-500' },
-  offline: { label: 'Offline', colorClass: 'bg-gray-400' }
-}
-
-const getStatusCategory = (updatedAt: string): StatusCategory => {
-  const minutesAgo = (Date.now() - new Date(updatedAt).getTime()) / 1000 / 60
-  if (minutesAgo < 2) return 'active'
-  if (minutesAgo < 10) return 'stale'
-  return 'offline'
-}
+const STATUS_METADATA = FRESHNESS
 
 const JOURNEY_PHASE_SET = new Set<string>(
   CALL_SIGNS.filter(cs => cs.category === 'movement').map(cs => cs.key)
@@ -188,6 +182,15 @@ export default function LiveTrackingMap() {
   const [locationError, setLocationError] = useState<string | null>(null)
   const [journeyError, setJourneyError] = useState<string | null>(null)
   const [lastUpdated, setLastUpdated] = useState<string | null>(null)
+  // When the pins were last confirmed by the server, and a local clock so ages
+  // and the stale/offline states keep moving even when a read fails.
+  const [confirmedAt, setConfirmedAt] = useState<number | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const locationsInFlight = useRef(false)
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(id)
+  }, [])
   const [mapCenter] = useState<[number, number]>([6.5244, 3.3792])
   const [isClient, setIsClient] = useState(false)
   // On a phone the map is the page: the officer list starts closed so the
@@ -233,7 +236,7 @@ export default function LiveTrackingMap() {
       .channel(`journeys-realtime-${channelSuffix}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, () => loadJourneys())
       .subscribe()
-    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') void loadUserLocations() }, LOCATION_POLL_MS)
+    const interval = setInterval(() => { if (document.visibilityState !== 'hidden') void loadUserLocations({ skipIfBusy: true }) }, LOCATION_POLL_MS)
     const onVisible = () => { if (document.visibilityState === 'visible') void loadUserLocations() }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
@@ -257,15 +260,52 @@ export default function LiveTrackingMap() {
     else toast.error('Some tracking data could not be refreshed. Last known positions are retained.')
   }
 
-  const loadUserLocations = async () => {
+  const loadUserLocations = async (options: { skipIfBusy?: boolean } = {}) => {
+    // The timer never stacks reads: on a slow database a second poll would
+    // only add load and then be thrown away. A refresh the officer asks for,
+    // or a change to their own sharing, always reads again.
+    if (options.skipIfBusy && locationsInFlight.current) return true
+    locationsInFlight.current = true
     const requestId = ++locationRequest.current
     try {
+      const readAt = Date.now()
+      let rows: Array<Omit<UserLocation, 'seen_at'>>
+      // One request: the pins, their age measured by the server, and the Papa
+      // each officer is escorting (live_tracking_snapshot).
+      const snapshot = await (supabase as any).rpc('live_tracking_snapshot')
+      if (!snapshot.error && Array.isArray(snapshot.data?.locations)) {
+        rows = snapshot.data.locations
+      } else if (snapshot.error && snapshot.error.code !== 'PGRST202' && snapshot.error.code !== '42883') {
+        throw snapshot.error
+      } else {
+        // Before the snapshot migration is applied: the previous reads.
+        rows = await loadLocationsLegacy()
+      }
+
+      if (requestId !== locationRequest.current) return true
+      const located = rows.map(row => ({ ...row, seen_at: seenAt(row, readAt) }))
+      setUserLocations(visibleSharedLocations(located, ownUserId.current, isLocationSharingEnabled()))
+      setLocationError(null)
+      setConfirmedAt(Date.now())
+      setLastUpdated(new Date().toLocaleTimeString())
+      return true
+    } catch (err) {
+      if (requestId !== locationRequest.current) return false
+      console.error('❌ Error loading user locations:', err)
+      setLocationError('Location service unavailable. Showing last known positions.')
+      return false
+    } finally {
+      locationsInFlight.current = false
+    }
+  }
+
+  const loadLocationsLegacy = async (): Promise<Array<Omit<UserLocation, 'seen_at'>>> => {
       const { data, error } = await (supabase as any).rpc('get_active_user_locations')
       if (error) throw error
 
-      // Which Papa each officer is escorting right now: every duty officer on a
-      // journey that has set off and is not finished (a Broken Arrow is still
-      // an escort), from the duty team, not only the lead.
+      // Which Papa each officer is escorting right now: every duty officer who
+      // has accepted a journey that has set off and is not finished (a Broken
+      // Arrow is still an escort).
       const { data: activeJourneys } = await supabase
         .from('journeys')
         .select('papa_id, assigned_duty_officer_id, assigned_do_id, is_deleted, papas:papa_id (title, full_name), journey_duty_officers (user_id, status)')
@@ -288,27 +328,18 @@ export default function LiveTrackingMap() {
         const papaRow = j.papas?.full_name ? j.papas : basicPapas.get(j.papa_id)
         const papa = papaRow?.full_name ? [papaRow.title, papaRow.full_name].filter(Boolean).join(' ') : null
         if (!papa || j.is_deleted) return
-        const team = (j.journey_duty_officers ?? []).filter((d: any) => d.status !== 'rejected').map((d: any) => d.user_id)
+        const rows = (j.journey_duty_officers ?? []) as Array<{ user_id: string; status: string | null }>
+        const team = rows.filter(d => (d.status ?? 'acknowledged') === 'acknowledged').map(d => d.user_id)
         const lead = j.assigned_duty_officer_id || j.assigned_do_id
-        for (const id of lead ? [...team, lead] : team) if (id) userToPapaMap.set(id, papa)
+        // The lead column counts only when that officer has no team row of their own.
+        const legacyLead = lead && !rows.some(d => d.user_id === lead) ? [lead] : []
+        for (const id of [...team, ...legacyLead]) if (id) userToPapaMap.set(id, papa)
       })
 
-      const enrichedData = (data || []).map((loc: UserLocation) => ({
+      return (data || []).map((loc: UserLocation) => ({
         ...loc,
         papa_name: userToPapaMap.get(loc.user_id) || null,
       }))
-
-      if (requestId !== locationRequest.current) return true
-      setUserLocations(visibleSharedLocations(enrichedData, ownUserId.current, isLocationSharingEnabled()))
-      setLocationError(null)
-      setLastUpdated(new Date().toLocaleTimeString())
-      return true
-    } catch (err) {
-      if (requestId !== locationRequest.current) return false
-      console.error('❌ Error loading user locations:', err)
-      setLocationError('Location service unavailable. Showing last known positions.')
-      return false
-    }
   }
 
   useEffect(() => {
@@ -373,22 +404,30 @@ export default function LiveTrackingMap() {
         loc.oscar?.toLowerCase().includes(s) ||
         formatRole(loc.role).toLowerCase().includes(s)
       const matchesRole = roleFilter === 'all' || (loc.role ?? 'unassigned') === roleFilter
-      const matchesStatus = statusFilter === 'all' || getStatusCategory(loc.updated_at) === statusFilter
+      const matchesStatus = statusFilter === 'all' || freshnessOf(loc.seen_at, now) === statusFilter
       const hasCoords = loc.latitude && loc.longitude && (loc.latitude !== 0 || loc.longitude !== 0)
       return matchesSearch && matchesRole && matchesStatus && hasCoords
     })
-  }, [userLocations, searchTerm, roleFilter, statusFilter])
+  }, [userLocations, searchTerm, roleFilter, statusFilter, now])
 
-  const getUserStatus = (updatedAt: string) => {
-    const cat = getStatusCategory(updatedAt)
-    return { label: STATUS_METADATA[cat].label, color: STATUS_METADATA[cat].colorClass }
+  const getUserStatus = (location: { seen_at?: number }) => {
+    // A pin with no known age is never shown as live.
+    const seen = location.seen_at ?? now - STALE_MAX_MS
+    const cat = freshnessOf(seen, now)
+    return {
+      label: STATUS_METADATA[cat].label,
+      // A real colour: the popup is plain HTML, where a class name paints nothing.
+      color: STATUS_METADATA[cat].hex,
+      fresh: cat === 'active',
+      lastSeen: `${new Date(seen).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} (${ageLabel(seen, now)})`,
+    }
   }
 
   const statusCounts = useMemo<Record<StatusCategory, number>>(() =>
     userLocations.reduce((acc, loc) => {
-      const cat = getStatusCategory(loc.updated_at); acc[cat] = (acc[cat] ?? 0) + 1; return acc
+      const cat = freshnessOf(loc.seen_at, now); acc[cat] = (acc[cat] ?? 0) + 1; return acc
     }, { active: 0, stale: 0, offline: 0 }),
-    [userLocations]
+    [userLocations, now]
   )
 
   const stats = useMemo(() => ({
@@ -431,7 +470,12 @@ export default function LiveTrackingMap() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 animate-fade-in">
       {(locationError || journeyError) && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{locationError} {journeyError} <button className="underline" onClick={handleManualRefresh}>Retry</button></div>}
-      {lastUpdated && <p className="text-xs text-muted-foreground">Locations last refreshed at {lastUpdated}</p>}
+      {feedDelayed(confirmedAt, now) && !locationError && (
+        <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">
+          Positions are delayed. Last confirmed at {lastUpdated}; pins may have moved since.
+        </div>
+      )}
+      {lastUpdated && <p className="text-xs text-muted-foreground">Locations last confirmed at {lastUpdated}</p>}
 
       {/* ── Top bar ─────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -671,9 +715,8 @@ export default function LiveTrackingMap() {
             ) : (
               <div className="flex flex-col gap-2 pt-1">
                 {recentLocations.map(loc => {
-                  const cat = getStatusCategory(loc.updated_at)
+                  const cat = freshnessOf(loc.seen_at, now)
                   const meta = STATUS_METADATA[cat]
-                  const roleColor = getRoleColor(loc.role)
                   const speedKmh = loc.speed != null && loc.speed > 0 ? `${Math.round(loc.speed * 3.6)} km/h` : null
                   const accuracy = Number.isFinite(loc.accuracy) ? `±${Math.round(loc.accuracy)}m` : null
                   const battery = loc.battery_level != null ? `${Math.round(loc.battery_level)}%` : null
@@ -692,10 +735,8 @@ export default function LiveTrackingMap() {
                               <p className="text-xs mt-0.5 text-blue-600 dark:text-blue-400 font-medium">📋 {loc.papa_name}</p>
                             )}
                           </div>
-                          <span
-                            className="shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-white"
-                            style={{ backgroundColor: roleColor }}
-                          >
+                          {/* Coloured by freshness, like the stripe and the pin, not by role. */}
+                          <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-white', meta.colorClass)}>
                             {meta.label}
                           </span>
                         </div>
@@ -709,7 +750,7 @@ export default function LiveTrackingMap() {
                         )}
 
                         <p className="mt-1.5 text-xs text-muted-foreground">
-                          {formatDistanceToNow(new Date(loc.updated_at), { addSuffix: true })}
+                          {cat === 'active' ? `Updated ${ageLabel(loc.seen_at, now)}` : `Last seen ${new Date(loc.seen_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${ageLabel(loc.seen_at, now)}`}
                         </p>
                       </div>
                     </div>
@@ -767,7 +808,7 @@ export default function LiveTrackingMap() {
                     <span className="text-xs font-medium">{meta.label}</span>
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    {key === 'active' ? '< 2 min' : key === 'stale' ? '2–10 min' : '> 10 min'}
+                    {meta.range}
                   </span>
                 </div>
               ))}

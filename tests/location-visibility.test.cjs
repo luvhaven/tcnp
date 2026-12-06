@@ -63,6 +63,7 @@ test('actual Live Tracking removes the self marker immediately and cannot restor
   '@/lib/location-sharing': { isLocationSharingEnabled: () => sharing },
   '@/lib/location-visibility': load('lib/location-visibility.ts', {}),
   '@/lib/location-broadcast': load('lib/location-broadcast.ts', {}),
+  '@/lib/location-freshness': load('lib/location-freshness.ts', {}),
   '@/lib/utils': { cn: require('clsx').clsx },
   '@/components/ErrorBoundary': { ErrorBoundary: ({ children }) => children },
   '@/components/ui/switch': { Switch: ({ checked, onCheckedChange, ...props }) => React.createElement('button', { ...props, type: 'button', role: 'switch', 'aria-checked': checked, onClick: () => onCheckedChange(!checked) }) },
