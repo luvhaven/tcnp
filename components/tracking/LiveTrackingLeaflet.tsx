@@ -20,12 +20,17 @@ export type LiveTrackingLeafletLocation = {
   battery_level: number | null
   updated_at: string
   papa_name?: string | null
+  /** When the position was reported, on this viewer's clock. */
+  seen_at?: number
 }
+
+/** How fresh a pin is, decided in one place (lib/location-freshness). */
+export type PinStatus = { label: string; color: string; fresh: boolean; lastSeen: string }
 
 export type LiveTrackingLeafletProps = {
   center: [number, number]
   locations: LiveTrackingLeafletLocation[]
-  getUserStatus: (updatedAt: string) => { label: string; color: string }
+  getUserStatus: (location: LiveTrackingLeafletLocation) => PinStatus
   getRoleDisplay: (role?: string | null) => { label: string; color: string }
   /** Show TomTom traffic flow overlay */
   showTraffic?: boolean
@@ -46,7 +51,7 @@ const escapeHtml = (value: string) =>
 
 const buildPopupContent = (
   location: LiveTrackingLeafletLocation,
-  status: { label: string; color: string },
+  status: PinStatus,
   roleDisplay: { label: string; color: string }
 ) => {
   const name = escapeHtml(location.full_name)
@@ -80,9 +85,7 @@ const buildPopupContent = (
   const lngNum = Number(location.longitude)
   const latDisplay = Number.isFinite(latNum) ? latNum.toFixed(5) : 'N/A'
   const lngDisplay = Number.isFinite(lngNum) ? lngNum.toFixed(5) : 'N/A'
-  const updatedDisplay = location.updated_at && !isNaN(new Date(location.updated_at).getTime())
-    ? new Date(location.updated_at).toLocaleTimeString()
-    : 'Recent'
+  const seenLine = `${status.fresh ? 'Updated' : 'Last seen'}: ${escapeHtml(status.lastSeen)}`
 
   return `
     <div style="min-width:220px">
@@ -93,7 +96,7 @@ const buildPopupContent = (
       <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
       ${batteryLine}
       ${speedLine}
-      <p style="font-size:11px;color:#888;margin:8px 0 0">Updated: ${updatedDisplay}</p>
+      <p style="font-size:11px;color:${status.fresh ? '#666' : '#b91c1c'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
       <p style="font-size:10px;color:#999;margin:4px 0 0">📍 ${latDisplay}, ${lngDisplay}</p>
     </div>`
 }
@@ -503,11 +506,9 @@ export default function LiveTrackingLeaflet({
       if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return
 
       const position: L.LatLngExpression = [lat, lng]
-      const status = getUserStatus(location.updated_at)
-      const minutesSince = location.updated_at
-        ? (Date.now() - new Date(location.updated_at).getTime()) / 60000
-        : 999
-      const isStale = isNaN(minutesSince) || minutesSince > 5
+      // The same rule as the list and the legend decides when a pin stops being live.
+      const status = getUserStatus(location)
+      const isStale = !status.fresh
       const roleDisplay = getRoleDisplay(location.role)
       const popupContent = buildPopupContent(location, status, roleDisplay)
 
@@ -530,7 +531,7 @@ export default function LiveTrackingLeaflet({
       if (isStale) {
         icon = L.divIcon({
           className: 'custom-div-icon',
-          html: `<div style="background:#ef4444;width:12px;height:12px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 4px rgba(239,68,68,0.4);animation:pulse-red 1.5s infinite"></div>`,
+          html: `<div title="${escapeHtml(status.label)}" style="background:${status.color};width:12px;height:12px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 4px ${status.color}55"></div>`,
           iconSize: [12, 12],
           iconAnchor: [6, 6],
           popupAnchor: [0, -6],
