@@ -278,6 +278,144 @@ export async function undoJourneyReport(reportId: string): Promise<UndoResult | 
   }
 }
 
+// ── SITREP check-ins ("All normal") ─────────────────────────────────────────
+// Recorded in journey_sitreps by record_journey_sitrep
+// (supabase/migrations/20261206140000_recorded_sitreps.sql). One request, no
+// alert: Command sees it on the Operations Monitor.
+
+export interface SitrepReceipt {
+  reportId: string
+  journeyId: string
+  /** When the officer checked in. */
+  reportedAt: string
+  /** When the server recorded it. */
+  receivedAt: string
+  duplicate: boolean
+}
+
+export type SitrepOutcome =
+  | { state: 'received'; receipt: SitrepReceipt }
+  | { state: 'queued'; reportId: string; journeyId: string; queuedAt: string }
+
+export interface QueuedSitrep {
+  report_id: string
+  journey_id: string
+  note: string | null
+  client_at: string
+}
+
+type SitrepListener = (receipt: SitrepReceipt) => void
+const sitrepListeners = new Set<SitrepListener>()
+export function onSitrepReceipt(listener: SitrepListener): () => void {
+  sitrepListeners.add(listener)
+  return () => { sitrepListeners.delete(listener) }
+}
+
+const isMissingRpc = (err: any) => err?.code === 'PGRST202' || err?.code === '42883'
+
+async function callSitrepFunction(sitrep: QueuedSitrep, replayed: boolean): Promise<SitrepReceipt> {
+  const supabase = createClient() as any
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS) : null
+  try {
+    let request = supabase.rpc('record_journey_sitrep', {
+      p_report_id: sitrep.report_id,
+      p_journey_id: sitrep.journey_id,
+      p_note: sitrep.note,
+      p_replayed: replayed,
+      p_client_at: sitrep.client_at,
+    })
+    if (controller) request = request.abortSignal(controller.signal)
+    const { data, error } = await request
+    if (error) throw error
+    const receipt: SitrepReceipt = {
+      reportId: data?.report_id ?? sitrep.report_id,
+      journeyId: data?.journey_id ?? sitrep.journey_id,
+      reportedAt: data?.reported_at ?? sitrep.client_at,
+      receivedAt: data?.received_at ?? new Date().toISOString(),
+      duplicate: Boolean(data?.duplicate),
+    }
+    sitrepListeners.forEach(listener => {
+      try { listener(receipt) } catch (error) { console.warn('SITREP listener failed:', error) }
+    })
+    return receipt
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+/**
+ * Sends an "All normal" SITREP. Resolves with the receipt, or with the
+ * check-in saved in the outbox when the connection is down. Throws when the
+ * server refuses it.
+ */
+export async function sendSitrep(input: { journeyId: string; note?: string | null; allowQueue?: boolean }): Promise<SitrepOutcome> {
+  const sitrep: QueuedSitrep = {
+    report_id: newReportId(),
+    journey_id: input.journeyId,
+    note: input.note?.trim() || null,
+    client_at: new Date().toISOString(),
+  }
+  try {
+    return { state: 'received', receipt: await callSitrepFunction(sitrep, false) }
+  } catch (error) {
+    if (isMissingRpc(error)) throw new Error('SITREP check-ins are not switched on yet. Send your SITREP to Command by radio.')
+    if (!input.allowQueue || !isNetworkFailure(error)) throw error
+    await offlineQueue.addToQueue('journey_sitrep', sitrep)
+    return { state: 'queued', reportId: sitrep.report_id, journeyId: sitrep.journey_id, queuedAt: sitrep.client_at }
+  }
+}
+
+/**
+ * Replays a check-in from the outbox. A lost connection throws, so it stays
+ * queued. A refusal (the officer left the team, the journey was removed) is
+ * final, so the check-in is dropped rather than retried for ever.
+ */
+export async function replaySitrep(sitrep: QueuedSitrep): Promise<SitrepReceipt | null> {
+  try {
+    return await callSitrepFunction(sitrep, true)
+  } catch (error) {
+    if (isNetworkFailure(error)) throw error
+    console.warn('Queued SITREP was refused and dropped:', error)
+    return null
+  }
+}
+
+/** The last report of a journey and its last traffic or emergency broadcast. */
+export interface ReportHealth {
+  journeyId: string
+  lastReportAt: string | null
+  /** "Cocktail", "All normal", … */
+  lastReportLabel: string | null
+  lastReportBy: string | null
+  broadcastCode: string | null
+  broadcastNote: string | null
+  broadcastAt: string | null
+}
+
+/**
+ * One bounded request for any number of journeys (journey_report_health).
+ * Resolves null when the function is not on this database yet.
+ */
+export async function fetchReportHealth(journeyIds: string[]): Promise<ReportHealth[] | null> {
+  if (journeyIds.length === 0) return []
+  const supabase = createClient() as any
+  const { data, error } = await supabase.rpc('journey_report_health', { p_journey_ids: journeyIds })
+  if (error) {
+    if (isMissingRpc(error)) return null
+    throw error
+  }
+  return ((data ?? []) as any[]).map(row => ({
+    journeyId: row.journey_id,
+    lastReportAt: row.last_report_at ?? null,
+    lastReportLabel: row.last_report_label ?? null,
+    lastReportBy: row.last_report_by ?? null,
+    broadcastCode: row.broadcast_code ?? null,
+    broadcastNote: row.broadcast_note ?? null,
+    broadcastAt: row.broadcast_at ?? null,
+  }))
+}
+
 /** Replays a report from the outbox (lib/sync-service.ts); throws to keep it queued. */
 export async function replayJourneyReport(report: QueuedJourneyReport): Promise<JourneyReceipt> {
   const receipt = await deliver(report, true)

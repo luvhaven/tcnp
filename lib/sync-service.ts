@@ -5,7 +5,7 @@ import { createClient } from '@/lib/supabase/client'
 import { offlineQueue, type QueuedSubmission } from './offline-queue'
 import { stripPapaPrivateFields } from '@/lib/papa-privacy'
 import { toast } from 'sonner'
-import { replayJourneyReport, type QueuedJourneyReport } from '@/lib/journey-report'
+import { replayJourneyReport, replaySitrep, type QueuedJourneyReport, type QueuedSitrep } from '@/lib/journey-report'
 
 class SyncService {
     private isSyncing = false
@@ -164,6 +164,11 @@ class SyncService {
                 // chose: a replay can never record the same call sign twice, and
                 // Command is alerted as soon as it lands.
                 await replayJourneyReport(submission.data as QueuedJourneyReport)
+                break
+
+            case 'journey_sitrep':
+                // An "All normal" check-in, recorded once under its own id.
+                await replaySitrep(submission.data as QueuedSitrep)
                 break
 
             case 'journey_event':
