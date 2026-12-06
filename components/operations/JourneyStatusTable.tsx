@@ -34,7 +34,8 @@ import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { toast } from 'sonner'
 import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
-import { canReportOnJourney, fetchReportHealth, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
+import { acknowledgeEmergency, canReportOnJourney, fetchReportHealth, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
+import { fetchOpsSnapshot, snapshotAge } from '@/lib/ops-monitor'
 import { sitrepAge, sitrepHealth } from '@/lib/sitrep'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 
@@ -54,6 +55,11 @@ interface LastReport {
     at: string
     label: string | null
     by: string | null
+}
+// Command's acknowledgement of a journey's open Broken Arrow incident.
+interface EmergencyAck {
+    acknowledgedAt: string | null
+    acknowledgedBy: string | null
 }
 // SITREP_CODES.code is the same Title-case value stored in journey_events.event_type
 const SITREP_BY_DB_CODE: Record<string, (typeof SITREP_CODES)[number]> = Object.fromEntries(
@@ -93,6 +99,14 @@ export default function JourneyStatusTable() {
     // Last report per journey, for SITREP health. Loaded with the journeys and
     // kept current from realtime, never polled per journey.
     const [reports, setReports] = useState<Record<string, LastReport>>({})
+    // Open emergencies and whether Command has acknowledged them (snapshot only).
+    const [emergencies, setEmergencies] = useState<Record<string, EmergencyAck>>({})
+    const [acknowledgingId, setAcknowledgingId] = useState<string | null>(null)
+    // When the picture on screen was last confirmed by the server. A failed
+    // refresh keeps the picture and this time, and says so, rather than
+    // blanking the monitor or guessing.
+    const [confirmedAt, setConfirmedAt] = useState<number | null>(null)
+    const [truncated, setTruncated] = useState(false)
     // The check-in table exists on this database (migration applied).
     const [sitrepsLive, setSitrepsLive] = useState(false)
     // A local clock so "3m ago" and the amber/red states age without requests.
@@ -379,6 +393,41 @@ export default function JourneyStatusTable() {
         // response overwrite a newer one.
         const seq = ++loadSeqRef.current
         try {
+            // One bounded request for the whole picture. Null only before the
+            // snapshot migration is applied; the previous reads follow below.
+            const snapshot = await fetchOpsSnapshot()
+            if (snapshot) {
+                if (seq !== loadSeqRef.current) return
+                const seeded: Record<string, LiveBroadcast> = {}
+                const lastReports: Record<string, LastReport> = {}
+                const acks: Record<string, EmergencyAck> = {}
+                for (const row of snapshot.journeys) {
+                    if (row.last_report?.at) lastReports[row.id] = row.last_report
+                    const meta = row.broadcast ? SITREP_BY_DB_CODE[row.broadcast.code] : undefined
+                    if (meta && row.broadcast) {
+                        seeded[row.id] = { key: meta.key, code: meta.code, meaning: meta.meaning, kind: meta.kind, at: row.broadcast.at, notes: row.broadcast.note }
+                    }
+                    if (row.emergency) acks[row.id] = { acknowledgedAt: row.emergency.acknowledged_at, acknowledgedBy: row.emergency.acknowledged_by }
+                }
+                const ids = new Set(snapshot.journeys.map(row => row.id))
+                setJourneys(snapshot.journeys as unknown as Journey[])
+                setBroadcasts(seeded)
+                setEmergencies(acks)
+                // Keep anything realtime delivered while this load was in flight.
+                setReports(prev => {
+                    const merged = { ...lastReports }
+                    for (const [id, known] of Object.entries(prev)) {
+                        if (merged[id] ? Date.parse(known.at) > Date.parse(merged[id].at) : ids.has(id)) merged[id] = known
+                    }
+                    return merged
+                })
+                setTruncated(snapshot.truncated)
+                setConfirmedAt(Date.now())
+                setLoadFailed(false)
+                if (ids.size > 0) setSitrepsLive(true)
+                return
+            }
+
             const { data, error } = await (supabase as any)
                 .from('journeys')
                 .select(`
@@ -416,6 +465,7 @@ export default function JourneyStatusTable() {
             if (seq !== loadSeqRef.current) return
             setJourneys(rawJourneys.map(j => ({ ...j, duty_officers: doMap[j.id] || [] })))
             setLoadFailed(false)
+            setConfirmedAt(Date.now())
 
             // The last report and the latest live broadcast (traffic / route /
             // emergency) per journey, in one bounded request, so a monitor opened
@@ -470,8 +520,8 @@ export default function JourneyStatusTable() {
             }
         } catch (error) {
             console.error('Error loading journeys:', JSON.stringify(error, null, 2))
+            // What is on screen stays, marked with when it was last confirmed.
             if (seq === loadSeqRef.current) setLoadFailed(true)
-            toast.error('Failed to load active journeys', { id: 'ops-monitor-load-failed' })
         } finally {
             setLoading(false)
         }
@@ -696,6 +746,26 @@ export default function JourneyStatusTable() {
         return Number.isNaN(date.getTime()) ? null : format(date, 'EEE d MMM, HH:mm')
     }
 
+    const acknowledgeRow = async (journey: Journey) => {
+        if (acknowledgingId) return
+        setAcknowledgingId(journey.id)
+        try {
+            const result = await acknowledgeEmergency(journey.id)
+            if (result) {
+                setEmergencies(prev => ({ ...prev, [journey.id]: { acknowledgedAt: result.acknowledgedAt, acknowledgedBy: result.acknowledgedBy } }))
+                toast.success(result.duplicate ? `Already acknowledged${result.acknowledgedBy ? ` by ${result.acknowledgedBy}` : ''}` : 'Acknowledged', {
+                    description: result.duplicate ? undefined : 'Recorded on the incident. The duty officer can see it.',
+                })
+            } else {
+                toast.warning('Not recorded', { description: 'There is no open emergency to acknowledge, or acknowledgements are not switched on yet.' })
+            }
+        } catch (error: any) {
+            toast.error('Not acknowledged', { description: error?.message ? String(error.message).slice(0, 160) : 'Check your connection and try again.' })
+        } finally {
+            setAcknowledgingId(null)
+        }
+    }
+
     const retryLoad = () => {
         setRetrying(true)
         if (!currentUserLoadedRef.current) void loadCurrentUser()
@@ -744,6 +814,31 @@ export default function JourneyStatusTable() {
                         <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                         Emergency
                     </span>
+                )}
+                {/* Has Command taken it? Known only from the snapshot. */}
+                {callSign === 'broken_arrow' && emergencies[journey.id] && (
+                    emergencies[journey.id].acknowledgedAt ? (
+                        <p className="mt-1 text-[11px] font-medium text-foreground">
+                            Acknowledged {receiptTime(emergencies[journey.id].acknowledgedAt as string)}
+                            {emergencies[journey.id].acknowledgedBy ? ` · ${emergencies[journey.id].acknowledgedBy}` : ''}
+                        </p>
+                    ) : (
+                        <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-semibold text-destructive">Not acknowledged</span>
+                            {isLeadership && (
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    variant="destructive"
+                                    className="h-8 px-2 text-xs"
+                                    disabled={acknowledgingId === journey.id}
+                                    onClick={() => void acknowledgeRow(journey)}
+                                >
+                                    {acknowledgingId === journey.id ? 'Recording…' : 'Acknowledge'}
+                                </Button>
+                            )}
+                        </div>
+                    )
                 )}
                 {/* Latest live SITREP broadcast (traffic / route / emergency).
                     Rendered through the same chip as the status above so a
@@ -998,6 +1093,25 @@ export default function JourneyStatusTable() {
                 </Button>
             </div>
 
+            {/* A refresh failed: the last confirmed picture stays, clearly dated. */}
+            {loadFailed && journeys.length > 0 && (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100">
+                    <span className="flex items-center gap-2">
+                        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+                        Could not refresh. Showing what was confirmed
+                        {confirmedAt ? ` at ${new Date(confirmedAt).toLocaleTimeString('en-GB')}` : ' earlier'}; it may have changed since.
+                    </span>
+                    <Button variant="outline" size="sm" className="h-8" onClick={retryLoad} disabled={retrying}>
+                        {retrying ? 'Retrying…' : 'Retry now'}
+                    </Button>
+                </div>
+            )}
+            {truncated && (
+                <p role="status" className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
+                    Showing the 200 newest active journeys. Filter by programme to narrow the list.
+                </p>
+            )}
+
             {filteredJourneys.length === 0 ? (
                 journeys.length === 0 && loadFailed ? (
                     <ErrorState
@@ -1162,6 +1276,14 @@ export default function JourneyStatusTable() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground border-t pt-4">
                 <span>
                     Showing {filteredJourneys.length} of {journeys.length} active {journeys.length === 1 ? 'journey' : 'journeys'}
+                    {confirmedAt !== null && (() => {
+                        const age = snapshotAge(confirmedAt, now)
+                        return (
+                            <span className={cn('ml-2', age.stale && 'font-semibold text-amber-700 dark:text-amber-300')}>
+                                · Confirmed {age.label}
+                            </span>
+                        )
+                    })()}
                 </span>
                 <span className="flex items-center gap-2">
                     <span
