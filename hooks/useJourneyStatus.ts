@@ -4,7 +4,6 @@ import { useEffect, useCallback, useRef, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { offlineQueue } from '@/lib/offline-queue'
 import { getCallSignLabel, type CallSignKey } from '@/lib/constants/call-signs'
 import {
   EVENT_CALL_SIGNS,
@@ -13,6 +12,7 @@ import {
   onJourneyReceipt,
   receiptTime,
   sendJourneyReport,
+  undoJourneyReport,
 } from '@/lib/journey-report'
 import type { DOCompletionReason, DOReturnDestination } from '@/lib/duty-workflow'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
@@ -37,6 +37,8 @@ interface UpdateVariables {
   notes?: string
   /** Restoring the previous status: no event row, no further Undo offered. */
   isUndo?: boolean
+  /** The report Undo corrects. */
+  undoReportId?: string
   /** Status before this update, used to offer Undo for routine movement signs. */
   previousStatus?: string | null
   /** Offer a 5s Undo toast instead of the plain success toast. */
@@ -51,6 +53,7 @@ export interface UpdateResult {
   queued: boolean
   /** When the server received it (absent while queued). */
   receivedAt?: string
+  reportId?: string
   incidentId?: string | null
 }
 
@@ -72,23 +75,27 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
   const inFlight = useRef(false)
 
   /**
-   * Undo puts back the status from before the officer's last tap. Not a new
-   * SITREP, so no timeline entry. Refuses to claim success when the database
-   * changed nothing.
+   * Undo corrects one report, and only while it is still the latest change
+   * to the journey: the server refuses if another officer has reported since
+   * and says who. The report stays on the timeline, marked undone. Never
+   * queued offline, because an Undo replayed later could undo the wrong thing.
    */
-  const restoreStatus = async (status: string): Promise<UpdateResult> => {
-    const now = new Date().toISOString()
-    const updates = { status, status_updated_at: now, updated_at: now }
-    try {
-      const { data, error } = await (supabase as any).from('journeys').update(updates).eq('id', journeyId).select('id')
-      if (error) throw error
-      if (!data?.length) throw new Error('You can no longer change this journey.')
-      return { callSign: status, isEventOnly: false, queued: false, receivedAt: now }
-    } catch (err) {
-      if (!isNetworkFailure(err)) throw err
-      await offlineQueue.addToQueue('journey_update', { id: journeyId, updates })
-      return { callSign: status, isEventOnly: false, queued: true }
+  const undoReport = async (reportId: string | undefined, previous: string): Promise<UpdateResult> => {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      throw new Error('No connection. Undo was not sent; the report stands.')
     }
+    const undone = reportId ? await undoJourneyReport(reportId) : null
+    if (undone) {
+      return { callSign: undone.restoredStatus ?? previous, isEventOnly: false, queued: false, receivedAt: undone.undoneAt }
+    }
+    // Only before the undo migration is applied: the old direct write, now
+    // refusing to claim success when the database changed nothing.
+    const now = new Date().toISOString()
+    const { data, error } = await (supabase as any).from('journeys')
+      .update({ status: previous, status_updated_at: now, updated_at: now }).eq('id', journeyId).select('id')
+    if (error) throw error
+    if (!data?.length) throw new Error('You can no longer change this journey.')
+    return { callSign: previous, isEventOnly: false, queued: false, receivedAt: now }
   }
 
   // 1. Fetch Status with React Query
@@ -147,9 +154,9 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
 
   // 3. React Query Mutations for status updates
   const updateMutation = useMutation({
-    mutationFn: async ({ callSign, notes, isUndo, seenStatusAt }: UpdateVariables): Promise<UpdateResult> => {
+    mutationFn: async ({ callSign, notes, isUndo, undoReportId, seenStatusAt }: UpdateVariables): Promise<UpdateResult> => {
       const isEventOnly = EVENT_CALL_SIGNS.includes(callSign as CallSignKey)
-      if (isUndo) return restoreStatus(callSign)
+      if (isUndo) return undoReport(undoReportId, callSign)
 
       // One request to report_journey_call_sign: status, timeline and (for
       // Broken Arrow) the incident together, with a receipt. Saved in the
@@ -168,7 +175,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       }
       const { receipt } = outcome
       setLastReport({ callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId })
-      return { callSign, isEventOnly, queued: false, receivedAt: receipt.receivedAt, incidentId: receipt.incidentId }
+      return { callSign, isEventOnly, queued: false, receivedAt: receipt.receivedAt, incidentId: receipt.incidentId, reportId: receipt.reportId }
     },
     onMutate: async ({ callSign }) => {
       const isEventOnly = EVENT_CALL_SIGNS.includes(callSign as CallSignKey)
@@ -194,7 +201,16 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       }
       console.error('Call sign update failed:', err)
       hapticWarning()
-      const label = variables.isUndo ? 'Undo' : getCallSignLabel(variables.callSign)
+      if (variables.isUndo) {
+        // Usually someone else reported in the meantime: show their report.
+        void queryClient.invalidateQueries({ queryKey: ['journeyStatus', journeyId] })
+        toast.error('Undo not possible', {
+          description: err?.message ? String(err.message).slice(0, 160) : 'The report stands. Check your connection and the journey status.',
+          duration: 8000,
+        })
+        return
+      }
+      const label = getCallSignLabel(variables.callSign)
       toast.error(`${label} failed to send`, {
         description: err?.message ? String(err.message).slice(0, 120) : 'Check your connection or permissions and retry.',
       })
@@ -210,7 +226,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       if (variables.isUndo) {
         // The undone report no longer stands, so the card stops showing it.
         setLastReport(null)
-        toast.success(`Restored ${label.replace(/_/g, ' ')}`)
+        toast.success(`Undone · back to ${label.replace(/_/g, ' ')}`)
         return
       }
       // Say what is known: the server has it. Whether Command has read it is
@@ -234,7 +250,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
               if (inFlight.current) return
               inFlight.current = true
               updateMutation.mutate(
-                { callSign: previous, isUndo: true },
+                { callSign: previous, isUndo: true, undoReportId: result.reportId },
                 { onSettled: () => { inFlight.current = false } }
               )
             },

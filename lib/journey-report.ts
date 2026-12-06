@@ -240,6 +240,44 @@ export async function sendJourneyReport(input: {
   }
 }
 
+export interface UndoResult {
+  /** The journey's status after the undo. */
+  status: string | null
+  restoredStatus: string | null
+  undoneAt: string
+  duplicate: boolean
+}
+
+/**
+ * Undoes one report while it is still the latest change to its journey
+ * (undo_journey_report). Throws the server's reason when it cannot, e.g.
+ * "Chapman was reported after this by … at 14:33". Resolves null when the
+ * function is not on this database yet. Never queued: an Undo replayed later
+ * could undo the wrong thing.
+ */
+export async function undoJourneyReport(reportId: string): Promise<UndoResult | null> {
+  const supabase = createClient() as any
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
+  const timer = controller ? setTimeout(() => controller.abort(), REPORT_TIMEOUT_MS) : null
+  try {
+    let request = supabase.rpc('undo_journey_report', { p_report_id: reportId })
+    if (controller) request = request.abortSignal(controller.signal)
+    const { data, error } = await request
+    if (error) {
+      if (error.code === 'PGRST202' || error.code === '42883') return null
+      throw error
+    }
+    return {
+      status: data?.status ?? null,
+      restoredStatus: data?.restored_status ?? null,
+      undoneAt: data?.undone_at ?? new Date().toISOString(),
+      duplicate: Boolean(data?.duplicate),
+    }
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
 /** Replays a report from the outbox (lib/sync-service.ts); throws to keep it queued. */
 export async function replayJourneyReport(report: QueuedJourneyReport): Promise<JourneyReceipt> {
   const receipt = await deliver(report, true)

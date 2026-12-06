@@ -117,3 +117,20 @@ test('only a duty officer who has accepted the journey can report from a screen'
   assert.equal(lib.isReportableCallSign('cancelled'), false)
   assert.equal(lib.isReportableCallSign('re_order'), true)
 })
+
+test('Undo names the report it corrects and passes on why the server refused it', async () => {
+  const ok = load({ rpc: params => ({ data: { status: 'first_course', restored_status: 'first_course', undone_at: '2026-12-06T13:33:00Z', duplicate: false }, error: null }) })
+  const result = await ok.lib.undoJourneyReport('report-1')
+  assert.equal(ok.calls.rpc[0].name, 'undo_journey_report')
+  assert.equal(ok.calls.rpc[0].params.p_report_id, 'report-1')
+  assert.ok(ok.calls.signal, 'the request has a deadline')
+  assert.equal(result.restoredStatus, 'first_course')
+  assert.equal(ok.calls.queued.length, 0)
+
+  const newer = load({ rpc: () => ({ data: null, error: { code: '40001', message: 'Chapman was reported after this by Bayo Officer at 14:33, so this report can no longer be undone' } }) })
+  await assert.rejects(newer.lib.undoJourneyReport('report-1'), e => /Bayo Officer at 14:33/.test(e.message))
+  assert.equal(newer.calls.queued.length, 0, 'an Undo is never queued')
+
+  const missing = load({ rpc: () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.undo_journey_report' } }) })
+  assert.equal(await missing.lib.undoJourneyReport('report-1'), null)
+})

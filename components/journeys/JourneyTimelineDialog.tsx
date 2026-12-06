@@ -28,6 +28,8 @@ type JourneyEvent = {
     event_type: string
     description: string | null
     triggered_at: string
+    /** Set by undo_journey_report: the report was corrected, not deleted. */
+    metadata?: { undone_at?: string; restored_status?: string } | null
     users?: {
         full_name: string | null
         role: string | null
@@ -83,6 +85,7 @@ export function JourneyTimelineDialog({
           event_type,
           description,
           triggered_at,
+          metadata,
           users:triggered_by (
             full_name,
             role
@@ -146,7 +149,7 @@ export function JourneyTimelineDialog({
 
                                                 <div className="flex flex-col gap-1">
                                                     <div className="flex justify-between items-baseline">
-                                                        <span className="font-semibold text-sm">{config.label}</span>
+                                                        <span className={`font-semibold text-sm ${event.metadata?.undone_at ? 'line-through opacity-60' : ''}`}>{config.label}</span>
                                                         <span className="text-xs text-muted-foreground font-mono">
                                                             {format(new Date(event.triggered_at), "HH:mm:ss · MMM d")}
                                                         </span>
@@ -158,6 +161,13 @@ export function JourneyTimelineDialog({
                                                             ({(event.users?.role || '').replace(/_/g, ' ')})
                                                         </span>
                                                     </div>
+
+                                                    {event.metadata?.undone_at && (
+                                                        <div className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                                                            Undone at {format(new Date(event.metadata.undone_at), "HH:mm:ss")}
+                                                            {event.metadata.restored_status ? ` · back to ${event.metadata.restored_status.replace(/_/g, ' ')}` : ''}
+                                                        </div>
+                                                    )}
 
                                                     {event.description && (
                                                         <div className="mt-2 text-sm bg-muted/50 border-l-2 border-primary/20 pl-3 py-2 rounded-r-md text-muted-foreground">
