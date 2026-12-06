@@ -381,6 +381,57 @@ export async function replaySitrep(sitrep: QueuedSitrep): Promise<SitrepReceipt 
   }
 }
 
+// ── Emergency acknowledgement ───────────────────────────────────────────────
+// supabase/migrations/20261206150000_emergency_acknowledgement.sql
+
+/** The open Broken Arrow incident of a journey. */
+export interface EmergencyStatus {
+  incidentId: string
+  openedAt: string | null
+  acknowledgedAt: string | null
+  /** Name of the Command officer who acknowledged it. */
+  acknowledgedBy: string | null
+  /** Someone had already acknowledged it (only set by acknowledgeEmergency). */
+  duplicate?: boolean
+}
+
+const toEmergencyStatus = (row: any): EmergencyStatus | null => row?.incident_id ? {
+  incidentId: row.incident_id,
+  openedAt: row.opened_at ?? null,
+  acknowledgedAt: row.acknowledged_at ?? null,
+  acknowledgedBy: row.acknowledged_by ?? null,
+  duplicate: row.duplicate === undefined ? undefined : Boolean(row.duplicate),
+} : null
+
+/**
+ * Whether Command has acknowledged the journey's open emergency. Resolves null
+ * when there is none, undefined when this database cannot say yet.
+ */
+export async function fetchEmergencyStatus(journeyId: string): Promise<EmergencyStatus | null | undefined> {
+  const supabase = createClient() as any
+  const { data, error } = await supabase.rpc('journey_emergency_status', { p_journey_id: journeyId })
+  if (error) {
+    if (isMissingRpc(error)) return undefined
+    throw error
+  }
+  return toEmergencyStatus(data)
+}
+
+/**
+ * Command acknowledges the journey's open emergency. The first acknowledgement
+ * stands; a later one returns it with `duplicate`. Throws the server's reason
+ * when refused. Resolves undefined when the function is not on this database yet.
+ */
+export async function acknowledgeEmergency(journeyId: string): Promise<EmergencyStatus | null | undefined> {
+  const supabase = createClient() as any
+  const { data, error } = await supabase.rpc('acknowledge_journey_emergency', { p_journey_id: journeyId })
+  if (error) {
+    if (isMissingRpc(error)) return undefined
+    throw error
+  }
+  return toEmergencyStatus(data)
+}
+
 /** The last report of a journey and its last traffic or emergency broadcast. */
 export interface ReportHealth {
   journeyId: string

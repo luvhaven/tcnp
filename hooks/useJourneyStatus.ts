@@ -28,6 +28,8 @@ export interface LastReport {
   state: 'queued' | 'received'
   /** When it was saved on the phone, or when the server received it. */
   at: string
+  /** When it was first saved on this phone, if it had to wait for a connection. */
+  queuedAt?: string
   incidentId?: string | null
 }
 
@@ -149,7 +151,11 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
   const [lastReport, setLastReport] = useState<LastReport | null>(null)
   useEffect(() => onJourneyReceipt(receipt => {
     if (receipt.journeyId !== journeyId) return
-    setLastReport({ callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId })
+    setLastReport(previous => ({
+      callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId,
+      // A report that waited in the outbox keeps the time it was saved.
+      queuedAt: previous?.state === 'queued' && previous.callSign === receipt.callSign ? previous.at : undefined,
+    }))
   }), [journeyId])
 
   // 3. React Query Mutations for status updates
@@ -344,6 +350,8 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
   return {
     status: data?.status || null,
     lastUpdated: data?.status_updated_at || data?.updated_at || null,
+    /** Changes on any update to the journey, including Command acknowledging an emergency. */
+    rowUpdatedAt: data?.updated_at || null,
     returnDestination: data?.do_return_destination ?? null,
     completionReason: data?.do_completion_reason ?? null,
     loading: isLoading || updateMutation.isPending || completeMutation.isPending || returnMutation.isPending,

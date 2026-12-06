@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
@@ -32,6 +33,7 @@ import { Button } from "@/components/ui/button"
 export default function MissionNotificationHandler() {
     const supabase = createClient()
     const queryClient = useQueryClient()
+    const pathname = usePathname()
     const [session, setSession] = useState<any>(null)
 
     useEffect(() => {
@@ -159,6 +161,9 @@ export default function MissionNotificationHandler() {
     })
 
     if (pendingAssignments.length === 0) return null
+    // On My Operations the mission card itself asks for the answer, so the
+    // notice does not sit on top of it. The alarm above still sounds.
+    if (pathname?.startsWith('/my-operations')) return null
 
     return (
         <div className="pointer-events-auto flex max-h-[60dvh] w-full flex-col gap-4 overflow-y-auto overscroll-contain">

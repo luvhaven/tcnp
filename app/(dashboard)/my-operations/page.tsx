@@ -73,7 +73,8 @@ export default function MyOperationsPage() {
   // Selection always resolves to one of the officer's OWN active journeys —
   // a stale id (completed, reassigned, or a Program Feed row) falls back to the
   // first assignment instead of rendering an empty panel.
-  const selected = myAssigned.find(j => j.id === selectedJourneyId) ?? myAssigned[0] ?? null
+  const awaitingAnswer = myAssigned.find(j => j.duty_officers?.find(d => d.user_id === userId)?.status === 'pending')
+  const selected = myAssigned.find(j => j.id === selectedJourneyId) ?? awaitingAnswer ?? myAssigned[0] ?? null
 
   // Opening My Operations is seeing your work: clear the My Ops badge once
   // per visit. A failure only leaves the badge up, so it is not surfaced.
@@ -199,7 +200,7 @@ export default function MyOperationsPage() {
       <MyUnitTasksCard currentUserId={userId ?? null} excludeUnits={['november_den']} />
 
       {myAssigned.length > 1 && (
-        <MissionStrip journeys={myAssigned} selectedId={selected?.id ?? null} onSelect={setSelectedJourneyId} />
+        <MissionStrip journeys={myAssigned} selectedId={selected?.id ?? null} onSelect={setSelectedJourneyId} currentUserId={userId} />
       )}
 
       {selected ? (

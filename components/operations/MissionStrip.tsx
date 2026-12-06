@@ -10,9 +10,11 @@ import { cn } from '@/lib/utils'
  * a glance answers "which of mine needs me?" without opening each one.
  */
 export default function MissionStrip({
-  journeys, selectedId, onSelect,
+  journeys, selectedId, onSelect, currentUserId,
 }: {
   journeys: OpsJourney[]
+  /** Marks the missions still waiting for this officer to accept. */
+  currentUserId?: string | null
   selectedId: string | null
   onSelect: (id: string) => void
 }) {
@@ -43,6 +45,9 @@ export default function MissionStrip({
             <span className={cn('rounded-full border px-2 py-0.5 text-xs', SEVERITY_SOFT[severity])}>
               {getCallSignLabel(j.status).replace(/_/g, ' ')}
             </span>
+            {currentUserId && j.duty_officers?.find(d => d.user_id === currentUserId)?.status === 'pending' && (
+              <span className="rounded-full border border-amber-500/50 bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950">Answer needed</span>
+            )}
           </button>
         )
       })}
