@@ -7,7 +7,8 @@ import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, CheckCircle, CloudOff, Crown, Loader2,
   MapPin, Minus, Navigation, Phone, Play, Shield, Waves,
 } from 'lucide-react'
-import { receiptTime } from '@/lib/journey-report'
+import { fetchEmergencyStatus, receiptTime, type EmergencyStatus } from '@/lib/journey-report'
+import { useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -81,9 +82,11 @@ export default function CurrentMissionCard({
   const confirm = useConfirm()
   const [completionOpen, setCompletionOpen] = useState(false)
   const now = useNow(30_000)
-  const { status: liveStatus, lastUpdated, sending, lastReport, updateStatus, completeJourney, returnDestination: liveReturnDestination, startReturn } =
+  const { status: liveStatus, lastUpdated, rowUpdatedAt, sending, lastReport, updateStatus, completeJourney, returnDestination: liveReturnDestination, startReturn } =
     useJourneyStatus(journey.id, { onChanged })
+  const queryClient = useQueryClient()
   const [acknowledging, setAcknowledging] = useState(false)
+  const [declining, setDeclining] = useState(false)
   const ackInFlight = useRef(false)
 
   const status = liveStatus ?? journey.status
@@ -127,6 +130,20 @@ export default function CurrentMissionCard({
   if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
   const underWay = !isPlanned && !isTerminal && !isPendingAcknowledge
 
+  // Has Command acknowledged the emergency? Read when the journey is in
+  // Broken Arrow and again whenever the journey row changes, which is what
+  // Command's acknowledgement does. No polling.
+  const [emergency, setEmergency] = useState<{ journeyId: string; status: EmergencyStatus | null } | null>(null)
+  useEffect(() => {
+    if (!isBrokenArrow) return
+    let cancelled = false
+    void fetchEmergencyStatus(journey.id).then(found => {
+      if (!cancelled && found !== undefined) setEmergency({ journeyId: journey.id, status: found })
+    }).catch(() => { /* The card says "waiting" only when it knows. */ })
+    return () => { cancelled = true }
+  }, [isBrokenArrow, journey.id, rowUpdatedAt])
+  const emergencyStatus = isBrokenArrow && emergency?.journeyId === journey.id ? emergency.status : null
+
   const escortReturn = async (destination: DOReturnDestination) => {
     if (!await confirm({ title: 'Start Papa’s return escort?', message: `Confirm Papa has finished speaking and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`, confirmText: 'Record return escort' })) return
     await startReturn(destination)
@@ -146,14 +163,19 @@ export default function CurrentMissionCard({
     setAcknowledging(true)
     try {
       const acknowledged_at = new Date().toISOString()
-      const { error } = await (supabase as any)
+      const { data, error } = await (supabase as any)
         .from('journey_duty_officers')
         .update({ status: 'acknowledged', acknowledged_at })
         .eq('journey_id', journey.id)
         .eq('user_id', currentUserId)
+        .select('journey_id')
       if (error) throw error
+      // No row changed: the assignment was withdrawn or given to someone else.
+      if (!data?.length) throw new Error('This assignment is no longer yours to accept.')
       broadcastJourneyUpdate(journey.id, 'acknowledged')
       onAcknowledged({ status: 'acknowledged', acknowledged_at })
+      // Closes the assignment notice on other pages.
+      void queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
       celebrate('Assignment accepted — remain with Papa until duty is complete')
       onChanged()
     } catch (err) {
@@ -162,6 +184,38 @@ export default function CurrentMissionCard({
     } finally {
       ackInFlight.current = false
       setAcknowledging(false)
+    }
+  }
+
+  const handleDecline = async () => {
+    if (ackInFlight.current || !currentUserId) return
+    if (!await confirm({
+      title: 'Decline this assignment?',
+      message: 'Command will see that you declined and will need to assign another duty officer.',
+      confirmText: 'Decline assignment',
+      variant: 'destructive',
+    })) return
+    ackInFlight.current = true
+    setDeclining(true)
+    try {
+      const { data, error } = await (supabase as any)
+        .from('journey_duty_officers')
+        .update({ status: 'rejected' })
+        .eq('journey_id', journey.id)
+        .eq('user_id', currentUserId)
+        .eq('status', 'pending')
+        .select('journey_id')
+      if (error) throw error
+      if (!data?.length) throw new Error('This assignment has already changed.')
+      toast.success('Assignment declined')
+      void queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
+      onChanged()
+    } catch (err: any) {
+      console.error('Decline error:', err)
+      toast.error('Assignment not declined', { description: err?.message ? String(err.message).slice(0, 160) : 'Check your connection and try again.' })
+    } finally {
+      ackInFlight.current = false
+      setDeclining(false)
     }
   }
 
@@ -257,19 +311,29 @@ export default function CurrentMissionCard({
           {/* Shift handoff — must be accepted before any call sign */}
           {isPendingAcknowledge && (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-4">
-              <p className="text-sm font-semibold text-amber-700 dark:text-amber-400">Shift handoff pending</p>
+              <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">This assignment is waiting for your answer</p>
               <p className="mt-1 text-sm text-muted-foreground">
-                Acknowledge to assume operational responsibility for this journey.
+                Accept to take responsibility for this journey. You cannot send call signs until you do.
               </p>
-              <button
-                type="button"
-                onClick={handleAcknowledge}
-                disabled={acknowledging}
-                className="mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-amber-500 px-4 text-base font-semibold text-white hover:bg-amber-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-              >
-                {acknowledging ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Shield className="h-4 w-4" aria-hidden />}
-                {acknowledging ? 'Confirming…' : 'Acknowledge assignment'}
-              </button>
+              <div className="mt-3 flex flex-col gap-2 sm:flex-row">
+                <button
+                  type="button"
+                  onClick={handleAcknowledge}
+                  disabled={acknowledging || declining}
+                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 text-base font-semibold text-amber-950 hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  {acknowledging ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Shield className="h-4 w-4" aria-hidden />}
+                  {acknowledging ? 'Confirming…' : 'Accept assignment'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleDecline()}
+                  disabled={acknowledging || declining}
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-base font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  {declining ? 'Declining…' : 'Decline'}
+                </button>
+              </div>
             </div>
           )}
 
@@ -278,6 +342,13 @@ export default function CurrentMissionCard({
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden />
               <p className="text-sm text-destructive">
                 <strong>Incident active — Broken Arrow.</strong> When the Cheetah is moving again, send Cocktail to resume.
+                {emergencyStatus && (
+                  <span className="mt-1 block font-medium" role="status">
+                    {emergencyStatus.acknowledgedAt
+                      ? `Command acknowledged at ${receiptTime(emergencyStatus.acknowledgedAt)}${emergencyStatus.acknowledgedBy ? ` (${emergencyStatus.acknowledgedBy})` : ''}.`
+                      : 'Command has not acknowledged yet. If you hear nothing, call Command.'}
+                  </span>
+                )}
               </p>
             </div>
           )}
@@ -313,29 +384,50 @@ export default function CurrentMissionCard({
             )
           )}
 
-          {/* Where the officer's last report stands: on this phone, or received by the server. */}
-          {lastReport && !isTerminal && (
-            <p
-              role="status"
-              className={cn(
-                'flex items-center gap-2 rounded-lg border px-3 py-2 text-sm',
-                lastReport.state === 'queued'
-                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-100'
-                  : 'border-border bg-muted/30 text-muted-foreground',
-              )}
-            >
-              {lastReport.state === 'queued'
-                ? <CloudOff className="h-4 w-4 shrink-0" aria-hidden />
-                : <CheckCircle className="h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />}
-              <span>
-                <span className="font-semibold text-foreground">{getCallSignLabel(lastReport.callSign)}</span>
-                {lastReport.state === 'queued'
-                  ? ' saved on this phone · sends when connected'
-                  : ` received by the server at ${receiptTime(lastReport.at)}`}
-                {lastReport.state === 'received' && lastReport.incidentId ? ' · incident opened' : ''}
-              </span>
-            </p>
-          )}
+          {/* Where the officer's last report stands: on this phone, received by the server, acknowledged by Command. */}
+          {lastReport && !isTerminal && (() => {
+            const received = lastReport.state === 'received'
+            const isEmergency = lastReport.callSign === 'broken_arrow'
+            const steps: Array<{ key: string; label: string; done: boolean }> = [
+              { key: 'phone', label: `On this phone${lastReport.queuedAt || !received ? ` ${receiptTime(lastReport.queuedAt ?? lastReport.at)}` : ''}`, done: true },
+              { key: 'server', label: received ? `Server ${receiptTime(lastReport.at)}` : 'Server: waiting for connection', done: received },
+            ]
+            if (isEmergency && isBrokenArrow) {
+              steps.push({
+                key: 'command',
+                label: emergencyStatus?.acknowledgedAt ? `Command ${receiptTime(emergencyStatus.acknowledgedAt)}` : 'Command: not yet',
+                done: Boolean(emergencyStatus?.acknowledgedAt),
+              })
+            }
+            return (
+              <div
+                role="status"
+                className={cn(
+                  'rounded-lg border px-3 py-2 text-sm',
+                  received ? 'border-border bg-muted/30' : 'border-amber-500/40 bg-amber-500/10',
+                )}
+              >
+                <p className="font-semibold text-foreground">
+                  {getCallSignLabel(lastReport.callSign)}
+                  <span className="font-normal text-muted-foreground">
+                    {received ? ' sent' : ' saved · sends when connected'}
+                    {received && lastReport.incidentId ? ' · incident opened' : ''}
+                  </span>
+                </p>
+                <ol className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Where this report has got to">
+                  {steps.map(step => (
+                    <li key={step.key} className={cn('flex items-center gap-1 tabular-nums', step.done ? 'text-foreground' : 'text-muted-foreground')}>
+                      {step.done
+                        ? <CheckCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                        : received ? <Loader2 className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+                      <span>{step.label}</span>
+                      <span className="sr-only">{step.done ? ' (done)' : ' (waiting)'}</span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )
+          })()}
 
           {/* SITREP every 3 minutes in transit: the clock and the one-tap check-in */}
           <SitrepTimer journeyId={journey.id} status={status} underWay={underWay} returning={Boolean(returnDestination)} lastStatusAt={updatedAt} />

@@ -5,8 +5,11 @@ import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { AlertTriangle, X, ShieldAlert, Volume2, VolumeX } from 'lucide-react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { cn } from '@/lib/utils'
+import { cn, isAdmin } from '@/lib/utils'
 import { audioManager } from '@/lib/audio/AudioManager'
+import { toast } from 'sonner'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { acknowledgeEmergency, fetchEmergencyStatus, receiptTime } from '@/lib/journey-report'
 
 interface BrokenArrowEvent {
   journeyId: string
@@ -15,12 +18,20 @@ interface BrokenArrowEvent {
   doName: string
   cheetahCallSign: string
   timestamp: string
+  /** Command's acknowledgement, once someone has given it. */
+  acknowledgedAt?: string | null
+  acknowledgedBy?: string | null
 }
 
 export function BrokenArrowAlert() {
   const supabase = createClient()
   const [alert, setAlert] = useState<BrokenArrowEvent | null>(null)
   const [dismissed, setDismissed] = useState(false)
+  const [acknowledging, setAcknowledging] = useState(false)
+  const { data: currentUser } = useCurrentUser()
+  // Command acknowledges for the record; everyone else only closes the alarm
+  // on their own screen. The server makes the final check.
+  const isCommand = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
   // Mirror the global muted state for rendering
   const muted = useSyncExternalStore(audioManager.subscribe, audioManager.getMuted, () => false)
   // Journeys whose broken_arrow the operator has already acknowledged. Prevents
@@ -77,6 +88,32 @@ export function BrokenArrowAlert() {
     alertRef.current = null
   }, [alert, markAcknowledged])
 
+  /**
+   * Command's acknowledgement is recorded and the duty officer is told. The
+   * alarm closes only once the server has it; if it cannot be recorded the
+   * alarm stays, and the X still closes it on this screen.
+   */
+  const handleAcknowledge = useCallback(async () => {
+    const current = alertRef.current
+    if (!current || acknowledging) return
+    setAcknowledging(true)
+    try {
+      const result = await acknowledgeEmergency(current.journeyId)
+      if (result === undefined) {
+        toast.warning('Alarm closed on this screen', { description: 'Acknowledgements are not recorded yet. Contact the duty officer directly.' })
+      } else if (result?.duplicate) {
+        toast.info(`Already acknowledged${result.acknowledgedBy ? ` by ${result.acknowledgedBy}` : ''}${result.acknowledgedAt ? ` at ${receiptTime(result.acknowledgedAt)}` : ''}`)
+      } else {
+        toast.success('Acknowledged', { description: 'Recorded on the incident. The duty officer can see it.' })
+      }
+      handleDismiss()
+    } catch (error: any) {
+      toast.error('Not acknowledged', { description: error?.message ? String(error.message).slice(0, 160) : 'Check your connection and try again.' })
+    } finally {
+      setAcknowledging(false)
+    }
+  }, [acknowledging, handleDismiss])
+
   const handleMuteToggle = useCallback(() => {
     const nowMuted = audioManager.toggleMute()
     // Only restart alarm if unmuting while an active, undismissed alert is currently displayed
@@ -132,6 +169,22 @@ export function BrokenArrowAlert() {
           // Already acknowledged this incident — don't re-open or re-sound it.
           if (isAcknowledged(updated.id)) return
 
+          // Already on screen: this update is something else changing on the
+          // journey, usually Command acknowledging. Show that; do not restart
+          // the alarm or undo a mute.
+          if (alertRef.current?.journeyId === updated.id) {
+            try {
+              const emergency = await fetchEmergencyStatus(updated.id)
+              const showing = alertRef.current
+              if (emergency?.acknowledgedAt && showing && showing.journeyId === updated.id) {
+                const next: BrokenArrowEvent = { ...showing, acknowledgedAt: emergency.acknowledgedAt, acknowledgedBy: emergency.acknowledgedBy }
+                alertRef.current = next
+                setAlert(next)
+              }
+            } catch { /* The alert stays as it is. */ }
+            return
+          }
+
           let papaName = 'Unknown Papa'
           let doName = 'Unassigned'
           let cheetahCallSign = 'Unknown Cheetah'
@@ -172,6 +225,15 @@ export function BrokenArrowAlert() {
             if (data?.call_sign) cheetahCallSign = data.call_sign
           }
 
+          // Someone at Command may already have it (this screen opened late).
+          let acknowledgedAt: string | null = null
+          let acknowledgedBy: string | null = null
+          try {
+            const emergency = await fetchEmergencyStatus(updated.id)
+            acknowledgedAt = emergency?.acknowledgedAt ?? null
+            acknowledgedBy = emergency?.acknowledgedBy ?? null
+          } catch { /* The alert must still show. */ }
+
           // Critical check: Re-verify acknowledgement after async database calls!
           // If the operator acknowledged/dismissed while queries were in flight, abort now.
           if (isAcknowledged(updated.id)) return
@@ -186,6 +248,8 @@ export function BrokenArrowAlert() {
               minute: '2-digit',
               second: '2-digit',
             }),
+            acknowledgedAt,
+            acknowledgedBy,
           }
 
           alertRef.current = newAlert
@@ -234,7 +298,7 @@ export function BrokenArrowAlert() {
                 type="button"
                 onClick={handleDismiss}
                 className="absolute right-3 top-3 rounded-full bg-red-800 p-1.5 hover:bg-red-700 transition-colors"
-                aria-label="Dismiss alert"
+                aria-label="Close the alarm on this screen"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -283,6 +347,14 @@ export function BrokenArrowAlert() {
                     <span className="text-red-400 font-medium">Time:</span>
                     <span className="font-bold font-mono">{alert.timestamp}</span>
                   </div>
+                  <div className="flex justify-between gap-3 text-sm" role="status">
+                    <span className="text-red-400 font-medium">Command:</span>
+                    <span className="font-bold text-right">
+                      {alert.acknowledgedAt
+                        ? `Acknowledged ${receiptTime(alert.acknowledgedAt)}${alert.acknowledgedBy ? ` · ${alert.acknowledgedBy}` : ''}`
+                        : 'Not acknowledged yet'}
+                    </span>
+                  </div>
                 </div>
 
                 {/* Action row: mute toggle + acknowledge */}
@@ -302,16 +374,28 @@ export function BrokenArrowAlert() {
                     {muted ? 'Unmute Alarm' : 'Mute Alarm'}
                   </button>
 
-                  {/* Acknowledge */}
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="border-red-500 text-red-300 hover:bg-red-800 bg-transparent"
-                    onClick={handleDismiss}
-                  >
-                    <AlertTriangle className="h-4 w-4 mr-2" />
-                    Acknowledge &amp; Dismiss
-                  </Button>
+                  {/* Command acknowledges for the record; others close their own alarm. */}
+                  {isCommand && !alert.acknowledgedAt ? (
+                    <Button
+                      type="button"
+                      className="bg-white text-red-950 hover:bg-red-100 font-semibold"
+                      disabled={acknowledging}
+                      onClick={() => void handleAcknowledge()}
+                    >
+                      <AlertTriangle className="h-4 w-4 mr-2" />
+                      {acknowledging ? 'Recording…' : 'Acknowledge for Command'}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="border-red-400 text-red-100 hover:bg-red-800 bg-transparent"
+                      onClick={handleDismiss}
+                    >
+                      <AlertTriangle className="h-4 w-4 mr-2" />
+                      Close alarm
+                    </Button>
+                  )}
                 </div>
               </div>
             </div>
