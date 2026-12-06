@@ -74,3 +74,34 @@ test('completion wording says the Papa boarded when the flight departed', () => 
   assert.equal(notice.kind, 'journey_completed')
   assert.match(notice.message, /boarded/)
 })
+
+test('a declined duty reaches Command only, on the page where another officer is assigned', () => {
+  const heard = audience('declined', '', dayOne)
+  assert.equal(heard['command-1'], '/journeys')
+  assert.equal(heard['admin-1'], '/journeys')
+  assert.equal(heard['second-do'], undefined)
+  assert.equal(heard['alpha-head'], undefined)
+  assert.equal(heard['lead-do'], undefined)
+  assert.deepEqual([...unitsForJourneyUpdate('declined', '', dayOne)], [])
+  const notice = journeyUpdateMessage({ event: 'declined', callSign: '', journey: dayOne, papaName: 'Rev. Demo', actorName: 'Ada Officer' })
+  assert.equal(notice.kind, 'journey_declined')
+  assert.match(notice.message, /Ada Officer declined the duty for Rev\. Demo\. Assign another duty officer\./)
+})
+
+test('the alert route lets an officer who declined announce only that, and both decline buttons send it', () => {
+  const route = fs.readFileSync('app/api/journeys/notify/route.ts', 'utf8')
+  assert.match(route, /'acknowledged', 'declined'\]\)/)
+  assert.match(route, /declinedIt = event === 'declined' && officers\.some\(\(row\) => row\.user_id === user\.id && row\.status === 'rejected'\)/)
+  assert.match(route, /event === 'declined'\) truthful = declinedIt/)
+  assert.match(fs.readFileSync('components/operations/CurrentMissionCard.tsx', 'utf8'), /broadcastJourneyUpdate\(journey\.id, 'declined'\)/)
+  assert.match(fs.readFileSync('components/missions/MissionNotificationHandler.tsx', 'utf8'), /broadcastJourneyUpdate\(data\?\.journey_id, 'declined'\)/)
+})
+
+test('once Command acknowledges, the Broken Arrow alarm goes quiet on every screen', () => {
+  const alarm = fs.readFileSync('components/operations/BrokenArrowAlert.tsx', 'utf8')
+  assert.match(alarm, /if \(!alert \|\| dismissed \|\| acknowledgedAt\) \{\s*audioManager\.stopAlarm\(\)/)
+  assert.match(alarm, /\[alert, dismissed, acknowledgedAt\]/)
+  assert.match(alarm, /Command has this\. Alarm silenced\./)
+  // Unmuting must not restart an alarm Command has already taken.
+  assert.match(alarm, /!nowMuted && alert && !dismissed && !alert\.acknowledgedAt/)
+})
