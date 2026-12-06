@@ -166,12 +166,14 @@ test('Command Centre, its dashboard links and the live map ignore Oscar text', (
   assert.equal(canAccessCommandCentre('delta_oscar', null, true), canViewLiveTracking('delta_oscar', null, true))
 })
 
-test('the Journeys call-sign dialog updates journeys.status directly, not the broken RPC', () => {
+test('the Journeys call-sign dialog sends call signs through the shared report path, not the broken RPC', () => {
   const client = read('app/(dashboard)/journeys/JourneysClient.tsx')
   assert.doesNotMatch(client, /rpc\('update_journey_call_sign'/)
+  // Call signs: one request with a receipt, the same as My Operations and Ops Monitor.
+  assert.match(client, /if \(isReportableCallSign\(newStatus\)\) \{[\s\S]*?sendJourneyReport\(\{[\s\S]*?source: 'journeys'/)
+  // Cancelled and other administrative statuses stay a checked direct update.
   assert.match(client, /\.update\(\{ status: newStatus, current_status: newStatus, status_updated_at: now, updated_at: now \}\)/)
   assert.match(client, /if \(!updated \|\| updated\.length === 0\)/)
-  // journey_events.event_type is the Title-case call_sign enum.
-  assert.match(client, /CALL_SIGN_KEY_TO_DB_ENUM\[newStatus as CallSignKey\]/)
   assert.doesNotMatch(client, /event_type: newStatus/)
+  assert.doesNotMatch(client, /from\('journey_events'\)\.insert/)
 })

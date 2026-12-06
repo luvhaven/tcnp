@@ -45,11 +45,10 @@ import { notifyError } from '@/lib/notify'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
-import { CALL_SIGN_KEY_TO_DB_ENUM, type CallSignKey } from "@/lib/constants/call-signs"
+import { isReportableCallSign, receiptTime, sendJourneyReport } from "@/lib/journey-report"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { usePagination } from "@/hooks/usePagination"
 import OperationalReadiness from "@/components/journeys/OperationalReadiness"
-import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
 
 /**
@@ -838,11 +837,30 @@ export default function JourneysClient({
         return
       }
 
-      // Direct update, governed by RLS journeys_update_role_scoped (the same
-      // write Ops Monitor and My Operations make). The update_journey_call_sign
-      // RPC is not used: it writes text into the call_sign enum column
-      // (error 42804) and never set journeys.status, which this page reads.
-      const { data: { user } } = await supabase.auth.getUser()
+      // Call signs go through the same one-request path as My Operations and
+      // the Operations Monitor: status, timeline and (for Broken Arrow) the
+      // incident together, with a receipt.
+      if (isReportableCallSign(newStatus)) {
+        const outcome = await sendJourneyReport({
+          journeyId: journey.id,
+          callSign: newStatus,
+          source: 'journeys',
+          seenStatusAt: (journey as any).status_updated_at ?? null,
+        })
+        if (outcome.state === 'received') {
+          toast.success(`${getCallSignLabel(newStatus) ?? newStatus.replace(/_/g, ' ')} received ${receiptTime(outcome.receipt.receivedAt)}`, {
+            description: outcome.receipt.incidentId ? 'Critical incident opened. Command is being alerted.' : undefined,
+          })
+        }
+        setCallSignDialogOpen(false)
+        setSelectedJourney(null)
+        resetPage()
+        loadJourneys(false)
+        return
+      }
+
+      // Cancelled and other administrative statuses: a direct update governed
+      // by RLS journeys_update_role_scoped.
       const now = new Date().toISOString()
       const { data: updated, error } = await (supabase as any)
         .from('journeys')
@@ -858,42 +876,6 @@ export default function JourneysClient({
         toast.error('You are not authorized to update this journey')
         return
       }
-
-      // journey_events.event_type is the Title-case call_sign enum; statuses
-      // with no call sign (completed, cancelled) log no event.
-      const eventType = CALL_SIGN_KEY_TO_DB_ENUM[newStatus as CallSignKey]
-      if (eventType) {
-        const { error: eventError } = await (supabase as any).from('journey_events').insert({
-          journey_id: journey.id,
-          event_type: eventType,
-          description: `Journey status updated to ${newStatus}`,
-          triggered_by: user?.id ?? null,
-          triggered_at: now,
-        })
-        if (eventError) console.warn('Journey event not logged:', eventError)
-      }
-
-      // A Broken Arrow always leaves a critical incident, exactly as it does
-      // when a duty officer declares it from My Operations.
-      if (newStatus === 'broken_arrow') {
-        const { error: incidentError } = await (supabase as any).from('incidents').insert({
-          journey_id: journey.id,
-          type: 'BROKEN ARROW',
-          severity: 'critical',
-          description: `BROKEN ARROW declared from the Journeys page. Major incident — Cheetah immobilized. Logged at ${new Date(now).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'medium' })}.`,
-          status: 'open',
-          reported_by: user?.id ?? null,
-          created_by: user?.id ?? null,
-        })
-        if (incidentError) {
-          console.warn('Broken Arrow incident not logged:', incidentError)
-          toast.warning('Broken Arrow is set, but the incident record could not be saved. Log it on the Incidents page.')
-        }
-      }
-
-      // Command, the duty officers and the unit at the other end are alerted.
-      if (newStatus === 'broken_arrow') broadcastJourneyUpdate(journey.id, 'broken_arrow')
-      else if (eventType) broadcastJourneyUpdate(journey.id, 'call_sign', newStatus)
 
       toast.success(`Call-sign ${newStatus.replace(/_/g, ' ').toUpperCase()} executed!`)
       // Close the dialog too: clearing the journey alone left an empty dialog open.
