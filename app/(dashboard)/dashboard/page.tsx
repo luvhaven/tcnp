@@ -27,6 +27,7 @@ import { usePWAInstall } from "@/hooks/usePWAInstall"
 import { PWAInstallModal } from "@/components/pwa/PWAInstallModal"
 import { MissionRequestPrompt } from "@/components/missions/MissionAvailability"
 import MyDenWork from "@/components/den/MyDenWork"
+import { OnlineNow } from "@/components/dashboard/OnlineNow"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { CountUp } from "@/components/ui/count-up"
@@ -667,6 +668,11 @@ export default function DashboardPage() {
           />
         </StatGrid>
       )}
+
+      {/* ── Who is online, for every officer ──────────────────────────────── */}
+      <ErrorBoundary>
+        <OnlineNow currentUserId={currentUser?.id ?? null} refreshKey={refreshKey} />
+      </ErrorBoundary>
 
       {/* ── Leadership Only: Analytics Charts ─────────────────────────────── */}
       {canViewGlobalDashboard && (
