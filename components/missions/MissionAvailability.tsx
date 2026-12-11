@@ -7,7 +7,10 @@ import { format } from "date-fns"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { bulkAssignToasts } from "@/lib/chat-room-restore"
 import { createClient } from "@/lib/supabase/client"
-import { isMissionAudience, MISSION_AUDIENCES, type MissionAudience } from "@/lib/mission-audiences"
+import {
+  COMMAND_TEST_AUDIENCE, COMMAND_TEST_LABEL, isCommandTestOpen, isCommandTestRequest, isRequestAudience,
+  MISSION_AUDIENCES, type RequestAudience,
+} from "@/lib/mission-audiences"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -118,7 +121,11 @@ export function RequestAvailabilityButton({
 }: { programId: string; programName: string } & DialogControlProps) {
   const [open, setOpen] = useDialogState(openProp, onOpenChange)
   const [sending, setSending] = useState(false)
-  const [audience, setAudience] = useState<MissionAudience>("all")
+  // While the Command test window is open, a request goes to Command only
+  // unless the sender picks a wider audience.
+  const commandTestOpen = open && isCommandTestOpen()
+  const defaultAudience = (): RequestAudience => (isCommandTestOpen() ? COMMAND_TEST_AUDIENCE : "all")
+  const [audience, setAudience] = useState<RequestAudience>(defaultAudience)
   const [includeUnsetGender, setIncludeUnsetGender] = useState(false)
   const audienceId = useId()
   const includeUnsetId = useId()
@@ -163,7 +170,7 @@ export function RequestAvailabilityButton({
       if (!res.ok) throw new UserFacingError(data.error || "Failed to send")
       toast.success(`Mission request broadcast to ${data.recipients} officers 🎖️`)
       setOpen(false)
-      setAudience("all")
+      setAudience(defaultAudience())
       setIncludeUnsetGender(false)
       queryClient.invalidateQueries({ queryKey: ["mission-requests"] })
       queryClient.invalidateQueries({ queryKey: ["my-mission-requests"] })
@@ -198,14 +205,22 @@ export function RequestAvailabilityButton({
           <div className="space-y-4">
             <div className="space-y-2">
               <Label htmlFor={audienceId}>Send to</Label>
-              <Select value={audience} onValueChange={value => { if (isMissionAudience(value)) setAudience(value) }} disabled={sending}>
+              <Select value={audience} onValueChange={value => { if (isRequestAudience(value)) setAudience(value) }} disabled={sending}>
                 <SelectTrigger id={audienceId}><SelectValue /></SelectTrigger>
                 <SelectContent>
+                  {(commandTestOpen || audience === COMMAND_TEST_AUDIENCE) && (
+                    <SelectItem value={COMMAND_TEST_AUDIENCE}>{COMMAND_TEST_LABEL}</SelectItem>
+                  )}
                   {MISSION_AUDIENCES.map(option => (
                     <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {audience === COMMAND_TEST_AUDIENCE && (
+                <p className="text-xs text-muted-foreground">
+                  Test send: only Command and administrators are asked. Other officers are not notified.
+                </p>
+              )}
               {showUnsetGender && (
                 <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
                   <p>
@@ -425,7 +440,7 @@ export function AvailabilityRosterButton({
             </DialogDescription>
           </DialogHeader>
 
-          {latestRequest && requestStillOpen && (
+          {latestRequest && requestStillOpen && !isCommandTestRequest(latestRequest.title) && (
             <div className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <p className="text-muted-foreground">Officers who joined or updated their profile since this was sent can be asked too.</p>

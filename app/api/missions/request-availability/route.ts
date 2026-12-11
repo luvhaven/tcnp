@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
-import { isMissionAudience } from '@/lib/mission-audiences'
+import { COMMAND_TEST_AUDIENCE, COMMAND_TEST_TITLE_MARK, isCommandTestOpen, isRequestAudience } from '@/lib/mission-audiences'
 import { isCommandAuthority } from '@/lib/unit-access'
 
 /**
@@ -12,6 +12,71 @@ import { isCommandAuthority } from '@/lib/unit-access'
  */
 function formatLagosDeadline(date: Date): string {
     return date.toLocaleString('en-GB', { timeZone: 'Africa/Lagos', dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/**
+ * Temporary Command-only test send (see lib/mission-audiences). The database
+ * has no 'command' audience, so this writes the same three sets of rows the
+ * send_mission_availability_request RPC writes, addressed to active Command
+ * and administrators only. Returns null when nobody matches.
+ */
+async function sendCommandTestRequest(db: any, input: {
+    programId: string
+    title: string
+    message: string | null
+    deadline: string
+    senderId: string
+    notificationMessage: string
+}): Promise<{ request_id: string; recipients: number } | null> {
+    const { data: officers, error: officersError } = await db
+        .from('users')
+        .select('id, role, has_admin_access')
+        .eq('is_active', true)
+        .eq('activation_status', 'active')
+        .eq('is_directory_hidden', false)
+    if (officersError) throw officersError
+    const recipientIds: string[] = (officers ?? [])
+        .filter((officer: any) => isCommandAuthority(officer.role, officer.has_admin_access))
+        .map((officer: any) => officer.id)
+    if (recipientIds.length === 0) return null
+
+    const { data: created, error: createError } = await db
+        .from('mission_requests')
+        .insert({
+            program_id: input.programId,
+            title: input.title,
+            message: input.message,
+            deadline: input.deadline,
+            created_by: input.senderId,
+            audience: 'all',
+        })
+        .select('id')
+        .single()
+    if (createError) throw createError
+
+    try {
+        const { error: recipientsError } = await db
+            .from('mission_request_recipients')
+            .insert(recipientIds.map(id => ({ request_id: created.id, user_id: id })))
+        if (recipientsError) throw recipientsError
+
+        const { error: notifyError } = await db.from('notifications').insert(recipientIds.map(id => ({
+            user_id: id,
+            title: `🎖️ ${input.title}`,
+            message: input.notificationMessage,
+            type: 'alert',
+            channel: 'push',
+            metadata: { kind: 'mission_request', request_id: created.id, program_id: input.programId },
+            is_read: false,
+        })))
+        if (notifyError) throw notifyError
+    } catch (err) {
+        // Never leave a half-addressed request behind (recipients cascade).
+        await db.from('mission_requests').delete().eq('id', created.id)
+        throw err
+    }
+
+    return { request_id: created.id, recipients: recipientIds.length }
 }
 
 /**
@@ -46,8 +111,12 @@ export async function POST(req: NextRequest) {
         if (!program_id || !deadline) {
             return NextResponse.json({ error: 'program_id and deadline are required' }, { status: 400 })
         }
-        if (!isMissionAudience(audience)) {
+        if (!isRequestAudience(audience)) {
             return NextResponse.json({ error: 'Select a valid audience' }, { status: 400 })
+        }
+        const commandTest = audience === COMMAND_TEST_AUDIENCE
+        if (commandTest && !isCommandTestOpen()) {
+            return NextResponse.json({ error: 'The Command test audience has closed. Select another audience.' }, { status: 400 })
         }
         if (typeof include_unset_gender !== 'boolean') {
             return NextResponse.json({ error: 'include_unset_gender must be true or false' }, { status: 400 })
@@ -65,6 +134,20 @@ export async function POST(req: NextRequest) {
         if (!program) return NextResponse.json({ error: 'Program not found' }, { status: 404 })
 
         const requestTitle = title?.trim() || `Mission Request — ${program.name}`
+        const notificationMessage = `${program.name}: please confirm your availability to serve before ${formatLagosDeadline(deadlineDate)}. Respond from your dashboard.`
+
+        if (commandTest) {
+            const sent = await sendCommandTestRequest(db, {
+                programId: program_id,
+                title: `${requestTitle} ${COMMAND_TEST_TITLE_MARK}`,
+                message: message?.trim() || null,
+                deadline: deadlineDate.toISOString(),
+                senderId: user.id,
+                notificationMessage,
+            })
+            if (!sent) return NextResponse.json({ error: 'No active officers match this audience' }, { status: 400 })
+            return NextResponse.json({ success: true, ...sent })
+        }
 
         const { data: request, error: reqError } = await db
             .rpc('send_mission_availability_request', {
@@ -75,7 +158,7 @@ export async function POST(req: NextRequest) {
                 sender_id: user.id,
                 request_audience: audience,
                 ...(includeUnsetGender ? { include_unset_gender: true } : {}),
-                notification_message: `${program.name}: please confirm your availability to serve before ${formatLagosDeadline(deadlineDate)}. Respond from your dashboard.`,
+                notification_message: notificationMessage,
             })
             .single()
         if (reqError) throw reqError
