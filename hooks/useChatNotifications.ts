@@ -7,6 +7,7 @@ import { presentNotification } from '@/lib/notification-presentation'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { showSystemNotification } from '@/lib/services/system-notification'
 import { devicePushConnected } from '@/lib/device-push'
+import { alertsMutedForMe } from '@/lib/platform-controls'
 
 // Audio is handled by the global AudioManager singleton (respects global mute)
 
@@ -37,6 +38,8 @@ export function useChatNotifications(currentUserId: string | null) {
       onInsert: async (msg) => {
         // Don't notify for own messages
         if (msg.sender_id === currentUserId) return
+        // App-wide notifications are off (Super Admin, Settings): no banner or sound.
+        if (await alertsMutedForMe()) return
 
         const mentions = Array.isArray(msg.mentions) ? msg.mentions : []
         const isMentioned = mentions.includes(currentUserId)

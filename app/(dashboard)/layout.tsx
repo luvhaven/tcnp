@@ -16,6 +16,7 @@ import { LocationResumePrompt } from '@/components/tracking/LocationResumePrompt
 import { NativeLocationTracker } from '@/components/tracking/NativeLocationTracker'
 import { isDesktopShell, isNativeShell } from '@/lib/native-shell'
 import { DevicePushBridge } from '@/components/notifications/DevicePushBridge'
+import { PlatformStateBanner } from '@/components/platform/PlatformStateBanner'
 
 // ─── Singleton client — always the same instance, safe to use in effects ───
 const supabase = createClient()
@@ -287,6 +288,11 @@ export default function DashboardLayout({
               sidebarOpen={mobileSidebarOpen}
               onOpenSidebar={() => setMobileSidebarOpen((o) => !o)}
             />
+          </ErrorBoundary>
+
+          {/* Super Admin: test mode on / app-wide notifications off. Renders nothing otherwise. */}
+          <ErrorBoundary>
+            <PlatformStateBanner />
           </ErrorBoundary>
 
           <main

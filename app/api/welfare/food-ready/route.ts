@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { fetchActiveUnitMemberships, isCommandAuthority, unitAccess } from '@/lib/unit-access'
+import { testModeAudience } from '@/lib/test-records'
 
 /**
  * Who may sound the alarm: Command and administrators (SQL is_admin()), the
@@ -113,6 +114,10 @@ export async function POST(req: NextRequest) {
             const visibleIds = new Set((visibleRecipients ?? []).map((u: any) => u.id))
             recipientIds = recipientIds.filter((id) => visibleIds.has(id))
         }
+
+        // Sent by the Super Admin in test mode: the alarm stays inside the test.
+        const testAudience = await testModeAudience(supabase, db, user.id)
+        if (testAudience) recipientIds = recipientIds.filter((id) => testAudience.has(id))
 
         if (recipientIds.length === 0) {
             return NextResponse.json({ error: 'No recipients found' }, { status: 400 })

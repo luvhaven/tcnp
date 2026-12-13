@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { activityScore, emptyCounts, rankOfficers, yearRange, type ActivityCounts, type ActivityMetricKey } from '@/lib/officer-activity'
+import { testRecordIds } from '@/lib/test-records'
 
 export const runtime = 'nodejs'
 
@@ -61,31 +62,37 @@ export async function GET(request: Request) {
 
   const [titles, duties, completedJourneys, events, responses, tasks, training, reports, recognitions] = await Promise.all([
     readAll('programmes', () => db.from('title_assignments').select('user_id, program_id').not('program_id', 'is', null).gte('assigned_at', from).lt('assigned_at', to)),
-    readAll('duties_assigned', () => db.from('journey_duty_officers').select('user_id').neq('status', 'rejected').gte('created_at', from).lt('created_at', to)),
+    readAll('duties_assigned', () => db.from('journey_duty_officers').select('user_id, journey_id').neq('status', 'rejected').gte('created_at', from).lt('created_at', to)),
     readAll('duties_completed', () => db.from('journeys').select('id').eq('status', 'completed').gte('completed_at', from).lt('completed_at', to)),
-    readAll('call_signs', () => db.from('journey_events').select('triggered_by').not('triggered_by', 'is', null).neq('event_type', 'checkpoint_update').gte('triggered_at', from).lt('triggered_at', to)),
-    readAll('availability_yes', () => db.from('mission_responses').select('user_id').eq('response', 'yes').gte('responded_at', from).lt('responded_at', to)),
+    readAll('call_signs', () => db.from('journey_events').select('triggered_by, journey_id').not('triggered_by', 'is', null).neq('event_type', 'checkpoint_update').gte('triggered_at', from).lt('triggered_at', to)),
+    readAll('availability_yes', () => db.from('mission_responses').select('user_id, request_id').eq('response', 'yes').gte('responded_at', from).lt('responded_at', to)),
     readAll('tasks_done', () => db.from('unit_tasks').select('assigned_to').eq('status', 'done').gte('completed_at', from).lt('completed_at', to)),
     readAll('training_attended', () => db.from('training_attendance').select('user_id').in('status', ['present', 'late']).gte('created_at', from).lt('created_at', to)),
     readAll('post_op_reports', () => db.from('do_feedback_forms').select('submitted_by').gte('submitted_at', from).lt('submitted_at', to)),
     readAll('recognitions', () => db.from('compliance_recognitions').select('officer_id').gte('awarded_on', fromDate).lt('awarded_on', toDate)),
   ])
 
+  // Super Admin test records are rehearsals and earn nothing.
+  const [testProgrammes, testJourneys, testRequests] = await Promise.all([
+    testRecordIds(db, 'programs'), testRecordIds(db, 'journeys'), testRecordIds(db, 'mission_requests'),
+  ])
+
   const programmesByUser = new Map<string, Set<string>>()
   for (const row of titles) {
+    if (testProgrammes.has(row.program_id)) continue
     const set = programmesByUser.get(row.user_id) ?? new Set<string>()
     set.add(row.program_id); programmesByUser.set(row.user_id, set)
   }
   for (const [userId, set] of programmesByUser) bump(userId, 'programmes', set.size)
-  for (const row of duties) bump(row.user_id, 'duties_assigned')
-  const completedIds: string[] = completedJourneys.map((row: any) => row.id)
+  for (const row of duties) if (!testJourneys.has(row.journey_id)) bump(row.user_id, 'duties_assigned')
+  const completedIds: string[] = completedJourneys.map((row: any) => row.id).filter((id: string) => !testJourneys.has(id))
   for (let i = 0; i < completedIds.length; i += 200) {
     const slice = completedIds.slice(i, i + 200)
     const rows = await readAll('duties_completed', () => db.from('journey_duty_officers').select('user_id').in('journey_id', slice).neq('status', 'rejected'))
     for (const row of rows) bump(row.user_id, 'duties_completed')
   }
-  for (const row of events) bump(row.triggered_by, 'call_signs')
-  for (const row of responses) bump(row.user_id, 'availability_yes')
+  for (const row of events) if (!testJourneys.has(row.journey_id)) bump(row.triggered_by, 'call_signs')
+  for (const row of responses) if (!testRequests.has(row.request_id)) bump(row.user_id, 'availability_yes')
   for (const row of tasks) bump(row.assigned_to, 'tasks_done')
   for (const row of training) bump(row.user_id, 'training_attended')
   for (const row of reports) bump(row.submitted_by, 'post_op_reports')

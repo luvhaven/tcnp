@@ -77,10 +77,14 @@ export function isChatProgramOpen(program: {
   status?: string | null
   is_archived?: boolean | null
   is_deleted?: boolean | null
+  is_test?: boolean | null
 }): boolean {
   return program.status?.trim().toLowerCase() !== 'archived'
     && program.is_archived !== true
     && program.is_deleted !== true
+    // A Super Admin test programme has no chat room: administrators can read
+    // every programme room, so a message there would reach people outside the test.
+    && program.is_test !== true
 }
 
 /** Exactly one room scope is required; a program invitation never implies a Papa invitation. */

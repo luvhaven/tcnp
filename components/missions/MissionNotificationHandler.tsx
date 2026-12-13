@@ -9,9 +9,13 @@ import { ShieldAlert, CheckCircle2, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
+import { alertsMutedForMe } from '@/lib/platform-controls'
 import { Button } from "@/components/ui/button"
 
-  function playAlarm() {
+  // The accept/decline prompt always shows; only the sound and the system
+  // banner stay quiet while app-wide notifications are off.
+  async function playAlarm() {
+      if (await alertsMutedForMe()) return
       try {
           const audio = new Audio('/alarm.mp3') // Ensure this file exists in public directory
           audio.play().catch((e) => console.log('Audio autoplay blocked', e))
@@ -103,7 +107,7 @@ export default function MissionNotificationHandler() {
                 (payload) => {
                     if (payload.new.status === 'pending') {
                         // Play alarm sound
-                        playAlarm()
+                        void playAlarm()
                         queryClient.invalidateQueries({ queryKey: ['pending-assignments', session.user.id] })
                     }
                 }
@@ -119,7 +123,7 @@ export default function MissionNotificationHandler() {
     // Play alarm instantly if pending assignments exist on load and we haven't played it yet
     useEffect(() => {
         if (pendingAssignments.length > 0) {
-            playAlarm()
+            void playAlarm()
         }
     }, [pendingAssignments.length])
 
