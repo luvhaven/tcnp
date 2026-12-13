@@ -22,6 +22,7 @@ import {
   Radio,
   AlertTriangle,
   Plus,
+  Columns2,
 } from "lucide-react"
 
 // ─── Singleton client ───
@@ -203,6 +204,11 @@ export default function CommandPage() {
               <Button asChild>
                 <Link href="/journeys"><Plus aria-hidden="true" />Plan Journey</Link>
               </Button>
+              {canOpenLiveMap && (
+                <Button asChild variant="outline">
+                  <Link href="/command/watch?from=command"><Columns2 aria-hidden="true" />Monitor + Map</Link>
+                </Button>
+              )}
               {canOpenLiveMap && (
                 <Button asChild variant="outline">
                   <Link href="/tracking/live"><Radio className="text-emerald-500" aria-hidden="true" />Live Map</Link>
