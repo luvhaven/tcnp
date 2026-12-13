@@ -10,6 +10,7 @@ import { audioManager } from '@/lib/audio/AudioManager'
 import { toast } from 'sonner'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { acknowledgeEmergency, fetchEmergencyStatus, receiptTime } from '@/lib/journey-report'
+import { alertsMutedForMe } from '@/lib/platform-controls'
 
 interface BrokenArrowEvent {
   journeyId: string
@@ -187,6 +188,10 @@ export function BrokenArrowAlert() {
             } catch { /* The alert stays as it is. */ }
             return
           }
+
+          // App-wide notifications are off (Super Admin, Settings): no alarm
+          // on this screen. The Super Admin and officers in a test still get it.
+          if (await alertsMutedForMe()) return
 
           let papaName = 'Unknown Papa'
           let doName = 'Unassigned'

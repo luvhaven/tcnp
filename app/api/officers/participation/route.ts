@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { todayInLagos } from '@/lib/lagos-date'
+import { testRecordIds } from '@/lib/test-records'
 import {
   PARTICIPATION_START,
   buildParticipationRecords,
@@ -63,12 +64,14 @@ export async function GET() {
     const db = createAdminClient() as any
     const today = todayInLagos()
 
-    const programs = await readAll<ParticipationProgram>(() => db
+    // Super Admin test programmes are rehearsals, not participation.
+    const testProgrammes = await testRecordIds(db, 'programs')
+    const programs = (await readAll<ParticipationProgram>(() => db
       .from('programs')
       .select('id, name, start_date, end_date, status')
       .gte('start_date', PARTICIPATION_START)
       .order('start_date')
-      .order('id'))
+      .order('id'))).filter(program => !testProgrammes.has(program.id))
 
     const officerRows = await readAll<any>(() => db
       .from('users')

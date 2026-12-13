@@ -7,10 +7,9 @@ import { format } from "date-fns"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { bulkAssignToasts } from "@/lib/chat-room-restore"
 import { createClient } from "@/lib/supabase/client"
-import {
-  COMMAND_TEST_AUDIENCE, COMMAND_TEST_LABEL, isCommandTestOpen, isCommandTestRequest, isRequestAudience,
-  MISSION_AUDIENCES, type RequestAudience,
-} from "@/lib/mission-audiences"
+import { isMissionAudience, MISSION_AUDIENCES, type MissionAudience } from "@/lib/mission-audiences"
+import { usePlatformState } from "@/hooks/usePlatformState"
+import { OfficerPicker } from "@/components/platform/OfficerPicker"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
@@ -40,6 +39,8 @@ type MissionRequest = {
   deadline: string
   status: string
   created_at: string
+  /** A Super Admin test request: it only ever goes to the officers named. */
+  is_test?: boolean
 }
 
 type RosterResponse = {
@@ -121,11 +122,11 @@ export function RequestAvailabilityButton({
 }: { programId: string; programName: string } & DialogControlProps) {
   const [open, setOpen] = useDialogState(openProp, onOpenChange)
   const [sending, setSending] = useState(false)
-  // While the Command test window is open, a request goes to Command only
-  // unless the sender picks a wider audience.
-  const commandTestOpen = open && isCommandTestOpen()
-  const defaultAudience = (): RequestAudience => (isCommandTestOpen() ? COMMAND_TEST_AUDIENCE : "all")
-  const [audience, setAudience] = useState<RequestAudience>(defaultAudience)
+  const [audience, setAudience] = useState<MissionAudience>("all")
+  // Super Admin test mode: the programme is a test record, and the request
+  // goes only to the officers picked here, never to an audience.
+  const { testMode } = usePlatformState()
+  const [testOfficers, setTestOfficers] = useState<string[]>([])
   const [includeUnsetGender, setIncludeUnsetGender] = useState(false)
   const audienceId = useId()
   const includeUnsetId = useId()
@@ -162,15 +163,19 @@ export function RequestAvailabilityButton({
           program_id: programId,
           message: form.message || null,
           deadline: new Date(form.deadline).toISOString(),
-          audience,
-          include_unset_gender: showUnsetGender && includeUnsetGender,
+          audience: testMode ? "all" : audience,
+          include_unset_gender: !testMode && showUnsetGender && includeUnsetGender,
+          ...(testMode ? { officer_ids: testOfficers } : {}),
         }),
       })
       const data = await res.json()
       if (!res.ok) throw new UserFacingError(data.error || "Failed to send")
-      toast.success(`Mission request broadcast to ${data.recipients} officers 🎖️`)
+      toast.success(data.test
+        ? `Test request sent to ${data.recipients} ${data.recipients === 1 ? "officer" : "officers"}. Nobody else was asked.`
+        : `Mission request broadcast to ${data.recipients} officers 🎖️`)
       setOpen(false)
-      setAudience(defaultAudience())
+      setAudience("all")
+      setTestOfficers([])
       setIncludeUnsetGender(false)
       queryClient.invalidateQueries({ queryKey: ["mission-requests"] })
       queryClient.invalidateQueries({ queryKey: ["my-mission-requests"] })
@@ -203,24 +208,29 @@ export function RequestAvailabilityButton({
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
+            {testMode ? (
+              <div className="space-y-2">
+                <OfficerPicker
+                  label="Send this test request to"
+                  selected={testOfficers}
+                  disabled={sending}
+                  onToggle={officer => setTestOfficers(current => current.includes(officer.id) ? current.filter(id => id !== officer.id) : [...current, officer.id])}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Test mode: only the {testOfficers.length === 1 ? "officer" : "officers"} you tick {testOfficers.length === 1 ? "is" : "are"} asked, and they join the test. No other officer is notified or can see this request.
+                </p>
+              </div>
+            ) : (
             <div className="space-y-2">
               <Label htmlFor={audienceId}>Send to</Label>
-              <Select value={audience} onValueChange={value => { if (isRequestAudience(value)) setAudience(value) }} disabled={sending}>
+              <Select value={audience} onValueChange={value => { if (isMissionAudience(value)) setAudience(value) }} disabled={sending}>
                 <SelectTrigger id={audienceId}><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {(commandTestOpen || audience === COMMAND_TEST_AUDIENCE) && (
-                    <SelectItem value={COMMAND_TEST_AUDIENCE}>{COMMAND_TEST_LABEL}</SelectItem>
-                  )}
                   {MISSION_AUDIENCES.map(option => (
                     <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              {audience === COMMAND_TEST_AUDIENCE && (
-                <p className="text-xs text-muted-foreground">
-                  Test send: only Command and administrators are asked. Other officers are not notified.
-                </p>
-              )}
               {showUnsetGender && (
                 <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
                   <p>
@@ -241,6 +251,7 @@ export function RequestAvailabilityButton({
                 </div>
               )}
             </div>
+            )}
             <div className="space-y-2">
               <Label>Message (optional)</Label>
               <Textarea rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}
@@ -252,9 +263,9 @@ export function RequestAvailabilityButton({
             </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>Cancel</Button>
-              <Button className="flex-1 gap-2" onClick={send} disabled={sending || !form.deadline}>
+              <Button className="flex-1 gap-2" onClick={send} disabled={sending || !form.deadline || (testMode && testOfficers.length === 0)}>
                 {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
-                {sending ? "Broadcasting…" : "Broadcast"}
+                {sending ? "Broadcasting…" : testMode ? "Send test request" : "Broadcast"}
               </Button>
             </div>
           </div>
@@ -440,7 +451,9 @@ export function AvailabilityRosterButton({
             </DialogDescription>
           </DialogHeader>
 
-          {latestRequest && requestStillOpen && !isCommandTestRequest(latestRequest.title) && (
+          {/* A test request reaches only the officers the Super Admin picked; asking
+              "officers who were missed" would address it to everyone. */}
+          {latestRequest && requestStillOpen && latestRequest.is_test !== true && (
             <div className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
                 <p className="text-muted-foreground">Officers who joined or updated their profile since this was sent can be asked too.</p>

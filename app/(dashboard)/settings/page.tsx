@@ -13,6 +13,7 @@ import { DeviceNotificationControl } from '@/components/notifications/DeviceNoti
 import { LocationSharingControl } from '@/components/tracking/LocationSharingControl'
 import { audioManager } from '@/lib/audio/AudioManager'
 import { NotificationFeedbackControl } from '@/components/notifications/NotificationFeedbackControl'
+import { PlatformControls } from '@/components/platform/PlatformControls'
 
 const themes: { value: AppTheme; label: string; icon: typeof Sun }[] = [
   { value: 'light', label: 'Light', icon: Sun },
@@ -51,6 +52,7 @@ export default function SettingsPage() {
           <NotificationFeedbackControl />
         </CardContent>
       </Card>
+      <PlatformControls />
       <Card>
         <CardHeader><CardTitle>Location</CardTitle><CardDescription>Choose whether to share your location with TCNP.</CardDescription></CardHeader>
         <CardContent><LocationSharingControl /></CardContent>

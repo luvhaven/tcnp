@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { fetchActiveUnitMemberships, isCommandAuthority, unitAccess } from '@/lib/unit-access'
+import { testRecordIds } from '@/lib/test-records'
 
 /**
  * Another officer's full profile (personal details, titles, duty history) is
@@ -138,10 +139,13 @@ export async function GET(
       console.warn('Error fetching duty assignments for officer:', dutyError)
     }
 
+    // What an officer did in a Super Admin test is not part of their record.
+    const [testProgrammes, testJourneys] = await Promise.all([testRecordIds(db, 'programs'), testRecordIds(db, 'journeys')])
+
     return NextResponse.json({
       officer,
-      titleAssignments: titleAssignments || [],
-      dutyAssignments: dutyAssignments || []
+      titleAssignments: (titleAssignments || []).filter((row: any) => !testProgrammes.has(row.programs?.id)),
+      dutyAssignments: (dutyAssignments || []).filter((row: any) => !testJourneys.has(row.journey_id))
     }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error: any) {
     console.error('Error in /api/officers/[id]/details:', error)
