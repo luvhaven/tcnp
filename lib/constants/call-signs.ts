@@ -151,9 +151,16 @@ export const isAirportViaNest = (origin: string | null | undefined, journeyType?
  * The expected next movement sign. Usually First Course → Cocktail → Chapman →
  * Dessert; an airport pickup that lodges at the Nest first runs Cocktail (from
  * Eagle Square) → First Course (Nest to Theatre) → Chapman → Dessert, the same
- * order the Journeys page offers.
+ * order the Journeys page offers. Pass the destination so a transfer that ends
+ * at the Nest or Eagle Square is not prompted for Theatre call signs.
  */
-export const nextCallSignFor = (status: string, origin: string | null | undefined, journeyType?: string | null): NextMovement | null => {
+export const nextCallSignFor = (status: string, origin: string | null | undefined, journeyType?: string | null, destination?: string | null): NextMovement | null => {
+    // A leg that ends at the Nest or Eagle Square never reaches the Theatre, so
+    // it has no Chapman (which would also pause the SITREP clock): once under
+    // way the next step is the final checkpoint.
+    if (/nest|hotel|eagle|airport/i.test(destination ?? '')) {
+        return status === 'first_course' || status === 'broken_arrow' ? 'cocktail' : 'complete'
+    }
     if (isAirportViaNest(origin, journeyType)) {
         if (status === 'cocktail') return 'first_course'
         if (status === 'first_course') return 'chapman'

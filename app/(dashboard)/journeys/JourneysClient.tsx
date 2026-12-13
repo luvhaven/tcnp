@@ -50,6 +50,7 @@ import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { usePagination } from "@/hooks/usePagination"
 import OperationalReadiness from "@/components/journeys/OperationalReadiness"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
+import { journeyTypeForRoute } from '@/lib/journey-type'
 
 /**
  * The role journey permissions are checked against: 'admin' for an admin
@@ -591,6 +592,7 @@ export default function JourneysClient({
             : null),
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
+        journey_type: journeyTypeForRoute(formData.origin, formData.destination, formData.journey_type),
         scheduled_departure: formData.scheduled_departure || null,
         scheduled_arrival: formData.scheduled_arrival || null,
         etd: formData.etd || null,
@@ -761,6 +763,7 @@ export default function JourneysClient({
         assigned_theatre_id: formData.assigned_theatre_id || null,
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
+        journey_type: journeyTypeForRoute(formData.origin, formData.destination, formData.journey_type),
         scheduled_departure: formData.scheduled_departure || null,
         scheduled_arrival: formData.scheduled_arrival || null,
         etd: formData.etd || null,

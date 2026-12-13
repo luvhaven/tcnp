@@ -125,7 +125,7 @@ export default function CurrentMissionCard({
   const completionReasons = dutyCompletionReasons(journey, returnDestination)
   const needsReturnChoice = hasPapa && needsReturnEscort(journey) && !returnDestination
   const canChooseReturn = hasPapa && !selfArrival && (status === 'chapman' || status === 'dessert' || Boolean(returnDestination))
-  let next = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type)
+  let next = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type, journey.destination)
   if (needsReturnChoice && (status === 'chapman' || status === 'dessert')) next = null
   if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
   const underWay = !isPlanned && !isTerminal && !isPendingAcknowledge
