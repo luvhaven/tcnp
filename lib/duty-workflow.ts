@@ -29,7 +29,10 @@ export function needsReturnEscort(journey: DutyJourney): boolean {
 export function dutyCompletionReasons(journey: DutyJourney, returnDestination?: DOReturnDestination | null): DOCompletionReason[] {
   if (returnDestination === 'nest') return ['nest_settled']
   if (returnDestination === 'eagle_square') return ['flight_departed', 'flight_landed']
-  if (isSelfArrival(journey)) return ['papa_departed']
+  // A Papa who arrived by himself but is being taken on to the Nest or Eagle
+  // Square ends like any other escort there: the database asks for that
+  // checkpoint, not "left in his own transport".
+  if (isSelfArrival(journey) && !/nest|hotel|eagle|airport/i.test(journey.destination || '')) return ['papa_departed']
   if (isTheatreDuty(journey)) return []
   if (/nest|hotel/i.test(journey.destination || '')) return ['nest_settled']
   if (/eagle|airport/i.test(journey.destination || '')) return ['flight_departed', 'flight_landed']
