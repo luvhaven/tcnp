@@ -93,9 +93,13 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
   const { count: unreadChat } = useUnreadChatCount()
   const { count: unreadAssignments } = useUnreadAssignments()
   // Shared with BottomNav and every unit page: one cached memberships query.
-  const { data: currentUser } = useCurrentUser()
+  const { data: currentUser, isLoading: userLoading } = useCurrentUser()
   const { memberships, isLoading: membershipsLoading, loadFailed: membershipsFailed } = useMyUnitMemberships()
   const unitSlugs = useMemo(() => memberUnitSlugs(memberships), [memberships])
+  // `role: null` means both "still loading" and "signed in with no role", and
+  // getVisibleNav cannot tell them apart — it renders the no-role menu either
+  // way. Tracked separately so a menu is only drawn once the answer is known.
+  const navLoading = userLoading || membershipsLoading
   // Approvals follows head MEMBERSHIP (approvals/page.tsx). Until the rows are
   // read (or if the read failed) pass none, so headship falls back to the
   // head role exactly as that page does, instead of hiding the link.
@@ -171,8 +175,15 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
         {search.trim() && <p role="status" className="px-1 pt-2 text-xs text-muted-foreground">{resultCount} {resultCount === 1 ? 'page' : 'pages'} found</p>}
       </div>}
       <nav aria-label="Main navigation" className="sidebar-scroll flex-1 overflow-y-auto p-2">
-        {filteredSections.length === 0 && <div className="px-3 py-6 text-sm leading-6"><p className="font-medium">No matching pages</p><p className="mt-1 text-muted-foreground">Try a page or unit name, such as Training.</p><button type="button" className="mt-3 rounded text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => { setSearch(''); searchInput.current?.focus() }}>Show all available pages</button></div>}
-        {filteredSections.map((section, sectionIndex) => (
+        {!navLoading && filteredSections.length === 0 && <div className="px-3 py-6 text-sm leading-6"><p className="font-medium">No matching pages</p><p className="mt-1 text-muted-foreground">Try a page or unit name, such as Training.</p><button type="button" className="mt-3 rounded text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => { setSearch(''); searchInput.current?.focus() }}>Show all available pages</button></div>}
+        {navLoading && (
+          <ul aria-busy="true" aria-label="Loading navigation" className="space-y-1 px-3 py-2">
+            {Array.from({ length: 6 }, (_, i) => (
+              <li key={i} className="h-5 motion-safe:animate-pulse rounded bg-muted" />
+            ))}
+          </ul>
+        )}
+        {!navLoading && filteredSections.map((section, sectionIndex) => (
           <div key={section.label} className={cn(sectionIndex > 0 && "mt-3")}>
             {/* A rule stands in for the label when collapsed, but the heading
                 itself stays in the accessibility tree so the group keeps its
