@@ -185,9 +185,10 @@ export default function CommandFlightMap() {
               dragging={!L.Browser.mobile}
               className="h-64 w-full sm:h-[28rem]"
             >
+              {/* No {s} subdomain: OSM retired a./b./c.tile.openstreetmap.org and those hosts now fail outright, leaving a blank map. */}
               <TileLayer
                 attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                 maxZoom={19}
               />
               <MapBounds positions={positionedFlights.map((flight) => [flight.state!.latitude!, flight.state!.longitude!] as [number, number])} />

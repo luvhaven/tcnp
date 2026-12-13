@@ -165,9 +165,10 @@ export default function FlightSearch() {
                 zoom={6}
                 style={{ height: "100%", width: "100%" }}
               >
+                {/* No {s} subdomain: OSM retired a./b./c.tile.openstreetmap.org and those hosts now fail outright, leaving a blank map. */}
                 <TileLayer
                   attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
-                  url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                  url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
                 />
                 <Marker position={[tracked.latitude, tracked.longitude]}>
                   <Popup>
