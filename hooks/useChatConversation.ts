@@ -14,7 +14,11 @@ import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
 type WireMessage = Message & { program_id: string | null; papa_id: string | null; team: string | null }
 type ReactionRow = { message_id: string; user_id: string; emoji: string }
-export type OutgoingChatMessage = { id: string; content: string; mentions: string[]; isPrivate: boolean; replyId: string | null }
+export type OutgoingChatMessage = {
+  id: string; content: string; mentions: string[]; isPrivate: boolean; replyId: string | null
+  /** Already uploaded; team chats only (lib/chat-photos). */
+  photo?: { path: string; width: number; height: number }
+}
 export class ChatRoomError extends Error {
   constructor(message: string, public status: number) { super(message); this.name = 'ChatRoomError' }
 }
@@ -470,6 +474,8 @@ export function useChatConversation(scope: ConversationScope) {
         id: draft.id, sender_id: me.id, content: draft.content.trim(), mentions,
         is_private: draft.isPrivate && mentions.length > 0,
         program_id: programId || null, papa_id: papaId || null, team: team || null, reply_to_id: draft.replyId,
+        // Named only when there is a photo, so ordinary messages are sent exactly as before.
+        ...(draft.photo ? { attachments: [{ type: 'image', path: draft.photo.path, width: draft.photo.width, height: draft.photo.height }] } : {}),
       }
       const { data, error: sendError } = await supabase.from('chat_messages').insert(payload).select(SELECT_MESSAGE).single()
       if (sendError) {

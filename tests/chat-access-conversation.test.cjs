@@ -418,6 +418,8 @@ function ui(options = {}) {
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
     '@/lib/chat-unread-rooms': { NO_UNREAD_ROOMS: {}, unreadAcross: () => ({ unread: 0, mentions: 0 }), unreadLabel: () => '', unreadSuffix: () => '', firstUnreadIndex: () => -1, anyMention: () => false },
     '@/hooks/useChatUnreadRooms': { currentRoomUnread: () => undefined },
+    '@/lib/chat-photos': { canPostChatPhoto: () => false, chatPhotoOf: () => null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
+    '@/hooks/useChatPhotoUrl': { stageChatPhoto: async () => { throw new Error('unused') }, uploadChatPhoto: async () => { throw new Error('unused') } },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },

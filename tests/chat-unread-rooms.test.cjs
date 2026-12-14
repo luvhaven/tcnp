@@ -7,9 +7,9 @@ const ts = require('typescript')
 function load(file, mocks = {}) {
   const source = fs.readFileSync(file, 'utf8')
   const { outputText } = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } })
-  const module = { exports: {} }
-  vm.runInNewContext(outputText, { module, exports: module.exports, require: id => { if (id in mocks) return mocks[id]; throw new Error(`Unexpected import ${id}`) }, Object, Array, Number, Math, String, RegExp, Boolean })
-  return module.exports
+  const loaded = { exports: {} }
+  vm.runInNewContext(outputText, { module: loaded, exports: loaded.exports, require: id => { if (id in mocks) return mocks[id]; throw new Error(`Unexpected import ${id}`) }, Object, Array, Number, Math, String, RegExp, Boolean })
+  return loaded.exports
 }
 
 const utils = { isPlatformAdministrator: () => false, OFFICER_TEAMS: [{ value: 'strength' }, { value: 'wisdom' }, { value: 'swift' }] }
