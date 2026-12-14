@@ -10,6 +10,68 @@ export const DO_COMPLETION_LABELS: Record<DOCompletionReason, string> = {
 
 type DutyJourney = { origin?: string | null; destination?: string | null; assigned_theatre_id?: string | null; journey_type?: string | null }
 
+// ── Travelling with Papa to another city ─────────────────────────────────────
+// Some Papas speak in other cities and fly out through Eagle Square with their
+// duty officer. That is a stage of the same duty, not its end: the DO reports
+// "travelling with Papa", then "arrived", and the duty finishes in that city
+// when Papa is settled at his accommodation or has boarded his flight after
+// the event (record_do_travel, 20261213140000).
+
+/** The cities offered as one tap. Any other city can be typed. */
+export const DO_TRAVEL_CITIES = ['Abuja', 'Kaduna'] as const
+
+export interface DOTravel {
+  city: string
+  startedAt: string
+  /** Null while the DO and Papa are still on the way. */
+  arrivedAt: string | null
+}
+export type DOTravelStage = 'none' | 'travelling' | 'arrived'
+export type DOTravelAction = 'start' | 'arrive' | 'cancel'
+
+type TravelRow = { do_travel_city?: string | null; do_travel_started_at?: string | null; do_travel_arrived_at?: string | null }
+
+/** The travel recorded on a journey row, or null. Safe on rows from before the columns existed. */
+export function travelFromRow(row: TravelRow | null | undefined): DOTravel | null {
+  if (!row?.do_travel_started_at || !row.do_travel_city) return null
+  return { city: row.do_travel_city, startedAt: row.do_travel_started_at, arrivedAt: row.do_travel_arrived_at ?? null }
+}
+
+export function travelStage(travel: DOTravel | null | undefined): DOTravelStage {
+  if (!travel) return 'none'
+  return travel.arrivedAt ? 'arrived' : 'travelling'
+}
+
+/** A city name as the server will store it, or null when it is not usable. */
+export function normaliseTravelCity(input: string | null | undefined): string | null {
+  const city = (input ?? '').trim().replace(/\s+/g, ' ')
+  return city.length >= 2 && city.length <= 60 ? city : null
+}
+
+/**
+ * Travel leaves through Eagle Square: after the escort there, or on a journey
+ * whose destination is Eagle Square. Same rule as record_do_travel.
+ */
+export function canStartTravel(input: {
+  journey: DutyJourney
+  status: string | null | undefined
+  hasPapa: boolean
+  returnDestination?: DOReturnDestination | null
+  travel?: DOTravel | null
+}): boolean {
+  const status = input.status ?? ''
+  if (!input.hasPapa || input.travel) return false
+  if (['planned', 'scheduled', 'planning', 'completed', 'cancelled'].includes(status)) return false
+  if (input.returnDestination === 'eagle_square') return true
+  return !input.returnDestination && /eagle|airport/i.test(input.journey.destination || '')
+}
+
+/** The final-checkpoint wording, which names the city once the DO has travelled. */
+export function completionLabel(reason: DOCompletionReason, travel?: DOTravel | null): string {
+  if (travel && reason === 'nest_settled') return `Papa is settled at his accommodation in ${travel.city}`
+  return DO_COMPLETION_LABELS[reason]
+}
+
 /** Papa came in his own transport, so the DO has no return escort to run. */
 export function isSelfArrival(journey: { origin?: string | null; journey_type?: string | null }): boolean {
   return journey.journey_type === 'self_arrival' || /self[-\s]?driven/i.test(journey.origin || '')
@@ -26,7 +88,9 @@ export function needsReturnEscort(journey: DutyJourney): boolean {
   return isTheatreDuty(journey) && !isSelfArrival(journey)
 }
 
-export function dutyCompletionReasons(journey: DutyJourney, returnDestination?: DOReturnDestination | null): DOCompletionReason[] {
+export function dutyCompletionReasons(journey: DutyJourney, returnDestination?: DOReturnDestination | null, travel?: DOTravel | null): DOCompletionReason[] {
+  // Out of station the duty ends where Papa's stay ends.
+  if (travel) return ['nest_settled', 'flight_departed']
   if (returnDestination === 'nest') return ['nest_settled']
   if (returnDestination === 'eagle_square') return ['flight_departed', 'flight_landed']
   // A Papa who arrived by himself but is being taken on to the Nest or Eagle
@@ -37,6 +101,50 @@ export function dutyCompletionReasons(journey: DutyJourney, returnDestination?: 
   if (/nest|hotel/i.test(journey.destination || '')) return ['nest_settled']
   if (/eagle|airport/i.test(journey.destination || '')) return ['flight_departed', 'flight_landed']
   return ['nest_settled', 'flight_departed', 'flight_landed']
+}
+
+// ── Where the duty stands ────────────────────────────────────────────────────
+// The short line of stages on the DO's card: what is behind, where they are
+// now, what is still ahead. Travel to another city is one more stage of the
+// same duty.
+
+export type DutyStageState = 'done' | 'current' | 'todo'
+export interface DutyStage { key: 'transit' | 'theatre' | 'return' | 'travel' | 'finish'; label: string; state: DutyStageState }
+
+export function dutyStages(input: {
+  journey: DutyJourney
+  status: string | null | undefined
+  hasPapa: boolean
+  returnDestination?: DOReturnDestination | null
+  travel?: DOTravel | null
+}): DutyStage[] {
+  const { journey, returnDestination, travel } = input
+  const status = input.status ?? ''
+  const selfArrival = isSelfArrival(journey)
+  const theatre = isTheatreDuty(journey)
+  const keys: Array<{ key: DutyStage['key']; label: string }> = []
+  if (!selfArrival) keys.push({ key: 'transit', label: 'On the way' })
+  if (theatre) keys.push({ key: 'theatre', label: 'Theatre' })
+  if (input.hasPapa && theatre && !selfArrival) {
+    keys.push({ key: 'return', label: returnDestination === 'nest' ? 'Nest' : returnDestination === 'eagle_square' ? 'Eagle Square' : 'Escort' })
+  }
+  if (travel) keys.push({ key: 'travel', label: travel.city })
+  keys.push({ key: 'finish', label: 'Duty done' })
+
+  let current: DutyStage['key'] | null
+  if (status === 'completed') current = null
+  else if (['planned', 'scheduled', 'planning', 'cancelled', ''].includes(status)) current = null
+  else if (travel) current = 'travel'
+  else if (returnDestination && keys.some(k => k.key === 'return')) current = 'return'
+  else if (theatre && (status === 'chapman' || status === 'dessert' || selfArrival)) current = 'theatre'
+  else current = keys[0].key === 'finish' ? null : keys[0].key
+
+  const done = status === 'completed'
+  const at = current ? keys.findIndex(k => k.key === current) : -1
+  return keys.map((k, index) => ({
+    ...k,
+    state: done ? 'done' : at < 0 ? 'todo' : index < at ? 'done' : index === at ? 'current' : 'todo',
+  }))
 }
 
 // ── Post-op report timing ────────────────────────────────────────────────────
@@ -67,7 +175,9 @@ export function endsPapaParticipation(journey: PapaDutyRow): boolean {
   if (!reason) return true
   if (reason === 'flight_departed' || reason === 'flight_landed' || reason === 'papa_departed') return true
   // Settled at the Nest after the Theatre, not on arrival from Eagle Square.
-  if (reason === 'nest_settled') return isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '')
+  // A journey to Eagle Square can only end "settled" when the DO travelled on
+  // with Papa to another city, and that is where the DO left him.
+  if (reason === 'nest_settled') return isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '') || /eagle|airport/i.test(journey.destination || '')
   return false
 }
 

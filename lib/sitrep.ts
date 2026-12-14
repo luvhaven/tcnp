@@ -17,7 +17,7 @@ const IN_TRANSIT = new Set(['first_course', 'cocktail', 'dessert', 'broken_arrow
 export type SitrepState =
   /** Not started, finished, or a status with no SITREP duty. */
   | 'off'
-  /** At the Theatre: no SITREPs until the return leg. */
+  /** At the Theatre, or travelling to another city: no SITREPs until the next leg. */
   | 'paused'
   | 'on_time'
   /** One SITREP missed. */
@@ -36,14 +36,34 @@ export function sitrepPaused(status: string | null | undefined, returning: boole
   return status === 'chapman' && !returning
 }
 
+/**
+ * Whether the journey counts as "on the return leg" for the SITREP clock.
+ * Once the DO has arrived in another city with the Papa, a new set of
+ * movements starts there: Chapman at that venue pauses the clock again.
+ */
+export function sitrepReturning(returnDestination: string | null | undefined, travelArrived: boolean): boolean {
+  return Boolean(returnDestination) && !travelArrived
+}
+
+/**
+ * On the way to another city with the Papa: a phone in flight mode cannot
+ * report, so the clock waits for the arrival report. An emergency is never paused.
+ */
+export function sitrepTravelling(status: string | null | undefined, travelling: boolean): boolean {
+  return travelling && status !== 'broken_arrow'
+}
+
 /** `returning` is true once the return escort has been recorded (do_return_destination). */
 export function sitrepHealth(input: {
   status: string | null | undefined
   returning?: boolean
+  /** Travel with the Papa to another city has started and arrival is not yet reported. */
+  travelling?: boolean
   lastReportAt: string | number | null | undefined
   now: number
 }): SitrepHealth {
   const status = input.status ?? ''
+  if (sitrepTravelling(status, Boolean(input.travelling))) return { state: 'paused', ageMs: null, missed: 0 }
   if (sitrepPaused(status, Boolean(input.returning))) return { state: 'paused', ageMs: null, missed: 0 }
   if (!IN_TRANSIT.has(status) && status !== 'chapman') return { state: 'off', ageMs: null, missed: 0 }
   const last = typeof input.lastReportAt === 'number' ? input.lastReportAt : input.lastReportAt ? Date.parse(input.lastReportAt) : NaN

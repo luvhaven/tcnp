@@ -4,8 +4,8 @@ import { useEffect, useRef, useState } from 'react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
 import {
-  AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, CheckCircle, CloudOff, Crown, Loader2,
-  MapPin, Minus, Navigation, Phone, Play, Shield, Waves,
+  AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, Check, CheckCircle, ChevronDown, CloudOff, Crown, Home, Loader2,
+  MapPin, Minus, Navigation, Phone, Plane, PlaneLanding, Play, Shield,
 } from 'lucide-react'
 import { fetchEmergencyStatus, receiptTime, type EmergencyStatus } from '@/lib/journey-report'
 import { useQueryClient } from '@tanstack/react-query'
@@ -15,19 +15,24 @@ import { Badge } from '@/components/ui/badge'
 import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { useCelebrate } from '@/components/providers/CelebrateProvider'
 import DistressButton from '@/components/operations/DistressButton'
-import { useJourneyStatus, STATUS_CALL_SIGNS, EVENT_CALL_SIGNS } from '@/hooks/useJourneyStatus'
+import { useJourneyStatus, STATUS_CALL_SIGNS, EVENT_CALL_SIGNS, type LastReport } from '@/hooks/useJourneyStatus'
 import type { DutyOfficer, OpsJourney } from '@/hooks/useMyOperations'
 import {
   CALL_SIGNS, nextCallSignFor, firstCallSignFor, getCallSignLabel, getCallSignVisual,
-  SEVERITY_SOFT, type CallSignDirection, type CallSignKey,
+  SEVERITY_SOFT, SITREP_CODES, type CallSignDirection, type CallSignKey,
 } from '@/lib/constants/call-signs'
 import { cn } from '@/lib/utils'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
+import { TravelWithPapaDialog } from '@/components/operations/TravelWithPapaDialog'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
-import { dutyCompletionReasons, isSelfArrival, needsReturnEscort, type DOReturnDestination } from '@/lib/duty-workflow'
-import { SitrepTimer } from '@/components/operations/SitrepTimer'
+import {
+  canStartTravel, dutyCompletionReasons, dutyStages, isSelfArrival, needsReturnEscort, travelStage,
+  type DOCompletionReason, type DOReturnDestination, type DOTravel, type DOTravelAction,
+} from '@/lib/duty-workflow'
+import { sitrepReturning } from '@/lib/sitrep'
+import { SitrepTimer, type SitrepTransport } from '@/components/operations/SitrepTimer'
 
 /** Direction glyph per movement phase — identity carried by form, not colour. */
 const PHASE_ICON: Record<CallSignDirection, React.ComponentType<{ className?: string }>> = {
@@ -40,6 +45,14 @@ const PHASE_ICON: Record<CallSignDirection, React.ComponentType<{ className?: st
 }
 
 const TERMINAL = ['completed', 'cancelled']
+
+/** What a call sign means once the DO is with the Papa in another city. */
+const AWAY_MEANING: Partial<Record<CallSignKey, string>> = {
+  first_course: 'Leaving the accommodation',
+  cocktail: 'Papa in transit',
+  chapman: 'Arrived at the venue',
+  dessert: 'Leaving the venue',
+}
 
 interface CurrentMissionCardProps {
   journey: OpsJourney
@@ -70,9 +83,12 @@ function timeWithCountdown(iso: string | null, now: number) {
 
 /**
  * The one card a Duty Officer needs in the field: who, where, when, who to
- * call, and the next call sign as a single large button. Routine signs are one
+ * call, and the next step as a single large button. Routine signs are one
  * tap with a 5s Undo; only Complete (confirm dialog) and Broken Arrow
  * (press-and-hold) ask for deliberate confirmation.
+ *
+ * This component owns the data: the journey's live status, the reports and
+ * the assignment answer. MissionCardView below draws it.
  */
 export default function CurrentMissionCard({
   journey, currentUserId, onChanged, onStatusPatched, onAcknowledged,
@@ -80,10 +96,10 @@ export default function CurrentMissionCard({
   const supabase = createClient()
   const celebrate = useCelebrate()
   const confirm = useConfirm()
-  const [completionOpen, setCompletionOpen] = useState(false)
-  const now = useNow(30_000)
-  const { status: liveStatus, lastUpdated, rowUpdatedAt, sending, lastReport, updateStatus, completeJourney, returnDestination: liveReturnDestination, startReturn } =
-    useJourneyStatus(journey.id, { onChanged })
+  const {
+    status: liveStatus, lastUpdated, rowUpdatedAt, sending, lastReport, updateStatus, completeJourney,
+    returnDestination: liveReturnDestination, startReturn, travel, recordTravel,
+  } = useJourneyStatus(journey.id, { onChanged })
   const queryClient = useQueryClient()
   const [acknowledging, setAcknowledging] = useState(false)
   const [declining, setDeclining] = useState(false)
@@ -91,44 +107,9 @@ export default function CurrentMissionCard({
 
   const status = liveStatus ?? journey.status
   const updatedAt = lastUpdated ?? journey.status_updated_at
-  const myDORecord = journey.duty_officers?.find(d => d.user_id === currentUserId)
-  const isLead = !!(myDORecord?.is_lead || journey.assigned_duty_officer_id === currentUserId)
-  const isPendingAcknowledge = myDORecord?.status === 'pending'
-  const isPlanned = status === 'planned' || status === 'scheduled'
-  const isTerminal = TERMINAL.includes(status)
   const locationSharing = useLocationSharing()
   const isBrokenArrow = status === 'broken_arrow'
-
-  const papaName = journey.papas ? `${journey.papas.title ?? ''} ${journey.papas.full_name}`.trim() : 'Unassigned Papa'
-  const cheetahName = journey.cheetahs?.call_sign ?? journey.cheetahs?.registration_number ?? null
-  const etd = timeWithCountdown(journey.etd ?? journey.scheduled_departure, now)
-  const eta = timeWithCountdown(journey.eta ?? journey.scheduled_arrival, now)
-  const mapsHref = journey.destination
-    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(journey.destination)}`
-    : null
-
-  const lead = journey.duty_officers?.find(d => d.is_lead && d.user_id !== currentUserId)
-  const contacts = [
-    journey.driver?.driver_phone
-      ? { key: 'driver', label: `Driver${journey.driver.driver_name ? ` · ${journey.driver.driver_name}` : ''}`, phone: journey.driver.driver_phone }
-      : null,
-    lead?.users?.phone
-      ? { key: 'lead', label: `Lead DO · ${lead.users.full_name}`, phone: lead.users.phone }
-      : null,
-  ].filter((c): c is { key: string; label: string; phone: string } => !!c)
-
-  const selfArrival = isSelfArrival(journey)
-  // Papa makes his own way, so the DO's duty starts when he reaches the Theatre gate.
-  const firstSign = selfArrival ? 'chapman' : firstCallSignFor(journey.origin, journey.destination)
-  const hasPapa = Boolean(journey.papa_id)
   const returnDestination = liveReturnDestination ?? journey.do_return_destination ?? null
-  const completionReasons = dutyCompletionReasons(journey, returnDestination)
-  const needsReturnChoice = hasPapa && needsReturnEscort(journey) && !returnDestination
-  const canChooseReturn = hasPapa && !selfArrival && (status === 'chapman' || status === 'dessert' || Boolean(returnDestination))
-  let next = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type, journey.destination)
-  if (needsReturnChoice && (status === 'chapman' || status === 'dessert')) next = null
-  if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
-  const underWay = !isPlanned && !isTerminal && !isPendingAcknowledge
 
   // Has Command acknowledged the emergency? Read when the journey is in
   // Broken Arrow and again whenever the journey row changes, which is what
@@ -155,6 +136,24 @@ export default function CurrentMissionCard({
     // revert) and Broken Arrow must never be one tap away from being undone.
     const result = await updateStatus(key, notes, { undoable: !isEvent && key !== 'broken_arrow' })
     if (result && !isEvent) onStatusPatched(key)
+  }
+
+  const reportTravel = async (action: DOTravelAction, city?: string): Promise<boolean> => {
+    if (action === 'arrive' && !await confirm({
+      title: `Arrived in ${travel?.city ?? 'the city'}?`,
+      message: 'Confirm you and Papa have arrived. SITREPs start again and Command is told.',
+      confirmText: 'Report arrival',
+    })) return false
+    if (action === 'cancel' && !await confirm({
+      title: 'Not travelling after all?',
+      message: `This removes the report that you are travelling with Papa to ${travel?.city ?? 'another city'}. Your duty continues at Eagle Square.`,
+      confirmText: 'Cancel travel',
+      variant: 'destructive',
+    })) return false
+    const recorded = await recordTravel(action, city)
+    // Arrival puts the journey back in transit.
+    if (recorded && action === 'arrive' && !isBrokenArrow) onStatusPatched('cocktail')
+    return recorded
   }
 
   const handleAcknowledge = async () => {
@@ -220,8 +219,164 @@ export default function CurrentMissionCard({
     }
   }
 
-  const otherMovement = CALL_SIGNS.filter(s => STATUS_CALL_SIGNS.includes(s.key) && s.key !== next && !(needsReturnChoice && status === 'chapman' && ['cocktail','dessert'].includes(s.key)))
-  const broadcasts = CALL_SIGNS.filter(s => EVENT_CALL_SIGNS.includes(s.key))
+  return (
+    <MissionCardView
+      journey={journey}
+      currentUserId={currentUserId}
+      status={status}
+      updatedAt={updatedAt}
+      sending={sending}
+      lastReport={lastReport}
+      emergencyStatus={emergencyStatus}
+      returnDestination={returnDestination}
+      travel={travel}
+      location={{ enabled: locationSharing.enabled, pending: locationSharing.pending, onEnable: () => void locationSharing.setEnabled(true) }}
+      acknowledging={acknowledging}
+      declining={declining}
+      onAcknowledge={() => void handleAcknowledge()}
+      onDecline={() => void handleDecline()}
+      onSend={(key, notes) => void send(key, notes)}
+      onEscort={destination => void escortReturn(destination)}
+      onTravel={reportTravel}
+      onComplete={completeJourney}
+    />
+  )
+}
+
+export interface MissionCardViewProps {
+  journey: OpsJourney
+  currentUserId: string | null
+  status: string
+  updatedAt: string | null
+  sending: boolean
+  lastReport: LastReport | null
+  emergencyStatus: EmergencyStatus | null
+  returnDestination: DOReturnDestination | null
+  /** Travel with the Papa to another city, once the DO has reported it. */
+  travel: DOTravel | null
+  location: { enabled: boolean; pending: boolean; onEnable: () => void }
+  acknowledging: boolean
+  declining: boolean
+  onAcknowledge: () => void
+  onDecline: () => void
+  onSend: (key: CallSignKey, notes?: string) => void
+  onEscort: (destination: DOReturnDestination) => void
+  onTravel: (action: DOTravelAction, city?: string) => Promise<boolean>
+  onComplete: (reason: DOCompletionReason | null) => Promise<boolean>
+  sitrepTransport?: SitrepTransport
+}
+
+/**
+ * The mission card as the officer sees it. Top to bottom: who and where, where
+ * the duty stands, anything that needs attention, the SITREP clock, then the
+ * one next step. Everything else is one tap further away.
+ */
+export function MissionCardView({
+  journey, currentUserId, status, updatedAt, sending, lastReport, emergencyStatus, returnDestination, travel,
+  location, acknowledging, declining, onAcknowledge, onDecline, onSend, onEscort, onTravel, onComplete, sitrepTransport,
+}: MissionCardViewProps) {
+  const now = useNow(30_000)
+  const [completionOpen, setCompletionOpen] = useState(false)
+  const [travelOpen, setTravelOpen] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+
+  // The call sign marked Current is the last one this officer sent. A traffic
+  // report (Blue Cocktail, Red Cocktail, Re-order) leaves the journey status
+  // alone, so it is remembered here, against the status it was sent under,
+  // and gives way as soon as any other call sign is sent or the status moves.
+  const reportStamp = lastReport ? `${lastReport.callSign}:${lastReport.queuedAt ?? lastReport.at}` : null
+  const [seenReport, setSeenReport] = useState<string | null>(null)
+  const [trafficReport, setTrafficReport] = useState<{ key: CallSignKey; status: string } | null>(null)
+  if (seenReport !== reportStamp) {
+    setSeenReport(reportStamp)
+    setTrafficReport(lastReport && EVENT_CALL_SIGNS.includes(lastReport.callSign) ? { key: lastReport.callSign, status } : null)
+  }
+  const currentSign = trafficReport && trafficReport.status === status ? trafficReport.key : status
+  const trafficCurrent = currentSign !== status
+
+  const myDORecord = journey.duty_officers?.find(d => d.user_id === currentUserId)
+  const isLead = !!(myDORecord?.is_lead || journey.assigned_duty_officer_id === currentUserId)
+  const isPendingAcknowledge = myDORecord?.status === 'pending'
+  const isPlanned = status === 'planned' || status === 'scheduled'
+  const isTerminal = TERMINAL.includes(status)
+  const isBrokenArrow = status === 'broken_arrow'
+
+  const papaName = journey.papas ? `${journey.papas.title ?? ''} ${journey.papas.full_name}`.trim() : 'Unassigned Papa'
+  const cheetahName = journey.cheetahs?.call_sign ?? journey.cheetahs?.registration_number ?? null
+  const etd = timeWithCountdown(journey.etd ?? journey.scheduled_departure, now)
+  const eta = timeWithCountdown(journey.eta ?? journey.scheduled_arrival, now)
+
+  const lead = journey.duty_officers?.find(d => d.is_lead && d.user_id !== currentUserId)
+  const contacts = [
+    // The Cheetah's driver stays behind when the DO travels on with Papa.
+    journey.driver?.driver_phone && !travel
+      ? { key: 'driver', label: `Driver${journey.driver.driver_name ? ` · ${journey.driver.driver_name}` : ''}`, phone: journey.driver.driver_phone }
+      : null,
+    lead?.users?.phone
+      ? { key: 'lead', label: `Lead DO · ${lead.users.full_name}`, phone: lead.users.phone }
+      : null,
+  ].filter((c): c is { key: string; label: string; phone: string } => !!c)
+
+  const selfArrival = isSelfArrival(journey)
+  // Papa makes his own way, so the DO's duty starts when he reaches the Theatre gate.
+  const firstSign = selfArrival ? 'chapman' : firstCallSignFor(journey.origin, journey.destination)
+  const hasPapa = Boolean(journey.papa_id)
+  const stage = travelStage(travel)
+  const travelling = stage === 'travelling'
+  const awayCity = stage === 'arrived' && travel ? travel.city : null
+  const completionReasons = dutyCompletionReasons(journey, returnDestination, travel)
+  const needsReturnChoice = hasPapa && needsReturnEscort(journey) && !returnDestination
+  const canChooseReturn = hasPapa && !selfArrival && !travel && (status === 'chapman' || status === 'dessert' || Boolean(returnDestination))
+  const travelOffered = !isPendingAcknowledge && !isBrokenArrow && canStartTravel({ journey, status, hasPapa, returnDestination, travel })
+  const underWay = !isPlanned && !isTerminal && !isPendingAcknowledge
+
+  let next: CallSignKey | 'complete' | null = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type, journey.destination)
+  if (needsReturnChoice && (status === 'chapman' || status === 'dessert')) next = null
+  if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
+  // In another city the movements start again: to the venue, away from it, then the final checkpoint.
+  if (awayCity && !isBrokenArrow) next = status === 'chapman' ? 'dessert' : status === 'dessert' ? 'complete' : 'chapman'
+  // On the way there the only step is to report arrival.
+  if (travelling && !isBrokenArrow) next = null
+
+  // The SOP wording first, so the large button and the list read the same.
+  const meaningOf = (key: CallSignKey) => (awayCity ? AWAY_MEANING[key] : undefined) ?? SITREP_CODES.find(s => s.key === key)?.meaning ?? CALL_SIGNS.find(s => s.key === key)?.description ?? ''
+  const mapsHref = journey.destination && !travel
+    ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(journey.destination)}`
+    : null
+
+  const stages = dutyStages({ journey, status, hasPapa, returnDestination, travel })
+  const otherReturn: DOReturnDestination | null = canChooseReturn && returnDestination ? (returnDestination === 'nest' ? 'eagle_square' : 'nest') : null
+  const canFinishEarly = next !== 'complete' && !isPlanned && !travelling && (!hasPapa || completionReasons.length > 0)
+
+  // One short line: what this stage asks of the officer.
+  const guidance = !hasPapa || isPendingAcknowledge || isBrokenArrow ? null
+    : travelling ? `You are on the way to ${travel!.city} with Papa. Report as soon as you arrive.`
+    : awayCity ? `On duty with Papa in ${awayCity}. Finish when he is settled at his accommodation, or has boarded his flight after the event.`
+    : returnDestination === 'nest' ? 'Stay with Papa until he is settled at the Nest.'
+    : returnDestination === 'eagle_square' ? 'Stay with Papa at Eagle Square until his flight is confirmed. Going with him? Report it below.'
+    : selfArrival ? (isPlanned ? 'Papa is coming in his own transport. Your duty starts when he reaches the Theatre gate.' : 'Stay with Papa through the engagement. Finish after he has left in his own transport.')
+    : needsReturnChoice && (status === 'chapman' || status === 'dessert') ? 'Stay with Papa until he finishes speaking. Then record where you are escorting him.'
+    : travelOffered ? 'Finish when Papa’s flight is confirmed. Going with him? Report it below.'
+    : null
+
+  // Every call sign by its proper name, in the order the SOP lists them.
+  // Broken Arrow is the press-and-hold bar under the card, so it is not a row.
+  const signs = SITREP_CODES.filter(code => code.kind !== 'emergency').map(code => {
+    const report = EVENT_CALL_SIGNS.includes(code.key)
+    return {
+      key: code.key,
+      name: code.code,
+      // The SOP wording; in another city the movements mean something else.
+      meaning: (awayCity ? AWAY_MEANING[code.key] : undefined) ?? code.meaning,
+      report,
+      // At the Theatre with the escort not yet recorded, the way out is the
+      // escort choice above, not a bare Cocktail or Dessert.
+      blocked: report
+        ? !underWay
+        : !STATUS_CALL_SIGNS.includes(code.key) || (needsReturnChoice && status === 'chapman' && ['cocktail', 'dessert'].includes(code.key)),
+    }
+  })
+  const hasCorrections = Boolean(otherReturn) || travelling
 
   return (
     <div className="space-y-3">
@@ -232,19 +387,26 @@ export default function CurrentMissionCard({
             <div className="min-w-0">
               <p className="text-sm font-medium text-muted-foreground">Current mission</p>
               <h2 className="truncate text-xl font-bold tracking-tight">{papaName}</h2>
-              <div className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                 {cheetahName && (
                   <span className="inline-flex items-center gap-1"><Car className="h-4 w-4" aria-hidden />{cheetahName}</span>
                 )}
                 {isLead && (
-                  <Badge className="border border-amber-400/30 bg-amber-400/20 text-amber-700 dark:text-amber-400">
+                  <Badge className="border border-warning/30 bg-warning/15 text-warning">
                     <Crown className="mr-1 h-3 w-3" aria-hidden />Team Lead
                   </Badge>
                 )}
+                {!isPendingAcknowledge && !isTerminal && location.enabled && (
+                  <span className="inline-flex items-center gap-1 text-success">
+                    <MapPin className="h-4 w-4" aria-hidden />Location on
+                  </span>
+                )}
               </div>
             </div>
-            <div className="flex flex-col items-end gap-1">
+            {/* On a phone the status sits on its own row under the name; beside it from `sm` up. */}
+            <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:w-auto sm:flex-col sm:items-end sm:gap-1">
               <CallSignChip callSign={status} className="px-3 py-1.5 text-base" />
+              {trafficCurrent && <CallSignChip callSign={currentSign} className="px-3 py-1.5 text-base" />}
               {updatedAt && (
                 <span className="text-sm text-muted-foreground">
                   updated {formatDistanceToNow(new Date(updatedAt), { addSuffix: true })}
@@ -253,84 +415,118 @@ export default function CurrentMissionCard({
             </div>
           </div>
 
-          {/* Where */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/40 p-3">
-            <p className="min-w-0 text-base font-medium">
-              <MapPin className="mr-1 inline h-4 w-4 text-primary" aria-hidden />
-              {journey.origin} → {journey.destination}
-            </p>
-            {mapsHref && (
-              <a
-                href={mapsHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-primary/30 px-3 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`Directions to ${journey.destination} in Google Maps`}
-              >
-                <Navigation className="h-4 w-4" aria-hidden />Directions
-              </a>
+          {/* Where and when */}
+          <div className="rounded-lg bg-muted/40 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="min-w-0 text-base font-medium">
+                {travel
+                  ? <><Plane className="mr-1.5 inline h-4 w-4 text-primary" aria-hidden />{travelling ? `Eagle Square → ${travel.city}` : `Out of station · ${travel.city}`}</>
+                  : <><MapPin className="mr-1.5 inline h-4 w-4 text-primary" aria-hidden />{journey.origin} → {journey.destination}</>}
+              </p>
+              {mapsHref && (
+                <a
+                  href={mapsHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-primary/30 px-3 text-sm font-semibold text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  aria-label={`Directions to ${journey.destination} in Google Maps`}
+                >
+                  <Navigation className="h-4 w-4" aria-hidden />Directions
+                </a>
+              )}
+            </div>
+            {!travel && (etd || eta) && (
+              <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-muted-foreground">ETD</dt>
+                  <dd className="font-semibold tabular-nums">{etd ? etd.clock : '—'}</dd>
+                  {etd && <dd className="text-muted-foreground">{etd.rel}</dd>}
+                </div>
+                <div className="flex items-baseline gap-1.5">
+                  <dt className="text-muted-foreground">ETA</dt>
+                  <dd className="font-semibold tabular-nums">{eta ? eta.clock : '—'}</dd>
+                  {eta && <dd className="text-muted-foreground">{eta.rel}</dd>}
+                </div>
+              </dl>
             )}
           </div>
 
-          {/* When */}
-          <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div>
-              <dt className="text-muted-foreground">ETD</dt>
-              <dd className="text-base font-semibold">{etd ? `${etd.clock}` : '—'}</dd>
-              {etd && <dd className="text-muted-foreground">{etd.rel}</dd>}
-            </div>
-            <div>
-              <dt className="text-muted-foreground">ETA</dt>
-              <dd className="text-base font-semibold">{eta ? `${eta.clock}` : '—'}</dd>
-              {eta && <dd className="text-muted-foreground">{eta.rel}</dd>}
-            </div>
-          </dl>
-
-          {/* Who to call */}
-          {contacts.length > 0 && (
-            <div className="flex flex-wrap gap-2">
-              {contacts.map(c => (
-                <a
-                  key={c.key}
-                  href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}
-                  className="inline-flex min-h-12 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  aria-label={`Call ${c.label}`}
-                >
-                  <Phone className="h-4 w-4 text-primary" aria-hidden />{c.label}
-                </a>
+          {/* Where the duty stands */}
+          {hasPapa && !isTerminal && stages.length > 1 && (
+            <ol className="flex items-start" aria-label="Stages of this duty">
+              {stages.map((item, index) => (
+                <li key={item.key} className="flex min-w-0 flex-1 flex-col items-center gap-1 text-center" aria-current={item.state === 'current' ? 'step' : undefined}>
+                  <div className="flex w-full items-center">
+                    <span className={cn('h-0.5 flex-1', index === 0 ? 'bg-transparent' : item.state === 'todo' ? 'bg-border' : 'bg-primary')} aria-hidden />
+                    <span
+                      className={cn(
+                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold',
+                        item.state === 'done' && 'border-primary bg-primary text-primary-foreground',
+                        item.state === 'current' && 'border-primary bg-background text-primary ring-4 ring-primary/15',
+                        item.state === 'todo' && 'border-border bg-background text-muted-foreground',
+                      )}
+                      aria-hidden
+                    >
+                      {item.state === 'done' ? <Check className="h-3.5 w-3.5" /> : index + 1}
+                    </span>
+                    <span className={cn('h-0.5 flex-1', index === stages.length - 1 ? 'bg-transparent' : item.state === 'done' ? 'bg-primary' : 'bg-border')} aria-hidden />
+                  </div>
+                  <span className={cn('max-w-full truncate px-0.5 text-xs', item.state === 'current' ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+                    {item.label}
+                    <span className="sr-only">{item.state === 'done' ? ' (done)' : item.state === 'current' ? ' (now)' : ''}</span>
+                  </span>
+                </li>
               ))}
-            </div>
+            </ol>
           )}
 
-          {/* DO team */}
-          {(journey.duty_officers?.length ?? 0) > 1 && (
-            <p className="text-sm text-muted-foreground">
-              DO team: {journey.duty_officers!.map(d => `${d.users?.full_name ?? 'Officer'}${d.is_lead ? ' (lead)' : ''}`).join(', ')}
-            </p>
+          {/* Who to call */}
+          {(contacts.length > 0 || (journey.duty_officers?.length ?? 0) > 1) && (
+            <div className="space-y-2">
+              {contacts.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {contacts.map(c => (
+                    <a
+                      key={c.key}
+                      href={`tel:${c.phone.replace(/[^\d+]/g, '')}`}
+                      className="inline-flex min-h-12 items-center gap-2 rounded-lg border px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      aria-label={`Call ${c.label}`}
+                    >
+                      <Phone className="h-4 w-4 text-primary" aria-hidden />{c.label}
+                    </a>
+                  ))}
+                </div>
+              )}
+              {(journey.duty_officers?.length ?? 0) > 1 && (
+                <p className="text-sm text-muted-foreground">
+                  DO team: {journey.duty_officers!.map(d => `${d.users?.full_name ?? 'Officer'}${d.is_lead ? ' (lead)' : ''}`).join(', ')}
+                </p>
+              )}
+            </div>
           )}
 
           {/* Shift handoff — must be accepted before any call sign */}
           {isPendingAcknowledge && (
-            <div className="rounded-xl border border-amber-500/25 bg-amber-500/10 p-4">
-              <p className="text-sm font-semibold text-amber-800 dark:text-amber-300">This assignment is waiting for your answer</p>
+            <div className="rounded-xl border border-warning/30 bg-warning/10 p-4">
+              <p className="text-base font-semibold text-foreground">This assignment is waiting for your answer</p>
               <p className="mt-1 text-sm text-muted-foreground">
                 Accept to take responsibility for this journey. You cannot send call signs until you do.
               </p>
               <div className="mt-3 flex flex-col gap-2 sm:flex-row">
                 <button
                   type="button"
-                  onClick={handleAcknowledge}
+                  onClick={onAcknowledge}
                   disabled={acknowledging || declining}
-                  className="flex min-h-12 flex-1 items-center justify-center gap-2 rounded-lg bg-amber-400 px-4 text-base font-semibold text-amber-950 hover:bg-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  className="flex min-h-14 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-lg font-bold text-primary-foreground shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
                 >
-                  {acknowledging ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Shield className="h-4 w-4" aria-hidden />}
+                  {acknowledging ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <Shield className="h-5 w-5" aria-hidden />}
                   {acknowledging ? 'Confirming…' : 'Accept assignment'}
                 </button>
                 <button
                   type="button"
-                  onClick={() => void handleDecline()}
+                  onClick={onDecline}
                   disabled={acknowledging || declining}
-                  className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-border bg-card px-4 text-base font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                  className="flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card px-4 text-base font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
                   {declining ? 'Declining…' : 'Decline'}
                 </button>
@@ -361,28 +557,21 @@ export default function CurrentMissionCard({
           )}
 
           {/* Command follows the escort on Live Tracking only while location is shared. */}
-          {!isPendingAcknowledge && !isTerminal && (
-            locationSharing.enabled ? (
-              <p className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm text-emerald-700 dark:text-emerald-300">
-                <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
-                Location is on. Command can follow this escort on Live Tracking.
+          {!isPendingAcknowledge && !isTerminal && !location.enabled && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+              <p className="flex min-w-0 flex-1 items-start gap-2 text-foreground">
+                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+                Location is off. Command cannot follow you and Papa.
               </p>
-            ) : (
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
-                <p className="flex items-center gap-2 text-amber-800 dark:text-amber-200">
-                  <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
-                  Location is off. Turn it on so Command can follow you and the Papa.
-                </p>
-                <button
-                  type="button"
-                  disabled={locationSharing.pending}
-                  onClick={() => void locationSharing.setEnabled(true)}
-                  className="min-h-11 rounded-lg bg-primary px-4 font-medium text-primary-foreground disabled:opacity-50"
-                >
-                  {locationSharing.pending ? 'Turning on…' : 'Turn on location'}
-                </button>
-              </div>
-            )
+              <button
+                type="button"
+                disabled={location.pending}
+                onClick={location.onEnable}
+                className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              >
+                {location.pending ? 'Turning on…' : 'Turn on location'}
+              </button>
+            </div>
           )}
 
           {/* Where the officer's last report stands: on this phone, received by the server, acknowledged by Command. */}
@@ -404,8 +593,8 @@ export default function CurrentMissionCard({
               <div
                 role="status"
                 className={cn(
-                  'rounded-lg border px-3 py-2 text-sm',
-                  received ? 'border-border bg-muted/30' : 'border-amber-500/40 bg-amber-500/10',
+                  'flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm',
+                  received ? 'border-border bg-muted/30' : 'border-warning/40 bg-warning/10',
                 )}
               >
                 <p className="font-semibold text-foreground">
@@ -415,11 +604,11 @@ export default function CurrentMissionCard({
                     {received && lastReport.incidentId ? ' · incident opened' : ''}
                   </span>
                 </p>
-                <ol className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Where this report has got to">
+                <ol className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Where this report has got to">
                   {steps.map(step => (
                     <li key={step.key} className={cn('flex items-center gap-1 tabular-nums', step.done ? 'text-foreground' : 'text-muted-foreground')}>
                       {step.done
-                        ? <CheckCircle className="h-3.5 w-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
+                        ? <CheckCircle className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden />
                         : received ? <Loader2 className="h-3.5 w-3.5 shrink-0" aria-hidden /> : <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />}
                       <span>{step.label}</span>
                       <span className="sr-only">{step.done ? ' (done)' : ' (waiting)'}</span>
@@ -431,100 +620,214 @@ export default function CurrentMissionCard({
           })()}
 
           {/* SITREP every 3 minutes in transit: the clock and the one-tap check-in */}
-          <SitrepTimer journeyId={journey.id} status={status} underWay={underWay} returning={Boolean(returnDestination)} lastStatusAt={updatedAt} />
+          <SitrepTimer
+            journeyId={journey.id}
+            status={status}
+            underWay={underWay}
+            returning={sitrepReturning(returnDestination, stage === 'arrived')}
+            lastStatusAt={updatedAt}
+            travellingTo={travelling && travel ? travel.city : null}
+            awayCity={awayCity}
+            transport={sitrepTransport}
+          />
 
-          {/* Next action + the rest of the call signs */}
-          {hasPapa && !isTerminal && <div className="space-y-3 rounded-xl border bg-muted/25 p-3 text-sm"><p>{selfArrival ? 'Papa is travelling in his own transport. Remain with Papa through the speaking engagement. Finish duty after Papa has left in his own transport.' : 'Remain with Papa through the speaking engagement and the return escort. Finish duty after Papa is settled at the Nest, or after confirming the flight has taken off or landed.'}</p>{canChooseReturn && <div className="flex flex-wrap gap-2"><button type="button" disabled={sending || returnDestination === 'nest'} onClick={() => void escortReturn('nest')} className="min-h-11 rounded-lg border bg-card px-3 font-medium disabled:opacity-50">{returnDestination === 'nest' ? 'Escorting to Nest' : 'Escort back to Nest'}</button><button type="button" disabled={sending || returnDestination === 'eagle_square'} onClick={() => void escortReturn('eagle_square')} className="min-h-11 rounded-lg border bg-card px-3 font-medium disabled:opacity-50">{returnDestination === 'eagle_square' ? 'Escorting to Eagle Square' : 'Escort to Eagle Square'}</button></div>}{needsReturnChoice && status === 'chapman' && <p className="text-muted-foreground">Papa is at the theatre. Stay with him until he finishes speaking, then select the return escort.</p>}</div>}
+          {/* The next step */}
           {!isPendingAcknowledge && !isTerminal && (
-            <div className="space-y-3">
+            <section className="space-y-3" aria-label="Next step">
+              {guidance && <p className="text-sm text-muted-foreground">{guidance}</p>}
+
+              {/* At the Theatre: where is Papa going next? */}
+              {needsReturnChoice && (status === 'chapman' || status === 'dessert') && (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => onEscort('nest')}
+                    className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-base font-bold text-primary-foreground shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+                  >
+                    <Home className="h-5 w-5" aria-hidden />Escort back to Nest
+                  </button>
+                  <button
+                    type="button"
+                    disabled={sending}
+                    onClick={() => onEscort('eagle_square')}
+                    className="flex min-h-14 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-base font-bold text-primary-foreground shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+                  >
+                    <Plane className="h-5 w-5" aria-hidden />Escort to Eagle Square
+                  </button>
+                </div>
+              )}
+
+              {/* On the way to another city: the one thing to do is report arrival. */}
+              {travelling && travel && !isBrokenArrow && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => void onTravel('arrive')}
+                  className="flex min-h-14 w-full items-center justify-center gap-3 rounded-xl bg-primary px-4 text-lg font-bold text-primary-foreground shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden /> : <PlaneLanding className="h-5 w-5" aria-hidden />}
+                  We have arrived in {travel.city}
+                </button>
+              )}
+
               {next && (
                 <button
                   type="button"
                   disabled={sending}
                   onClick={() => {
                     if (next === 'complete') setCompletionOpen(true)
-                    else void send(next, isPlanned ? 'Journey started' : undefined)
+                    else onSend(next, isPlanned ? 'Journey started' : undefined)
                   }}
                   className={cn(
-                    'flex min-h-14 w-full items-center justify-center gap-3 rounded-xl px-4 text-lg font-bold shadow-md',
+                    'flex min-h-14 w-full items-center justify-center gap-3 rounded-xl px-4 py-2 text-lg font-bold shadow-md',
                     'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
                     'disabled:cursor-not-allowed disabled:opacity-60',
                     next === 'complete' || isPlanned ? 'bg-success text-success-foreground' : 'bg-primary text-primary-foreground'
                   )}
                 >
-                  {sending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
-                    : next === 'complete' ? <CheckCircle className="h-5 w-5" aria-hidden />
-                    : isPlanned ? <Play className="h-5 w-5" aria-hidden />
-                    : <Navigation className="h-5 w-5" aria-hidden />}
-                  {isPlanned
-                    ? `Start journey — ${getCallSignLabel(firstSign)}`
-                    : next === 'complete' ? 'Confirm final duty checkpoint' : `Next: ${getCallSignLabel(next)}`}
+                  {sending ? <Loader2 className="h-5 w-5 shrink-0 animate-spin" aria-hidden />
+                    : next === 'complete' ? <CheckCircle className="h-5 w-5 shrink-0" aria-hidden />
+                    : isPlanned ? <Play className="h-5 w-5 shrink-0" aria-hidden />
+                    : <Navigation className="h-5 w-5 shrink-0" aria-hidden />}
+                  <span className="flex flex-col items-start text-left leading-tight">
+                    <span>
+                      {isPlanned
+                        ? `Start journey — ${getCallSignLabel(firstSign)}`
+                        : next === 'complete' ? 'Confirm final duty checkpoint' : `Next: ${getCallSignLabel(next)}`}
+                    </span>
+                    {next !== 'complete' && meaningOf(next) && (
+                      <span className="text-sm font-medium opacity-90">{meaningOf(next)}</span>
+                    )}
+                  </span>
                 </button>
               )}
 
-              {!isPlanned && (
-                <>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                    {otherMovement.map(sign => {
+              {/* Leaving with Papa for another city: the duty stays open. */}
+              {travelOffered && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => setTravelOpen(true)}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 px-4 py-2 text-left hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <Plane className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+                  <span className="flex flex-col leading-tight">
+                    <span className="text-base font-semibold text-foreground">I am travelling with Papa</span>
+                    <span className="text-sm text-muted-foreground">To Abuja, Kaduna or another city. Your duty stays open.</span>
+                  </span>
+                </button>
+              )}
+
+              {canFinishEarly && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => setCompletionOpen(true)}
+                  className="flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-success/40 bg-success/10 px-3 text-base font-semibold text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <CheckCircle className="h-4 w-4" aria-hidden />{awayCity ? `Finish duty in ${awayCity}` : 'Complete duty'}
+                </button>
+              )}
+
+              {/* The full set of call signs, by their proper names. */}
+              {!isPlanned && !travelling && (
+                <div>
+                  <div className="mb-2 flex items-baseline justify-between gap-2">
+                    <h3 className="text-sm font-semibold text-foreground">Call signs</h3>
+                    <p className="text-xs text-muted-foreground">Tap one to send it</p>
+                  </div>
+                  <ul className="grid gap-2 sm:grid-cols-2">
+                    {signs.map(sign => {
                       const { direction, severity } = getCallSignVisual(sign.key)
                       const Icon = PHASE_ICON[direction]
-                      const isActive = status === sign.key
+                      const isActive = currentSign === sign.key
+                      const tag = isActive ? 'Current' : next === sign.key ? 'Next' : sign.report ? 'Report' : null
                       return (
-                        <button
-                          key={sign.key}
-                          type="button"
-                          disabled={sending || isActive}
-                          aria-pressed={isActive}
-                          onClick={() => void send(sign.key)}
-                          className={cn(
-                            'flex min-h-12 items-center justify-center gap-2 rounded-lg border px-3 text-sm font-semibold',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
-                            SEVERITY_SOFT[severity]
-                          )}
-                        >
-                          <Icon className="h-4 w-4" aria-hidden />{sign.label}
-                        </button>
+                        <li key={sign.key}>
+                          <button
+                            type="button"
+                            disabled={sending || isActive || sign.blocked}
+                            aria-pressed={isActive}
+                            onClick={() => onSend(sign.key)}
+                            className={cn(
+                              'flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left',
+                              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
+                              isActive ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted/40',
+                              !isActive && (sending || sign.blocked) && 'opacity-60',
+                            )}
+                          >
+                            <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border', SEVERITY_SOFT[severity])} aria-hidden>
+                              <Icon className="h-4 w-4" />
+                            </span>
+                            <span className="min-w-0 flex-1 leading-tight">
+                              <span className="block text-base font-semibold text-foreground">{sign.name}</span>
+                              <span className="block text-sm text-muted-foreground">{sign.meaning}</span>
+                            </span>
+                            {tag && (
+                              <span className={cn(
+                                'shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium',
+                                isActive ? 'border-primary/40 bg-primary text-primary-foreground'
+                                  : tag === 'Next' ? 'border-primary/40 text-primary'
+                                  : 'border-border text-muted-foreground',
+                              )}>
+                                {tag}
+                              </span>
+                            )}
+                          </button>
+                        </li>
                       )
                     })}
-                    {next !== 'complete' && (
-                      <button
-                        type="button"
-                        disabled={sending || (hasPapa && completionReasons.length === 0)}
-                        onClick={() => setCompletionOpen(true)}
-                        className="flex min-h-12 items-center justify-center gap-2 rounded-lg border border-success/30 bg-success/10 px-3 text-sm font-semibold text-success focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
-                      >
-                        <CheckCircle className="h-4 w-4" aria-hidden />Complete duty
-                      </button>
-                    )}
-                  </div>
+                  </ul>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {trafficCurrent
+                      ? `Command still sees this journey as ${getCallSignLabel(status)}. Tap ${getCallSignLabel(status)} when the traffic clears.`
+                      : 'A report does not change the journey status.'}
+                    {' '}Broken Arrow is the red bar below: press and hold.
+                  </p>
+                </div>
+              )}
 
-                  <div>
-                    <p className="mb-2 flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-                      <Waves className="h-4 w-4" aria-hidden />Live broadcasts — status unchanged
-                    </p>
-                    <div className="flex flex-wrap gap-2">
-                      {broadcasts.map(sign => (
+              {/* Changing the escort, or undoing travel. */}
+              {hasCorrections && (
+                <div className="rounded-xl border border-border">
+                  <button
+                    type="button"
+                    aria-expanded={moreOpen}
+                    onClick={() => setMoreOpen(open => !open)}
+                    className="flex min-h-12 w-full items-center justify-between gap-2 rounded-xl px-3 text-sm font-medium text-muted-foreground hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Corrections
+                    <ChevronDown className={cn('h-4 w-4 transition-transform', moreOpen && 'rotate-180')} aria-hidden />
+                  </button>
+                  {moreOpen && (
+                    <div className="space-y-3 border-t border-border p-3">
+                      {otherReturn && (
                         <button
-                          key={sign.key}
                           type="button"
                           disabled={sending}
-                          onClick={() => void send(sign.key)}
-                          title={sign.description}
-                          className={cn(
-                            'inline-flex min-h-12 items-center gap-2 rounded-full border px-4 text-sm font-semibold',
-                            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
-                            SEVERITY_SOFT[getCallSignVisual(sign.key).severity]
-                          )}
+                          onClick={() => onEscort(otherReturn)}
+                          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                         >
-                          {sign.label}
-                          <span className="font-normal opacity-80">· {sign.description}</span>
+                          {otherReturn === 'nest' ? <Home className="h-4 w-4" aria-hidden /> : <Plane className="h-4 w-4" aria-hidden />}
+                          Papa is going to {otherReturn === 'nest' ? 'the Nest' : 'Eagle Square'} instead
                         </button>
-                      ))}
+                      )}
+                      {travelling && (
+                        <button
+                          type="button"
+                          disabled={sending}
+                          onClick={() => void onTravel('cancel')}
+                          className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                        >
+                          Not travelling after all
+                        </button>
+                      )}
                     </div>
-                  </div>
-                </>
+                  )}
+                </div>
               )}
-            </div>
+            </section>
           )}
         </CardContent>
       </Card>
@@ -532,10 +835,25 @@ export default function CurrentMissionCard({
       {!isTerminal && !isPendingAcknowledge && (
         <DistressButton
           active={isBrokenArrow}
-          onTrigger={() => void send('broken_arrow', 'Declared via press-and-hold distress button')}
+          onTrigger={() => onSend('broken_arrow', 'Declared via press-and-hold distress button')}
         />
       )}
-      <DutyCompletionDialog key={`${journey.id}:${returnDestination}`} open={completionOpen} onOpenChange={setCompletionOpen} papaName={papaName} hasPapa={hasPapa} reasons={completionReasons} onConfirm={completeJourney} />
+      <DutyCompletionDialog
+        key={`${journey.id}:${returnDestination}:${travel?.city ?? ''}`}
+        open={completionOpen}
+        onOpenChange={setCompletionOpen}
+        papaName={papaName}
+        hasPapa={hasPapa}
+        reasons={completionReasons}
+        travel={travel}
+        onConfirm={onComplete}
+      />
+      <TravelWithPapaDialog
+        open={travelOpen}
+        onOpenChange={setTravelOpen}
+        papaName={papaName}
+        onConfirm={city => onTravel('start', city)}
+      />
     </div>
   )
 }

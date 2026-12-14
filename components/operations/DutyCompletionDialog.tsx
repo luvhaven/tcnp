@@ -1,23 +1,117 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { DO_COMPLETION_LABELS, type DOCompletionReason } from '@/lib/duty-workflow'
+import { completionLabel, type DOCompletionReason, type DOTravel } from '@/lib/duty-workflow'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 
-export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, reasons, onConfirm }: {
-  open: boolean; onOpenChange: (open: boolean) => void; papaName: string; hasPapa: boolean
-  reasons: DOCompletionReason[]; onConfirm: (reason: DOCompletionReason | null) => Promise<boolean>
+/**
+ * The final checkpoint. A duty with a Papa ends only on one of the verified
+ * checkpoints the journey allows, confirmed by the officer in person.
+ */
+export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, reasons, travel, onConfirm }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  papaName: string
+  hasPapa: boolean
+  reasons: DOCompletionReason[]
+  /** Set when the DO travelled with the Papa to another city. */
+  travel?: DOTravel | null
+  onConfirm: (reason: DOCompletionReason | null) => Promise<boolean>
 }) {
   const [reason, setReason] = useState<DOCompletionReason | ''>('')
   const [verified, setVerified] = useState(false)
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
-  const chosen = reasons.includes(reason as DOCompletionReason) ? reason as DOCompletionReason : null
-  const close = (value: boolean) => { if (!pending) { onOpenChange(value); if (!value) { setReason(''); setVerified(false) } } }
-  return <Dialog open={open} onOpenChange={close}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>Confirm duty completion</DialogTitle><DialogDescription>{hasPapa ? `Stay with ${papaName} through the speaking engagement and return escort. Complete only after a verified final checkpoint.` : 'Confirm that this journey and its assigned work are finished.'}</DialogDescription></DialogHeader>
-    {hasPapa && <fieldset className="space-y-2"><legend className="mb-2 text-sm font-medium">Verified final checkpoint</legend>{reasons.map(value => <label key={value} className="flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm"><input type="radio" name="do-completion-reason" value={value} disabled={pending} checked={chosen === value} onChange={() => { setReason(value); setVerified(false) }} className="mt-0.5 h-4 w-4 accent-primary" /><span>{DO_COMPLETION_LABELS[value]}</span></label>)}{reasons.length === 0 && <p className="text-sm text-muted-foreground">After Papa finishes speaking, select the return escort to the Nest or Eagle Square first.</p>}</fieldset>}
-    <label className="flex cursor-pointer items-start gap-3 rounded-xl bg-muted/40 p-3 text-sm"><input type="checkbox" checked={verified} disabled={pending || (hasPapa && !chosen)} onChange={event => setVerified(event.target.checked)} className="mt-0.5 h-4 w-4 accent-primary" /><span>{hasPapa ? 'I have personally confirmed this checkpoint and my responsibility for Papa is complete.' : 'I confirm that this journey is complete.'}</span></label>
-    <DialogFooter><Button variant="outline" disabled={pending} onClick={() => close(false)}>Keep duty active</Button><Button pending={pending} disabled={!verified || (hasPapa && !chosen)} onClick={async () => { if (submitting.current || !verified || (hasPapa && !chosen)) return; submitting.current = true; setPending(true); try { if (await onConfirm(chosen)) { onOpenChange(false); setReason(''); setVerified(false) } } finally { submitting.current = false; setPending(false) } }}>Complete duty</Button></DialogFooter>
-  </DialogContent></Dialog>
+  // One possible checkpoint needs no choosing.
+  const chosen = reasons.length === 1 ? reasons[0] : reasons.includes(reason as DOCompletionReason) ? reason as DOCompletionReason : null
+  const ready = verified && (!hasPapa || Boolean(chosen))
+
+  const close = (value: boolean) => {
+    if (pending) return
+    onOpenChange(value)
+    if (!value) { setReason(''); setVerified(false) }
+  }
+
+  const submit = async () => {
+    if (submitting.current || !ready) return
+    submitting.current = true
+    setPending(true)
+    try {
+      if (await onConfirm(chosen)) { onOpenChange(false); setReason(''); setVerified(false) }
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={close}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Finish this duty?</DialogTitle>
+          <DialogDescription>
+            {hasPapa
+              ? `Your responsibility for ${papaName} ends here. Confirm the final checkpoint you have seen yourself.`
+              : 'Confirm that this journey and its assigned work are finished.'}
+          </DialogDescription>
+        </DialogHeader>
+
+        {hasPapa && (
+          <fieldset className="mt-4 space-y-2">
+            <legend className="mb-2 text-sm font-medium">Final checkpoint</legend>
+            {reasons.map(value => {
+              const selected = chosen === value
+              return (
+                <label
+                  key={value}
+                  className={cn(
+                    'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border p-3 text-base',
+                    selected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border',
+                  )}
+                >
+                  <input
+                    type="radio"
+                    name="do-completion-reason"
+                    value={value}
+                    disabled={pending}
+                    checked={selected}
+                    onChange={() => { setReason(value); setVerified(false) }}
+                    className="h-4 w-4 shrink-0 accent-primary"
+                  />
+                  <span>{completionLabel(value, travel)}</span>
+                </label>
+              )
+            })}
+            {reasons.length === 0 && (
+              <p className="rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
+                After Papa finishes speaking, record the escort to the Nest or Eagle Square first.
+              </p>
+            )}
+          </fieldset>
+        )}
+
+        <label className={cn('mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-muted/40 p-3 text-sm', hasPapa && !chosen && 'opacity-60')}>
+          <input
+            type="checkbox"
+            checked={verified}
+            disabled={pending || (hasPapa && !chosen)}
+            onChange={event => setVerified(event.target.checked)}
+            className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+          />
+          <span>
+            {hasPapa
+              ? 'I have confirmed this in person and my responsibility for Papa is complete.'
+              : 'I confirm that this journey is complete.'}
+          </span>
+        </label>
+
+        <DialogFooter className="mt-5">
+          <Button variant="outline" disabled={pending} onClick={() => close(false)}>Keep duty active</Button>
+          <Button pending={pending} disabled={!ready} onClick={() => void submit()}>Complete duty</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
 }

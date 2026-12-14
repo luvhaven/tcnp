@@ -2,14 +2,24 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { CheckCircle, CloudOff, Pause, Timer } from 'lucide-react'
+import { CheckCircle, CloudOff, Pause, Plane, Timer } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { hapticSuccess, hapticWarning } from '@/lib/haptics'
 import { fetchReportHealth, onJourneyReceipt, onSitrepReceipt, receiptTime, sendSitrep } from '@/lib/journey-report'
 import { getCallSignLabel } from '@/lib/constants/call-signs'
-import { SITREP_INTERVAL_MS, sitrepPaused } from '@/lib/sitrep'
+import { SITREP_INTERVAL_MS, sitrepPaused, sitrepTravelling } from '@/lib/sitrep'
 
 export { SITREP_INTERVAL_MS }
+
+/** How the card reads the last report and sends "All normal". Replaceable so the card can be shown with sample data. */
+export interface SitrepTransport {
+  fetchHealth: typeof fetchReportHealth
+  send: typeof sendSitrep
+}
+const LIVE_TRANSPORT: SitrepTransport = {
+  fetchHealth: ids => fetchReportHealth(ids),
+  send: input => sendSitrep(input),
+}
 
 /** The newest report this card knows of. */
 interface KnownReport {
@@ -40,9 +50,10 @@ function alertSitrepDue(missed: number) {
  * server once when the card opens, then kept up to date from the receipts this
  * phone gets, so it costs no requests while the officer is reporting on time.
  * When a deadline passes, the card checks once whether a team mate reported
- * before it alerts. Paused at the Theatre.
+ * before it alerts. Paused at the Theatre, and while the officer is travelling
+ * with the Papa to another city.
  */
-export function SitrepTimer({ journeyId, status, underWay, returning, lastStatusAt }: {
+export function SitrepTimer({ journeyId, status, underWay, returning, lastStatusAt, travellingTo = null, awayCity = null, transport = LIVE_TRANSPORT }: {
   journeyId: string
   status: string
   /** The journey has been started and is not finished. */
@@ -51,9 +62,15 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   returning: boolean
   /** When the journey's status last changed (server time). */
   lastStatusAt: string | null
+  /** The city the officer is on the way to with the Papa (arrival not yet reported). */
+  travellingTo?: string | null
+  /** The city the officer has arrived in with the Papa. */
+  awayCity?: string | null
+  transport?: SitrepTransport
 }) {
   const paused = sitrepPaused(status, returning)
-  const running = underWay && !paused
+  const travelPaused = sitrepTravelling(status, Boolean(travellingTo))
+  const running = underWay && !paused && !travelPaused
   const [mountedAt] = useState(() => Date.now())
   const [fetched, setFetched] = useState<KnownReport | null>(null)
   const [local, setLocal] = useState<KnownReport | null>(null)
@@ -67,13 +84,13 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   useEffect(() => {
     if (!underWay) return
     let cancelled = false
-    void fetchReportHealth([journeyId]).then(rows => {
+    void transport.fetchHealth([journeyId]).then(rows => {
       const row = rows?.[0]
       const at = row?.lastReportAt ? Date.parse(row.lastReportAt) : NaN
       if (!cancelled && Number.isFinite(at)) setFetched({ journeyId, at: Math.min(at, Date.now()), label: row?.lastReportLabel ?? 'Report' })
     }).catch(() => { /* The status time below is the fallback. */ })
     return () => { cancelled = true }
-  }, [journeyId, underWay])
+  }, [journeyId, underWay, transport])
 
   // Reports this phone sends (from this card, the call-sign buttons or the outbox).
   useEffect(() => {
@@ -124,7 +141,7 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
     alerted.current = { base: lastAt, missed }
     let cancelled = false
     const online = typeof navigator === 'undefined' || navigator.onLine
-    void (online ? fetchReportHealth([journeyId]) : Promise.resolve(null)).then(rows => {
+    void (online ? transport.fetchHealth([journeyId]) : Promise.resolve(null)).then(rows => {
       if (cancelled) return
       const row = rows?.[0]
       const at = row?.lastReportAt ? Date.parse(row.lastReportAt) : NaN
@@ -132,14 +149,14 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
       else alertSitrepDue(missed)
     }).catch(() => { if (!cancelled) alertSitrepDue(missed) })
     return () => { cancelled = true }
-  }, [missed, lastAt, running, journeyId])
+  }, [missed, lastAt, running, journeyId, transport])
 
   const sendAllNormal = async () => {
     if (inFlight.current) return
     inFlight.current = true
     setSending(true)
     try {
-      const outcome = await sendSitrep({ journeyId, note, allowQueue: true })
+      const outcome = await transport.send({ journeyId, note, allowQueue: true })
       hapticSuccess()
       setNote('')
       setNoteOpen(false)
@@ -160,11 +177,24 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
 
   if (!underWay) return null
 
+  if (travelPaused) {
+    return (
+      <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-foreground">
+        <Plane className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+        <span>SITREPs are paused while you travel to {travellingTo}. They start again when you report arrival.</span>
+      </p>
+    )
+  }
+
   if (paused) {
     return (
-      <p className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-        <Pause className="h-4 w-4 shrink-0" aria-hidden />
-        SITREPs are paused at the Theatre. They start again when the return leg begins.
+      <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+        <Pause className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <span>
+          {awayCity
+            ? `SITREPs are paused at the venue in ${awayCity}. They start again when Papa moves.`
+            : 'SITREPs are paused at the Theatre. They start again when the return leg begins.'}
+        </span>
       </p>
     )
   }
@@ -178,61 +208,65 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   const isCritical = overdue || remainingMs <= 30_000
 
   return (
-    <div className={cn('rounded-xl border p-3', isCritical ? 'border-red-500/40 bg-red-500/10' : 'border-border bg-muted/30')}>
-      <div className="flex items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-sm font-medium">
-          <Timer className={cn('h-4 w-4', isCritical ? 'text-red-600 dark:text-red-400' : 'text-primary')} aria-hidden />
-          {overdue ? 'SITREP overdue by' : 'Next SITREP in'}
-        </p>
-        <span
-          role="timer"
-          aria-label={overdue ? `SITREP overdue by ${mins} minutes ${secs} seconds` : `${mins} minutes ${secs} seconds until the next SITREP`}
-          className={cn('font-mono text-2xl font-bold tabular-nums', isCritical ? 'text-red-600 dark:text-red-400' : 'text-foreground')}
+    <div className={cn('rounded-xl border p-3', isCritical ? 'border-destructive/40 bg-destructive/10' : 'border-border bg-muted/30')}>
+      <div className="flex items-center gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
+            <Timer className={cn('h-4 w-4', isCritical ? 'text-destructive' : 'text-primary')} aria-hidden />
+            {overdue ? 'SITREP overdue by' : 'Next SITREP in'}
+          </p>
+          <span
+            role="timer"
+            aria-label={overdue ? `SITREP overdue by ${mins} minutes ${secs} seconds` : `${mins} minutes ${secs} seconds until the next SITREP`}
+            className={cn('font-mono text-3xl font-bold leading-tight tabular-nums', isCritical ? 'text-destructive' : 'text-foreground')}
+          >
+            {mins}:{secs}
+          </span>
+        </div>
+        <button
+          type="button"
+          disabled={sending}
+          onClick={() => void sendAllNormal()}
+          className={cn(
+            'flex min-h-14 shrink-0 items-center justify-center gap-2 rounded-xl border px-5 text-base font-semibold',
+            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60',
+            overdue ? 'border-transparent bg-primary text-primary-foreground shadow-md' : 'border-border bg-card text-foreground',
+          )}
         >
-          {mins}:{secs}
-        </span>
+          <CheckCircle className="h-5 w-5" aria-hidden />
+          {sending ? 'Sending…' : 'All normal'}
+        </button>
       </div>
-      <div className="mt-2 h-1.5 w-full overflow-hidden rounded-full bg-muted">
-        <div className={cn('h-full rounded-full', isCritical ? 'bg-red-500' : 'bg-primary')} style={{ width: `${pctElapsed}%` }} />
+      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
+        <div className={cn('h-full rounded-full', isCritical ? 'bg-destructive' : 'bg-primary')} style={{ width: `${pctElapsed}%` }} />
       </div>
 
-      <button
-        type="button"
-        disabled={sending}
-        onClick={() => void sendAllNormal()}
-        className={cn(
-          'mt-3 flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border px-4 text-base font-semibold',
-          'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60',
-          overdue ? 'border-transparent bg-primary text-primary-foreground' : 'border-border bg-card text-foreground',
-        )}
-      >
-        <CheckCircle className="h-5 w-5" aria-hidden />
-        {sending ? 'Sending…' : 'All normal'}
-      </button>
-
-      {noteOpen ? (
+      {noteOpen && (
         <input
           type="text"
           value={note}
           maxLength={500}
+          autoFocus
           onChange={event => setNote(event.target.value)}
           aria-label="SITREP note"
           placeholder="Note for Command (sent with All normal)"
-          className="mt-2 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm"
+          className="mt-2.5 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm"
         />
-      ) : (
-        <button type="button" onClick={() => setNoteOpen(true)} className="mt-1 min-h-11 text-sm font-medium text-primary underline-offset-4 hover:underline">
-          Add a note
-        </button>
       )}
 
-      <p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-        {last?.queued && <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />}
-        {last
-          ? `Last report: ${last.label} at ${receiptTime(new Date(last.at).toISOString())}${last.queued ? ' · saved on this phone' : ''}. `
-          : ''}
-        Every 3 minutes in transit. Any call sign counts.
-      </p>
+      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
+        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+          {last?.queued && <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+          {last
+            ? `Last report: ${last.label} at ${receiptTime(new Date(last.at).toISOString())}${last.queued ? ' · saved on this phone' : ''}`
+            : 'Every 3 minutes in transit. Any call sign counts.'}
+        </p>
+        {!noteOpen && (
+          <button type="button" onClick={() => setNoteOpen(true)} className="min-h-11 text-sm font-medium text-primary underline-offset-4 hover:underline">
+            Add a note
+          </button>
+        )}
+      </div>
     </div>
   )
 }
