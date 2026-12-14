@@ -843,6 +843,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
             userId={userId}
             canView={canViewDrivers}
             canEdit={tango.canCoordinate || tango.isCommand}
+            canAdd={tango.canCoordinate || tango.isCommand || tango.canAddRecords}
             canSeeLicences={tango.canCoordinate}
             accessLoading={tango.isLoading}
             accessFailed={tango.loadFailed && !tango.isCommand}
