@@ -315,6 +315,8 @@ type DriversPanelProps = {
   canView: boolean
   /** Add / edit drivers and the programme roster: tango.canCoordinate || tango.isCommand. */
   canEdit: boolean
+  /** Add a driver only: also true for a Tango member active on an open programme. Defaults to canEdit. */
+  canAdd?: boolean
   /** Licence numbers: tango.canCoordinate only (Command does not see them). */
   canSeeLicences: boolean
   /** Unit access is still loading: show a skeleton rather than "no access". */
@@ -329,7 +331,7 @@ const emptyAssignment: AssignmentForm = { driver_id: "", cheetah_id: "", role: "
 
 const vehicleLabel = (cheetah: any) => cheetah?.call_sign || cheetah?.registration_number || cheetah?.reg_no || "Cheetah"
 
-export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
+export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -598,7 +600,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
           <Input aria-label="Search drivers" placeholder="Search name, phone or partner" value={search} onChange={(event) => setSearch(event.target.value)} className="h-11 pl-9 sm:h-9" />
         </div>
-        {canEdit && (
+        {canAdd && (
           <Button type="button" onClick={openCreate} className="col-span-2 gap-2 sm:col-span-1"><Plus className="h-4 w-4" aria-hidden="true" />Add driver</Button>
         )}
       </div>
@@ -619,7 +621,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
         <div className="rounded-xl border border-dashed py-12 text-center">
           <UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium">No drivers recorded</p>
-          <p className="mt-1 text-xs text-muted-foreground">{canEdit ? "Add drivers so they can be rostered and allocated to journeys." : "The Tango head and sub-leads add drivers here."}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{canAdd ? "Add drivers so they can be rostered and allocated to journeys." : "The Tango head and sub-leads add drivers here."}</p>
         </div>
       ) : filtered.length === 0 ? (
         <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No driver matches &ldquo;{search.trim()}&rdquo;.</p>

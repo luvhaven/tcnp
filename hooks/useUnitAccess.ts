@@ -87,12 +87,30 @@ export function useUnitAccess(unit: UnitSlug) {
   })
   const programmeLead = unit === 'tango' && access.isMember && leadQuery.data === true
 
+  // A Tango member who is active on an open programme may add drivers and
+  // Cheetahs (is_tango_programme_member). Asked only once the lead check has
+  // said no. Before the database has the function the answer is simply no.
+  const addQuery = useQuery({
+    queryKey: ['unit-access', 'tango-programme-member', currentUser?.id ?? null] as const,
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).rpc('is_tango_programme_member')
+      if (error) return false
+      return data === true
+    },
+    enabled: unit === 'tango' && Boolean(currentUser?.id) && access.isMember && !access.canManage && leadQuery.data === false,
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+  const canAddRecords = unit === 'tango' && access.isMember && addQuery.data === true
+
   return {
     currentUser,
     ...access,
     canCoordinate: access.canCoordinate || programmeLead,
     canManage: access.canManage || programmeLead,
     isProgrammeLead: programmeLead,
+    /** Tango only: may add (not edit or delete) drivers and Cheetahs while on an open programme. */
+    canAddRecords,
     loadFailed,
     isLoading: isLoading || (leadQuery.isLoading && leadQuery.fetchStatus !== 'idle'),
   }

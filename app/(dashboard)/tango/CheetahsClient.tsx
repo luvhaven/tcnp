@@ -153,7 +153,10 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // (cheetahs_command_manage). FLOWER checks: any Tango member or Command.
   const canManage = tangoAccess.canManage || tangoAccess.isCommand
   const canRunFlower = tangoAccess.isMember || tangoAccess.isCommand
-  const rosterQuery = useTangoDriverRoster(canManage)
+  // Adding only: also a Tango member who is active on an open programme
+  // (cheetahs_tango_programme_member_add). Editing and deleting stay with canManage.
+  const canAdd = canManage || tangoAccess.canAddRecords
+  const rosterQuery = useTangoDriverRoster(canAdd)
   const drivers = rosterQuery.data ?? []
   const today = lagosDate(new Date()) as string
 
@@ -309,7 +312,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         title="Tango"
         badge="Cheetah Fleet & Transport"
         description="VIP Cheetah vehicles, assigned drivers, and FLOWER safety inspections."
-        actions={canManage && (
+        actions={canAdd && (
           <Button onClick={openCreateDialog}>
             <Plus aria-hidden="true" />
             Add New Cheetah
@@ -363,9 +366,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               <Car className="h-12 w-12 text-muted-foreground/50" />
               <p className="mt-4 text-sm font-medium">No vehicles yet</p>
               <p className="text-xs text-muted-foreground">
-                {canManage ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
+                {canAdd ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
               </p>
-              {canManage && (
+              {canAdd && (
                 <Button className="mt-4" onClick={openCreateDialog}>
                   <Plus className="mr-2 h-4 w-4" />
                   Add Vehicle
