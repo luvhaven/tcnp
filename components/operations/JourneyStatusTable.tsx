@@ -36,7 +36,8 @@ import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
 import { acknowledgeEmergency, canReportOnJourney, fetchReportHealth, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
 import { fetchOpsSnapshot, snapshotAge } from '@/lib/ops-monitor'
-import { sitrepAge, sitrepHealth } from '@/lib/sitrep'
+import { sitrepAge, sitrepHealth, sitrepReturning } from '@/lib/sitrep'
+import { travelFromRow, travelStage } from '@/lib/duty-workflow'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
@@ -85,6 +86,10 @@ interface Journey {
     etd: string | null
     status_updated_at: string
     do_return_destination?: string | null
+    /** Travel with the Papa to another city, when the duty officer has reported it. */
+    do_travel_city?: string | null
+    do_travel_started_at?: string | null
+    do_travel_arrived_at?: string | null
     created_at: string
     papas: { full_name: string; title: string; flight_number?: string; flight_departure_time?: string; flight_arrival_time?: string } | null
     cheetahs: { call_sign: string | null; registration_number: string | null } | null
@@ -657,7 +662,8 @@ export default function JourneyStatusTable() {
 
     const healthOf = (journey: Journey) => sitrepHealth({
         status: journey.status || journey.current_call_sign,
-        returning: Boolean(journey.do_return_destination),
+        returning: sitrepReturning(journey.do_return_destination, travelStage(travelFromRow(journey)) === 'arrived'),
+        travelling: travelStage(travelFromRow(journey)) === 'travelling',
         lastReportAt: reports[journey.id]?.at ?? journey.status_updated_at ?? null,
         now,
     })
@@ -863,13 +869,20 @@ export default function JourneyStatusTable() {
         const health = healthOf(journey)
         if (health.state === 'off') return null
         const report = reports[journey.id]
+        const travel = travelFromRow(journey)
         if (health.state === 'paused') {
-            return <p className="mt-1.5 text-[11px] text-muted-foreground">At the Theatre · SITREPs paused</p>
+            if (travelStage(travel) === 'travelling') {
+                return <p className="mt-1.5 text-xs font-medium text-info">Travelling to {travel!.city} with Papa since {receiptTime(travel!.startedAt)} · SITREPs paused</p>
+            }
+            return <p className="mt-1.5 text-[11px] text-muted-foreground">{travel ? `At the venue in ${travel.city}` : 'At the Theatre'} · SITREPs paused</p>
         }
         const detail = report
             ? `Last report: ${report.label ?? 'report'}${report.by ? ` by ${report.by}` : ''} at ${receiptTime(report.at)}`
             : 'No report on record for this leg'
         return (
+            <>
+            {/* The duty officer went on with the Papa to another city; the duty is running there. */}
+            {travelStage(travel) === 'arrived' && <p className="mt-1.5 text-xs font-medium text-info">Out of station · {travel!.city}</p>}
             <p
                 title={detail}
                 className={cn(
@@ -886,6 +899,7 @@ export default function JourneyStatusTable() {
                     {health.state === 'overdue' && ` · ${health.missed} missed`}
                 </span>
             </p>
+            </>
         )
     }
 

@@ -9,6 +9,7 @@
  * they are on the programme's team; unit heads always hear.
  */
 export type JourneyUpdateEvent = 'call_sign' | 'broken_arrow' | 'return_started' | 'completed' | 'acknowledged' | 'declined'
+  | 'travel_started' | 'travel_arrived' | 'travel_cancelled'
 
 export type JourneyForUpdate = {
   journey_type?: string | null
@@ -19,7 +20,14 @@ export type JourneyForUpdate = {
   assigned_eagle_square_id?: string | null
   do_return_destination: string | null
   do_completion_reason: string | null
+  /** Set while (and after) the duty officer travels with the Papa to another city. */
+  do_travel_city?: string | null
+  do_travel_started_at?: string | null
+  do_travel_arrived_at?: string | null
 }
+
+/** The DO has left with the Papa for another city: the home units have nothing more to act on. */
+const outOfStation = (journey: JourneyForUpdate) => Boolean(journey.do_travel_started_at)
 
 export type UnitMember = { userId: string; unit: string | undefined; isHead: boolean }
 
@@ -58,6 +66,12 @@ export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: strin
   const touches = journeyTouches(journey)
   const units = new Set<string>()
   if (event === 'acknowledged' || event === 'declined') return units
+  // Alpha sees the Papa off at Eagle Square, and hears if he is not leaving after all.
+  if (event === 'travel_started' || event === 'travel_cancelled') { units.add('alpha'); return units }
+  if (event === 'travel_arrived') return units
+  // In another city the Nest, the Theatre gate and Eagle Square at home are
+  // not involved: Command and the duty team follow the journey.
+  if (outOfStation(journey)) return units
   if (event === 'broken_arrow') {
     if (touches.eagleSquare) units.add('alpha')
     if (touches.nest) units.add('november_nest')
@@ -153,8 +167,33 @@ export function journeyUpdateMessage(input: {
         : `${actorName} is escorting ${papaName} back to the Nest.`,
     }
   }
+  if (event === 'travel_started' || event === 'travel_arrived' || event === 'travel_cancelled') {
+    const city = journey.do_travel_city || 'another city'
+    if (event === 'travel_started') {
+      return {
+        type: 'call_sign', kind: 'journey_travel',
+        title: `Travelling to ${city}: ${papaName}`,
+        message: `${actorName} is travelling with ${papaName} to ${city}. The duty stays open; SITREPs resume on arrival.`,
+      }
+    }
+    if (event === 'travel_arrived') {
+      return {
+        type: 'call_sign', kind: 'journey_travel',
+        title: `Arrived in ${city}: ${papaName}`,
+        message: `${actorName} has arrived in ${city} with ${papaName}. The duty continues there.`,
+      }
+    }
+    return {
+      type: 'call_sign', kind: 'journey_travel',
+      title: `Not travelling: ${papaName}`,
+      message: `${actorName} is not travelling with ${papaName} after all. The duty continues at Eagle Square.`,
+    }
+  }
   if (event === 'completed') {
-    const reason = COMPLETION_TEXT[journey.do_completion_reason ?? ''] ?? 'the duty is complete'
+    const settledAway = outOfStation(journey) && journey.do_completion_reason === 'nest_settled'
+    const reason = settledAway
+      ? `the Papa is settled at his accommodation in ${journey.do_travel_city || 'the city'}`
+      : COMPLETION_TEXT[journey.do_completion_reason ?? ''] ?? 'the duty is complete'
     return {
       type: 'call_sign', kind: 'journey_completed',
       title: `Duty complete: ${papaName}`,
@@ -176,10 +215,15 @@ export function journeyUpdateMessage(input: {
     }
   }
   const sign = SIGN_TEXT[callSign] ?? { label: callSign, meaning: 'new status' }
+  // Out of station "the Theatre" is the venue in that city.
+  const away = outOfStation(journey) && journey.do_travel_city
+  const meaning = away && callSign === 'chapman' ? `the Papa has arrived at the venue in ${journey.do_travel_city}`
+    : away && callSign === 'dessert' ? `the Papa is leaving the venue in ${journey.do_travel_city}`
+    : sign.meaning
   return {
     type: 'call_sign', kind: 'journey_call_sign',
     title: `${sign.label}: ${papaName}`,
-    message: `${actorName} reported ${sign.label}: ${sign.meaning} (${papaName}).`,
+    message: `${actorName} reported ${sign.label}: ${meaning} (${papaName}).`,
   }
 }
 
