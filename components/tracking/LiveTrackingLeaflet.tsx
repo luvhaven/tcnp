@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import L from 'leaflet'
 import { detachTileLayer } from '@/lib/maps/tile-layer-detach'
+import { DARK_TILE_FILTER, STREET_TILE_SOURCES, type TileSource } from '@/lib/maps/basemap-sources'
 import 'leaflet/dist/leaflet.css'
 import { Layers, Locate, Maximize, Minimize, WifiOff } from 'lucide-react'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
@@ -103,50 +104,14 @@ const buildPopupContent = (
 
 type BasemapId = 'auto' | 'streets' | 'dark'
 
-type TileSource = { url: string; attribution: string; subdomains?: string; maxZoom: number }
 
 // Each style lists PRIMARY first, then fallback providers tried in order if
-// the primary produces zero loaded tiles within TILE_TIMEOUT_MS. Different
-// infrastructure per tier — if one CDN is unreachable on a given network,
-// the next is a genuinely independent path, not just a mirrored subdomain.
+// the primary produces zero loaded tiles within TILE_TIMEOUT_MS. The sources
+// and the rule for adding one are in lib/maps/basemap-sources.ts. Dark uses
+// the same tiles, recoloured in the browser.
 const BASEMAPS: Record<Exclude<BasemapId, 'auto'>, { label: string; layers: TileSource[] }> = {
-  streets: {
-    label: 'Streets',
-    layers: [
-      // Keyless OpenStreetMap data on CARTO's CDN, which is built for apps.
-      {
-        url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
-        attribution: '© OpenStreetMap contributors © CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
-      },
-      // Backup only. tile.openstreetmap.org is a volunteer-run server with a
-      // usage policy: it answers heavy or app traffic with notice tiles (text
-      // printed across the map) instead of an error, which the fallback below
-      // cannot detect. So it is never the first choice.
-      {
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        attribution: '© OpenStreetMap contributors',
-        maxZoom: 19,
-      },
-    ],
-  },
-  dark: {
-    label: 'Dark',
-    layers: [
-      {
-        url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-        attribution: '© OpenStreetMap contributors © CARTO',
-        subdomains: 'abcd',
-        maxZoom: 20,
-      },
-      {
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        attribution: '© OpenStreetMap contributors',
-        maxZoom: 19,
-      },
-    ],
-  },
+  streets: { label: 'Streets', layers: STREET_TILE_SOURCES },
+  dark: { label: 'Dark', layers: STREET_TILE_SOURCES },
 }
 
 const BASEMAP_STORAGE_KEY = 'tcnp-map-basemap'
@@ -264,8 +229,7 @@ export default function LiveTrackingLeaflet({
       layer.addTo(map)
     } catch { /* ignore */ }
     const tileContainer = layer.getContainer()
-    if (tileContainer) tileContainer.style.filter = resolveActiveStyle(mode) === 'dark' && source.url.includes('tile.openstreetmap.org')
-      ? 'invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9)' : ''
+    if (tileContainer) tileContainer.style.filter = resolveActiveStyle(mode) === 'dark' ? DARK_TILE_FILTER : ''
 
     // Silence guard: hung/dropped requests fire neither tileload nor tileerror
     tileTimeoutRef.current = setTimeout(() => {

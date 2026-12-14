@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { cn } from "@/lib/utils"
+import { OSM_ATTRIBUTION_HTML, OSM_TILE_URL } from "@/lib/maps/basemap-sources"
 
 const MapContainer = dynamic(() => import("react-leaflet").then((module) => module.MapContainer), { ssr: false })
 const TileLayer = dynamic(() => import("react-leaflet").then((module) => module.TileLayer), { ssr: false })
@@ -186,9 +187,8 @@ export default function CommandFlightMap() {
               className="h-64 w-full sm:h-[28rem]"
             >
               <TileLayer
-                attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                subdomains="abcd"
+                attribution={OSM_ATTRIBUTION_HTML}
+                url={OSM_TILE_URL}
                 maxZoom={19}
               />
               <MapBounds positions={positionedFlights.map((flight) => [flight.state!.latitude!, flight.state!.longitude!] as [number, number])} />
