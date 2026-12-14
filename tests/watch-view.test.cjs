@@ -58,7 +58,10 @@ test('the screen applies the same clearance as the two pages and is linked from 
   assert.match(client, /<JourneyStatusTable \/>/)
   assert.match(client, /<LiveTrackingMap startListClosed=\{split\} \/>/)
   assert.match(client, /const panes: WatchPane\[\] = split \? \['monitor', 'map'\] : \[view\]/)
-  assert.match(read('app/(dashboard)/command/page.tsx'), /canOpenLiveMap && \(\s*<Button asChild variant="outline">\s*<Link href="\/command\/watch\?from=command">/)
+  // Command lists it only for officers the live map would admit.
+  const destinations = read('lib/command-destinations.ts')
+  assert.match(destinations, /href: '\/command\/watch\?from=command'/)
+  assert.match(destinations, /\.\.\.\(canOpenLiveMap \? \[LIVE_MAP, MONITOR_AND_MAP\] : \[\]\)/)
   assert.match(read('app/(dashboard)/dashboard/page.tsx'), /router\.push\("\/command\/watch\?from=dashboard"\)/)
   assert.match(read('app/(dashboard)/operations-monitor/page.tsx'), /canOpenLiveMap \? \(\s*<Button asChild variant="outline">\s*<Link href="\/command\/watch">/)
   assert.match(read('components/tracking/LiveTrackingMap.tsx'), /useState\(\(\) => !startListClosed && \(/)

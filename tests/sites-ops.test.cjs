@@ -149,9 +149,15 @@ test('Command Centre, its dashboard links and the live map ignore Oscar text', (
   const command = read('app/(dashboard)/command/page.tsx')
   // The Live Tracking tile and button only show when /tracking/live would open.
   assert.match(command, /const canOpenLiveMap = Boolean\(currentUser && canViewLiveTracking\(currentUser\.role, null, currentUser\.has_admin_access\)\)/)
-  assert.match(command, /\{canOpenLiveMap && \(/)
-  assert.match(command, /modules\.map\(/)
-  assert.doesNotMatch(command, /MODULES\.map\(/)
+  // The page hands that answer to the screen, which builds its links from it.
+  assert.match(command, /canOpenLiveMap=\{canOpenLiveMap\}/)
+  assert.match(read('components/command/CommandHome.tsx'), /const groups = commandGroups\(canOpenLiveMap\)/)
+  const { commandGroups } = load('lib/command-destinations.ts')
+  const linked = (allowed) => commandGroups(allowed).flatMap(group => group.items.map(item => item.href))
+  for (const href of ['/tracking/live', '/command/watch?from=command']) {
+    assert.ok(linked(true).includes(href), href)
+    assert.ok(!linked(false).includes(href), href)
+  }
 
   const { canAccessCommandCentre, canViewLiveTracking } = load('lib/utils.ts')
   // How the pages call it: a DO or viewer whose Oscar reads "Command" is not let in.
