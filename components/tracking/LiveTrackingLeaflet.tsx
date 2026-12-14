@@ -113,18 +113,21 @@ const BASEMAPS: Record<Exclude<BasemapId, 'auto'>, { label: string; layers: Tile
   streets: {
     label: 'Streets',
     layers: [
-      {
-        // Official, keyless OpenStreetMap tiles. Browser caching and visible
-        // attribution keep this within OSM's public tile usage policy.
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        attribution: '© OpenStreetMap contributors',
-        maxZoom: 19,
-      },
+      // Keyless OpenStreetMap data on CARTO's CDN, which is built for apps.
       {
         url: 'https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
         attribution: '© OpenStreetMap contributors © CARTO',
         subdomains: 'abcd',
         maxZoom: 20,
+      },
+      // Backup only. tile.openstreetmap.org is a volunteer-run server with a
+      // usage policy: it answers heavy or app traffic with notice tiles (text
+      // printed across the map) instead of an error, which the fallback below
+      // cannot detect. So it is never the first choice.
+      {
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        attribution: '© OpenStreetMap contributors',
+        maxZoom: 19,
       },
     ],
   },
@@ -132,15 +135,15 @@ const BASEMAPS: Record<Exclude<BasemapId, 'auto'>, { label: string; layers: Tile
     label: 'Dark',
     layers: [
       {
-        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-        attribution: '© OpenStreetMap contributors',
-        maxZoom: 19,
-      },
-      {
         url: 'https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
         attribution: '© OpenStreetMap contributors © CARTO',
         subdomains: 'abcd',
         maxZoom: 20,
+      },
+      {
+        url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
+        attribution: '© OpenStreetMap contributors',
+        maxZoom: 19,
       },
     ],
   },
@@ -261,7 +264,7 @@ export default function LiveTrackingLeaflet({
       layer.addTo(map)
     } catch { /* ignore */ }
     const tileContainer = layer.getContainer()
-    if (tileContainer) tileContainer.style.filter = resolveActiveStyle(mode) === 'dark' && layerIndex === 0
+    if (tileContainer) tileContainer.style.filter = resolveActiveStyle(mode) === 'dark' && source.url.includes('tile.openstreetmap.org')
       ? 'invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9)' : ''
 
     // Silence guard: hung/dropped requests fire neither tileload nor tileerror
