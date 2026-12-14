@@ -8,7 +8,9 @@ import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
-import { oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { getChatRoomId, oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { firstUnreadIndex } from '@/lib/chat-unread-rooms'
+import { currentRoomUnread } from '@/hooks/useChatUnreadRooms'
 import { compareChatMessages, conversationKey, newChatMessageId } from '@/lib/chat-conversation'
 import { cn, isPlatformAdministrator, privilegedAccessLabel } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -60,6 +62,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const scope = { programId, papaId, team }
   const roomKey = conversationKey(scope)
   const chat = useChatConversation(scope)
+  // How many messages were unread when this room was opened. Opening the room
+  // marks them read, so the figure is taken once, for the "unread" line.
+  const [unreadAtOpen] = useState(() => (programId || team)
+    ? currentRoomUnread(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))?.unread ?? 0 : 0)
   const draftKey = chat.me?.id ? `${chat.me.id}:${roomKey}` : null
   const draftContext = draftKey || `pending:${roomKey}`
   const savedDraft = draftKey ? conversationDrafts.get(draftKey) : undefined
@@ -110,6 +116,14 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     return chat.members.filter(member => member.id !== chat.me?.id && member.full_name?.toLocaleLowerCase().includes(mentionQuery)).slice(0, 5)
   }, [chat.members, chat.me?.id, mentionQuery])
   const visibleMessages = useMemo(() => chat.messages.filter(message => !search.trim() || message.content.toLocaleLowerCase().includes(search.toLocaleLowerCase())), [chat.messages, search])
+  // Pinned to one message when the room first loads, so the line stays put
+  // as new messages arrive.
+  const [unreadLine, setUnreadLine] = useState<{ id: string | null } | null>(null)
+  if (!unreadLine && !chat.loading && chat.messages.length > 0) {
+    const at = firstUnreadIndex(chat.messages, unreadAtOpen, chat.me?.id)
+    setUnreadLine({ id: at >= 0 ? chat.messages[at].id : null })
+  }
+  const unreadLineIndex = unreadLine?.id ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
   const messageMap = useMemo(() => new Map(chat.messages.map(message => [message.id, message])), [chat.messages])
   const activeMentions = mentions.filter(mention => mentionPattern(mention).test(draft))
   const restricted = editingMessage ? Boolean(editingMessage.is_private) : activeMentions.some(mention => mention.restricted)
@@ -345,6 +359,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
           <div className="w-full pb-1">
             {chat.hasMore && <div className="pb-4 text-center"><Button variant="ghost" size="sm" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier messages</Button></div>}
             {visibleMessages.map((message, index) => {
+              const unreadStart = !search.trim() && index === unreadLineIndex
               const previous = visibleMessages[index - 1]
               const next = visibleMessages[index + 1]
               const dateChange = !previous || !isSameDay(new Date(previous.created_at), new Date(message.created_at))
@@ -352,6 +367,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               const last = !next || next.sender_id !== message.sender_id || Date.parse(next.created_at) - Date.parse(message.created_at) > 300_000
               return (
                 <div key={message.id}>
+                  {unreadStart && <div role="separator" aria-label={`${unreadAtOpen} unread ${unreadAtOpen === 1 ? 'message' : 'messages'}`} className="my-4 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadAtOpen} unread {unreadAtOpen === 1 ? 'message' : 'messages'}</span><span className="h-px flex-1 bg-primary/40" /></div>}
                   {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">{dayLabel(message.created_at)}</span></div>}
                   <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && Date.now() - Date.parse(message.created_at) < 180_000}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === highlightId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}

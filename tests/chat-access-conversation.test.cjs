@@ -130,6 +130,7 @@ function hook(options = {}) {
     },
     channel() { const channel = { handlers: [], on(kind, filter, fn) { this.handlers.push({ kind, filter, fn }); return this }, subscribe(fn) { this.status = fn; return this } }; channels.push(channel); return channel },
   }
+  const readRooms = []
   const hookModule = load('hooks/useChatConversation.ts', {
     react: runner.react,
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: input => {
@@ -138,6 +139,8 @@ function hook(options = {}) {
     } },
     '@/lib/supabase/client': { createClient: () => supabase },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
+    '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
+    '@/hooks/useChatUnreadRooms': { noteChatRoomRead(roomId) { readRooms.push(roomId) } },
     '@/lib/realtime/topic': { uniqueTopic: input => input },
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint) => { feed.rooms.push(roomKey); feed.hint = onHint; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
@@ -413,6 +416,8 @@ function ui(options = {}) {
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
+    '@/lib/chat-unread-rooms': { NO_UNREAD_ROOMS: {}, unreadAcross: () => ({ unread: 0, mentions: 0 }), unreadLabel: () => '', unreadSuffix: () => '', firstUnreadIndex: () => -1, anyMention: () => false },
+    '@/hooks/useChatUnreadRooms': { currentRoomUnread: () => undefined },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },

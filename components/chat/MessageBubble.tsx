@@ -251,6 +251,9 @@ export const MessageBubble = memo(({
                             msg.deleted_at && 'opacity-70'
                         )}
                     >
+                        {mentionsMe && !msg.deleted_at && (
+                            <span aria-label="You were mentioned" title="You were mentioned" className="absolute -left-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold leading-none text-primary-foreground shadow-sm">@</span>
+                        )}
                         {msg.deleted_at ? (
                             msg.deleted_by_admin ? (
                                 <span className="italic text-xs">This message was removed by an admin</span>
