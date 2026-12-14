@@ -11,6 +11,8 @@ import { usePathname, useRouter } from "next/navigation"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { useUnreadChatCount } from '@/hooks/useUnreadChatCount'
+import { useChatUnreadRooms } from '@/hooks/useChatUnreadRooms'
+import { anyMention } from '@/lib/chat-unread-rooms'
 import { useUnreadAssignments } from '@/hooks/useUnreadAssignments'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
@@ -91,6 +93,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
     try { window.localStorage.setItem('sidebar-collapsed', String(value)) } catch (_) { }
   }
   const { count: unreadChat } = useUnreadChatCount()
+  const chatMention = anyMention(useChatUnreadRooms())
   const { count: unreadAssignments } = useUnreadAssignments()
   // Shared with BottomNav and every unit page: one cached memberships query.
   const { data: currentUser } = useCurrentUser()
@@ -227,7 +230,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
                         {isChat && unreadChat > 0 && collapsed && !isMobile && (
                           <>
                             <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-destructive motion-safe:animate-pulse" aria-hidden="true" />
-                            <span className="sr-only">{unreadChat} unread</span>
+                            <span className="sr-only">{unreadChat} unread{chatMention ? ', you were mentioned' : ''}</span>
                           </>
                         )}
                         {isOps && unreadAssignments > 0 && collapsed && !isMobile && (
@@ -245,6 +248,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
                         <span className="flex gap-1 ml-auto">
                           {isChat && unreadChat > 0 && !(collapsed && !isMobile) && (
                             <Badge variant="destructive" className="font-semibold shadow-elevation">
+                              {chatMention && <span aria-label="You were mentioned" className="mr-1">@</span>}
                               {unreadChat > 99 ? '99+' : unreadChat}
                             </Badge>
                           )}

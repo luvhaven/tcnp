@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'next/navigation'
 import { AlertTriangle, MessagesSquare } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { useChatUnreadRooms } from '@/hooks/useChatUnreadRooms'
 import type { ChatRoomSummary, ChatRoomsResponse } from '@/lib/chat-access'
 import { isPlatformAdministrator } from '@/lib/utils'
 import ChatSystem from '@/components/chat/ChatSystem'
@@ -21,6 +22,7 @@ function ChatContent() {
   // a session they still have.
   const { data: me, isLoading: userLoading, isError: userUnavailable, refetch: refetchUser } = useCurrentUser()
   const params = useSearchParams()
+  const unread = useChatUnreadRooms()
   const requestKey = params.toString()
   const [selection, setSelection] = useState<{ id: string; requestKey: string } | null>(null)
   const selected = selection?.requestKey === requestKey ? selection.id : null
@@ -90,7 +92,7 @@ function ChatContent() {
       error={userUnavailable ? 'Your account could not be loaded. Check your connection and retry.'
         : query.isError ? 'Conversations could not load. Check your connection and retry.'
         : !me && !userLoading ? 'Sign in to load your conversations.' : null}
-      canManageMembers={query.data?.canManageMembers} showConversationInitially={hasRequestedRoom}
+      canManageMembers={query.data?.canManageMembers} showConversationInitially={hasRequestedRoom} unread={unread}
       onSelectRoom={selectRoom} onRetry={() => { void (userUnavailable ? refetchUser() : query.refetch()) }} onOpenMembers={() => setMembersOpen(true)}
       actions={active && platform ? <AdminChatControls programId={active.programId} papaId={active.papaId} programName={active.kind === 'program' || active.kind === 'papa' ? active.label : null} team={active.team} teamName={active.kind === 'team' || active.kind === 'oscar' ? active.label : null} canManageAll onChanged={() => setVersion(value => value + 1)} /> : null}>
       {active && me && <ErrorBoundary key={`${active.id}:${version}`} fallback={<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><AlertTriangle className="h-6 w-6 text-muted-foreground" /><p className="text-sm">This conversation could not display.</p><Button variant="outline" onClick={() => setVersion(value => value + 1)}>Try again</Button></div>}><ChatSystem key={`${me.id}:${active.id}:${version}`} programId={active.programId ?? undefined} papaId={active.papaId ?? undefined} team={active.team ?? undefined} roomLabel={active.label} initialMessage={initialMessage} embedded onOpenMembers={() => setMembersOpen(true)} /></ErrorBoundary>}

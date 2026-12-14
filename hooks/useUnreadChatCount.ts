@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
+import { loadChatUnreadRooms, noteIncomingChatMessage } from '@/hooks/useChatUnreadRooms'
 
 /**
  * One unread-chat counter per open app, shared by every component that shows
@@ -77,7 +78,12 @@ function startCounter(): () => void {
     refetchTimer = setTimeout(() => void fetchUnread(), REFETCH_DELAY_MS + Math.random() * spreadMs)
   }
   const onRead = () => scheduleRefetch()
-  const onVisible = () => { if (document.visibilityState === 'visible') scheduleRefetch() }
+  const onVisible = () => {
+    if (document.visibilityState !== 'visible') return
+    scheduleRefetch()
+    // Rests for five minutes between reads, so switching apps costs nothing.
+    void loadChatUnreadRooms(userId)
+  }
 
   const closeChannel = () => {
     stopListening?.()
@@ -88,6 +94,8 @@ function startCounter(): () => void {
     if (stopped || nextUserId === userId) return
     closeChannel()
     userId = nextUserId
+    // Which rooms the unread messages are in, read once; kept current below.
+    void loadChatUnreadRooms(userId, true)
     if (!userId) {
       setCount(0)
       return
@@ -101,6 +109,7 @@ function startCounter(): () => void {
     stopListening = listenForChatInserts(userId, {
       onInsert: (message) => {
         if (message.deleted_at || message.is_archived) return
+        noteIncomingChatMessage(message)
         // Realtime only delivers messages this officer may read, so a new
         // one is simply one more unread: no count query per message on every
         // open app. A count already in flight might miss it, so re-count then.

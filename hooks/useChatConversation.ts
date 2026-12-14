@@ -8,7 +8,8 @@ import { uniqueTopic } from '@/lib/realtime/topic'
 import { listenForChatFeed } from '@/lib/realtime/chat-feed'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
-import type { ChatRoomMember, ChatRoomMembersResponse } from '@/lib/chat-access'
+import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
+import { noteChatRoomRead } from '@/hooks/useChatUnreadRooms'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
 type WireMessage = Message & { program_id: string | null; papa_id: string | null; team: string | null }
@@ -529,8 +530,9 @@ export function useChatConversation(scope: ConversationScope) {
       if (readError) throw readError
       markReadLocally(new Set(batch), me.id)
     }
+    noteChatRoomRead(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))
     window.dispatchEvent(new Event('tcnp:chat-read'))
-  }, [me, supabase, markReadLocally])
+  }, [me, supabase, markReadLocally, programId, papaId, team])
 
   // Opening a room clears its unread badge entirely, including messages older
   // than the loaded page (which the on-screen marker never reaches).
@@ -547,6 +549,7 @@ export function useChatConversation(scope: ConversationScope) {
           : { target_program_id: programId, target_papa_id: papaId || null, target_team: null })
         if (unreadError) throw unreadError
         markReadLocally(null, me.id)
+        noteChatRoomRead(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))
         window.dispatchEvent(new Event('tcnp:chat-read'))
       } catch (catchUpError) {
         caughtUpRoom.current = null
