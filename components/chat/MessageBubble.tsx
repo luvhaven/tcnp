@@ -4,6 +4,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Smile, CornerUpLeft, Pencil, Trash2, Lock, Check, CheckCheck } from 'lucide-react'
 import { cn, isPlatformAdministrator } from '@/lib/utils'
 import { splitChatLinks } from '@/lib/chat-links'
+import { chatPhotoCaption, chatPhotoOf } from '@/lib/chat-photos'
+import { ChatPhoto } from './ChatPhoto'
 
 // Types (mirrored from ChatSystem to prevent circular dependencies while keeping it simple)
 export type MessageUserMeta = {
@@ -25,6 +27,8 @@ export type Message = {
     deleted_at?: string | null
     deleted_by_admin?: boolean
     edited_at?: string | null
+    /** One photo at most: see lib/chat-photos. */
+    attachments?: unknown
     users: MessageUserMeta
 }
 
@@ -169,6 +173,8 @@ export const MessageBubble = memo(({
     const canDelete = isOwn || canModerate
     const time = safeFormatTime(msg.created_at)
     const readCount = msg.read_by.filter(id => id !== msg.sender_id).length
+    const photo = msg.deleted_at ? null : chatPhotoOf(msg.attachments)
+    const caption = photo ? chatPhotoCaption(msg.content) : ''
 
     const bubbleClasses = isOwn
         ? cn('bg-primary text-primary-foreground', isLast && 'rounded-br-md')
@@ -185,13 +191,8 @@ export const MessageBubble = memo(({
         action()
     }
 
-    const meta = (
-        <span
-            className={cn(
-                'float-right ml-3 mt-1.5 inline-flex translate-y-0.5 items-center gap-1 text-xs leading-none tabular-nums select-none',
-                isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground'
-            )}
-        >
+    const metaItems = (
+        <>
             {!msg.deleted_at && msg.edited_at && <span className="italic">edited</span>}
             <time dateTime={msg.created_at}>{time}</time>
             {isOwn && !msg.deleted_at && (
@@ -199,8 +200,20 @@ export const MessageBubble = memo(({
                     ? <CheckCheck aria-label={`Seen by ${readCount}`} className="h-3.5 w-3.5" />
                     : <Check aria-label="Sent" className="h-3.5 w-3.5" />
             )}
+        </>
+    )
+    const meta = (
+        <span
+            className={cn(
+                'float-right ml-3 mt-1.5 inline-flex translate-y-0.5 items-center gap-1 text-xs leading-none tabular-nums select-none',
+                isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground'
+            )}
+        >
+            {metaItems}
         </span>
     )
+    // Over a photo sent without a caption, as on WhatsApp.
+    const photoMeta = <span className="inline-flex items-center gap-1 text-xs leading-none tabular-nums select-none">{metaItems}</span>
 
     return (
         <div id={`msg-${msg.id}`}
@@ -245,7 +258,8 @@ export const MessageBubble = memo(({
                     <div
                         onClick={toggleActionsOnTouch}
                         className={cn(
-                            'relative rounded-2xl px-3.5 py-2.5 text-[15px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
+                            'relative rounded-2xl text-[15px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
+                            photo ? 'p-1' : 'px-3.5 py-2.5',
                             bubbleClasses,
                             msg.is_private && !isOwn && 'border-l-4 border-l-amber-500',
                             msg.deleted_at && 'opacity-70'
@@ -260,10 +274,15 @@ export const MessageBubble = memo(({
                             ) : (
                                 <span className="italic text-xs">This message was deleted</span>
                             )
+                        ) : photo ? (
+                            <>
+                                <ChatPhoto photo={photo} sender={displayName} caption={caption} overlay={caption ? undefined : photoMeta} />
+                                {caption && <span className="block px-2.5 pb-1.5 pt-1.5">{renderContent(caption, searchQuery, isOwn)}{meta}</span>}
+                            </>
                         ) : (
                             <span>{renderContent(msg.content, searchQuery, isOwn)}</span>
                         )}
-                        {meta}
+                        {!photo && meta}
                     </div>
 
                     {(!msg.deleted_at || isPlatformAdministrator(currentUserRole)) && (
