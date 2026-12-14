@@ -35,12 +35,12 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       // Fonts: self + Google Fonts CDN
       "font-src 'self' https://fonts.gstatic.com",
-      // Images: Allow any image host because map tiles (TomTom, Carto, OSM, OpenSky) are highly dynamic and use many varying subdomains.
+      // Images: Allow any image host because map tiles (TomTom, OSM, OpenSky) are highly dynamic and use many varying subdomains.
       "img-src * data: blob: 'unsafe-inline'",
       // Leaflet loads basemap and traffic tiles as cross-origin image requests.
       // Explicitly allow the tile hosts here so a production CSP does not
       // silently block the live map even though img-src permits their images.
-      `connect-src 'self' https://${supabaseHost} wss://${supabaseHost} https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://opensky-network.org https://www.youtube.com https://www.youtube-nocookie.com ${postHogOrigin}`,
+      `connect-src 'self' https://${supabaseHost} wss://${supabaseHost} https://tile.openstreetmap.org https://*.tile.openstreetmap.fr https://opensky-network.org https://www.youtube.com https://www.youtube-nocookie.com ${postHogOrigin}`,
       // Workers: self + blob (Next.js SW, Leaflet workers)
       "worker-src 'self' blob:",
       // Privacy-enhanced YouTube embeds are used by the members-only Training workspace.
@@ -157,7 +157,7 @@ const withPWA = require("@ducanh2912/next-pwa").default({
         handler: "NetworkOnly",
       },
       {
-        urlPattern: /^https:\/\/([a-d]\.basemaps\.cartocdn\.com|tile\.openstreetmap\.org|[a-c]\.tile\.openstreetmap\.org)\//i,
+        urlPattern: /^https:\/\/(tile\.openstreetmap\.org|[a-c]\.tile\.openstreetmap\.(org|fr))\//i,
         handler: "NetworkOnly",
       },
     ],

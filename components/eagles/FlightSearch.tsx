@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { OSM_ATTRIBUTION_HTML, OSM_TILE_URL } from "@/lib/maps/basemap-sources"
 import {
   Plane, Search, RefreshCw, Gauge, TrendingUp, Globe, Loader2, PlaneLanding, PlaneTakeoff, Radar,
 } from "lucide-react"
@@ -166,9 +167,8 @@ export default function FlightSearch() {
                 style={{ height: "100%", width: "100%" }}
               >
                 <TileLayer
-                  attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>'
-                  url="https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png"
-                  subdomains="abcd"
+                  attribution={OSM_ATTRIBUTION_HTML}
+                  url={OSM_TILE_URL}
                 />
                 <Marker position={[tracked.latitude, tracked.longitude]}>
                   <Popup>
