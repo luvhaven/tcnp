@@ -19,6 +19,7 @@ import {
   FileText,
   UserCircle,
   Calendar,
+  CalendarCheck,
   Volume2,
   Navigation,
   MessageCircle,
@@ -55,6 +56,7 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Planning",
     items: [
       { name: "Programs", href: "/programs", icon: Calendar },
+      { name: "Meetings", href: "/meetings", icon: CalendarCheck },
       { name: "Papas", href: "/papas", icon: Users },
       { name: "Journeys", href: "/journeys", icon: Route },
     ],
@@ -118,7 +120,7 @@ export const ALL_NAV = NAV_SECTIONS.flatMap(s => s.items)
 
 /** Pages every authenticated user always sees */
 const BASE_HREFS = [
-  "/dashboard", "/my-operations", "/outbox", "/chat", "/programs", "/guide", "/sop",
+  "/dashboard", "/my-operations", "/outbox", "/chat", "/programs", "/meetings", "/guide", "/sop",
   "/training", "/compliance", "/welfare", "/recognition",
   "/profile", "/change-password", "/settings",
 ]
