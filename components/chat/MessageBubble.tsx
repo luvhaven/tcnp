@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Smile, CornerUpLeft, Pencil, Trash2, Lock, Check, CheckCheck } from 'lucide-react'
 import { cn, isPlatformAdministrator } from '@/lib/utils'
+import { splitChatLinks } from '@/lib/chat-links'
 
 // Types (mirrored from ChatSystem to prevent circular dependencies while keeping it simple)
 export type MessageUserMeta = {
@@ -57,6 +58,37 @@ export interface MessageBubbleProps {
 const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
 
 function renderContent(content: string, searchQuery: string, isOwnBubble = false): React.ReactNode {
+    // Links first, so an address is one tappable piece and an "@" inside it is
+    // never mistaken for a mention.
+    return splitChatLinks(content).map((segment, index) => segment.type === 'link'
+        ? (
+            <a
+                key={`link-${index}`}
+                href={segment.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                // The bubble toggles its action bar on tap; a link tap should only open the link.
+                onClick={event => event.stopPropagation()}
+                className={cn(
+                    'rounded-sm underline underline-offset-2 [overflow-wrap:anywhere] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                    isOwnBubble ? 'font-medium text-primary-foreground decoration-primary-foreground/70' : 'text-info decoration-info/60 hover:decoration-info',
+                )}
+            >
+                {highlightSearch(segment.text, searchQuery, `link-${index}`)}
+            </a>
+        )
+        : <React.Fragment key={`text-${index}`}>{renderText(segment.text, searchQuery, isOwnBubble)}</React.Fragment>)
+}
+
+function highlightSearch(text: string, searchQuery: string, keyPrefix: string): React.ReactNode {
+    if (!searchQuery || !text) return text
+    const segs = text.split(new RegExp(`(${searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
+    return segs.map((seg, j) => seg.toLowerCase() === searchQuery.toLowerCase()
+        ? <mark key={`${keyPrefix}-${j}`} className="bg-yellow-300/80 dark:bg-yellow-500/50 text-foreground rounded px-0.5">{seg}</mark>
+        : seg)
+}
+
+function renderText(content: string, searchQuery: string, isOwnBubble: boolean): React.ReactNode {
     const parts = content.split(/(@@?[\w]+(?:\s[\w]+)?)/g)
     return parts.map((part, i) => {
         if (part.startsWith('@@')) return <span key={i} className={cn('inline-flex items-center gap-0.5 rounded px-1 font-semibold', isOwnBubble ? 'bg-white/20' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300')}><Lock aria-hidden="true" className="inline h-3 w-3" />{part}</span>
