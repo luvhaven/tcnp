@@ -23,6 +23,12 @@ test('no regular expression uses a lookbehind, which iPhones before iOS 16.4 can
 })
 
 test('the start page is never stored on the phone, and an old stored copy is removed', () => {
-  assert.match(fs.readFileSync('next.config.js', 'utf8'), /^\s*cacheStartUrl: false,$/m)
+  const config = fs.readFileSync('next.config.js', 'utf8')
+  assert.match(config, /^\s*cacheStartUrl: false,$/m)
+  assert.match(config, /^\s*dynamicStartUrl: false,$/m)
+  // The installed next-pwa must still key the start-page route on that option.
+  const plugin = fs.readFileSync('node_modules/@ducanh2912/next-pwa/dist/index.cjs', 'utf8')
+  assert.match(plugin, /options\.dynamicStartUrl && \w+\.unshift\(\{\s*urlPattern: \w+\.nextConfig\.basePath,\s*handler: "NetworkFirst",\s*options: \{\s*cacheName: "start-url"/)
+  assert.match(plugin, /__PWA_START_URL__: \w+\.dynamicStartUrl \? /)
   assert.match(fs.readFileSync('worker/index.js', 'utf8'), /caches\.delete\('start-url'\)/)
 })
