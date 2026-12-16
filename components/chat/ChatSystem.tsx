@@ -148,6 +148,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     setUnreadLine({ id: at >= 0 ? chat.messages[at].id : null })
   }
   const unreadLineIndex = unreadLine?.id ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
+  const memberNames = useMemo(() => new Map(chat.members.filter(member => member.full_name).map(member => [member.id, member.full_name as string])), [chat.members])
   const messageMap = useMemo(() => new Map(chat.messages.map(message => [message.id, message])), [chat.messages])
   const activeMentions = mentions.filter(mention => mentionPattern(mention).test(draft))
   const restricted = editingMessage ? Boolean(editingMessage.is_private) : activeMentions.some(mention => mention.restricted)
@@ -408,7 +409,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
                   {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">{dayLabel(message.created_at)}</span></div>}
                   <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === highlightId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
-                    setShowReactionPicker={setPickerId} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
+                    setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
                 </div>
               )
             })}

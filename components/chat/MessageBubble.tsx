@@ -4,6 +4,7 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Smile, CornerUpLeft, Pencil, Trash2, Lock, Check, CheckCheck, Eye } from 'lucide-react'
 import { cn, isPlatformAdministrator } from '@/lib/utils'
 import { splitChatLinks } from '@/lib/chat-links'
+import { reactionNames } from '@/lib/chat-reaction-names'
 import { chatPhotoCaption, chatPhotoOf } from '@/lib/chat-photos'
 import { ChatPhoto } from './ChatPhoto'
 
@@ -52,6 +53,8 @@ export interface MessageBubbleProps {
     canModerate?: boolean
     // Actions
     setShowReactionPicker: (id: string | null) => void
+    /** Room members' names by id, for showing who chose each emoji. */
+    memberNames?: ReadonlyMap<string, string>
     /** Opens the list of who has seen this post; absent when this officer may not see it. */
     showSeenBy?: (id: string) => void
     handleReply: (msg: Message) => void
@@ -145,6 +148,8 @@ const resolveDisplayName = (
 export const getDisplayName = (users?: MessageUserMeta | null) =>
     resolveDisplayName(users?.full_name, users?.oscar, users?.role)
 
+const NO_NAMES: ReadonlyMap<string, string> = new Map()
+
 const actionButton = 'hit-area h-9 w-9 rounded-lg flex items-center justify-center text-muted-foreground transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary sm:h-8 sm:w-8'
 
 export const MessageBubble = memo(({
@@ -164,6 +169,7 @@ export const MessageBubble = memo(({
     canModerate = isPlatformAdministrator(currentUserRole),
     setShowReactionPicker,
     showSeenBy,
+    memberNames = NO_NAMES,
     handleReply,
     handleEdit,
     handleDeleteMessage,
@@ -173,6 +179,24 @@ export const MessageBubble = memo(({
     // Touch screens have no hover, so a tap on the bubble reveals its actions instead.
     const [actionsOpen, setActionsOpen] = useState(false)
     const popupArea = useRef<HTMLDivElement>(null)
+    // Who chose an emoji shows on hover or keyboard focus. Touch screens have
+    // neither, so pressing and holding the emoji shows it there.
+    const [heldEmoji, setHeldEmoji] = useState<string | null>(null)
+    const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const heldJustNow = useRef(false)
+    const cancelHold = () => { if (holdTimer.current) { clearTimeout(holdTimer.current); holdTimer.current = null } }
+    const startHold = (emoji: string) => (event: React.PointerEvent) => {
+        if (event.pointerType !== 'touch') return
+        cancelHold()
+        holdTimer.current = setTimeout(() => { heldJustNow.current = true; setHeldEmoji(emoji) }, 450)
+    }
+    useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
+    useEffect(() => {
+        if (!heldEmoji) return
+        const close = () => setHeldEmoji(null)
+        document.addEventListener('pointerdown', close)
+        return () => document.removeEventListener('pointerdown', close)
+    }, [heldEmoji])
 
     // The emoji box and the action bar close on a click or tap anywhere else,
     // and on Escape. Before this the emoji box could only be closed by picking
@@ -353,11 +377,20 @@ export const MessageBubble = memo(({
                     <div className={cn('mt-1 flex flex-wrap gap-1 px-0.5', isOwn ? 'justify-end' : 'justify-start')}>
                         {msgReactions.map(r => {
                             const mine = r.userIds.includes(currentUserId ?? '')
+                            const who = reactionNames(r.userIds, memberNames, currentUserId)
                             return (
-                                <button type="button" key={r.emoji} aria-pressed={mine} aria-label={`${r.emoji} ${r.count}${mine ? ', including you' : ''}`} onClick={() => void toggleReaction(msg.id, r.emoji)}
-                                    className={cn('flex h-7 items-center gap-1 rounded-full border px-2 text-xs transition-colors', mine ? 'border-primary/40 bg-primary/10 font-semibold text-primary' : 'border-border bg-background text-muted-foreground hover:border-primary/30')}>
-                                    {r.emoji}<span>{r.count}</span>
-                                </button>
+                                <span key={r.emoji} className="group/react relative">
+                                    <button type="button" aria-pressed={mine} aria-label={`${r.emoji} ${r.count}: ${who}`}
+                                        onPointerDown={startHold(r.emoji)} onPointerUp={cancelHold} onPointerLeave={cancelHold} onPointerCancel={cancelHold}
+                                        onContextMenu={event => { if (heldJustNow.current) event.preventDefault() }}
+                                        onClick={() => { if (heldJustNow.current) { heldJustNow.current = false; return } void toggleReaction(msg.id, r.emoji) }}
+                                        className={cn('flex h-7 select-none items-center gap-1 rounded-full border px-2 text-xs transition-colors [-webkit-touch-callout:none]', mine ? 'border-primary/40 bg-primary/10 font-semibold text-primary' : 'border-border bg-background text-muted-foreground hover:border-primary/30')}>
+                                        {r.emoji}<span>{r.count}</span>
+                                    </button>
+                                    <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-xs font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
+                                        <span className="mr-1">{r.emoji}</span>{who}
+                                    </span>
+                                </span>
                             )
                         })}
                     </div>
