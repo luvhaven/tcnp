@@ -40,6 +40,14 @@ test('only web addresses become links', () => {
   }
 })
 
+test('links next to each other, on new lines and after brackets are all found', () => {
+  assert.deepEqual(links('https://a.example/x\nhttps://b.example/y'), ['https://a.example/x', 'https://b.example/y'])
+  assert.deepEqual(links('https://a.example/x https://b.example/y'), ['https://a.example/x', 'https://b.example/y'])
+  assert.deepEqual(links('<https://a.example/x>(www.b.example)'), ['https://a.example/x', 'https://www.b.example/'])
+  const text = 'a https://a.example/x, b'
+  assert.equal(split(text).map(p => p.text).join(''), text)
+})
+
 test('a mention inside an address stays part of the link, and mentions outside it still render', () => {
   const parts = split('@Ada see https://example.com/@team/page thanks')
   assert.deepEqual(parts.map(p => p.type), ['text', 'link', 'text'])

@@ -7,8 +7,10 @@ export type ChatTextSegment = { type: 'text'; text: string } | { type: 'link'; t
 
 // A link starts at http://, https:// or www. and runs to the next space or
 // angle bracket/quote. Whatever follows a word character before it (an email's
-// "@www.", "xhttp://") is not a link.
-const LINK = /(?<![\w@.])(?:https?:\/\/|www\.)[^\s<>"'`]+/gi
+// "@www.", "xhttp://") is not a link. The character before is captured, not
+// looked behind at: Safari before iOS 16.4 cannot parse a lookbehind, and one
+// in this file stopped the whole chat page loading on those iPhones.
+const LINK = /(^|[^\w@.])((?:https?:\/\/|www\.)[^\s<>"'`]+)/gi
 
 // Punctuation that ends the sentence rather than the address.
 const TRAILING = /[.,;:!?…'"”’]+$/
@@ -48,8 +50,8 @@ export function splitChatLinks(content: string): ChatTextSegment[] {
     else segments.push({ type: 'text', text })
   }
   for (const match of content.matchAll(LINK)) {
-    const start = match.index ?? 0
-    const text = trimLink(match[0])
+    const start = (match.index ?? 0) + match[1].length
+    const text = trimLink(match[2])
     const href = text ? hrefFor(text) : null
     if (!href) continue
     push(content.slice(cursor, start))
