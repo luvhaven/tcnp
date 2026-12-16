@@ -115,6 +115,10 @@ const withPWA = require("@ducanh2912/next-pwa").default({
   // signal, a timeout) opened to a blank white screen. Without the copy a
   // failed load shows /offline.html, which reloads itself.
   cacheStartUrl: false,
+  // In next-pwa 10.2.9 the option above is read but never used: the start-page
+  // route and the page script that refills its cache are both switched by
+  // dynamicStartUrl. Keep both off.
+  dynamicStartUrl: false,
   // iOS specific settings
   extendDefaultHandler: false,
   // Cache pages navigated to on the client so they work offline later
