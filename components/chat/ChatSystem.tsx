@@ -21,6 +21,8 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { MessageBubble, type Message } from './MessageBubble'
+import { SeenByDialog } from './SeenByDialog'
+import { canSeeWhoSaw } from '@/lib/chat-seen'
 
 type Mention = { id: string; name: string; restricted: boolean }
 type SavedConversationDraft = {
@@ -105,6 +107,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const [search, setSearch] = useState('')
   const [pickerId, setPickerId] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
+  const [seenId, setSeenId] = useState<string | null>(null)
   const [mentionCursor, setMentionCursor] = useState(0)
   const [mentionIndex, setMentionIndex] = useState(0)
   const [mentionOpen, setMentionOpen] = useState(false)
@@ -405,7 +408,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
                   {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">{dayLabel(message.created_at)}</span></div>}
                   <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === highlightId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
-                    setShowReactionPicker={setPickerId} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
+                    setShowReactionPicker={setPickerId} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
                 </div>
               )
             })}
@@ -465,6 +468,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         </div>
       </div>
 
+      <SeenByDialog message={seenId ? messageMap.get(seenId) ?? null : null} isOwn={Boolean(seenId) && messageMap.get(seenId as string)?.sender_id === chat.me?.id} members={chat.members} onClose={() => setSeenId(null)} />
       <Dialog open={membersOpen} onOpenChange={setMembersOpen}><DialogContent showClose={false} className="max-w-md"><button type="button" onClick={() => setMembersOpen(false)} aria-label="Close members and return to the chat" className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-5 w-5" aria-hidden="true" /></button><DialogHeader className="px-9 sm:pl-0 sm:pr-10"><DialogTitle>Room members</DialogTitle><DialogDescription>Executives and admins have access automatically. Other participants belong to this room.</DialogDescription></DialogHeader><div className="max-h-96 space-y-3 overflow-y-auto">{chat.members.map(member => <div key={member.id} className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.full_name || 'Officer'}</p><p className="text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : member.is_online ? 'Online' : 'Room member'}</p></div>{member.is_online && <Check className="h-4 w-4 text-emerald-600" />}</div>)}</div><Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setMembersOpen(false)}>Back to chat</Button></DialogContent></Dialog>
     </div>
   )
