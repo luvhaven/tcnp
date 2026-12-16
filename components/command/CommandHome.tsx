@@ -11,6 +11,7 @@ import {
   Plus,
   Radar,
   Route,
+  Users,
   Volume2,
   type LucideIcon,
 } from "lucide-react"
@@ -35,22 +36,63 @@ const ICONS: Record<CommandIcon, LucideIcon> = {
   equipment: Volume2,
 }
 
+// The same tints the dashboard's stat cards use (components/ui/stat-card.tsx).
+const TINTS = {
+  neutral: "bg-muted text-muted-foreground",
+  primary: "bg-primary/10 text-primary",
+  info: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
+  success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+  warning: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+} as const
+type Tint = keyof typeof TINTS
+
+const ICON_TINT: Record<CommandIcon, Tint> = {
+  map: "info",
+  split: "primary",
+  monitor: "success",
+  flights: "info",
+  journeys: "primary",
+  incidents: "warning",
+  equipment: "neutral",
+}
+
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+const HEADING = "text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground"
+const CARD = "rounded-2xl border bg-card shadow-xs"
+// Lift only where a pointer can hover: a tapped card on a phone would stay lifted.
+const LIFT = "transition-[border-color,box-shadow,transform] duration-base ease-out [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-primary/40 [@media(hover:hover)]:hover:shadow-elevation-md active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none"
 
 function Figure({ value, className }: { value: number | undefined; className?: string }) {
   return (
-    <span className={cn("block text-3xl font-semibold tabular-nums tracking-tight text-foreground sm:text-4xl", className)}>
+    <span className={cn("stat-figure block text-3xl font-bold text-foreground sm:text-4xl", className)}>
       {value == null ? <span className="text-muted-foreground/50" aria-hidden="true">–</span> : value.toLocaleString()}
     </span>
   )
 }
 
-function StatBody({ label, value, tone, dot }: { label: string; value: number | undefined; tone?: string; dot?: boolean }) {
+function StatBody({ label, value, icon: Icon, tint, tone, dot, linked }: {
+  label: string
+  value: number | undefined
+  icon: LucideIcon
+  tint: Tint
+  tone?: string
+  dot?: boolean
+  /** Shows the arrow that says the card opens something. */
+  linked?: boolean
+}) {
   return (
     <>
-      <Figure value={value} className={tone} />
-      <span className="mt-1 flex items-center gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
-        {dot && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />}
+      <span className="flex items-center justify-between gap-2">
+        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10", TINTS[tint])} aria-hidden="true">
+          <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
+        </span>
+        {linked && (
+          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" aria-hidden="true" />
+        )}
+      </span>
+      <Figure value={value} className={cn("mt-3", tone)} />
+      <span className="mt-1 flex items-start gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
+        {dot && <span className="mt-[0.4rem] h-1.5 w-1.5 shrink-0 sm:mt-[0.45rem] rounded-full bg-emerald-500" aria-hidden="true" />}
         {label}
       </span>
     </>
@@ -58,8 +100,8 @@ function StatBody({ label, value, tone, dot }: { label: string; value: number | 
 }
 
 // Top-aligned so the three figures stay on one line when a label wraps on a phone.
-const STAT = "flex min-h-[5.5rem] flex-col justify-start px-3 py-4 sm:px-5"
-const STAT_LINK = cn(STAT, "transition-colors hover:bg-muted/50", FOCUS, "focus-visible:ring-inset focus-visible:ring-offset-0")
+const STAT = cn(CARD, "flex min-h-[5.5rem] min-w-0 flex-col justify-start p-3 sm:p-5")
+const STAT_LINK = cn(STAT, "group", LIFT, FOCUS)
 
 /**
  * The Command Centre screen, without its data or its access check
@@ -102,8 +144,8 @@ export default function CommandHome({
       />
 
       <section aria-labelledby="command-now">
-        <div className="mb-2 flex items-baseline justify-between gap-3">
-          <h2 id="command-now" className="shrink-0 text-sm font-semibold text-foreground">Right now</h2>
+        <div className="mb-3 flex items-baseline justify-between gap-3">
+          <h2 id="command-now" className={cn("shrink-0", HEADING)}>Right now</h2>
           <p className={cn("text-right text-xs", statsStale ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")} role="status">
             {statsStale
               ? stats ? "Couldn't refresh. Showing the last figures." : "Couldn't load. Trying again."
@@ -112,24 +154,28 @@ export default function CommandHome({
                 : "Loading…"}
           </p>
         </div>
-        <div className={cn(
-          "grid grid-cols-3 divide-x divide-border overflow-hidden rounded-xl border bg-card",
-          statsStale && "border-amber-500/40",
-        )}>
-          <Link href="/journeys" className={STAT_LINK} aria-label={`Active journeys: ${say(stats?.activeJourneys)}. Open Journeys`}>
-            <StatBody label="Active journeys" value={stats?.activeJourneys} />
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          <Link href="/journeys" className={cn(STAT_LINK, statsStale && "border-amber-500/40")} aria-label={`Active journeys: ${say(stats?.activeJourneys)}. Open Journeys`}>
+            <StatBody label="Active journeys" value={stats?.activeJourneys} icon={Route} tint="primary" linked />
           </Link>
           {canOpenOfficers ? (
-            <Link href="/officers?status=online" className={STAT_LINK} aria-label={`Officers online: ${say(stats?.onlineOfficers)}. View online officers`}>
-              <StatBody label="Officers online" value={stats?.onlineOfficers} dot />
+            <Link href="/officers?status=online" className={cn(STAT_LINK, statsStale && "border-amber-500/40")} aria-label={`Officers online: ${say(stats?.onlineOfficers)}. View online officers`}>
+              <StatBody label="Officers online" value={stats?.onlineOfficers} icon={Users} tint="success" dot linked />
             </Link>
           ) : (
-            <div className={STAT}>
-              <StatBody label="Officers online" value={stats?.onlineOfficers} dot />
+            <div className={cn(STAT, statsStale && "border-amber-500/40")}>
+              <StatBody label="Officers online" value={stats?.onlineOfficers} icon={Users} tint="success" dot />
             </div>
           )}
-          <Link href="/incidents?status=open" className={STAT_LINK} aria-label={`Open incidents: ${say(stats?.openIncidents)}. Open Incidents`}>
-            <StatBody label="Open incidents" value={stats?.openIncidents} tone={openIncidents > 0 ? "text-amber-600 dark:text-amber-400" : undefined} />
+          <Link href="/incidents?status=open" className={cn(STAT_LINK, statsStale && "border-amber-500/40")} aria-label={`Open incidents: ${say(stats?.openIncidents)}. Open Incidents`}>
+            <StatBody
+              label="Open incidents"
+              value={stats?.openIncidents}
+              icon={AlertTriangle}
+              tint={openIncidents > 0 ? "warning" : "neutral"}
+              tone={openIncidents > 0 ? "text-amber-600 dark:text-amber-400" : undefined}
+              linked
+            />
           </Link>
         </div>
 
@@ -137,7 +183,7 @@ export default function CommandHome({
           <Link
             href="/incidents?status=open"
             className={cn(
-              "mt-3 flex min-h-12 items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm transition-colors hover:bg-amber-500/15",
+              "mt-3 flex min-h-12 items-center gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm transition-colors hover:bg-amber-500/15",
               FOCUS,
             )}
           >
@@ -155,24 +201,24 @@ export default function CommandHome({
       <div className="grid gap-6 lg:grid-cols-2">
         {groups.map((group) => (
           <nav key={group.id} aria-labelledby={`command-${group.id}`}>
-            <h2 id={`command-${group.id}`} className="mb-2 text-sm font-semibold text-foreground">{group.title}</h2>
-            <ul className="divide-y divide-border overflow-hidden rounded-xl border bg-card">
+            <h2 id={`command-${group.id}`} className={cn("mb-3", HEADING)}>{group.title}</h2>
+            <ul className="space-y-3">
               {group.items.map((item) => {
                 const Icon = ICONS[item.icon]
                 return (
                   <li key={item.href}>
                     <Link
                       href={item.href}
-                      className={cn("group flex min-h-16 items-center gap-3 px-3 py-3 transition-colors hover:bg-muted/50 sm:px-4", FOCUS, "focus-visible:ring-inset focus-visible:ring-offset-0")}
+                      className={cn(CARD, "group flex min-h-16 items-center gap-3 p-3 sm:gap-4 sm:p-4", LIFT, FOCUS)}
                     >
-                      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-foreground/70 transition-colors group-hover:bg-primary/10 group-hover:text-primary" aria-hidden="true">
+                      <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", TINTS[ICON_TINT[item.icon]])} aria-hidden="true">
                         <Icon className="h-5 w-5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-foreground">{item.title}</span>
-                        <span className="block text-xs leading-snug text-muted-foreground sm:text-sm">{item.detail}</span>
+                        <span className="block text-sm font-semibold text-foreground">{item.title}</span>
+                        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground sm:text-sm">{item.detail}</span>
                       </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/60 transition-transform group-hover:translate-x-0.5 group-hover:text-foreground motion-reduce:transition-none" aria-hidden="true" />
+                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" aria-hidden="true" />
                     </Link>
                   </li>
                 )
