@@ -109,6 +109,12 @@ const withPWA = require("@ducanh2912/next-pwa").default({
   register: true,
   scope: "/",
   sw: "sw.js",
+  // Never keep a copy of the start page. "/" answers a signed-in officer with
+  // a redirect to the dashboard, and the default start-page cache stored that
+  // redirect as an empty page. A phone that then fell back to the copy (weak
+  // signal, a timeout) opened to a blank white screen. Without the copy a
+  // failed load shows /offline.html, which reloads itself.
+  cacheStartUrl: false,
   // iOS specific settings
   extendDefaultHandler: false,
   // Cache pages navigated to on the client so they work offline later
