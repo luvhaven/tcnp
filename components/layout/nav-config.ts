@@ -7,6 +7,7 @@ import { canAccessCommandCentre, canApproveSignups, isPlatformAdministrator, typ
 import { canApproveProgramAdditions } from "@/lib/program-additions"
 import { isCommandAuthority } from "@/lib/unit-access"
 import { canViewOfficerParticipation } from "@/lib/officer-participation"
+import { canUseMeetings } from "@/lib/meetings-access"
 import {
   LayoutDashboard,
   Users,
@@ -120,7 +121,7 @@ export const ALL_NAV = NAV_SECTIONS.flatMap(s => s.items)
 
 /** Pages every authenticated user always sees */
 const BASE_HREFS = [
-  "/dashboard", "/my-operations", "/outbox", "/chat", "/programs", "/meetings", "/guide", "/sop",
+  "/dashboard", "/my-operations", "/outbox", "/chat", "/programs", "/guide", "/sop",
   "/training", "/compliance", "/welfare", "/recognition",
   "/profile", "/change-password", "/settings",
 ]
@@ -185,6 +186,9 @@ export function getVisibleNav(
     const base = ALL_NAV.filter(n => allowed.has(n.href))
     return canAccessCommand ? base : base.filter(n => n.href !== "/command")
   }
+  // Meetings: the page's own gate (lib/meetings-access.ts), so the link is
+  // shown to exactly the accounts the page lets in.
+  const meetingsOpen = canUseMeetings(role)
 
   let visibleList: typeof ALL_NAV
 
@@ -223,5 +227,5 @@ export function getVisibleNav(
     ? (visibleList.some(n => n.href === "/approvals") ? visibleList : [...visibleList, ...ALL_NAV.filter(n => n.href === "/approvals")])
     : visibleList.filter(n => n.href !== "/approvals")
 
-  return visibleList
+  return meetingsOpen ? visibleList : visibleList.filter(n => n.href !== "/meetings")
 }

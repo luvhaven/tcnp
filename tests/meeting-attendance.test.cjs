@@ -453,7 +453,7 @@ test('the page adds no background load: no realtime, no timers, no table reads',
   }
 })
 
-test('the Join button opens the link safely and records the tap; Meetings is in the navigation for everyone', () => {
+test('the Join button opens the link safely and records the tap; Meetings is in the navigation by its own rule', () => {
   const card = read('components/meetings/MeetingCard.tsx')
   assert.match(card, /<a href=\{link\} target="_blank" rel="noopener noreferrer" onClick=\{\(\) => onJoin\(meeting\)\}>/)
   assert.match(card, /const link = modeHasOnline\(meeting\.mode\) \? safeMeetingLink\(meeting\.join_url\) : null/)
@@ -461,6 +461,8 @@ test('the Join button opens the link safely and records the tap; Meetings is in 
 
   const nav = read('components/layout/nav-config.ts')
   assert.match(nav, /\{ name: "Meetings", href: "\/meetings", icon: CalendarCheck \}/)
-  assert.match(nav, /const BASE_HREFS = \[[^\]]*"\/meetings"/)
+  // Not a page every officer gets: it follows the one Meetings access rule.
+  assert.doesNotMatch(nav, /const BASE_HREFS = \[[^\]]*"\/meetings"/)
+  assert.match(nav, /const meetingsOpen = canUseMeetings\(role\)/)
   assert.ok(fs.existsSync('app/(dashboard)/meetings/page.tsx'))
 })

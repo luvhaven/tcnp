@@ -49,6 +49,8 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
       require(name) {
         if (name === '@/lib/utils') return { cn: require('clsx').clsx, normalizeOscarLabel: value => value }
         if (name === '@/hooks/useCurrentUser') return { useCurrentUser: () => ({ data: currentUser, isLoading: false }) }
+        if (name === '@/hooks/useUnitAccess') return { useMyUnitMemberships: () => ({ memberships: [] }) }
+        if (name === '@/lib/second-oscar') return { oscarLabel: slug => slug, unitSlugForOscarLabel: () => null }
         if (name === '@/lib/profile-completion') return load('lib/profile-completion.ts')
         if (name === '@/components/tracking/LocationSharingControl') return { LocationSharingControl: () => null }
         if (name === '@/components/notifications/DeviceNotificationControl') return { DeviceNotificationControl: () => null }

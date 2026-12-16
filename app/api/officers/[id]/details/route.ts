@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { officerOscars } from '@/lib/second-oscar'
 import { fetchActiveUnitMemberships, isCommandAuthority, unitAccess } from '@/lib/unit-access'
 import { testRecordIds } from '@/lib/test-records'
 
@@ -142,8 +143,19 @@ export async function GET(
     // What an officer did in a Super Admin test is not part of their record.
     const [testProgrammes, testJourneys] = await Promise.all([testRecordIds(db, 'programs'), testRecordIds(db, 'journeys')])
 
+    // The Oscars the officer belongs to beyond the one on their account.
+    const { data: membershipRows } = await db
+      .from('unit_memberships')
+      .select('id, access_level, status, managed_by_legacy, units!inner(slug)')
+      .eq('user_id', id)
+    const secondOscars = officerOscars(officer.oscar, ((membershipRows ?? []) as any[])
+      .filter(row => row.units?.slug)
+      .map(row => ({ id: row.id, slug: row.units.slug, access_level: row.access_level, status: row.status, managed_by_legacy: row.managed_by_legacy === true })),
+    ).second.map(row => ({ slug: row.slug, access_level: row.access_level }))
+
     return NextResponse.json({
       officer,
+      secondOscars,
       titleAssignments: (titleAssignments || []).filter((row: any) => !testProgrammes.has(row.programs?.id)),
       dutyAssignments: (dutyAssignments || []).filter((row: any) => !testJourneys.has(row.journey_id))
     }, { headers: { 'Cache-Control': 'private, no-store' } })

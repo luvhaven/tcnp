@@ -148,12 +148,16 @@ export function dutyStages(input: {
 }
 
 // ── Post-op report timing ────────────────────────────────────────────────────
-// A DO writes the post-op report once, after the Papa's whole participation is
-// over and the DO has left him: Papa flew out from Eagle Square, left in his
-// own transport, or was settled back at the Nest after the Theatre and the DO
-// was discharged. Earlier legs (Eagle Square to the Nest on arrival) do not
-// open it, and neither does a finished leg while another journey for the same
-// Papa is still planned or under way.
+// A DO writes the post-op report once, after the Papa's sessions for the
+// programme are over and he has gone back to Eagle Square: his flight has left.
+// A day's trip that ends with him settled at the Nest, or leaving the Theatre
+// in his own transport, does not open it, because he may be back for the next
+// session. Neither does a finished leg while another journey for the same Papa
+// is still planned or under way.
+//
+// A Papa who never leaves through Eagle Square (he lives in the city) would
+// otherwise never be reported on, so for him the report opens once the
+// programme itself is over: closed, or past its last day.
 
 type PapaDutyRow = DutyJourney & {
   id: string
@@ -161,6 +165,21 @@ type PapaDutyRow = DutyJourney & {
   program_id?: string | null
   status?: string | null
   do_completion_reason?: string | null
+  /** Where the DO escorted him after the Theatre: 'nest' or 'eagle_square'. */
+  do_return_destination?: string | null
+  /** The journey's programme, when the row was read with it. */
+  programs?: { status?: string | null; end_date?: string | null } | null
+}
+
+/** Today's date in Lagos, as YYYY-MM-DD (the programme's own calendar). */
+const lagosToday = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Lagos', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date())
+
+/** The programme's sessions are over: it is closed, or its last day has passed. */
+export function programmeSessionsOver(programme: { status?: string | null; end_date?: string | null } | null | undefined, today: string = lagosToday()): boolean {
+  if (!programme) return false
+  if (programme.status === 'completed' || programme.status === 'archived') return true
+  const lastDay = (programme.end_date ?? '').slice(0, 10)
+  return /^\d{4}-\d{2}-\d{2}$/.test(lastDay) && lastDay < today
 }
 
 /** One Papa's participation (a Papa record belongs to one programme). */
@@ -168,27 +187,35 @@ export const papaDutyKey = (journey: Pick<PapaDutyRow, 'papa_id'>) => `papa:${jo
 
 const THEATRE_WORDS = /theatre|theater|venue|church/i
 
-/** This completed journey is where the DO left Papa for good. */
-export function endsPapaParticipation(journey: PapaDutyRow): boolean {
+/**
+ * This completed journey is where the DO left Papa for good.
+ * `today` is the date in Lagos (YYYY-MM-DD); it is a parameter for tests.
+ */
+export function endsPapaParticipation(journey: PapaDutyRow, today: string = lagosToday()): boolean {
   const reason = journey.do_completion_reason
-  // Completed before checkpoints were recorded: treat as the end, as before.
-  if (!reason) return true
-  if (reason === 'flight_departed' || reason === 'flight_landed' || reason === 'papa_departed') return true
-  // Settled at the Nest after the Theatre, not on arrival from Eagle Square.
-  // A journey to Eagle Square can only end "settled" when the DO travelled on
-  // with Papa to another city, and that is where the DO left him.
-  if (reason === 'nest_settled') return isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '') || /eagle|airport/i.test(journey.destination || '')
+  // He went back to Eagle Square and his flight has left.
+  if (reason === 'flight_departed' || reason === 'flight_landed') return true
+  // The DO travelled with him to another city and the duty ended there: a
+  // journey that went to Eagle Square can only end "settled" in that case.
+  if (reason === 'nest_settled' && (journey.do_return_destination === 'eagle_square' || /eagle|airport/i.test(journey.destination || ''))) return true
+  // Anything else (settled at the Nest, left in his own transport, closed
+  // without a checkpoint) is the end only once the programme's sessions are
+  // over. Until then he may be back tomorrow.
+  if (journey.program_id) return programmeSessionsOver(journey.programs, today)
+  // A journey that belongs to no programme has no sessions to wait for.
+  if (!reason || reason === 'papa_departed') return true
+  if (reason === 'nest_settled') return isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '')
   return false
 }
 
 /** Keys (papaDutyKey) of the Papas whose participation is over: ended, and nothing left open. */
-export function finishedPapaParticipations(journeys: PapaDutyRow[]): Set<string> {
+export function finishedPapaParticipations(journeys: PapaDutyRow[], today: string = lagosToday()): Set<string> {
   const open = new Set<string>()
   const ended = new Set<string>()
   for (const journey of journeys) {
     if (!journey.papa_id) continue
     const key = papaDutyKey(journey)
-    if (journey.status === 'completed') { if (endsPapaParticipation(journey)) ended.add(key) }
+    if (journey.status === 'completed') { if (endsPapaParticipation(journey, today)) ended.add(key) }
     else if (journey.status !== 'cancelled') open.add(key)
   }
   return new Set(Array.from(ended).filter(key => !open.has(key)))

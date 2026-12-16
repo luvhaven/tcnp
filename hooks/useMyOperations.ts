@@ -379,7 +379,9 @@ export function useMyOperations() {
           : Promise.resolve({ data: [], error: null }),
         completedPapaIds.length
           ? (supabase as any).from('journeys')
-            .select('id, papa_id, program_id, status, origin, destination, assigned_theatre_id, journey_type, do_completion_reason')
+            // The programme rides along in the same request: the report waits for
+            // its sessions to be over unless the Papa has flown out.
+            .select('id, papa_id, program_id, status, origin, destination, assigned_theatre_id, journey_type, do_completion_reason, do_return_destination, programs:programs!program_id(status, end_date)')
             .in('papa_id', completedPapaIds)
             .or('is_deleted.is.null,is_deleted.eq.false')
           : Promise.resolve({ data: [], error: null }),
