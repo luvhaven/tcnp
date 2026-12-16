@@ -73,6 +73,9 @@ test('a travelled duty ends where the stay ends; every other duty ends as before
 test('the post-op report opens after a duty that ended out of station', () => {
   const done = fields => ({ id: 'j', papa_id: 'p', status: 'completed', ...fields })
   assert.equal(duty.endsPapaParticipation(done({ ...theatre, do_completion_reason: 'nest_settled' })), true)
+  // In a programme, a duty that ended in the other city is the end; a day's return to the Nest at home is not.
+  assert.equal(duty.endsPapaParticipation(done({ ...theatre, program_id: 'p1', do_return_destination: 'eagle_square', do_completion_reason: 'nest_settled' })), true)
+  assert.equal(duty.endsPapaParticipation(done({ ...theatre, program_id: 'p1', do_completion_reason: 'nest_settled' })), false)
   assert.equal(duty.endsPapaParticipation(done({ ...toAirport, do_completion_reason: 'nest_settled' })), true, 'settled in the city he travelled to')
   assert.equal(duty.endsPapaParticipation(done({ ...toAirport, do_completion_reason: 'flight_departed' })), true)
   assert.equal(duty.endsPapaParticipation(done({ ...arrival, do_completion_reason: 'nest_settled' })), false, 'an arrival at the Nest is still only the first leg')

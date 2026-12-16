@@ -8,6 +8,8 @@ import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { useMyUnitMemberships } from "@/hooks/useUnitAccess"
+import { oscarLabel, unitSlugForOscarLabel } from "@/lib/second-oscar"
 import { cn, normalizeOscarLabel } from "@/lib/utils"
 import { computeProfileCompletion, requiresProtocolTeam, type ProfileFields } from "@/lib/profile-completion"
 import { LocationSharingControl } from "@/components/tracking/LocationSharingControl"
@@ -80,6 +82,13 @@ function daysInBirthMonth(month: string): number {
 
 export default function ProfilePage() {
   const { data: currentUser, isLoading, isRefetching, refetch } = useCurrentUser()
+  // A second Oscar is a unit membership; the sidebar has already loaded these.
+  const { memberships } = useMyUnitMemberships()
+  const firstOscarSlug = unitSlugForOscarLabel(normalizeOscarLabel(currentUser?.oscar))
+  const otherOscars = useMemo(
+    () => Array.from(new Set(memberships.map((membership) => membership.slug))).filter((slug) => slug !== firstOscarSlug).sort(),
+    [memberships, firstOscarSlug],
+  )
   const queryClient = useQueryClient()
   const celebrate = useCelebrate()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -294,6 +303,7 @@ export default function ProfilePage() {
               <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:justify-start">
                 {currentUser.role && <Badge className="border-0 bg-primary/8 text-primary uppercase text-xs tracking-wide">{roleLabel}</Badge>}
                 {normalizeOscarLabel(currentUser.oscar) && <Badge variant="outline" className="text-xs">{normalizeOscarLabel(currentUser.oscar)}</Badge>}
+                {otherOscars.map((slug) => <Badge key={slug} variant="outline" className="text-xs">{oscarLabel(slug)}</Badge>)}
                 {currentUser.team && <Badge variant="outline" className="text-xs uppercase">{currentUser.is_team_head ? '★ ' : ''}{currentUser.team}</Badge>}
               </div>
             </div>

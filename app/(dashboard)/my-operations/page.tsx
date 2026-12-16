@@ -62,9 +62,10 @@ export default function MyOperationsPage() {
   const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort((a, b) =>
     new Date(a.etd ?? a.scheduled_departure ?? 0).getTime() - new Date(b.etd ?? b.scheduled_departure ?? 0).getTime()
   ), [journeys])
-  // One post-op report per Papa, due only once his whole participation is over
-  // and the DO has left him (flown out, own transport, or settled at the Nest
-  // after the Theatre). Until then it waits.
+  // One post-op report per Papa, due only once his sessions are over and he has
+  // gone back to Eagle Square (or, for a Papa who does not fly, once the
+  // programme has ended). A day's trip back to the Nest does not open it.
+  // Until then it waits.
   const { due: pendingReports, submitted: submittedReports, waiting: waitingReports } = useMemo(
     () => postOpReports(completedAssignments, submittedReportIds, finishedPapaKeys),
     [completedAssignments, submittedReportIds, finishedPapaKeys]
@@ -349,8 +350,8 @@ export default function MyOperationsPage() {
             {waitingReports.length > 0 && (
               <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
                 {waitingReports.length === 1
-                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his participation is over and you have left him.`
-                  : `${waitingReports.length} post-op reports open once each Papa's participation is over and you have left him.`}
+                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has returned to Eagle Square.`
+                  : `${waitingReports.length} post-op reports open once each Papa's sessions are over and he has returned to Eagle Square.`}
               </p>
             )}
             {pendingReports.length === 0 && waitingReports.length === 0 && (
