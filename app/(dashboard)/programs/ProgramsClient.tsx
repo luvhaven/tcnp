@@ -15,13 +15,14 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, MoreHorizontal, Megaphone, Users } from "lucide-react"
+import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, MoreHorizontal, Megaphone, Users, UserPlus } from "lucide-react"
 import { format, isValid, parseISO, startOfDay } from "date-fns"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { motion, AnimatePresence } from "framer-motion"
 import ProgramExport from "@/components/programs/ProgramExport"
 import ProgramSchedule from "@/components/programs/ProgramSchedule"
+import { AddProgramOfficersDialog } from "@/components/programs/AddProgramOfficersDialog"
 import { RequestAvailabilityButton, AvailabilityRosterButton } from "@/components/missions/MissionAvailability"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { isAdmin, isPlatformAdministrator } from "@/lib/utils"
@@ -98,6 +99,10 @@ export default function ProgramsClient({
   // One availability dialog per programme row; the phone overflow menu opens
   // the same dialog the desktop button does.
   const [availabilityDialog, setAvailabilityDialog] = useState<{ programId: string; kind: 'request' | 'roster' } | null>(null)
+  // Adding named officers without an availability request. Platform
+  // administrators only: /api/admin/bulk-assign-program refuses anyone else.
+  const canAddOfficers = isPlatformAdministrator(currentUser?.role, currentUser?.has_admin_access)
+  const [addOfficersTo, setAddOfficersTo] = useState<{ id: string; name: string } | null>(null)
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Program | null>(null)
@@ -482,7 +487,8 @@ export default function ProgramsClient({
                   const badgeInfo = statusBadges[program.status] || { label: program.status, className: 'bg-muted' }
                   const hasLifecycleStep = ['planning', 'active', 'completed'].includes(program.status)
                   const showAvailability = canRequestAvailability && ['planning', 'active'].includes(program.status)
-                  const hasOverflowActions = hasLifecycleStep || showAvailability || canManagePrograms
+                  const showAddOfficers = canAddOfficers && ['planning', 'active'].includes(program.status)
+                  const hasOverflowActions = hasLifecycleStep || showAvailability || showAddOfficers || canManagePrograms
 
                   return (
                     <motion.div
@@ -555,6 +561,18 @@ export default function ProgramsClient({
                               onOpenChange={open => setAvailabilityDialog(open ? { programId: program.id, kind: 'roster' } : null)}
                             />
                           </>
+                        )}
+
+                        {showAddOfficers && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="hidden h-9 text-xs font-medium sm:inline-flex"
+                            onClick={() => setAddOfficersTo({ id: program.id, name: program.name })}
+                          >
+                            <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                            Add officers
+                          </Button>
                         )}
 
                         {/* The next lifecycle step is the row's primary action and stays visible on phones. */}
@@ -639,6 +657,12 @@ export default function ProgramsClient({
                                     Availability roster
                                   </DropdownMenuItem>
                                 </>
+                              )}
+                              {showAddOfficers && (
+                                <DropdownMenuItem onSelect={() => setAddOfficersTo({ id: program.id, name: program.name })}>
+                                  <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />
+                                  Add officers
+                                </DropdownMenuItem>
                               )}
                               {canManagePrograms && (
                                 <>
@@ -793,6 +817,11 @@ export default function ProgramsClient({
       </Dialog>
 
       {/* ── Quick-Create Theatre Dialog ─────────────────────────────────── */}
+      <AddProgramOfficersDialog
+        program={addOfficersTo && programs.some(program => program.id === addOfficersTo.id) ? addOfficersTo : null}
+        onClose={() => setAddOfficersTo(null)}
+      />
+
       <Dialog open={theatreDialogOpen} onOpenChange={setTheatreDialogOpen}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
