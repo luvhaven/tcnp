@@ -20,6 +20,14 @@ test('officers already assigned are left out of the list; a "yes" alone does not
   assert.match(dialog, /exclude=\{assigned\.map\(officer => officer\.id\)\}/)
 })
 
+test('the list shows every officer, not the first 30', () => {
+  assert.match(read('components/programs/AddProgramOfficersDialog.tsx'), /<OfficerPicker[\s\S]{0,300}showAll\s*\/>/)
+  const picker = read('components/platform/OfficerPicker.tsx')
+  assert.match(picker, /\.slice\(0, showAll \? undefined : 30\)/)
+  // Other users of the picker keep the short list.
+  assert.match(picker, /showAll = false,/)
+})
+
 test('the Programmes page offers Add officers to platform administrators, on programmes that can take officers', () => {
   const page = read('app/(dashboard)/programs/ProgramsClient.tsx')
   assert.match(page, /const canAddOfficers = isPlatformAdministrator\(currentUser\?\.role, currentUser\?\.has_admin_access\)/)
