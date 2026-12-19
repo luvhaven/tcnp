@@ -14,18 +14,29 @@ test('officers are added to a programme through the route the availability roste
   assert.match(dialog, /setPicked\(current => current\.filter\(officer => failed\.has\(officer\.id\)\)\)/)
 })
 
-test('officers already assigned are left out of the list; a "yes" alone does not count as assigned', () => {
+test('officers already assigned stay in the list with an Added badge; a "yes" alone does not count as assigned', () => {
   const dialog = read('components/programs/AddProgramOfficersDialog.tsx')
-  assert.match(dialog, /const assigned = onProgramme\.filter\(officer => !officer\.is_available_only\)/)
-  assert.match(dialog, /exclude=\{assigned\.map\(officer => officer\.id\)\}/)
+  assert.match(dialog, /const assigned = useMemo\(\(\) => onProgramme\.filter\(officer => !officer\.is_available_only\), \[onProgramme\]\)/)
+  assert.match(dialog, /const added = useMemo\(\(\) => new Map\(assigned\.map\(officer => \[officer\.id, "Added"\]\)\), \[assigned\]\)/)
+  assert.match(dialog, /marked=\{added\}/)
+  // Nobody is hidden from this list.
+  assert.doesNotMatch(dialog, /exclude=/)
+  // A badged officer is a plain row, not a tick box, so they cannot be added twice.
+  const picker = read('components/platform/OfficerPicker.tsx')
+  assert.match(picker, /const badge = marked\?\.get\(officer\.id\) \?\? \(officer\.status === 'inactive' \? 'Deactivated' : null\)/)
+  assert.match(picker, /if \(badge\) \{[\s\S]{0,200}return \(\s*<div key=\{officer\.id\}/)
 })
 
-test('the list shows every officer, not the first 30', () => {
-  assert.match(read('components/programs/AddProgramOfficersDialog.tsx'), /<OfficerPicker[\s\S]{0,300}showAll\s*\/>/)
+test('the list shows every officer: no cap of 30, and officers who are not active are listed too', () => {
+  assert.match(read('components/programs/AddProgramOfficersDialog.tsx'), /<OfficerPicker[\s\S]{0,300}showAll\s*everyone\s*\/>/)
   const picker = read('components/platform/OfficerPicker.tsx')
   assert.match(picker, /\.slice\(0, showAll \? undefined : 30\)/)
-  // Other users of the picker keep the short list.
-  assert.match(picker, /showAll = false,/)
+  assert.match(picker, /\.filter\(officer => everyone \|\| officer\.status === 'active'\)/)
+  // Other users of the picker keep the short list of active officers, from their own cache entry.
+  assert.match(picker, /showAll = false, everyone = false, marked,/)
+  assert.match(picker, /queryKey: everyone \? \['officers-for-picker', 'everyone'\] : \['active-officers-for-picker'\]/)
+  // The route behind Add skips deactivated officers, so the list does not offer them a tick box.
+  assert.match(read('app/api/admin/bulk-assign-program/route.ts'), /const mappedUsers = loadedUsers\.filter\(\(u: any\) => isActive\(u\) \|\| isPending\(u\)\)/)
 })
 
 test('the Programmes page offers Add officers to platform administrators, on programmes that can take officers', () => {
