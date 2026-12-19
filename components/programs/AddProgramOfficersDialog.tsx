@@ -121,6 +121,7 @@ export function AddProgramOfficersDialog({
             onToggle={toggle}
             exclude={assigned.map(officer => officer.id)}
             disabled={saving}
+            showAll
           />
 
           {picked.length > 0 && (

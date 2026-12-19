@@ -29,7 +29,7 @@ async function loadActiveOfficers(): Promise<PickableOfficer[]> {
  * recipients of a test availability request.
  */
 export function OfficerPicker({
-  selected, onToggle, exclude = [], label, disabled = false,
+  selected, onToggle, exclude = [], label, disabled = false, showAll = false,
 }: {
   selected: string[]
   onToggle: (officer: PickableOfficer) => void
@@ -37,6 +37,8 @@ export function OfficerPicker({
   exclude?: string[]
   label: string
   disabled?: boolean
+  /** List every officer in a taller box, instead of the first 30 matches. */
+  showAll?: boolean
 }) {
   const searchId = useId()
   const [search, setSearch] = useState('')
@@ -54,8 +56,8 @@ export function OfficerPicker({
       .filter(officer => !term || `${officer.full_name ?? ''} ${officer.oscar ?? ''}`.toLowerCase().includes(term))
       // Ticked officers stay in view while the search narrows the rest.
       .sort((a, b) => Number(selected.includes(b.id)) - Number(selected.includes(a.id)))
-      .slice(0, 30)
-  }, [officers, search, exclude, selected])
+      .slice(0, showAll ? undefined : 30)
+  }, [officers, search, exclude, selected, showAll])
 
   return (
     <div className="space-y-2">
@@ -64,7 +66,12 @@ export function OfficerPicker({
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input id={searchId} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" className="pl-9" disabled={disabled} autoComplete="off" />
       </div>
-      <div className="max-h-52 overflow-y-auto rounded-md border" role="group" aria-label={label}>
+      {showAll && !isLoading && !isError && (
+        <p className="text-xs text-muted-foreground" role="status">
+          {matches.length} officer{matches.length === 1 ? '' : 's'}{search.trim() ? ' match' + (matches.length === 1 ? 'es' : '') : ''}
+        </p>
+      )}
+      <div className={cn('overflow-y-auto rounded-md border', showAll ? 'max-h-[45vh]' : 'max-h-52')} role="group" aria-label={label}>
         {isLoading && <p className="p-3 text-sm text-muted-foreground">Loading officers…</p>}
         {isError && <p className="p-3 text-sm text-destructive">Officers could not be loaded. Close this and try again.</p>}
         {!isLoading && !isError && matches.length === 0 && <p className="p-3 text-sm text-muted-foreground">No officer matches that name.</p>}
