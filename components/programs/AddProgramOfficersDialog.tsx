@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Loader2, UserPlus, X } from "lucide-react"
 import { toast } from "sonner"
@@ -51,7 +51,9 @@ export function AddProgramOfficersDialog({
     retry: false,
   })
   // Someone who only answered "yes" is not assigned yet, so they stay pickable.
-  const assigned = onProgramme.filter(officer => !officer.is_available_only)
+  const assigned = useMemo(() => onProgramme.filter(officer => !officer.is_available_only), [onProgramme])
+  // Everyone is listed; officers already on the programme carry an "Added" badge.
+  const added = useMemo(() => new Map(assigned.map(officer => [officer.id, "Added"])), [assigned])
 
   const close = () => {
     if (saving) return
@@ -119,9 +121,10 @@ export function AddProgramOfficersDialog({
             label="Officers to add"
             selected={picked.map(officer => officer.id)}
             onToggle={toggle}
-            exclude={assigned.map(officer => officer.id)}
+            marked={added}
             disabled={saving}
             showAll
+            everyone
           />
 
           {picked.length > 0 && (
@@ -153,7 +156,7 @@ export function AddProgramOfficersDialog({
                 ? "Could not check who is already on this programme. Anyone already on it is left as they are."
                 : assigned.length === 0
                   ? "Nobody has been added to this programme yet."
-                  : `${assigned.length} officer${assigned.length === 1 ? " is" : "s are"} already on this programme and ${assigned.length === 1 ? "is" : "are"} left out of the list.`}
+                  : `${assigned.length} officer${assigned.length === 1 ? " is" : "s are"} already on this programme, marked Added in the list.`}
           </p>
         </div>
 

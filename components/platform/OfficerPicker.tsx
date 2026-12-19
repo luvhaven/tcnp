@@ -12,15 +12,22 @@ export type PickableOfficer = {
   full_name: string | null
   role: string | null
   oscar: string | null
+  /** Set only when the list includes officers who are not active. */
+  status?: 'active' | 'pending' | 'inactive'
 }
 
-async function loadActiveOfficers(): Promise<PickableOfficer[]> {
+function officerStatus(officer: any): 'active' | 'pending' | 'inactive' {
+  if (officer.activation_status === 'pending') return 'pending'
+  return officer.is_active !== false && officer.activation_status === 'active' ? 'active' : 'inactive'
+}
+
+async function loadOfficers(everyone: boolean): Promise<PickableOfficer[]> {
   const res = await fetch('/api/officers/list')
   const body = await res.json().catch(() => null)
   if (!res.ok) throw new Error(body?.error || 'Officers could not be loaded')
   return ((body?.officers ?? []) as any[])
-    .filter(officer => officer.is_active !== false && officer.activation_status === 'active')
-    .map(officer => ({ id: officer.id, full_name: officer.full_name, role: officer.role, oscar: officer.oscar }))
+    .map(officer => ({ id: officer.id, full_name: officer.full_name, role: officer.role, oscar: officer.oscar, status: officerStatus(officer) }))
+    .filter(officer => everyone || officer.status === 'active')
 }
 
 /**
@@ -29,7 +36,7 @@ async function loadActiveOfficers(): Promise<PickableOfficer[]> {
  * recipients of a test availability request.
  */
 export function OfficerPicker({
-  selected, onToggle, exclude = [], label, disabled = false, showAll = false,
+  selected, onToggle, exclude = [], label, disabled = false, showAll = false, everyone = false, marked,
 }: {
   selected: string[]
   onToggle: (officer: PickableOfficer) => void
@@ -39,12 +46,20 @@ export function OfficerPicker({
   disabled?: boolean
   /** List every officer in a taller box, instead of the first 30 matches. */
   showAll?: boolean
+  /**
+   * Also list officers awaiting approval and deactivated officers. A
+   * deactivated officer is shown but cannot be ticked.
+   */
+  everyone?: boolean
+  /** Officers shown with a badge instead of a tick box, e.g. already added. Keyed by officer id. */
+  marked?: ReadonlyMap<string, string>
 }) {
   const searchId = useId()
   const [search, setSearch] = useState('')
   const { data: officers = [], isLoading, isError } = useQuery({
-    queryKey: ['active-officers-for-picker'],
-    queryFn: loadActiveOfficers,
+    // The two lists are kept apart so one never serves the other from cache.
+    queryKey: everyone ? ['officers-for-picker', 'everyone'] : ['active-officers-for-picker'],
+    queryFn: () => loadOfficers(everyone),
     staleTime: 5 * 60_000,
     retry: false,
   })
@@ -77,6 +92,27 @@ export function OfficerPicker({
         {!isLoading && !isError && matches.length === 0 && <p className="p-3 text-sm text-muted-foreground">No officer matches that name.</p>}
         {matches.map(officer => {
           const ticked = selected.includes(officer.id)
+          const badge = marked?.get(officer.id) ?? (officer.status === 'inactive' ? 'Deactivated' : null)
+          const detail = [officer.oscar, officer.role ? officerRoleLabel(officer.role) : null, officer.status === 'pending' ? 'Awaiting approval' : null].filter(Boolean).join(' · ')
+          if (badge) {
+            // Listed so the administrator can see them, but there is nothing to tick.
+            return (
+              <div key={officer.id} className="flex min-h-[44px] w-full items-center justify-between gap-3 border-b bg-muted/30 px-3 py-2 text-sm last:border-b-0">
+                <span className="min-w-0">
+                  <span className="block truncate font-medium text-muted-foreground">{officer.full_name || 'Unnamed officer'}</span>
+                  <span className="block truncate text-xs text-muted-foreground">{detail}</span>
+                </span>
+                <span className={cn(
+                  'shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold',
+                  marked?.has(officer.id)
+                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    : 'border-border bg-muted text-muted-foreground',
+                )}>
+                  {badge}
+                </span>
+              </div>
+            )
+          }
           return (
             <button
               key={officer.id}
@@ -92,7 +128,7 @@ export function OfficerPicker({
             >
               <span className="min-w-0">
                 <span className="block truncate font-medium">{officer.full_name || 'Unnamed officer'}</span>
-                <span className="block truncate text-xs text-muted-foreground">{[officer.oscar, officer.role ? officerRoleLabel(officer.role) : null].filter(Boolean).join(' · ')}</span>
+                <span className="block truncate text-xs text-muted-foreground">{detail}</span>
               </span>
               <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded border', ticked ? 'border-primary bg-primary text-primary-foreground' : 'border-input')} aria-hidden>
                 {ticked && <Check className="h-3.5 w-3.5" />}
