@@ -70,6 +70,23 @@ export function withRoomRead(rooms: UnreadRooms, roomId: string): UnreadRooms {
   return next
 }
 
+/**
+ * A fresh read of the rooms from the database, corrected for rooms this
+ * officer read while that read was on its way: its answer may still count
+ * them. Those rooms keep what the app holds now (usually nothing); every
+ * other room takes the database's figure.
+ */
+export function withLocalReads(loaded: UnreadRooms, current: UnreadRooms, readSince: (roomId: string) => boolean): UnreadRooms {
+  let next: Record<string, RoomUnread> | null = null
+  for (const id of new Set([...Object.keys(loaded), ...Object.keys(current)])) {
+    if (!readSince(id) || loaded[id] === current[id]) continue
+    next ??= { ...loaded }
+    if (current[id]) next[id] = current[id]
+    else delete next[id]
+  }
+  return next ?? loaded
+}
+
 /** Unread over a set of rooms, e.g. everything under the Teams tab. */
 export function unreadAcross(rooms: UnreadRooms, roomIds: Iterable<string>): RoomUnread {
   let unread = 0, mentions = 0
@@ -106,4 +123,44 @@ export function firstUnreadIndex(messages: readonly { sender_id: string; deleted
     if (remaining === 0) return index
   }
   return -1
+}
+
+export type UnreadLine = { id: string; count: number }
+export type ReadThrough = { created_at: string; id: string }
+type LineMessage = { id: string; sender_id: string; created_at: string; deleted_at?: string | null; pending?: boolean }
+
+const comesAfter = (message: ReadThrough, mark: ReadThrough) =>
+  (message.created_at.localeCompare(mark.created_at) || message.id.localeCompare(mark.id)) > 0
+
+/** The newest saved message: everything up to it has been read. */
+export function newestSaved<T extends LineMessage>(messages: readonly T[]): ReadThrough | null {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    // A message still being sent carries this phone's clock, not the server's.
+    if (!message.pending) return { created_at: message.created_at, id: message.id }
+  }
+  return null
+}
+
+/**
+ * The "unread messages" line for one viewing of an open room, as on WhatsApp:
+ * worked out once when the viewing starts, then left alone.
+ *
+ * The first viewing (nothing read here yet) uses the room's unread count from
+ * when it was opened. A later viewing (the officer came back to the app with
+ * the room still open) only counts messages from other officers newer than
+ * the last one read here, so a line never returns for messages already read.
+ */
+export function unreadLineFor(
+  messages: readonly LineMessage[], userId: string | undefined,
+  seen: { readThrough: ReadThrough | null; unreadAtOpen: number },
+): UnreadLine | null {
+  if (!userId) return null
+  if (!seen.readThrough) {
+    const at = firstUnreadIndex(messages, seen.unreadAtOpen, userId)
+    return at >= 0 ? { id: messages[at].id, count: seen.unreadAtOpen } : null
+  }
+  const mark = seen.readThrough
+  const unread = messages.filter(message => message.sender_id !== userId && !message.deleted_at && !message.pending && comesAfter(message, mark))
+  return unread.length ? { id: unread[0].id, count: unread.length } : null
 }
