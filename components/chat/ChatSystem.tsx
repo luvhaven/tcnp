@@ -83,6 +83,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const [editingMessage, setEditingMessage] = useState<Message | null>(savedDraft?.editingMessage ?? null)
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
+  // Enter pressed while the previous message is still going: sent as soon as it has gone.
+  const sendNextRef = useRef(false)
   // A photo chosen but not sent yet. Only offered to officers the database will accept one from.
   const [photo, setPhoto] = useState<StagedChatPhoto | null>(null)
   const [stagingPhoto, setStagingPhoto] = useState(false)
@@ -293,11 +295,14 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         const saved = conversationDrafts.get(draftKey)
         conversationDrafts.set(draftKey, { draft: '', mentions: [], replyTo: null, editingMessage: null, ...saved, failedMessage: message })
       }
+      // What was typed next stays in the box until the failed one is dealt with.
+      sendNextRef.current = false
       toast.error('Message not sent. Your message is saved here to retry.')
     } finally { sendingRef.current = false; setSending(false); textareaRef.current?.focus() }
   }
 
   const send = async () => {
+    if (sendingRef.current && draft.trim() && !editingMessage && !failedMessageRef.current) { sendNextRef.current = true; return }
     if ((!draft.trim() && !(photo && !editingMessage)) || sendingRef.current || failedMessageRef.current || !chat.allowed || chat.connection === 'offline') return
     if (editingMessage) {
       if (draft.trim() === editingMessage.content.trim()) {
@@ -357,6 +362,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     setDraft(''); setMentions([]); setReplyTo(null); setMentionOpen(false); setPhoto(null)
     await deliver(message)
   }
+  // After each render: once the message in flight has gone, the one typed behind it follows.
+  useEffect(() => {
+
+    if (sending || !sendNextRef.current) return
+    sendNextRef.current = false
+    void send()
+  })
 
   const remove = async (id: string, permanently = false) => {
     try { await chat.deleteMessage(id, permanently) }

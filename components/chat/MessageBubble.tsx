@@ -1,7 +1,7 @@
 import React, { memo, useEffect, useRef, useState } from 'react'
 import { format } from 'date-fns'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Smile, CornerUpLeft, Pencil, Trash2, Lock, Check, CheckCheck, Eye } from 'lucide-react'
+import { Smile, CornerUpLeft, Pencil, Trash2, Lock, Check, CheckCheck, Clock, Eye } from 'lucide-react'
 import { cn, isPlatformAdministrator } from '@/lib/utils'
 import { splitChatLinks } from '@/lib/chat-links'
 import { reactionNames } from '@/lib/chat-reaction-names'
@@ -30,6 +30,8 @@ export type Message = {
     edited_at?: string | null
     /** One photo at most: see lib/chat-photos. */
     attachments?: unknown
+    /** Shown the moment it is sent, while the server has not answered yet. */
+    pending?: boolean
     users: MessageUserMeta
 }
 
@@ -250,7 +252,9 @@ export const MessageBubble = memo(({
             {!msg.deleted_at && msg.edited_at && <span className="italic">edited</span>}
             <time dateTime={msg.created_at}>{time}</time>
             {isOwn && !msg.deleted_at && (
-                readCount > 0
+                msg.pending
+                    ? <Clock aria-label="Sending" className="h-3.5 w-3.5" />
+                    : readCount > 0
                     ? <><CheckCheck aria-label={`Seen by ${readCount}`} className="h-3.5 w-3.5" /><span aria-hidden="true">{readCount}</span></>
                     : <Check aria-label="Sent" className="h-3.5 w-3.5" />
             )}
@@ -339,7 +343,8 @@ export const MessageBubble = memo(({
                         {!photo && meta}
                     </div>
 
-                    {(!msg.deleted_at || isPlatformAdministrator(currentUserRole)) && (
+                    {/* Nothing can be done to a message until the server has it. */}
+                    {!msg.pending && (!msg.deleted_at || isPlatformAdministrator(currentUserRole)) && (
                         <div
                             data-chat-popup
                             className={cn(
