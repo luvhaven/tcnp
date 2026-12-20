@@ -1,0 +1,22 @@
+const test = require('node:test')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+
+test('reactions hang from their own bubble, outside the row that holds the avatar', () => {
+  const bubble = fs.readFileSync('components/chat/MessageBubble.tsx', 'utf8').replace(/\r\n/g, '\n')
+  const row = bubble.indexOf("<div className={cn('flex w-full items-end gap-2', isOwn ? 'flex-row-reverse' : 'justify-start')}>")
+  const avatar = bubble.indexOf('<Avatar className="h-7 w-7">')
+  const reactions = bubble.indexOf('<div data-chat-reactions')
+  assert.ok(row > 0 && avatar > row && reactions > avatar)
+  // The avatar row closes before the reactions start, so a reaction never
+  // pulls the avatar down beside it.
+  const between = bubble.slice(avatar, reactions).replace(/<div[^>]*\/>/g, '')
+  const opened = (between.match(/<div[\s>]/g) || []).length
+  const closed = (between.match(/<\/div>/g) || []).length
+  assert.equal(closed - opened, 2)
+  const line = bubble.slice(reactions, bubble.indexOf('\n', reactions))
+  assert.match(line, /-mt-2/)
+  assert.match(line, /isOwn \? 'justify-end pr-2' : 'justify-start pl-11'/)
+  // Chips are opaque, so they read on top of the bubble they overlap.
+  assert.match(bubble.slice(reactions), /rounded-full border bg-background px-2 text-xs shadow-sm/)
+})
