@@ -88,7 +88,13 @@ test('phone photos are shrunk to a JPEG, retried smaller once, then refused plai
 
 test('photo uploads shrink in the browser before they reach a bucket or function', () => {
   const papa = fs.readFileSync('components/papas/PapaPhotoStep.tsx', 'utf8')
-  assert.ok(papa.indexOf('preparePhotoForUpload') < papa.indexOf("fetch(`/api/papas/"), 'Papa photo must be shrunk before posting')
+  // The Papa photo goes through the cropper, which hands back a small square
+  // JPEG: the picked file itself (HEIC, 12 MB) is never posted.
+  const post = papa.split('const upload = async (framed: Blob)')[1].split('const remove')[0]
+  assert.match(post, /new File\(\[framed\], 'papa-photo\.jpg', \{ type: 'image\/jpeg'/)
+  assert.ok(post.indexOf('validateUploadFiles([file], UPLOAD_RULES.functionPhoto)') < post.indexOf("fetch(`/api/papas/"), 'Papa photo is checked before posting')
+  assert.match(papa, /if \(file\) startFraming\(file\)/, 'a picked photo is framed, not uploaded as it is')
+  assert.doesNotMatch(papa.split('onChange={')[1].split('/>')[0], /upload\(/)
   assert.match(papa, /accept=\{PHOTO_INPUT_ACCEPT\}/)
   const route = fs.readFileSync('app/api/papas/[id]/photo/route.ts', 'utf8')
   assert.match(route, /UPLOAD_RULES\.functionPhoto/)

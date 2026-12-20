@@ -141,7 +141,7 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
                   >
                     <span className="flex items-center gap-3">
                       <Avatar className="h-11 w-11 shrink-0">
-                        {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" />}
+                        {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
                         <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
                       </Avatar>
                       <span className="min-w-0">
@@ -290,7 +290,7 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
             <DialogHeader>
               <DialogTitle className="flex items-center gap-3">
                 <Avatar className="h-12 w-12">
-                  {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" />}
+                  {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
                   <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
                 </Avatar>
                 <span className="min-w-0">

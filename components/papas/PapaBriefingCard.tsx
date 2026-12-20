@@ -239,7 +239,7 @@ export default function PapaBriefingCard({ papa: papaProp, config, canEdit, pass
               <img
                 src={papa.profile_photo_url}
                 alt={papa.full_name}
-                className="h-10 w-10 rounded-full object-cover border"
+                className="h-10 w-10 rounded-full object-cover object-top border"
               />
             ) : (
               <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">

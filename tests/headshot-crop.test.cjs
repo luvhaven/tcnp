@@ -21,6 +21,7 @@ function makeLoader({ globals, stubs }) {
       require(name) {
         if (stubs[name]) return stubs[name]
         if (name === '@/lib/headshot-image') return load('lib/headshot-image.ts')
+        if (name === '@/lib/headshot-framing') return load('lib/headshot-framing.ts')
         if (name.startsWith('@/components/ui/')) return load(name.replace('@/', '') + '.tsx')
         return require(name)
       },
@@ -66,7 +67,8 @@ test('headshot cropper explains a photo that cannot be opened instead of leaving
   const FakeURL = { createObjectURL: () => `blob:photo-${++urlCount}`, revokeObjectURL: url => revoked.push(url) }
   // jsdom has no canvas; the cropper's draw/encode calls are stubbed per test.
   let toBlobResult = () => new dom.window.Blob(['jpeg'], { type: 'image/jpeg' })
-  dom.window.HTMLCanvasElement.prototype.getContext = () => ({ drawImage() {} })
+  const drawn = []
+  dom.window.HTMLCanvasElement.prototype.getContext = () => ({ fillRect() {}, drawImage(...args) { drawn.push(args.slice(1)) } })
   dom.window.HTMLCanvasElement.prototype.toBlob = function (cb) { cb(toBlobResult()) }
   const bitmap = { decode: async () => { throw new Error('cannot decode') } }
 
@@ -156,6 +158,51 @@ test('headshot cropper explains a photo that cannot be opened instead of leaving
     assert.equal(cropped.length, before)
     assert.match(alertText() ?? '', /couldn't be prepared/)
     assert.equal(button('Use Photo').disabled, false, 'the officer can try again')
+  })
+
+  await t.test('a tall photo is framed on its top, where the head is, and Reset returns there', async () => {
+    toBlobResult = () => new dom.window.Blob(['jpeg'], { type: 'image/jpeg' })
+    await mount(new dom.window.File(['jpeg'], 'standing.jpg', { type: 'image/jpeg' }))
+    setNatural(img(), 900, 1600)
+    await fire(img(), 'load')
+    await settle()
+    // Source rectangle handed to the canvas: [sx, sy, sw, sh, dx, dy, dw, dh].
+    const lastDraw = () => drawn[drawn.length - 1].map(Math.round)
+    await act(async () => button('Use Photo').click())
+    await settle()
+    assert.deepEqual(lastDraw(), [0, 0, 900, 900, 0, 0, 512, 512], 'the top square, not the middle (which would start at y=350)')
+
+    // Zoom in, then Reset: back to the top square.
+    const slider = document.querySelector('input[aria-label="Zoom"]')
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value').set.call(slider, '2')
+      slider.dispatchEvent(new dom.window.Event('input', { bubbles: true }))
+    })
+    await act(async () => button('Use Photo').click())
+    await settle()
+    assert.deepEqual(lastDraw().slice(0, 4), [225, 225, 450, 450], 'zooming holds the middle of the frame (450, 450) in place instead of sliding down the body')
+    await act(async () => button('Reset').click())
+    await act(async () => button('Use Photo').click())
+    await settle()
+    assert.deepEqual(lastDraw().slice(0, 4), [0, 0, 900, 900])
+  })
+
+  await t.test('the caller chooses the wording, the frame shape and the saved size', async () => {
+    await act(async () => root.unmount())
+    root = createRoot(document.getElementById('root'))
+    await act(async () => root.render(React.createElement(HeadshotCropDialog, {
+      file: new dom.window.File(['jpeg'], 'papa.jpg', { type: 'image/jpeg' }), open: true, onClose() {}, onCropped: blob => cropped.push(blob),
+      title: 'Frame the face', description: 'Only the framed area is kept.', shape: 'square', outputSize: 800,
+    })))
+    assert.match(document.body.textContent, /Frame the face/)
+    assert.doesNotMatch(document.body.textContent, /Your Headshot/)
+    assert.match(img().parentElement.className, /rounded-2xl/)
+    setNatural(img(), 1200, 800)
+    await fire(img(), 'load')
+    await settle()
+    await act(async () => button('Use Photo').click())
+    await settle()
+    assert.deepEqual(drawn[drawn.length - 1].map(Math.round), [200, 0, 800, 800, 0, 0, 800, 800], 'a wide photo stays centred')
   })
 
   await t.test('choosing a new photo clears the previous photo state', async () => {
