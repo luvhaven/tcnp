@@ -292,6 +292,38 @@ test('an open room is told about messages by hints, and reads each burst of them
   assert.equal(app.feed.stopped, 1, 'the feed closes with the room')
 })
 
+test('a hint that brings the message with it is shown at once, with no read', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const before = app.reads.length
+  const carried = row(uuid(84), { created_at: '2026-10-25T11:00:02.000+00:00', users: undefined, content: 'Carried' })
+  // Not in the database stub at all: only the hint can have supplied it.
+  app.feed.hint({ messageId: carried.id, op: 'INSERT', row: carried })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => `${message.id}:${message.content}`), [`${MESSAGE}:Message`, `${carried.id}:Carried`])
+  // An edit that arrives the same way replaces the words.
+  app.feed.hint({ messageId: carried.id, op: 'UPDATE', row: { ...carried, content: 'Carried, edited' } })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.find(message => message.id === carried.id).content, 'Carried, edited')
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(app.reads.slice(before).filter(query => query.table === 'chat_messages' && query.columns === '*').length, 0, 'the message was not read back')
+
+  // A row for another room, or a restricted one, is never shown from a hint: it is read under row-level security.
+  const elsewhere = row(uuid(85), { users: undefined, program_id: uuid(999), content: 'Other room' })
+  const restricted = row(uuid(86), { users: undefined, is_private: true, content: 'Restricted' })
+  app.feed.hint({ messageId: elsewhere.id, op: 'INSERT', row: elsewhere })
+  app.feed.hint({ messageId: restricted.id, op: 'INSERT', row: restricted })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.some(message => message.id === elsewhere.id || message.id === restricted.id), false)
+  app.browser.runTimers()
+  await app.runner.flush()
+  const reads = app.reads.slice(before).filter(query => query.table === 'chat_messages' && query.columns === '*')
+  assert.equal(reads.length, 1, 'both went to the ordinary read')
+  assert.equal(app.runner.current.messages.some(message => message.id === elsewhere.id || message.id === restricted.id), false, 'and the read did not return them')
+  app.runner.unmount()
+})
+
 test('the listener shared with the badge keeps the room live if a hint is missed', async () => {
   const app = hook()
   await app.runner.flush()

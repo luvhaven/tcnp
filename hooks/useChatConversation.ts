@@ -350,6 +350,10 @@ export function useChatConversation(scope: ConversationScope) {
       if (hint.op === 'DELETE') { removeMessages([hint.messageId]); return }
       // Already on screen: this officer's own send, or the shared listener.
       if (hint.op === 'INSERT' && messagesRef.current.some(message => message.id === hint.messageId)) return
+      // The hint brought the message with it: shown now, with no read. Hints
+      // come from the database only, for this room's ordinary messages. A
+      // removed message, or a sender not in the member list, is read as before.
+      if (hint.row && hint.row.is_private !== true && matchesConversation(hint.row as any, scope) && showRow(hint.row)) return
       hinted.add(hint.messageId)
       hintTimer ??= setTimeout(() => { void readHinted() }, HINT_BATCH_MS)
     })
