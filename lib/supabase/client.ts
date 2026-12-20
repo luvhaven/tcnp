@@ -3,6 +3,8 @@ import type { Database } from '@/types/supabase'
 import { getSupabaseBrowserConfig } from '@/lib/supabase/config'
 import { logSupabaseError } from '@/lib/supabase/error-utils'
 import { createSupabaseReadTimeoutFetch } from '@/lib/supabase/request-timeout'
+import { createBoundedAuthLock } from '@/lib/supabase/auth-lock'
+import { shareIdentityChecks } from '@/lib/supabase/shared-identity'
 
 // A pending auth/profile or REST read keeps the dashboard skeleton on screen
 // forever. Bound only Supabase GETs used for auth identity and PostgREST data;
@@ -32,7 +34,13 @@ export function createClient() {
   try {
     _client = createBrowserClient<Database>(url, anonKey, {
       global: { fetch: createSupabaseReadTimeoutFetch(url, SUPABASE_READ_TIMEOUT_MS) },
+      // A session lock left behind by a frozen tab must not hold the app on
+      // its loading screen: see lib/supabase/auth-lock.ts.
+      auth: { lock: createBoundedAuthLock() },
     })
+    // Seventeen "who is signed in?" requests per page became one: see
+    // lib/supabase/shared-identity.ts.
+    shareIdentityChecks(_client.auth)
     return _client
   } catch (error) {
     logSupabaseError('Supabase client initialization failed', error)
