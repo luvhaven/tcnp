@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import webPush from 'web-push'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { validPushEndpoint, safeNotificationUrl } from '@/lib/push-validation'
-import { resolveNotificationRoute, describeNotificationForDevice, pushUrgency } from '@/lib/notification-route'
+import { resolveNotificationRoute, describeNotificationForDevice, notificationOfficerIds, pushUrgency } from '@/lib/notification-route'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -15,6 +15,20 @@ export async function POST(request: Request) {
   const { data: jobs, error: claimError } = await db.rpc('claim_notification_push', { batch_size: 25 })
   if (claimError) return new Response('Retry later', { status: 503 })
   let sent = 0
+  // Who each notification is about, so the device can say whose location is
+  // offline or which duty officer reported. One small lookup per officer per
+  // run; a notice going to many devices reuses it. A failed lookup only means
+  // the device shows the wording without a name.
+  const nameOf = new Map<string, Promise<string | null>>()
+  const officerName = (id: string) => {
+    let pending = nameOf.get(id)
+    if (!pending) {
+      pending = Promise.resolve(db.from('users').select('full_name').eq('id', id).maybeSingle())
+        .then(({ data }: any) => (typeof data?.full_name === 'string' ? data.full_name : null), () => null)
+      nameOf.set(id, pending)
+    }
+    return pending
+  }
   async function deliver(job: any) {
     let delivered = false, code: string | null = null, retry: number | null = null
     const { data: sub, error: subError } = await db.from('device_push_subscriptions').select('*').eq('id', job.subscription_id).maybeSingle()
@@ -24,10 +38,13 @@ export async function POST(request: Request) {
     else if (!sub || !notice || sub.user_id !== notice.user_id || !user?.is_active || user.activation_status !== 'active' || !validPushEndpoint(sub.endpoint)) code = 'recipient_unavailable'
     else {
       try {
+        const about = notificationOfficerIds(notice as any)
+        const names = await Promise.all(about.ids.map(officerName))
         await webPush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth_key } }, JSON.stringify({
-          // What happened and what to do about it, derived from type/kind only —
-          // never the stored title or message, which can name people.
-          ...describeNotificationForDevice(notice as any), tag: `tcnp-${notice.id}`, targetUserId: sub.user_id,
+          // What happened, who it is about and what to do, derived from type/kind
+          // and the officer's name only: never the stored title or message,
+          // which can name a Papa.
+          ...describeNotificationForDevice(notice as any, { names, total: about.total }), tag: `tcnp-${notice.id}`, targetUserId: sub.user_id,
           notificationId: notice.id, critical: notice.type === 'broken_arrow',
           url: safeNotificationUrl(resolveNotificationRoute(notice as any) ?? (typeof notice.metadata?.url === 'string' ? notice.metadata.url : '/dashboard')),
         }), { vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey }, TTL: 86400, timeout: 5000, urgency: pushUrgency(notice as any) })

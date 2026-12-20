@@ -199,38 +199,84 @@ export function resolveNotificationRoute(n: AppNotification): string | null {
   return null
 }
 
+/** How many officers a device notification names before it says "and N others". */
+const NAMED_OFFICERS = 2
+
+/**
+ * The officers a notification is about, for the device text: whoever went
+ * offline, sent the journey report, wrote the mention, asked for the reset or
+ * has the birthday. Never the recipient. `ids` is what the sender looks up
+ * (at most two); `total` is how many there are.
+ */
+export function notificationOfficerIds(n: Pick<AppNotification, 'type' | 'metadata'>): { ids: string[]; total: number } {
+  const meta = n.metadata ?? {}
+  const kind = meta.kind
+  const list = (...values: unknown[]) => {
+    const all = Array.from(new Set(values.flat().filter(isUuid)))
+    return { ids: all.slice(0, NAMED_OFFICERS), total: all.length }
+  }
+  if (kind === 'location_offline' || kind === 'location_silent') return list(meta.officer_id, Array.isArray(meta.officer_ids) ? meta.officer_ids : [])
+  if (n.type === 'broken_arrow' || (typeof kind === 'string' && kind.startsWith('journey_'))) return list(meta.sent_by)
+  if (kind === 'mention') return list(meta.sender_id)
+  if (kind === 'password_reset_request' || kind === 'birthday_0700') return list(meta.target_user_id)
+  return { ids: [], total: 0 }
+}
+
+/** "Ada Obi", "Ada Obi and Ben Eze", "Ada Obi, Ben Eze and 3 others"; null when nobody is known. */
+function officerLabel(about?: { names: (string | null | undefined)[]; total?: number } | null, limit = NAMED_OFFICERS): string | null {
+  const names = (about?.names ?? [])
+    .map(name => (typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, 32).trim() : ''))
+    .filter(Boolean).slice(0, limit)
+  if (!names.length) return null
+  const others = Math.max(0, Math.floor(Number(about?.total) || 0) - names.length)
+  if (others > 0) return `${names.join(', ')} and ${others} other${others === 1 ? '' : 's'}`
+  return names.join(' and ')
+}
+
 /**
  * The title and body a device (lock screen, notification tray) shows for a
  * notification. It says what happened and what the officer is expected to do,
  * so they can decide whether to open the app without unlocking it first.
  *
- * It is built only from the notification's type and kind, never from its own
- * title or message: those can carry a Papa's name, an officer's name or a
- * message someone wrote, and a push travels through third-party push services
- * and sits on lock screens. The full text is shown once the app is open.
+ * It is built from the notification's type and kind, never from its own title
+ * or message: those can carry a Papa's name or a message someone wrote, and a
+ * push travels through third-party push services and sits on lock screens.
+ * The full text is shown once the app is open.
+ *
+ * The one thing it does name is the officer the notification is about
+ * (`about`, looked up by the sender from notificationOfficerIds): "an officer's
+ * location is offline" is no use to Command without knowing whose. A Papa is
+ * still never named here.
  */
 export function describeNotificationForDevice(
   n: Pick<AppNotification, 'type' | 'metadata' | 'journey_id'>,
+  about?: { names: (string | null | undefined)[]; total?: number } | null,
 ): { title: string; body: string } {
   const kind = n.metadata?.kind
   const url = n.metadata?.url
-  if (n.type === 'broken_arrow') return { title: 'Emergency: Broken Arrow', body: 'An officer has signalled distress. Open TCNP now and respond.' }
-  if (kind === 'journey_completed') return { title: 'Duty complete', body: "A duty officer has closed a Papa's journey. Open TCNP to see the timeline." }
-  if (kind === 'journey_accepted') return { title: 'Duty accepted', body: 'A duty officer has accepted a journey assignment. Open TCNP to follow it.' }
-  if (kind === 'journey_return') return { title: 'Return escort under way', body: 'A duty officer is escorting a Papa back. Open TCNP to follow the journey.' }
-  if (kind === 'journey_travel') return { title: 'Travelling with a Papa', body: 'A duty officer has reported travel to another city with a Papa. Open TCNP to follow the journey.' }
-  if (kind === 'journey_call_sign') return { title: 'Journey call sign', body: 'A journey has reported a new status. Open TCNP to follow it.' }
+  const who = officerLabel(about)
+  // A title has less room: one name, then a count.
+  const whoShort = officerLabel(about, 1)
+  const officer = who ?? 'A duty officer'
+  if (n.type === 'broken_arrow') return { title: 'Emergency: Broken Arrow', body: `${who ?? 'An officer'} has signalled distress. Open TCNP now and respond.` }
+  if (kind === 'journey_completed') return { title: 'Duty complete', body: `${officer} has closed a Papa's journey. Open TCNP to see the timeline.` }
+  if (kind === 'journey_accepted') return { title: 'Duty accepted', body: `${officer} has accepted a journey assignment. Open TCNP to follow it.` }
+  if (kind === 'journey_declined') return { title: 'Duty declined', body: `${officer} has declined a journey assignment. Open TCNP to assign another duty officer.` }
+  if (kind === 'journey_position') return { title: 'Duty officer position', body: `${officer} has reported where they are. Open TCNP to follow the journey.` }
+  if (kind === 'journey_return') return { title: 'Return escort under way', body: `${officer} is escorting a Papa back. Open TCNP to follow the journey.` }
+  if (kind === 'journey_travel') return { title: 'Travelling with a Papa', body: `${officer} has reported travel to another city with a Papa. Open TCNP to follow the journey.` }
+  if (kind === 'journey_call_sign') return { title: 'Journey call sign', body: who ? `${who} has reported a new journey status. Open TCNP to follow it.` : 'A journey has reported a new status. Open TCNP to follow it.' }
   if (kind === 'mission_request') return { title: 'Availability request', body: 'Leadership is asking who can serve. Open TCNP and confirm whether you are available.' }
   if (kind === 'food_ready') return { title: 'Food is ready', body: 'Welfare has called mealtime. Head to the serving point.' }
-  if (kind === 'mention') return { title: 'You were mentioned in chat', body: 'Someone needs your attention. Open the conversation to read and reply.' }
-  if (kind === 'location_offline') return { title: 'Officer location offline', body: "An officer's location stopped updating or their battery is nearly flat. Open Live Tracking to check on them." }
-  if (kind === 'location_silent') return { title: 'Officer location silent', body: "One or more officers on duty or on today's programme have stopped sharing location. Open Live Tracking to check on them." }
+  if (kind === 'mention') return { title: whoShort ? `${whoShort} mentioned you in chat` : 'You were mentioned in chat', body: `${who ?? 'Someone'} needs your attention. Open the conversation to read and reply.` }
+  if (kind === 'location_offline') return { title: whoShort ? `Location offline: ${whoShort}` : 'Officer location offline', body: `${who ? `${who}'s` : "An officer's"} location stopped updating or their battery is nearly flat. Open Live Tracking to check on them.` }
+  if (kind === 'location_silent') return { title: 'Officer location silent', body: who ? `${who} stopped sharing location while on duty or on today's programme. Open Live Tracking to check on them.` : "One or more officers on duty or on today's programme have stopped sharing location. Open Live Tracking to check on them." }
   if (kind === 'location_paused') return { title: 'Your location is paused', body: 'TCNP is not sharing your location. Open TCNP and keep it on screen so Command can see you.' }
   if (kind === 'password_reset_requested_for_you') return { title: 'Password reset requested', body: 'Someone asked to reset your password. If it was not you, open TCNP, change your password and tell Command.' }
   if (kind === 'signup_approved') return { title: 'Account approved', body: 'Your TCNP account has been approved. Sign in and add your headshot to your profile.' }
   if (kind === 'do_assignment' || n.type === 'assignment') return { title: 'New duty assignment', body: 'You have been assigned as a Duty Officer. Open My Operations to see the journey and acknowledge it.' }
-  if (kind === 'password_reset_request') return { title: 'Password reset awaiting approval', body: 'An officer has asked to reset their password. Review the request and approve or reject it.' }
-  if (kind === 'birthday_0700' || n.type === 'birthday_reminder') return { title: 'Birthday today', body: 'An officer is celebrating today. Open Welfare to see who and send your wishes.' }
+  if (kind === 'password_reset_request') return { title: 'Password reset awaiting approval', body: `${who ?? 'An officer'} has asked to reset their password. Review the request and approve or reject it.` }
+  if (kind === 'birthday_0700' || n.type === 'birthday_reminder') return { title: whoShort ? `Birthday today: ${whoShort}` : 'Birthday today', body: who ? `${who} is celebrating today. Open Welfare to send your wishes.` : 'An officer is celebrating today. Open Welfare to see who and send your wishes.' }
   if (kind === 'den_task_assigned' || kind === 'unit_task_assigned') return { title: 'New task for you', body: 'Your unit has given you a task. Open TCNP to see what it is and when it is due.' }
   if (kind === 'den_task_reminder' || kind === 'unit_task_reminder') return { title: 'Task due', body: 'One of your tasks is due soon or overdue. Open TCNP to finish it or update its status.' }
   if (kind === 'unit_task_status') return { title: 'Task update', body: 'A task you set has been marked done or blocked. Open TCNP to review it.' }
