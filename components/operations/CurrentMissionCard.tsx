@@ -431,11 +431,12 @@ export function MissionCardView({
       // The SOP wording; in another city the movements mean something else.
       meaning: (awayCity ? AWAY_MEANING[code.key] : undefined) ?? code.meaning,
       report,
-      // At the Theatre with the escort not yet recorded, the way out is the
-      // escort choice above, not a bare Cocktail or Dessert.
+      // At the Theatre with the escort not yet recorded, a bare Cocktail is
+      // not offered. Dessert is: it is the call sign for leaving the Theatre,
+      // and the escort choice above stays on screen after it is sent.
       blocked: report
         ? !underWay
-        : !STATUS_CALL_SIGNS.includes(code.key) || (needsReturnChoice && status === 'chapman' && ['cocktail', 'dessert'].includes(code.key)),
+        : !STATUS_CALL_SIGNS.includes(code.key) || (needsReturnChoice && status === 'chapman' && code.key === 'cocktail'),
     }
   })
   const hasCorrections = Boolean(otherReturn) || travelling

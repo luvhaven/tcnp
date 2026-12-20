@@ -28,3 +28,14 @@ test('the Current marker follows the last call sign sent, traffic reports includ
   assert.match(card, /<CallSignChip callSign=\{status\}/)
   assert.match(card, /\{trafficCurrent && <CallSignChip callSign=\{currentSign\}/)
 })
+
+test('Dessert can be sent at the Theatre before the escort is recorded', () => {
+  const card = require('node:fs').readFileSync('components/operations/CurrentMissionCard.tsx', 'utf8')
+  // Only a bare Cocktail is held back at Chapman; Dessert is never blocked there.
+  assert.match(card, /needsReturnChoice && status === 'chapman' && code\.key === 'cocktail'\)/)
+  assert.doesNotMatch(card, /\['cocktail', 'dessert'\]\.includes\(code\.key\)/)
+  // After Dessert the escort choice is still offered, and the database accepts it from there.
+  assert.match(card, /needsReturnChoice && \(status === 'chapman' \|\| status === 'dessert'\) && \(/)
+  const rules = require('node:fs').readFileSync('supabase/migrations/20261213140000_do_out_of_station_travel.sql', 'utf8')
+  assert.match(rules, /OLD\.status::text NOT IN \('chapman','dessert'\) AND OLD\.do_return_destination IS NULL/)
+})
