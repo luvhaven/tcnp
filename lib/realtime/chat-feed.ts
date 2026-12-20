@@ -5,8 +5,10 @@ import { createClient } from '@/lib/supabase/client'
  *
  * The database sends a hint to the room's private topic after a message is
  * saved, edited or deleted (supabase/migrations/20261203160000_chat_feed_hints.sql).
- * A hint holds the message id and the kind of change, nothing else: the room
- * reads the message itself through the API, under row-level security.
+ * A hint holds the message id and the kind of change and, for a saved or
+ * edited message, the message row, so the room shows it at once. Without the
+ * row (older database, a deletion, a very large message) the room reads the
+ * message through the API, under row-level security.
  *
  * Supabase checks who may join the topic once, when the app joins. Listening
  * to chat_messages through Postgres Changes instead made it check access once
@@ -14,7 +16,17 @@ import { createClient } from '@/lib/supabase/client'
  * delivery by a second or two in a busy room.
  */
 
-export type ChatFeedHint = { messageId: string; op: 'INSERT' | 'UPDATE' | 'DELETE' }
+export type ChatFeedHint = {
+  messageId: string
+  op: 'INSERT' | 'UPDATE' | 'DELETE'
+  /**
+   * The saved message itself, when the database sends it with the hint
+   * (20261220150000_chat_feed_hint_carries_message.sql). The room shows it
+   * without reading it back. Absent from older databases, deletions and
+   * unusually large messages: the room then reads the message as before.
+   */
+  row?: Record<string, unknown>
+}
 
 const MESSAGE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const OPERATIONS = new Set(['INSERT', 'UPDATE', 'DELETE'])
@@ -44,7 +56,11 @@ export function listenForChatFeed(roomKey: string, onHint: (hint: ChatFeedHint) 
         if (typeof messageId !== 'string' || !MESSAGE_ID.test(messageId)) return
         if (typeof op !== 'string' || !OPERATIONS.has(op)) return
         try {
-          onHint({ messageId, op: op as ChatFeedHint['op'] })
+          // Only a row that is the hinted message is passed on.
+          const row = payload?.row
+          const carried = op !== 'DELETE' && row !== null && typeof row === 'object' && !Array.isArray(row)
+            && (row as Record<string, unknown>).id === messageId && typeof (row as Record<string, unknown>).sender_id === 'string'
+          onHint({ messageId, op: op as ChatFeedHint['op'], ...(carried ? { row: row as Record<string, unknown> } : {}) })
         } catch (error) {
           console.warn('A chat feed listener failed (non-fatal):', error)
         }
