@@ -25,6 +25,7 @@ import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import InstallButton from "@/components/pwa/InstallButton"
+import RefreshButton from "@/components/layout/RefreshButton"
 import NotificationCenter from "@/components/notifications/NotificationCenter"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { cn } from "@/lib/utils"
@@ -247,9 +248,10 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
         </div>
       </div>
 
-      {/* Right: Install → Notifications → Profile Pill Trigger */}
+      {/* Right: Install → Refresh → Notifications → Profile Pill Trigger */}
       <div className="flex shrink-0 items-center gap-1.5 md:gap-2.5">
         <InstallButton />
+        <RefreshButton />
         <NotificationCenter />
 
         <Popover open={menuOpen} onOpenChange={setMenuOpen}>
