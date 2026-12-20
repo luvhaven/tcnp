@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { ImageOff, X } from 'lucide-react'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { useChatPhotoUrl } from '@/hooks/useChatPhotoUrl'
+import { useChatPhotoUrls } from '@/hooks/useChatPhotoUrl'
 import { chatPhotoBox, type ChatPhoto as Photo } from '@/lib/chat-photos'
 
 type Props = {
@@ -17,11 +17,13 @@ type Props = {
 
 /** A photo inside a chat bubble: fixed frame while it loads, tap to open it full size. */
 export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
-  const url = useChatPhotoUrl(photo.path)
+  const { thread, full } = useChatPhotoUrls(photo.path)
   const [open, setOpen] = useState(false)
-  const [broken, setBroken] = useState(false)
+  // The link that failed to load. The small copy failing falls back to the photo itself.
+  const [brokenUrl, setBrokenUrl] = useState<string | null>(null)
   const box = chatPhotoBox(photo)
-  const failed = url === null || broken
+  const url = thread && thread === brokenUrl && full && full !== thread ? full : thread
+  const failed = url === null || (Boolean(url) && url === brokenUrl)
 
   return (
     <>
@@ -41,7 +43,7 @@ export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
           // A signed link to a private file: the image optimiser cannot fetch it.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt={caption || `Photo from ${sender}`} width={box.width} height={box.height} loading="lazy" decoding="async"
-            onError={() => setBroken(true)} className="h-full w-full object-cover" />
+            onError={() => setBrokenUrl(url)} className="h-full w-full object-cover" />
         ) : <span className="skeleton block h-full w-full" aria-label="Loading photo" />}
         {overlay && !failed && <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/55 px-2 py-1 text-white [&_*]:text-white">{overlay}</span>}
       </button>
@@ -53,9 +55,11 @@ export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
             className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
-          {url && (
+          {(full || url) && (
+            // The full photo, fetched now. The small copy already on screen fills the frame until it arrives.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={url} alt={caption || `Photo from ${sender}`} className="max-h-[82dvh] w-full object-contain" />
+            <img src={full || url || undefined} alt={caption || `Photo from ${sender}`} className="max-h-[82dvh] w-full bg-contain bg-center bg-no-repeat object-contain"
+              style={{ aspectRatio: `${photo.width} / ${photo.height}`, backgroundImage: url && full && url !== full ? `url("${url}")` : undefined }} />
           )}
           <div className="px-4 pb-4 pt-2 text-sm">
             <p className="font-semibold">{sender}</p>

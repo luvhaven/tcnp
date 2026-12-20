@@ -5,7 +5,8 @@
  * entry: { type: 'image', path, width, height }. The file is in the private
  * `chat-photos` bucket at <team>/<uploader id>/<message id>.<ext> for a team
  * chat and program/<programme id>/<uploader id>/<message id>.<ext> for a
- * programme chat. The database decides who may post one (can_post_chat_photo,
+ * programme chat. A small copy for the thread sits beside it (see
+ * chatPhotoThumbPath). The database decides who may post one (can_post_chat_photo,
  * can_post_program_chat_photo); `canPostChatPhoto` mirrors it so the button
  * only shows to officers it will work for.
  */
@@ -65,6 +66,17 @@ export function canPostChatPhoto(user: Poster | null | undefined, room: PhotoRoo
 /** `roomKey` is what photoRoomKey returns. */
 export function chatPhotoPath(roomKey: string, userId: string, messageId: string, extension: string): string {
   return `${roomKey}/${userId}/${messageId}.${extension}`
+}
+
+/**
+ * Where a photo's small copy is stored: beside the photo, as
+ * <message id>.thumb. The thread shows this copy (a tenth of the size) and the
+ * full photo is fetched only when it is opened. The message does not name it,
+ * so older photos, and photos whose small copy failed to upload, simply have
+ * none and the thread shows the full photo.
+ */
+export function chatPhotoThumbPath(path: string): string {
+  return `${path.replace(/\.[a-z]+$/, '')}.thumb`
 }
 
 const PATH = /^(?:strength|wisdom|swift|program\/[0-9a-f-]{36})\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/
