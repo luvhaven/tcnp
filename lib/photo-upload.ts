@@ -25,6 +25,12 @@ export type PreparePhotoOptions = {
   maxSide?: number
   /** Largest acceptable JPEG; one smaller attempt is made before giving up. */
   maxBytes?: number
+  /** JPEG quality from 0 to 1. Left out, the converter's own (0.92) is used. */
+  quality?: number
+  /** A PNG or WebP is kept as it is only up to this size (default: maxBytes). */
+  keepBytes?: number
+  /** Send the original JPEG when shrinking did not make it smaller. */
+  keepSmallerOriginal?: boolean
 }
 
 /** PNG and WebP can be transparent; a JPEG cannot, so these are kept when they already fit. */
@@ -45,7 +51,7 @@ export function photoExtension(file: Pick<File, "type">): string {
  * Returns null when the browser cannot decode it this way; the caller then
  * falls back to the shared converter.
  */
-async function flattenOnWhite(file: File, maxSide: number): Promise<Blob | null> {
+async function flattenOnWhite(file: File, maxSide: number, quality?: number): Promise<Blob | null> {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null
   let bitmap: ImageBitmap
   try {
@@ -63,18 +69,18 @@ async function flattenOnWhite(file: File, maxSide: number): Promise<Blob | null>
     ctx.fillStyle = "#ffffff"
     ctx.fillRect(0, 0, canvas.width, canvas.height)
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return await canvasToBlob(canvas)
+    return await canvasToBlob(canvas, "image/jpeg", quality)
   } finally {
     bitmap.close?.()
   }
 }
 
-async function toJpeg(file: File, maxSide: number): Promise<Blob> {
+async function toJpeg(file: File, maxSide: number, quality?: number): Promise<Blob> {
   if (TRANSPARENT_TYPES.has(file.type)) {
-    const flat = await flattenOnWhite(file, maxSide)
+    const flat = await flattenOnWhite(file, maxSide, quality)
     if (flat) return flat
   }
-  return photoToJpeg(file, maxSide)
+  return photoToJpeg(file, maxSide, quality)
 }
 
 /**
@@ -84,11 +90,14 @@ async function toJpeg(file: File, maxSide: number): Promise<Blob> {
  * guidance when the file is not a photo, cannot be opened, or stays too large.
  * Use `photo.type` and `photoExtension(photo)` for the upload, not "jpg".
  */
-export async function preparePhotoForUpload(file: File, { maxSide = 1600, maxBytes = 4 * 1024 * 1024 }: PreparePhotoOptions = {}): Promise<File> {
+export async function preparePhotoForUpload(file: File, { maxSide = 1600, maxBytes = 4 * 1024 * 1024, quality, keepBytes, keepSmallerOriginal = false }: PreparePhotoOptions = {}): Promise<File> {
   if (!looksLikeImage(file)) throw new UserFacingError(PHOTO_CANNOT_OPEN_MESSAGE)
-  if (KEPT_TYPES.has(file.type) && file.size <= maxBytes) return file
-  let blob = await toJpeg(file, maxSide)
-  if (blob.size > maxBytes) blob = await toJpeg(file, Math.round(maxSide * 0.6))
+  if (KEPT_TYPES.has(file.type) && file.size <= Math.min(maxBytes, keepBytes ?? maxBytes)) return file
+  let blob = await toJpeg(file, maxSide, quality)
+  if (blob.size > maxBytes) blob = await toJpeg(file, Math.round(maxSide * 0.6), quality)
   if (blob.size > maxBytes) throw new UserFacingError(PHOTO_TOO_LARGE_MESSAGE)
+  // A photo that is already small (one saved from a chat, say) can come out
+  // larger when encoded again; the original is then the better file.
+  if (keepSmallerOriginal && file.type === "image/jpeg" && file.size <= blob.size) return file
   return new File([blob], jpegFileName(file.name), { type: "image/jpeg", lastModified: Date.now() })
 }

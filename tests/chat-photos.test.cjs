@@ -73,7 +73,7 @@ test('ordinary messages are sent exactly as before; only a photo names attachmen
   const hook = fs.readFileSync('hooks/useChatConversation.ts', 'utf8')
   assert.match(hook, /\.\.\.\(draft\.photo \? \{ attachments: \[\{ type: 'image', path: draft\.photo\.path, width: draft\.photo\.width, height: draft\.photo\.height \}\] \} : \{\}\)/)
   const system = fs.readFileSync('components/chat/ChatSystem.tsx', 'utf8')
-  assert.match(system, /const canPhoto = canPostChatPhoto\(chat\.me, team\)/)
+  assert.match(system, /const canPhoto = canPostChatPhoto\(chat\.me, \{ team, programId, papaId \}\)/)
   assert.match(system, /\{canPhoto && !editingMessage && <>/)
 })
 

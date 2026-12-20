@@ -1,11 +1,13 @@
 /**
- * Photos in team chats.
+ * Photos in team chats and programme chats.
  *
  * A photo message is an ordinary chat message whose `attachments` holds one
  * entry: { type: 'image', path, width, height }. The file is in the private
- * `chat-photos` bucket at <team>/<uploader id>/<message id>.<ext>. The
- * database decides who may post one (can_post_chat_photo); `canPostChatPhoto`
- * mirrors it so the button only shows to officers it will work for.
+ * `chat-photos` bucket at <team>/<uploader id>/<message id>.<ext> for a team
+ * chat and program/<programme id>/<uploader id>/<message id>.<ext> for a
+ * programme chat. The database decides who may post one (can_post_chat_photo,
+ * can_post_program_chat_photo); `canPostChatPhoto` mirrors it so the button
+ * only shows to officers it will work for.
  */
 
 import { isPlatformAdministrator, OFFICER_TEAMS } from '@/lib/utils'
@@ -25,27 +27,47 @@ type Poster = {
   is_team_head?: boolean | null
 }
 
-/** A team chat value: photos are not offered in program, Papa or Oscar rooms. */
+/** A team chat value. */
 export function isPhotoRoom(team: string | null | undefined): team is string {
   return typeof team === 'string' && OFFICER_TEAMS.some(item => item.value === team)
 }
 
+export type PhotoRoom = { team?: string | null; programId?: string | null; papaId?: string | null }
+
+const PROGRAM_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
 /**
- * Admins and executives in any team chat; the Head of Command and a team's
- * head in their own team's chat (the only team chat they can open).
+ * The folder a room's photos are stored under: the team for a team chat,
+ * "program/<id>" for a programme chat, and null for a room that takes no
+ * photos (a Papa's room, an Oscar room).
  */
-export function canPostChatPhoto(user: Poster | null | undefined, team: string | null | undefined): boolean {
-  if (!user?.id || !isPhotoRoom(team)) return false
+export function photoRoomKey(room: PhotoRoom | string | null | undefined): string | null {
+  const { team, programId, papaId } = typeof room === 'string' || room == null ? { team: room, programId: null, papaId: null } : room
+  if (team) return isPhotoRoom(team) ? team : null
+  if (programId && !papaId && PROGRAM_ID.test(programId)) return `program/${programId}`
+  return null
+}
+
+/**
+ * Team chats: admins and executives in any; the Head of Command and a team's
+ * head in their own team's chat (the only team chat they can open).
+ * Programme chats: everyone who can open the chat.
+ */
+export function canPostChatPhoto(user: Poster | null | undefined, room: PhotoRoom | string | null | undefined): boolean {
+  const key = photoRoomKey(room)
+  if (!user?.id || !key) return false
+  if (key.startsWith('program/')) return true
   if (isPlatformAdministrator(user.role, user.has_admin_access)) return true
-  if (user.team !== team) return false
+  if (user.team !== key) return false
   return user.role === 'head_of_command' || user.is_team_head === true
 }
 
-export function chatPhotoPath(team: string, userId: string, messageId: string, extension: string): string {
-  return `${team}/${userId}/${messageId}.${extension}`
+/** `roomKey` is what photoRoomKey returns. */
+export function chatPhotoPath(roomKey: string, userId: string, messageId: string, extension: string): string {
+  return `${roomKey}/${userId}/${messageId}.${extension}`
 }
 
-const PATH = /^(strength|wisdom|swift)\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/
+const PATH = /^(?:strength|wisdom|swift|program\/[0-9a-f-]{36})\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.(jpg|png|webp)$/
 
 /** The photo a message carries, or null. Anything malformed is treated as no photo. */
 export function chatPhotoOf(attachments: unknown): ChatPhoto | null {

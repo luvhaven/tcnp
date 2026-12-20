@@ -78,16 +78,25 @@ async function sizeOf(file: File): Promise<{ width: number; height: number }> {
   })
 }
 
-/** Shrinks the chosen photo (phone photos are 3-12 MB) and measures it. */
+/**
+ * How a chat photo is shrunk, the way messaging apps do it: the long edge
+ * comes down to 1600 pixels (more than a phone screen shows) and it is saved
+ * as a JPEG at 82%. A 3-12 MB phone photo becomes roughly 150-400 KB and looks
+ * the same in a chat. A small PNG or WebP (a screenshot, a logo) is sent as it
+ * is, and a JPEG that is already smaller than the result is not touched.
+ */
+export const CHAT_PHOTO_UPLOAD = { maxSide: 1600, maxBytes: 2.5 * 1024 * 1024, quality: 0.82, keepBytes: 400 * 1024, keepSmallerOriginal: true } as const
+
+/** Shrinks the chosen photo and measures it. */
 export async function stageChatPhoto(picked: File): Promise<StagedChatPhoto> {
-  const file = await preparePhotoForUpload(picked, { maxSide: 1600, maxBytes: 2.5 * 1024 * 1024 })
+  const file = await preparePhotoForUpload(picked, CHAT_PHOTO_UPLOAD)
   const { width, height } = await sizeOf(file)
   return { file, previewUrl: URL.createObjectURL(file), width, height }
 }
 
 /** Uploads a staged photo for one message and returns what the message stores. */
-export async function uploadChatPhoto(team: string, userId: string, messageId: string, staged: StagedChatPhoto): Promise<ChatPhoto> {
-  const path = chatPhotoPath(team, userId, messageId, photoExtension(staged.file))
+export async function uploadChatPhoto(roomKey: string, userId: string, messageId: string, staged: StagedChatPhoto): Promise<ChatPhoto> {
+  const path = chatPhotoPath(roomKey, userId, messageId, photoExtension(staged.file))
   const { error } = await createClient().storage.from(CHAT_PHOTO_BUCKET)
     .upload(path, staged.file, { contentType: staged.file.type, cacheControl: '31536000', upsert: false })
   // "Already exists" means an earlier try uploaded it: the same message, the same file.
