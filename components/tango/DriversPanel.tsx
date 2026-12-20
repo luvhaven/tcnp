@@ -105,7 +105,9 @@ export function driverBlocker(driver: Pick<RosterDriver, "full_name" | "status" 
   if (!driver) return "That driver no longer exists."
   if (driver.status === "suspended") return `${driver.full_name} is suspended and cannot be assigned.`
   if (driver.status === "inactive") return `${driver.full_name} is inactive and cannot be assigned.`
-  if (!driver.licence_expires_on) return `${driver.full_name} has no driving licence on record.`
+  // No licence on record no longer blocks (migration
+  // 20261220130000_tango_driver_allow_missing_licence); the roster still shows it.
+  if (!driver.licence_expires_on) return null
   const expiry = driver.licence_expires_on.slice(0, 10)
   if (expiry < today) return `${driver.full_name}'s driving licence expired on ${formatDay(expiry)}.`
   const needed = neededUntil && neededUntil > today ? neededUntil : today
@@ -118,7 +120,7 @@ export function driverShortBlocker(driver: Pick<RosterDriver, "full_name" | "sta
   if (!driverBlocker(driver, neededUntil, today)) return null
   if (!driver) return "unavailable"
   if (driver.status === "suspended" || driver.status === "inactive") return DRIVER_STATUS_LABELS[driver.status].toLowerCase()
-  if (!driver.licence_expires_on) return "no licence"
+  if (!driver.licence_expires_on) return null
   if (driver.licence_expires_on.slice(0, 10) < today) return "licence expired"
   return `licence ends ${formatDay(driver.licence_expires_on)}`
 }
@@ -742,7 +744,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     <div className="space-y-2"><Label htmlFor="roster-ends">To (optional)</Label><Input id="roster-ends" type="date" value={assignmentForm.ends_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, ends_on: event.target.value }))} className="h-11 sm:h-9" /></div>
                   </div>
                   <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
-                    Suspended or inactive drivers, and licences that lapse before {assignmentNeeded ? formatDay(assignmentNeeded) : "the programme ends"}, cannot be rostered.
+                    Suspended or inactive drivers, and licences that lapse before {assignmentNeeded ? formatDay(assignmentNeeded) : "the programme ends"}, cannot be rostered. A driver with no licence on record can be rostered.
                   </p>
                 </form>
               )}
@@ -857,7 +859,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                 )}
               </fieldset>
             ) : (
-              <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo; and cannot be assigned.</p>
+              <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo;, but can still be assigned.</p>
             )}
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
