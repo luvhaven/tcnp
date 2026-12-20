@@ -63,12 +63,12 @@ test('driver guard mirrors the database messages and order of checks', () => {
   // These strings are what the trial saw the SQL guard raise.
   assert.equal(panel.driverBlocker(driver({ full_name: 'Driver Suspended', status: 'suspended' }), null, today), 'Driver Suspended is suspended and cannot be assigned.')
   assert.equal(panel.driverBlocker(driver({ full_name: 'Driver Inactive', status: 'inactive' }), null, today), 'Driver Inactive is inactive and cannot be assigned.')
-  assert.equal(panel.driverBlocker(driver({ full_name: 'Driver Unlicensed', licence_expires_on: null }), null, today), 'Driver Unlicensed has no driving licence on record.')
+  assert.equal(panel.driverBlocker(driver({ full_name: 'Driver Unlicensed', licence_expires_on: null }), null, today), null, 'no licence on record no longer blocks (20261220130000)')
   assert.equal(panel.driverBlocker(driver({ full_name: 'Driver Expired', licence_expires_on: '2026-10-17' }), null, today), "Driver Expired's driving licence expired on 17 Oct 2026.")
   assert.equal(panel.driverBlocker(driver({ full_name: 'Driver Soon', licence_expires_on: '2026-11-20' }), '2026-11-24', today), "Driver Soon's driving licence expires on 20 Nov 2026, before this assignment ends.")
   assert.equal(panel.driverBlocker(driver({ licence_expires_on: '2026-11-20' }), '2026-11-17', today), null, 'a short window inside the licence is fine')
   assert.equal(panel.driverBlocker(driver({ licence_expires_on: '2026-11-20' }), '2026-01-01', today), null, 'a past date never asks for less than today')
-  // Suspension wins over a missing licence, as in SQL.
+  // Suspension still blocks a driver with no licence on record, as in SQL.
   assert.match(panel.driverBlocker(driver({ status: 'suspended', licence_expires_on: null }), null, today), /suspended/)
 })
 
@@ -78,7 +78,7 @@ test('picker labels name the reason a driver is greyed out', () => {
   assert.equal(panel.driverOptionLabel(base, null), 'Ada')
   assert.equal(panel.driverShortBlocker({ ...base, status: 'off_duty' }, null, today), null, 'off duty is a warning, not a block')
   assert.equal(panel.driverShortBlocker({ ...base, status: 'suspended' }, null, today), 'suspended')
-  assert.equal(panel.driverShortBlocker({ ...base, licence_expires_on: null }, null, today), 'no licence')
+  assert.equal(panel.driverShortBlocker({ ...base, licence_expires_on: null }, null, today), null, 'no licence on record no longer greys the option out')
   assert.equal(panel.driverShortBlocker({ ...base, licence_expires_on: '2026-01-01' }, null, today), 'licence expired')
   assert.equal(panel.driverOptionLabel(base, panel.driverShortBlocker({ ...base, licence_expires_on: '2026-11-20' }, '2026-11-24', today)), 'Ada (licence ends 20 Nov 2026)')
 })
