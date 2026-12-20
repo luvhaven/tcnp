@@ -53,6 +53,7 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
         if (name === '@/lib/second-oscar') return { oscarLabel: slug => slug, unitSlugForOscarLabel: () => null }
         if (name === '@/lib/profile-completion') return load('lib/profile-completion.ts')
         if (name === '@/components/tracking/LocationSharingControl') return { LocationSharingControl: () => null }
+        if (name === '@/components/tracking/BackgroundTrackerControl') return { BackgroundTrackerControl: () => null }
         if (name === '@/components/notifications/DeviceNotificationControl') return { DeviceNotificationControl: () => null }
         if (name === '@/components/profile/CompletionRing') return { CompletionRing: () => null }
         if (name === '@/components/profile/HeadshotCropDialog') return { HeadshotCropDialog: () => null }

@@ -19,6 +19,8 @@ export async function signOutOfTcnp(userId: string | null | undefined): Promise<
     finally { clearTimeout(timeout) }
   }
   await import('@/lib/device-push').then(m => m.disconnectDevicePush(false)).catch(() => undefined)
+  // A tracker app paired from this phone must not keep reporting for an officer who has signed out here.
+  await import('@/lib/companion-tracker').then(m => m.disconnectCompanionOnSignOut(userId)).catch(() => undefined)
   // Native app: stop background location for this officer before the session ends.
   await import('@/lib/native-shell').then(m => m.stopNativeTracking()).catch(() => undefined)
   await supabase.auth.signOut()
