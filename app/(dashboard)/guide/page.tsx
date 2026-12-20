@@ -51,7 +51,7 @@ const sections = [
       },
       {
         heading: 'Call Signs',
-        body: 'Call signs indicate the live phase of a journey:\n• **First Course** — Departure from Nest to Theatre\n• **Cocktail** — Principal in transit\n• **Blue Cocktail** — In transit, mild traffic\n• **Red Cocktail** — In transit, heavy traffic\n• **Re-order** — Route change\n• **Chapman** — Arrival at Theatre gate\n• **Dessert** — Departure from Theatre to Nest\n• **Broken Arrow** — 🚨 Distress call for a major incident while transporting the Principal — triggers a system-wide alert\n\nA journey starts as **Planned** and ends as **Completed** or **Cancelled**.',
+        body: 'Call signs indicate the live phase of a journey:\n• **Vanguard** — Duty Officer is at Eagle Square, waiting for the Principal’s flight to land\n• **First Course** — Departure from Nest to Theatre\n• **Cocktail** — Principal in transit\n• **Blue Cocktail** — In transit, mild traffic\n• **Red Cocktail** — In transit, heavy traffic\n• **Re-order** — Route change\n• **Chapman** — Arrival at Theatre gate\n• **Arrived** — Reached the destination of this trip (the Nest, the Theatre or Eagle Square)\n• **Dessert** — Departure from Theatre to Nest\n• **Broken Arrow** — 🚨 Distress call for a major incident while transporting the Principal — triggers a system-wide alert\n\n**Vanguard** and **Arrived** say where the Duty Officer is. They do not move the journey to a new phase, and the Duty Officer can take them back.\n\nA journey starts as **Planned** and ends as **Completed** or **Cancelled**.',
       },
       {
         heading: 'Updating Call Signs',
