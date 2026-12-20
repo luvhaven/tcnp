@@ -1,12 +1,17 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Camera, Loader2, Trash2, Upload } from 'lucide-react'
+import { Camera, Crop, Loader2, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { HeadshotCropDialog } from '@/components/profile/HeadshotCropDialog'
 import { PHOTO_INPUT_ACCEPT, UPLOAD_RULES, validateUploadFiles } from '@/lib/security/upload-validation'
-import { preparePhotoForUpload, PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload'
+import { PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload'
+import { looksLikeImage, PHOTO_CANNOT_OPEN_MESSAGE } from '@/lib/headshot-image'
 import { notifyError } from '@/lib/notify'
+
+/** Width and height of the saved Papa photo. Every place it shows is a square or a circle. */
+const PAPA_PHOTO_SIZE = 800
 
 type PapaPhotoStepProps = {
   papa: { id: string; full_name: string; title?: string | null; profile_photo_url?: string | null }
@@ -16,19 +21,54 @@ type PapaPhotoStepProps = {
   doneLabel?: string
 }
 
-/** Upload or replace a Papa's profile photo. Shown right after a Papa is created and from the details view. */
+/**
+ * Upload, re-frame or replace a Papa's profile photo. Shown right after a Papa
+ * is created and from the details view. Every photo goes through the cropper
+ * first: a full-length photo used to be cut to its middle, which showed the
+ * body and not the face.
+ */
 export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: PapaPhotoStepProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [photoUrl, setPhotoUrl] = useState<string | null>(papa.profile_photo_url ?? null)
+  // The photo being framed: one just picked, or the saved one opened again.
+  const [framing, setFraming] = useState<File | null>(null)
 
-  const upload = async (picked: File) => {
+  const choosePhoto = () => inputRef.current?.click()
+
+  const startFraming = (picked: File) => {
+    if (!looksLikeImage(picked)) {
+      toast.error(PHOTO_CANNOT_OPEN_MESSAGE)
+      return
+    }
+    setFraming(picked)
+  }
+
+  // Opens the saved photo in the cropper, so a photo added before framing
+  // existed (or framed badly) can be fixed without finding the original again.
+  const reframeSaved = async () => {
+    if (!photoUrl) return
     setBusy(true)
     try {
-      // Shrink and convert to JPEG in the browser first. The upload passes
-      // through a Vercel function, which refuses bodies over 4.5 MB, and a
-      // stored HEIC would show as a broken image on Android and Windows.
-      const file = await preparePhotoForUpload(picked, { maxSide: 1600, maxBytes: UPLOAD_RULES.functionPhoto.maxBytes })
+      const res = await fetch(photoUrl)
+      if (!res.ok) throw new Error('Photo could not be loaded')
+      const blob = await res.blob()
+      setFraming(new File([blob], 'papa-photo', { type: blob.type || 'image/jpeg' }))
+    } catch {
+      toast.error("The saved photo couldn't be opened. Choose the photo again to frame it.")
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  // The cropper hands back a square JPEG of the framed area, so HEIC photos
+  // and 12 MB camera files never reach the function (Vercel refuses bodies
+  // over 4.5 MB, and a stored HEIC is a broken image on Android and Windows).
+  const upload = async (framed: Blob) => {
+    setFraming(null)
+    setBusy(true)
+    try {
+      const file = new File([framed], 'papa-photo.jpg', { type: 'image/jpeg', lastModified: Date.now() })
       const invalid = validateUploadFiles([file], UPLOAD_RULES.functionPhoto)
       if (invalid) {
         toast.error(invalid)
@@ -72,19 +112,20 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
         <h3 className="text-lg font-semibold">Add a photo for {papa.title ? `${papa.title} ` : ''}{papa.full_name}</h3>
         <p className="mt-1 text-sm text-muted-foreground">
           Officers use this photo to recognise the Papa at arrival and on stage.
+          After you choose one, drag and zoom so the face fills the frame.
         </p>
       </div>
 
       <button
         type="button"
-        onClick={() => inputRef.current?.click()}
+        onClick={choosePhoto}
         disabled={busy}
         className="relative flex h-44 w-44 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-amber-500/40 bg-amber-500/5 text-amber-600 transition-colors hover:bg-amber-500/10 disabled:opacity-60"
         aria-label={photoUrl ? 'Replace photo' : 'Choose photo'}
       >
         {photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={photoUrl} alt={papa.full_name} className="h-full w-full object-cover" />
+          <img src={photoUrl} alt={papa.full_name} className="h-full w-full object-cover object-top" />
         ) : (
           <span className="flex flex-col items-center gap-2 text-sm font-medium">
             <Camera className="h-8 w-8" />
@@ -106,12 +147,18 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
         onChange={(e) => {
           const file = e.target.files?.[0]
           e.target.value = ''
-          if (file) void upload(file)
+          if (file) startFraming(file)
         }}
       />
 
       <div className="flex flex-wrap justify-center gap-2">
-        <Button type="button" variant="outline" onClick={() => inputRef.current?.click()} disabled={busy} className="gap-1.5">
+        {photoUrl && (
+          <Button type="button" variant="outline" onClick={() => void reframeSaved()} disabled={busy} className="gap-1.5">
+            <Crop className="h-4 w-4" />
+            Adjust framing
+          </Button>
+        )}
+        <Button type="button" variant="outline" onClick={choosePhoto} disabled={busy} className="gap-1.5">
           <Upload className="h-4 w-4" />
           {photoUrl ? 'Replace photo' : 'Upload photo'}
         </Button>
@@ -125,6 +172,18 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
           {photoUrl ? 'Continue' : (doneLabel ?? 'Skip for now')}
         </Button>
       </div>
+
+      <HeadshotCropDialog
+        file={framing}
+        open={!!framing}
+        onClose={() => setFraming(null)}
+        onCropped={(blob) => void upload(blob)}
+        onChooseAnother={() => { setFraming(null); choosePhoto() }}
+        title="Frame the face"
+        description="Drag the photo and zoom in until the face fills the frame. Only the framed area is kept."
+        shape="square"
+        outputSize={PAPA_PHOTO_SIZE}
+      />
     </div>
   )
 }

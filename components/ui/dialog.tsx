@@ -30,6 +30,13 @@ type DialogContextValue = {
 
 const DialogContext = React.createContext<DialogContextValue | null>(null)
 
+/**
+ * Open dialogs, oldest first. One dialog can open another on top of itself
+ * (the photo cropper over a Papa's photo step); only the last one answers
+ * Escape and Tab, so Escape closes the top dialog and not both.
+ */
+const openDialogs: object[] = []
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
@@ -75,7 +82,11 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
     const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
     ;(touch ? container : first ?? container)?.focus()
 
+    const self = {}
+    openDialogs.push(self)
+
     const onKeyDown = (event: KeyboardEvent) => {
+      if (openDialogs[openDialogs.length - 1] !== self) return
       if (event.key === "Escape") {
         event.stopPropagation()
         close()
@@ -117,6 +128,8 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
 
     return () => {
       document.removeEventListener("keydown", onKeyDown)
+      const at = openDialogs.indexOf(self)
+      if (at !== -1) openDialogs.splice(at, 1)
       document.body.style.overflow = previousOverflow
       previouslyFocused?.focus?.()
     }

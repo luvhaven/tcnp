@@ -287,7 +287,7 @@ export default function PapaDetailsView({
         <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/20 to-amber-500/5">
           {papa.profile_photo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={papa.profile_photo_url} alt={papa.full_name} className="h-full w-full object-cover" />
+            <img src={papa.profile_photo_url} alt={papa.full_name} className="h-full w-full object-cover object-top" />
           ) : (
             <span className="flex h-full w-full items-center justify-center text-3xl font-bold text-amber-600 dark:text-amber-400">
               {initials || 'VIP'}

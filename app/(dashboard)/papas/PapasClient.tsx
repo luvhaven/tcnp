@@ -521,7 +521,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                         >
                           {papa.profile_photo_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={papa.profile_photo_url} alt="" className="h-full w-full object-cover" />
+                            <img src={papa.profile_photo_url} alt="" className="h-full w-full object-cover object-top" />
                           ) : (
                             initials || "VIP"
                           )}

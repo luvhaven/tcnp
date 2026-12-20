@@ -9,9 +9,11 @@ import { ZoomIn, ZoomOut, RotateCcw, Check, ScanFace, Loader2, ImageOff } from "
 import {
   PHOTO_CANNOT_OPEN_MESSAGE, PHOTO_CANNOT_PREPARE_MESSAGE, canvasToBlob, convertWithImageBitmap,
 } from "@/lib/headshot-image"
+import { clampPan as clampPanToFrame, initialPan } from "@/lib/headshot-framing"
+import { cn } from "@/lib/utils"
 
 const VIEWPORT_SIZE = 288 // CSS px — square crop window shown to the user
-const OUTPUT_SIZE = 512   // px — exported headshot resolution
+const OUTPUT_SIZE = 512   // px — exported headshot resolution, unless the caller asks for another
 const MIN_ZOOM = 1
 const MAX_ZOOM = 4
 
@@ -24,7 +26,8 @@ type LoadStatus = "idle" | "loading" | "converting" | "ready" | "error"
  * uploads here — this lets the officer zoom/drag to isolate just the face,
  * with a native FaceDetector-based auto-frame as a progressive enhancement
  * (Chrome/Edge only; every other browser falls back to plain manual crop,
- * which is fully functional on its own).
+ * which is fully functional on its own). Without a detected face a tall photo
+ * starts at its top, where the head is, instead of its middle.
  */
 export function HeadshotCropDialog({
   file,
@@ -32,6 +35,10 @@ export function HeadshotCropDialog({
   onClose,
   onCropped,
   onChooseAnother,
+  title = "Frame Your Headshot",
+  description = "Drag to reposition and zoom to crop — only the framed area is used as your headshot.",
+  shape = "circle",
+  outputSize = OUTPUT_SIZE,
 }: {
   file: File | null
   open: boolean
@@ -39,6 +46,12 @@ export function HeadshotCropDialog({
   onCropped: (blob: Blob) => void
   /** Offered when the photo cannot be opened, so the officer can pick another. */
   onChooseAnother?: () => void
+  title?: string
+  description?: string
+  /** Outline of the crop window. The saved photo is square either way. */
+  shape?: "circle" | "square"
+  /** Width and height of the saved photo in pixels. */
+  outputSize?: number
 }) {
   const imgRef = useRef<HTMLImageElement | null>(null)
   const viewportRef = useRef<HTMLDivElement | null>(null)
@@ -102,17 +115,20 @@ export function HeadshotCropDialog({
         // Zoom so the face (plus headshot margin) roughly fills the frame
         const targetFaceFrac = 0.42 // face height as a fraction of the crop frame
         const desiredScale = (VIEWPORT_SIZE * targetFaceFrac) / box.height
-        const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, desiredScale / baseScale))
-        const newEffScale = baseScale * newZoom
+        // Worked out from this photo's own size: the component's baseScale
+        // still describes the previous render, before the photo had a size.
+        const base = VIEWPORT_SIZE / Math.min(w, h)
+        const newZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, desiredScale / base))
+        const newEffScale = base * newZoom
         // Pan needed to bring the face centre to the viewport centre
         const imgCenterX = w / 2
         const imgCenterY = h / 2
         setZoom(newZoom)
-        setPan({
+        setPan(clampPanToFrame({
           x: (imgCenterX - faceCenterX) * newEffScale,
           // Bias slightly up so there's headroom above the face, chin near the lower third
           y: (imgCenterY - faceCenterY) * newEffScale + VIEWPORT_SIZE * 0.08,
-        })
+        }, { w, h }, newEffScale, VIEWPORT_SIZE))
         setFaceFound(true)
       } else {
         setFaceFound(false)
@@ -122,7 +138,7 @@ export function HeadshotCropDialog({
     } finally {
       setDetecting(false)
     }
-  }, [baseScale])
+  }, [])
 
   // The browser could not open the photo (an iPhone HEIC photo outside
   // Safari, a gallery item that never downloaded, a damaged file). Try the
@@ -155,22 +171,17 @@ export function HeadshotCropDialog({
     const h = img.naturalHeight
     if (!w || !h) { void handleImageError(); return }
     setNaturalSize({ w, h })
+    // Start on the head, not the body; face detection refines this when the
+    // browser has it.
+    setPan(initialPan({ w, h }, VIEWPORT_SIZE / Math.min(w, h), VIEWPORT_SIZE))
     setStatus("ready")
     void attemptFaceDetection(img, w, h)
   }
 
   // ── Drag to pan ────────────────────────────────────────────────────────
   const clampPan = useCallback((next: Point, scale: number): Point => {
-    if (!naturalSize) return next
-    const displayedW = naturalSize.w * scale
-    const displayedH = naturalSize.h * scale
-    // Max pan so the image never leaves the viewport uncovered
-    const maxX = Math.max(0, (displayedW - VIEWPORT_SIZE) / 2)
-    const maxY = Math.max(0, (displayedH - VIEWPORT_SIZE) / 2)
-    return {
-      x: Math.min(maxX, Math.max(-maxX, next.x)),
-      y: Math.min(maxY, Math.max(-maxY, next.y)),
-    }
+    // The image never leaves the viewport uncovered
+    return naturalSize ? clampPanToFrame(next, naturalSize, scale, VIEWPORT_SIZE) : next
   }, [naturalSize])
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -189,10 +200,17 @@ export function HeadshotCropDialog({
   const handleZoomChange = (nextZoom: number) => {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom))
     setZoom(clamped)
-    setPan(p => clampPan(p, baseScale * clamped))
+    // Zoom about the middle of the window: whatever is there stays there.
+    // Leaving the pan as it was slid the frame towards the photo's centre,
+    // which on a tall photo is down off the face and onto the body.
+    const ratio = clamped / zoom
+    setPan(p => clampPan({ x: p.x * ratio, y: p.y * ratio }, baseScale * clamped))
   }
 
-  const reset = () => { setZoom(1); setPan({ x: 0, y: 0 }) }
+  const reset = () => {
+    setZoom(1)
+    setPan(naturalSize ? initialPan(naturalSize, baseScale, VIEWPORT_SIZE) : { x: 0, y: 0 })
+  }
 
   const confirmCrop = async () => {
     const img = imgRef.current
@@ -210,12 +228,12 @@ export function HeadshotCropDialog({
     }
   }
 
-  // Draws the framed area at OUTPUT_SIZE and encodes it as a JPEG. Resolves
+  // Draws the framed area at outputSize and encodes it as a JPEG. Resolves
   // null when the browser cannot encode (canvas.toBlob gave nothing).
   const cropToBlob = (img: HTMLImageElement, naturalSize: { w: number; h: number }): Promise<Blob | null> => {
     const canvas = document.createElement("canvas")
-    canvas.width = OUTPUT_SIZE
-    canvas.height = OUTPUT_SIZE
+    canvas.width = outputSize
+    canvas.height = outputSize
     const ctx = canvas.getContext("2d")
     if (!ctx) return Promise.resolve(null)
 
@@ -235,7 +253,11 @@ export function HeadshotCropDialog({
     sw = Math.min(sw, naturalSize.w - sx)
     sh = Math.min(sh, naturalSize.h - sy)
 
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, OUTPUT_SIZE, OUTPUT_SIZE)
+    // A JPEG cannot be see-through: without this, the clear parts of a cut-out
+    // portrait come out black.
+    ctx.fillStyle = "#ffffff"
+    ctx.fillRect(0, 0, outputSize, outputSize)
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outputSize, outputSize)
     return canvasToBlob(canvas, "image/jpeg", 0.92)
   }
 
@@ -253,16 +275,17 @@ export function HeadshotCropDialog({
           browser chrome collapses on scroll. */}
       <DialogContent className="flex max-h-[92dvh] max-w-sm flex-col overflow-y-auto overscroll-contain">
         <DialogHeader>
-          <DialogTitle>Frame Your Headshot</DialogTitle>
-          <DialogDescription>
-            Drag to reposition and zoom to crop — only the framed area is used as your headshot.
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
         <div className="space-y-3">
           <div
             ref={viewportRef}
-            className="relative mx-auto overflow-hidden rounded-full border-2 border-primary/50 bg-muted touch-none select-none"
+            className={cn(
+              "relative mx-auto overflow-hidden border-2 border-primary/50 bg-muted touch-none select-none",
+              shape === "square" ? "rounded-2xl" : "rounded-full",
+            )}
             style={{ width: VIEWPORT_SIZE, height: VIEWPORT_SIZE, cursor: dragging ? "grabbing" : "grab" }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -316,7 +339,7 @@ export function HeadshotCropDialog({
           {faceFound !== null && (
             <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
               <ScanFace className="h-3.5 w-3.5" />
-              {faceFound ? "Face detected — auto-framed, fine-tune if needed" : "No face auto-detected — frame it manually below"}
+              {faceFound ? "Face detected — auto-framed, fine-tune if needed" : "No face auto-detected — drag and zoom to frame it"}
             </p>
           )}
 
