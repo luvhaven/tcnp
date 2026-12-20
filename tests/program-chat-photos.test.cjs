@@ -176,6 +176,12 @@ test('the message box: one rounded field with the photo button inside and a roun
   assert.match(box, /if \(event\.key === 'Enter' && !event\.shiftKey && !coarse\) \{ event\.preventDefault\(\); void send\(\) \}/)
   assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(photo && !editingMessage\)\) \|\| sending \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
   assert.match(box, /photo && !editingMessage \? 'Add a caption…'/)
+  // Focus is shown by the rounded field's own ring. The app-wide square
+  // outline is switched off on the text area inside it (a plain outline-none
+  // loses to that rule), and there is no hover tooltip over the box.
+  assert.match(box.slice(textarea, fieldEnd), /outline-none focus-visible:outline-none/)
+  assert.match(box.slice(field, photoButton), /focus-within:ring-2 focus-within:ring-primary\/35/)
+  assert.doesNotMatch(box.slice(textarea, fieldEnd), /title=/)
   // The standing "mention someone" tip is for keyboards; phones get the space back.
   assert.match(box, /<span className="hidden \[@media\(pointer:fine\)\]:inline"><AtSign/)
 })
