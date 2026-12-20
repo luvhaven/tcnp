@@ -32,3 +32,10 @@ test('the start page is never stored on the phone, and an old stored copy is rem
   assert.match(plugin, /__PWA_START_URL__: \w+\.dynamicStartUrl \? /)
   assert.match(fs.readFileSync('worker/index.js', 'utf8'), /caches\.delete\('start-url'\)/)
 })
+
+test('Home Screen launches bypass the old root redirect without changing app identity', () => {
+  const manifest = JSON.parse(fs.readFileSync('public/manifest.json', 'utf8'))
+  assert.equal(manifest.id, '/')
+  assert.equal(manifest.scope, '/')
+  assert.equal(manifest.start_url, '/dashboard')
+})

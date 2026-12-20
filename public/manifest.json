@@ -3,7 +3,7 @@
   "short_name": "TCNP Central",
   "description": "Enterprise Central Application System for The Covenant Nation Protocol",
   "id": "/",
-  "start_url": "/",
+  "start_url": "/dashboard",
   "scope": "/",
   "lang": "en",
   "dir": "ltr",
