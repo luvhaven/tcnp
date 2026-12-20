@@ -66,26 +66,72 @@ export function canvasToBlob(canvas: HTMLCanvasElement, type = "image/jpeg", qua
   })
 }
 
+/** What a prepared photo is saved as. */
+export type PhotoType = "image/jpeg" | "image/webp"
+
+/**
+ * Saves a canvas as WebP where the browser can (Chrome, Android, Firefox) and
+ * as a JPEG everywhere else. A WebP is about a third smaller than a JPEG that
+ * looks the same. Safari answers a WebP request with a PNG, which is several
+ * times larger, so the type that came back is checked.
+ */
+export async function encodeCanvas(canvas: HTMLCanvasElement, quality?: number, type: PhotoType = "image/jpeg"): Promise<Blob | null> {
+  if (type === "image/webp") {
+    const webp = await canvasToBlob(canvas, "image/webp", quality)
+    if (webp?.type === "image/webp") return webp
+  }
+  return canvasToBlob(canvas, "image/jpeg", quality)
+}
+
+/**
+ * Draws a photo onto a new canvas no larger than `maxSide` on its longest
+ * edge (never enlarged). A photo more than twice the size wanted is halved in
+ * steps first: one big jump skips pixels, which leaves jagged edges and
+ * shimmering fine detail. `background` is painted first, for photos with
+ * transparent areas. Returns null when the browser gives no canvas.
+ */
+export function drawScaled(source: CanvasImageSource, sourceWidth: number, sourceHeight: number, maxSide: number, background?: string): HTMLCanvasElement | null {
+  const scale = Math.min(1, maxSide / Math.max(sourceWidth, sourceHeight))
+  const width = Math.max(1, Math.round(sourceWidth * scale))
+  const height = Math.max(1, Math.round(sourceHeight * scale))
+  let from: CanvasImageSource = source
+  let fromWidth = sourceWidth
+  for (;;) {
+    const last = fromWidth <= width * 2
+    const canvas = document.createElement("canvas")
+    canvas.width = last ? width : Math.ceil(fromWidth / 2)
+    canvas.height = last ? height : Math.max(1, Math.round(canvas.width * sourceHeight / sourceWidth))
+    const ctx = canvas.getContext("2d")
+    if (!ctx) return null
+    if (background && from === source) {
+      ctx.fillStyle = background
+      ctx.fillRect(0, 0, canvas.width, canvas.height)
+    }
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(from, 0, 0, canvas.width, canvas.height)
+    // A step canvas is no longer needed: give its memory back now (phones are tight).
+    if (from !== source) (from as HTMLCanvasElement).width = 0
+    if (last) return canvas
+    from = canvas
+    fromWidth = canvas.width
+  }
+}
+
 /**
  * Decodes `file` with createImageBitmap (a second decoder some browsers have
- * for formats an <img> refuses) and re-encodes it as a JPEG no larger than
- * `maxSide` on its longest edge. Returns null when the browser cannot decode
- * the file at all.
+ * for formats an <img> refuses) and re-encodes it no larger than `maxSide` on
+ * its longest edge. Returns null when the browser cannot decode the file at all.
  */
-export async function convertWithImageBitmap(file: Blob, maxSide = 2048, quality?: number): Promise<Blob | null> {
+export async function convertWithImageBitmap(file: Blob, maxSide = 2048, quality?: number, type: PhotoType = "image/jpeg"): Promise<Blob | null> {
   if (typeof createImageBitmap !== "function") return null
   let bitmap: ImageBitmap | null = null
   try {
     bitmap = await createImageBitmap(file)
     if (!bitmap.width || !bitmap.height) return null
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
-    const canvas = document.createElement("canvas")
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return null
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return await canvasToBlob(canvas, "image/jpeg", quality)
+    const canvas = drawScaled(bitmap, bitmap.width, bitmap.height, maxSide)
+    if (!canvas) return null
+    return await encodeCanvas(canvas, quality, type)
   } catch {
     return null
   } finally {
@@ -108,24 +154,24 @@ function loadImage(url: string): Promise<HTMLImageElement> {
  * UserFacingError with plain guidance when the photo cannot be opened.
  */
 export async function photoToJpeg(file: File, maxSide = 1024, quality?: number): Promise<Blob> {
+  return photoToBlob(file, maxSide, quality, "image/jpeg")
+}
+
+/** photoToJpeg with the type named: "image/webp" gives a WebP where the browser can make one. */
+export async function photoToBlob(file: File, maxSide: number, quality: number | undefined, type: PhotoType): Promise<Blob> {
   const url = URL.createObjectURL(file)
   try {
     let img: HTMLImageElement | null = null
     try {
       img = await loadImage(url)
     } catch {
-      const converted = await convertWithImageBitmap(file, maxSide, quality)
+      const converted = await convertWithImageBitmap(file, maxSide, quality, type)
       if (converted) return converted
       throw new UserFacingError(PHOTO_CANNOT_OPEN_MESSAGE)
     }
-    const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight))
-    const canvas = document.createElement("canvas")
-    canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
-    canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
-    const ctx = canvas.getContext("2d")
-    if (!ctx) throw new UserFacingError(PHOTO_CANNOT_PREPARE_MESSAGE)
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-    const blob = await canvasToBlob(canvas, "image/jpeg", quality)
+    const canvas = drawScaled(img, img.naturalWidth, img.naturalHeight, maxSide)
+    if (!canvas) throw new UserFacingError(PHOTO_CANNOT_PREPARE_MESSAGE)
+    const blob = await encodeCanvas(canvas, quality, type)
     if (!blob) throw new UserFacingError(PHOTO_CANNOT_PREPARE_MESSAGE)
     return blob
   } finally {

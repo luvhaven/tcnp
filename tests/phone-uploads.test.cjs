@@ -160,6 +160,8 @@ function flattenLib({ jpegSizes = [], bitmap = { width: 3000, height: 1500 }, fl
   class FakeFile {
     constructor(parts, name, opts) { this.parts = parts; this.name = name; this.type = opts.type; this.size = parts[0].size }
   }
+  // The real resizing step, drawing on the stand-in canvas.
+  headshot.drawScaled = loadTs('lib/headshot-image.ts', { globals: { document, Math }, stubs: { '@/lib/notify': { UserFacingError } } }).drawScaled
   const lib = loadTs('lib/photo-upload.ts', {
     globals: { File: FakeFile, Date, document, createImageBitmap },
     stubs: { '@/lib/headshot-image': headshot, '@/lib/notify': { UserFacingError } },

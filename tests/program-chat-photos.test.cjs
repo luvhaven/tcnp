@@ -75,6 +75,8 @@ function shrinker(outputSize) {
       canvasToBlob: async () => null,
       looksLikeImage: file => file.type.startsWith('image/'),
       photoToJpeg: async (file, maxSide, quality) => { calls.push({ maxSide, quality }); return { size: typeof outputSize === 'function' ? outputSize(maxSide) : outputSize } },
+      // Asked for a WebP: this stand-in is a browser that cannot make one (Safari), so a JPEG comes back.
+      photoToBlob: async (file, maxSide, quality, type) => { calls.push({ maxSide, quality, type }); return { type: 'image/jpeg', size: typeof outputSize === 'function' ? outputSize(maxSide) : outputSize } },
       PHOTO_CANNOT_OPEN_MESSAGE: 'cannot open',
     },
     '@/lib/notify': { UserFacingError },
@@ -92,13 +94,14 @@ const chatOptions = () => {
 
 test('a chat photo is shrunk the way messaging apps do it, and never made worse', async () => {
   const options = chatOptions()
-  assert.deepEqual(plain(options), { maxSide: 1600, maxBytes: 2.5 * MB, quality: 0.82, keepBytes: 400 * KB, keepSmallerOriginal: true })
+  assert.deepEqual(plain(options), { maxSide: 1600, maxBytes: 2.5 * MB, quality: 0.82, keepBytes: 400 * KB, keepSmallerOriginal: true, format: 'webp' })
   assert.match(read('hooks/useChatPhotoUrl.ts'), /preparePhotoForUpload\(picked, CHAT_PHOTO_UPLOAD\)/)
 
-  // A phone photo: 1600 pixels on the long edge, JPEG at 82%.
+  // A phone photo: 1600 pixels on the long edge at 82%, a WebP where the
+  // browser can make one. This one cannot, so the photo is sent as a JPEG.
   const phone = shrinker(280 * KB)
   const sent = await phone.lib.preparePhotoForUpload(phone.file('image/jpeg', 6 * MB), options)
-  assert.deepEqual(phone.calls, [{ maxSide: 1600, quality: 0.82 }])
+  assert.deepEqual(phone.calls, [{ maxSide: 1600, quality: 0.82, type: 'image/webp' }])
   assert.equal(sent.type, 'image/jpeg')
   assert.equal(sent.size, 280 * KB)
   assert.equal(sent.name, 'IMG_0042.jpg')

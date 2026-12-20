@@ -3,21 +3,22 @@
  * re-encodes it as a JPEG (a PNG or WebP that already fits is kept as it is). Phone cameras produce 3-12 MB photos and iPhones
  * (and some Samsungs) produce HEIC, which most browsers cannot display and
  * several buckets refuse. A shrunk JPEG fits every bucket and every viewer.
+ * A caller whose bucket takes WebP can ask for that instead (`format`).
  *
  * Built on lib/headshot-image.ts (the headshot fix), which owns decoding,
  * the second-decoder fallback and the plain-language failure messages.
  */
 
-import { canvasToBlob, looksLikeImage, photoToJpeg, PHOTO_CANNOT_OPEN_MESSAGE } from "@/lib/headshot-image"
+import { canvasToBlob, drawScaled, encodeCanvas, looksLikeImage, photoToBlob, photoToJpeg, PHOTO_CANNOT_OPEN_MESSAGE } from "@/lib/headshot-image"
 import { UserFacingError } from "@/lib/notify"
 
 export const PHOTO_TOO_LARGE_MESSAGE =
   "This photo is too large to upload. Choose a smaller photo, or take a screenshot of it and use that."
 
 /** "IMG_0042.HEIC" -> "IMG_0042.jpg"; an empty or odd name becomes "photo.jpg". */
-export function jpegFileName(name: string | null | undefined): string {
+export function jpegFileName(name: string | null | undefined, extension = "jpg"): string {
   const base = String(name || "").replace(/\.[^./\\]*$/, "").replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "")
-  return `${base || "photo"}.jpg`
+  return `${base || "photo"}.${extension}`
 }
 
 export type PreparePhotoOptions = {
@@ -31,6 +32,12 @@ export type PreparePhotoOptions = {
   keepBytes?: number
   /** Send the original JPEG when shrinking did not make it smaller. */
   keepSmallerOriginal?: boolean
+  /**
+   * "webp" saves a WebP where the browser can make one (about a third smaller
+   * for the same look) and a JPEG where it cannot (Safari). Only for buckets
+   * that accept image/webp. Left out, the result is always a JPEG.
+   */
+  format?: "jpeg" | "webp"
 }
 
 /** PNG and WebP can be transparent; a JPEG cannot, so these are kept when they already fit. */
@@ -51,7 +58,7 @@ export function photoExtension(file: Pick<File, "type">): string {
  * Returns null when the browser cannot decode it this way; the caller then
  * falls back to the shared converter.
  */
-async function flattenOnWhite(file: File, maxSide: number, quality?: number): Promise<Blob | null> {
+async function flattenOnWhite(file: File, maxSide: number, quality?: number, webp = false): Promise<Blob | null> {
   if (typeof createImageBitmap !== "function" || typeof document === "undefined") return null
   let bitmap: ImageBitmap
   try {
@@ -60,44 +67,40 @@ async function flattenOnWhite(file: File, maxSide: number, quality?: number): Pr
     return null
   }
   try {
-    const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height))
-    const canvas = document.createElement("canvas")
-    canvas.width = Math.max(1, Math.round(bitmap.width * scale))
-    canvas.height = Math.max(1, Math.round(bitmap.height * scale))
-    const ctx = canvas.getContext("2d")
-    if (!ctx) return null
-    ctx.fillStyle = "#ffffff"
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
-    ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return await canvasToBlob(canvas, "image/jpeg", quality)
+    const canvas = drawScaled(bitmap, bitmap.width, bitmap.height, maxSide, "#ffffff")
+    if (!canvas) return null
+    return webp ? await encodeCanvas(canvas, quality, "image/webp") : await canvasToBlob(canvas, "image/jpeg", quality)
   } finally {
     bitmap.close?.()
   }
 }
 
-async function toJpeg(file: File, maxSide: number, quality?: number): Promise<Blob> {
+async function toJpeg(file: File, maxSide: number, quality?: number, webp = false): Promise<Blob> {
   if (TRANSPARENT_TYPES.has(file.type)) {
-    const flat = await flattenOnWhite(file, maxSide, quality)
+    const flat = await flattenOnWhite(file, maxSide, quality, webp)
     if (flat) return flat
   }
-  return photoToJpeg(file, maxSide, quality)
+  return webp ? photoToBlob(file, maxSide, quality, "image/webp") : photoToJpeg(file, maxSide, quality)
 }
 
 /**
  * Returns a File ready to upload. A PNG or WebP that already fits is returned
- * unchanged (so transparency survives); anything else is shrunk to a JPEG,
- * with transparent areas filled white. Throws a UserFacingError with plain
+ * unchanged (so transparency survives); anything else is shrunk to a JPEG
+ * (or a WebP, see `format`), with transparent areas filled white. Throws a UserFacingError with plain
  * guidance when the file is not a photo, cannot be opened, or stays too large.
  * Use `photo.type` and `photoExtension(photo)` for the upload, not "jpg".
  */
-export async function preparePhotoForUpload(file: File, { maxSide = 1600, maxBytes = 4 * 1024 * 1024, quality, keepBytes, keepSmallerOriginal = false }: PreparePhotoOptions = {}): Promise<File> {
+export async function preparePhotoForUpload(file: File, { maxSide = 1600, maxBytes = 4 * 1024 * 1024, quality, keepBytes, keepSmallerOriginal = false, format }: PreparePhotoOptions = {}): Promise<File> {
   if (!looksLikeImage(file)) throw new UserFacingError(PHOTO_CANNOT_OPEN_MESSAGE)
   if (KEPT_TYPES.has(file.type) && file.size <= Math.min(maxBytes, keepBytes ?? maxBytes)) return file
-  let blob = await toJpeg(file, maxSide, quality)
-  if (blob.size > maxBytes) blob = await toJpeg(file, Math.round(maxSide * 0.6), quality)
+  const webp = format === "webp"
+  let blob = await toJpeg(file, maxSide, quality, webp)
+  if (blob.size > maxBytes) blob = await toJpeg(file, Math.round(maxSide * 0.6), quality, webp)
   if (blob.size > maxBytes) throw new UserFacingError(PHOTO_TOO_LARGE_MESSAGE)
   // A photo that is already small (one saved from a chat, say) can come out
   // larger when encoded again; the original is then the better file.
   if (keepSmallerOriginal && file.type === "image/jpeg" && file.size <= blob.size) return file
-  return new File([blob], jpegFileName(file.name), { type: "image/jpeg", lastModified: Date.now() })
+  // The browser decides whether a WebP was possible: the file is named for what came back.
+  const type = webp && blob.type === "image/webp" ? "image/webp" : "image/jpeg"
+  return new File([blob], jpegFileName(file.name, type === "image/webp" ? "webp" : "jpg"), { type, lastModified: Date.now() })
 }
