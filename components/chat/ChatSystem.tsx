@@ -23,6 +23,7 @@ import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { MessageBubble, type Message } from './MessageBubble'
 import { SeenByDialog } from './SeenByDialog'
 import { canSeeWhoSaw } from '@/lib/chat-seen'
+import { ALL_MENTION_ID, ALL_MENTION_NAME, everyoneOptionMatches, mentionedIds, mentionsEveryone } from '@/lib/chat-mention-all'
 
 type Mention = { id: string; name: string; restricted: boolean }
 type SavedConversationDraft = {
@@ -135,10 +136,19 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const beforeCursor = draft.slice(0, mentionCursor)
   const token = !editingMessage && mentionOpen ? beforeCursor.match(/(?:^|\s)(@@?)([^@\n]{0,40})$/u) : null
   const mentionQuery = token?.[2].toLocaleLowerCase()
+  const restrictedToken = token?.[1] === '@@'
   const candidates = useMemo(() => {
     if (mentionQuery === undefined) return []
-    return chat.members.filter(member => member.id !== chat.me?.id && member.full_name?.toLocaleLowerCase().includes(mentionQuery)).slice(0, 5)
-  }, [chat.members, chat.me?.id, mentionQuery])
+    const others = chat.members.filter(member => member.id !== chat.me?.id)
+    const named = others.filter(member => member.full_name?.toLocaleLowerCase().includes(mentionQuery))
+    // "@all" mentions everyone in the room. Not offered for "@@": a restricted
+    // message is for the few people named in it.
+    const everyone = !restrictedToken && others.length > 0 && everyoneOptionMatches(mentionQuery)
+      ? [{ id: ALL_MENTION_ID, full_name: ALL_MENTION_NAME, role: null, oscar: null, photo_url: null, is_online: false, last_seen: null, accessType: 'member' } as typeof others[number]]
+      : []
+    return [...everyone, ...named].slice(0, 5)
+  }, [chat.members, chat.me?.id, mentionQuery, restrictedToken])
+  const othersInRoom = chat.members.filter(member => member.id !== chat.me?.id).length
   const visibleMessages = useMemo(() => chat.messages.filter(message => !search.trim() || message.content.toLocaleLowerCase().includes(search.toLocaleLowerCase())), [chat.messages, search])
   // Pinned to one message when the room first loads, so the line stays put
   // as new messages arrive.
@@ -321,6 +331,12 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       toast.error('Choose each @@ recipient from the suggestions before sending a restricted message.')
       return
     }
+    // "@all", picked or simply typed, mentions everyone in the room.
+    const everyone = mentionsEveryone(draft)
+    if (everyone && activeMentions.some(mention => mention.restricted)) {
+      toast.error('A restricted message is only for the people named with @@. Remove @all, or send it as an ordinary message.')
+      return
+    }
     const id = newChatMessageId()
     let attached: ChatPhoto | undefined
     if (photo) {
@@ -333,7 +349,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       } finally { sendingRef.current = false; setSending(false) }
     }
     const message: OutgoingChatMessage = {
-      id, content: draft.trim() ? draft : CHAT_PHOTO_PLACEHOLDER, mentions: activeMentions.map(item => item.id),
+      id, content: draft.trim() ? draft : CHAT_PHOTO_PLACEHOLDER, mentions: mentionedIds({ picked: activeMentions.map(item => item.id), everyone, memberIds: chat.members.map(member => member.id), senderId: chat.me?.id }),
       isPrivate: activeMentions.some(item => item.restricted), replyId: replyTo?.id || null,
       ...(attached ? { photo: attached } : {}),
     }
@@ -463,9 +479,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               }}
               className="block max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground/75 disabled:opacity-50 sm:text-sm" />
             <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !(photo && !editingMessage)) || sending || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-xl p-0" onClick={() => void send()}>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}</Button>
-            {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-accent' : 'hover:bg-muted/50')}><Avatar className="h-8 w-8"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></button>)}</div>}
+            {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-accent' : 'hover:bg-muted/50')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Users aria-hidden="true" className="h-4 w-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">@all</span><span className="block text-xs text-muted-foreground">Mention everyone in this chat ({othersInRoom})</span></span></> : <><Avatar className="h-8 w-8"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
-          <div className="mt-2 flex min-h-4 items-center justify-between gap-3 text-xs text-muted-foreground"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : <><AtSign className="mr-1 inline h-3 w-3" />Mention someone with @</>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send · Shift+Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
+          <div className="mt-2 flex min-h-4 items-center justify-between gap-3 text-xs text-muted-foreground"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3 w-3" />Everyone in this chat will be mentioned</> : <><AtSign className="mr-1 inline h-3 w-3" />Mention someone with @, or everyone with @all</>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send · Shift+Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
         </div>
       </div>
 
