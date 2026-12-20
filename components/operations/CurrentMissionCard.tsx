@@ -1,14 +1,14 @@
 "use client"
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { format, formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, Check, CheckCircle, ChevronDown, CloudOff, Crown, Home, Loader2,
-  MapPin, Minus, Navigation, Phone, Plane, PlaneLanding, Play, Shield,
+  MapPin, MapPinCheck, Minus, Navigation, Phone, Plane, PlaneLanding, Play, Shield,
 } from 'lucide-react'
-import { fetchEmergencyStatus, receiptTime, type EmergencyStatus } from '@/lib/journey-report'
-import { useQueryClient } from '@tanstack/react-query'
+import { fetchEmergencyStatus, fetchReportHealth, receiptTime, sendSitrep, type EmergencyStatus } from '@/lib/journey-report'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -19,8 +19,11 @@ import { useJourneyStatus, STATUS_CALL_SIGNS, EVENT_CALL_SIGNS, type LastReport 
 import type { DutyOfficer, OpsJourney } from '@/hooks/useMyOperations'
 import {
   CALL_SIGNS, nextCallSignFor, firstCallSignFor, getCallSignLabel, getCallSignVisual,
-  SEVERITY_SOFT, SITREP_CODES, type CallSignDirection, type CallSignKey,
+  SEVERITY_SOFT, SITREP_CODES, dbEnumToCallSignKey, type CallSignDirection, type CallSignKey,
 } from '@/lib/constants/call-signs'
+import {
+  arrivalPlace, arrivalPlaceName, isPositionCallSign, positionStands, vanguardOffered, type DOPosition,
+} from '@/lib/do-position'
 import { cn } from '@/lib/utils'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
@@ -107,6 +110,8 @@ export default function CurrentMissionCard({
 
   const status = liveStatus ?? journey.status
   const updatedAt = lastUpdated ?? journey.status_updated_at
+  const statusRef = useRef(status)
+  useEffect(() => { statusRef.current = status }, [status])
   const locationSharing = useLocationSharing()
   const isBrokenArrow = status === 'broken_arrow'
   const returnDestination = liveReturnDestination ?? journey.do_return_destination ?? null
@@ -124,6 +129,44 @@ export default function CurrentMissionCard({
     return () => { cancelled = true }
   }, [isBrokenArrow, journey.id, rowUpdatedAt])
   const emergencyStatus = isBrokenArrow && emergency?.journeyId === journey.id ? emergency.status : null
+
+  // Where the officer is standing (Vanguard, Arrived). The server's record is
+  // the journey's last report, which the SITREP clock reads anyway when the
+  // journey is under way: the two share one request. A report sent from this
+  // phone since then is newer, and any other call sign ends the position.
+  const { data: reportHealth } = useQuery({
+    queryKey: ['journeyReportHealth', journey.id],
+    queryFn: () => fetchReportHealth([journey.id]),
+    staleTime: 30_000,
+    retry: false,
+  })
+  const sitrepTransport = useMemo<SitrepTransport>(() => ({
+    fetchHealth: ids => ids.length === 1 && ids[0] === journey.id
+      ? queryClient.fetchQuery({ queryKey: ['journeyReportHealth', journey.id], queryFn: () => fetchReportHealth(ids) })
+      : fetchReportHealth(ids),
+    send: input => sendSitrep(input),
+  }), [journey.id, queryClient])
+  const recorded = reportHealth?.[0]
+  const recordedKey = recorded?.broadcastCode ? dbEnumToCallSignKey(recorded.broadcastCode) : null
+  const serverPosition: DOPosition | null = recorded?.broadcastAt && isPositionCallSign(recordedKey)
+    ? { key: recordedKey, at: recorded.broadcastAt, note: recorded.broadcastNote }
+    : null
+  const sentHere = lastReport && (!serverPosition || Date.parse(lastReport.at) >= Date.parse(serverPosition.at))
+  const reported: DOPosition | null = sentHere
+    ? (isPositionCallSign(lastReport.callSign) ? { key: lastReport.callSign, at: lastReport.at, note: lastReport.note } : null)
+    : serverPosition
+  // A position sent from this phone is judged by the status it was sent under,
+  // not by clock times: until the server answers, the status time on this
+  // phone is the phone's own, and a phone clock can be minutes out.
+  const [sentUnder, setSentUnder] = useState<{ at: string; status: string } | null>(null)
+  const stands = sentHere && reported && sentUnder?.at === reported.at
+    ? sentUnder.status === status && positionStands(reported, status, null)
+    : positionStands(reported, status, updatedAt)
+  const position = stands ? reported : null
+  const lastReportAt = lastReport && isPositionCallSign(lastReport.callSign) ? lastReport.at : null
+  useEffect(() => {
+    if (lastReportAt) setSentUnder(previous => (previous?.at === lastReportAt ? previous : { at: lastReportAt, status: statusRef.current }))
+  }, [lastReportAt])
 
   const escortReturn = async (destination: DOReturnDestination) => {
     if (!await confirm({ title: 'Start Papa’s return escort?', message: `Confirm Papa has finished speaking and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`, confirmText: 'Record return escort' })) return
@@ -239,6 +282,8 @@ export default function CurrentMissionCard({
       onEscort={destination => void escortReturn(destination)}
       onTravel={reportTravel}
       onComplete={completeJourney}
+      position={position}
+      sitrepTransport={sitrepTransport}
     />
   )
 }
@@ -263,6 +308,8 @@ export interface MissionCardViewProps {
   onEscort: (destination: DOReturnDestination) => void
   onTravel: (action: DOTravelAction, city?: string) => Promise<boolean>
   onComplete: (reason: DOCompletionReason | null) => Promise<boolean>
+  /** Where the officer is standing, while that report stands: Vanguard or Arrived. */
+  position?: DOPosition | null
   sitrepTransport?: SitrepTransport
 }
 
@@ -273,7 +320,7 @@ export interface MissionCardViewProps {
  */
 export function MissionCardView({
   journey, currentUserId, status, updatedAt, sending, lastReport, emergencyStatus, returnDestination, travel,
-  location, acknowledging, declining, onAcknowledge, onDecline, onSend, onEscort, onTravel, onComplete, sitrepTransport,
+  location, acknowledging, declining, onAcknowledge, onDecline, onSend, onEscort, onTravel, onComplete, position = null, sitrepTransport,
 }: MissionCardViewProps) {
   const now = useNow(30_000)
   const [completionOpen, setCompletionOpen] = useState(false)
@@ -289,7 +336,8 @@ export function MissionCardView({
   const [trafficReport, setTrafficReport] = useState<{ key: CallSignKey; status: string } | null>(null)
   if (seenReport !== reportStamp) {
     setSeenReport(reportStamp)
-    setTrafficReport(lastReport && EVENT_CALL_SIGNS.includes(lastReport.callSign) ? { key: lastReport.callSign, status } : null)
+    // Vanguard and Arrived are shown from `position`, which also knows what the server has.
+    setTrafficReport(lastReport && EVENT_CALL_SIGNS.includes(lastReport.callSign) && !isPositionCallSign(lastReport.callSign) ? { key: lastReport.callSign, status } : null)
   }
   const currentSign = trafficReport && trafficReport.status === status ? trafficReport.key : status
   const trafficCurrent = currentSign !== status
@@ -330,6 +378,19 @@ export function MissionCardView({
   const travelOffered = !isPendingAcknowledge && !isBrokenArrow && canStartTravel({ journey, status, hasPapa, returnDestination, travel })
   const underWay = !isPlanned && !isTerminal && !isPendingAcknowledge
 
+  // Where the officer is standing. Vanguard: at Eagle Square before an airport
+  // pickup starts. Arrived: at the place this trip was going to.
+  const waiting = position?.key === 'vanguard'
+  const arrived = position?.key === 'arrived'
+  const canReportPosition = !isPendingAcknowledge && !isTerminal && !isBrokenArrow
+  const vanguardReady = canReportPosition && !waiting && vanguardOffered({ journey, status })
+  const arrivalAt = canReportPosition && !arrived ? arrivalPlace({ journey, status, returnDestination, travelStage: stage }) : null
+  const arrivalName = arrivalAt ? arrivalPlaceName(arrivalAt, journey, awayCity) : null
+  const arrivedName = arrived ? (position?.note?.trim() || 'your destination') : null
+  // A wrong tap on Arrived would leave the SITREP clock waiting: sending the
+  // journey's own call sign again says the Cheetah is moving and ends it.
+  const canResume = arrived && ['first_course', 'cocktail', 'dessert'].includes(status)
+
   let next: CallSignKey | 'complete' | null = isPlanned ? firstSign : nextCallSignFor(status, journey.origin, journey.journey_type, journey.destination)
   if (needsReturnChoice && (status === 'chapman' || status === 'dessert')) next = null
   if ((returnDestination || (selfArrival && hasPapa)) && !isPlanned && !isBrokenArrow) next = 'complete'
@@ -361,7 +422,8 @@ export function MissionCardView({
 
   // Every call sign by its proper name, in the order the SOP lists them.
   // Broken Arrow is the press-and-hold bar under the card, so it is not a row.
-  const signs = SITREP_CODES.filter(code => code.kind !== 'emergency').map(code => {
+  // Vanguard and Arrived have their own buttons above, offered only where they apply.
+  const signs = SITREP_CODES.filter(code => code.kind !== 'emergency' && code.kind !== 'position').map(code => {
     const report = EVENT_CALL_SIGNS.includes(code.key)
     return {
       key: code.key,
@@ -407,6 +469,7 @@ export function MissionCardView({
             <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 sm:w-auto sm:flex-col sm:items-end sm:gap-1">
               <CallSignChip callSign={status} className="px-3 py-1.5 text-base" />
               {trafficCurrent && <CallSignChip callSign={currentSign} className="px-3 py-1.5 text-base" />}
+              {position && <CallSignChip callSign={position.key} variant="soft" className="px-3 py-1.5 text-base" />}
               {updatedAt && (
                 <span className="text-sm text-muted-foreground">
                   updated {formatDistanceToNow(new Date(updatedAt), { addSuffix: true })}
@@ -628,6 +691,7 @@ export function MissionCardView({
             lastStatusAt={updatedAt}
             travellingTo={travelling && travel ? travel.city : null}
             awayCity={awayCity}
+            arrivedAt={arrivedName}
             transport={sitrepTransport}
           />
 
@@ -635,6 +699,66 @@ export function MissionCardView({
           {!isPendingAcknowledge && !isTerminal && (
             <section className="space-y-3" aria-label="Next step">
               {guidance && <p className="text-sm text-muted-foreground">{guidance}</p>}
+
+              {/* Where the officer is standing, while that report stands. */}
+              {position && (
+                <div role="status" className="space-y-2 rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-foreground">
+                  <p className="flex items-start gap-2">
+                    <MapPinCheck className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
+                    <span>
+                      <strong>
+                        {waiting ? 'Vanguard' : `Arrived at ${arrivedName}`}
+                      </strong>
+                      {` · reported ${receiptTime(position.at)}. `}
+                      {waiting
+                        ? 'Command knows you are at Eagle Square waiting for Papa’s flight. Start the journey when Papa is with you.'
+                        : 'Command knows you are there. It stands until your next call sign.'}
+                    </span>
+                  </p>
+                  {canResume && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => onSend(status as CallSignKey)}
+                      className="min-h-11 w-full rounded-lg border border-border bg-card px-3 text-sm font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:w-auto"
+                    >
+                      Not there yet: still moving
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Waiting at Eagle Square before the pickup starts. */}
+              {vanguardReady && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => onSend('vanguard', 'At Eagle Square, waiting for Papa’s flight to land')}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 px-4 py-2 text-left hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <PlaneLanding className="h-5 w-5 shrink-0 text-primary" aria-hidden />
+                  <span className="flex flex-col leading-tight">
+                    <span className="text-base font-semibold text-foreground">Vanguard: I am at Eagle Square</span>
+                    <span className="text-sm text-muted-foreground">Waiting for Papa’s flight to land. The journey has not started yet.</span>
+                  </span>
+                </button>
+              )}
+
+              {/* Reached the place this trip was going to. */}
+              {arrivalName && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => onSend('arrived', arrivalName)}
+                  className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-success/40 bg-success/10 px-4 py-2 text-left hover:bg-success/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                >
+                  <MapPinCheck className="h-5 w-5 shrink-0 text-success" aria-hidden />
+                  <span className="flex flex-col leading-tight">
+                    <span className="text-base font-semibold text-foreground">Arrived at {arrivalName}</span>
+                    <span className="text-sm text-muted-foreground">Tell Command you and Papa are there. SITREPs wait until you move again.</span>
+                  </span>
+                </button>
+              )}
 
               {/* At the Theatre: where is Papa going next? */}
               {needsReturnChoice && (status === 'chapman' || status === 'dessert') && (

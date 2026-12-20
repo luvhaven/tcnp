@@ -146,14 +146,14 @@ export default function DOHelpPanel() {
                                     'flex flex-col rounded-lg px-2 py-1.5 border',
                                     kind === 'emergency'
                                         ? 'bg-destructive/10 border-destructive/40'
-                                        : kind === 'broadcast'
+                                        : kind === 'broadcast' || kind === 'position'
                                             ? 'bg-info/10 border-info/30'
                                             : 'bg-muted/30 border-border/30'
                                 )}
                             >
                                 <span className={cn(
                                     'font-mono text-xs font-bold',
-                                    kind === 'emergency' ? 'text-destructive' : kind === 'broadcast' ? 'text-info' : 'text-primary'
+                                    kind === 'emergency' ? 'text-destructive' : kind === 'broadcast' || kind === 'position' ? 'text-info' : 'text-primary'
                                 )}>
                                     {code}
                                 </span>
