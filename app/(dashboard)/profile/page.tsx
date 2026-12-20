@@ -19,6 +19,8 @@ import { CompletionRing } from "@/components/profile/CompletionRing"
 import { useCelebrate } from "@/components/providers/CelebrateProvider"
 import { HeadshotCropDialog } from "@/components/profile/HeadshotCropDialog"
 import { looksLikeImage, uploadErrorForUser } from "@/lib/headshot-image"
+import { PHOTO_CACHE_SECONDS } from "@/lib/photo-upload"
+import { uploadPhotoWithThumb } from "@/lib/photo-thumb-upload"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -188,11 +190,9 @@ export default function ProfilePage() {
     setCropOpen(false)
     setUploading(true)
     try {
-      const path = `${currentUser.id}/headshot-${Date.now()}.jpg`
-      const { error: upErr } = await supabase.storage.from("avatars").upload(path, blob, {
-        contentType: "image/jpeg",
-        upsert: true,
-      })
+      // Stored with a small copy for lists (lib/photo-thumb.ts).
+      const put = (to: string, file: Blob) => supabase.storage.from("avatars").upload(to, file, { contentType: file.type, cacheControl: PHOTO_CACHE_SECONDS, upsert: true })
+      const { path, error: upErr } = await uploadPhotoWithThumb(put, `${currentUser.id}/headshot-${Date.now()}`, blob)
       if (upErr) throw uploadErrorForUser(upErr)
       const url = supabase.storage.from("avatars").getPublicUrl(path).data.publicUrl
       // Persist immediately so the headshot survives even if they don't hit Save
@@ -285,7 +285,7 @@ export default function ProfilePage() {
             {/* Headshot with upload */}
             <div className="relative">
               <Avatar className="h-24 w-24 border-4 border-white/10 shadow-xl">
-                {photoUrl ? <AvatarImage src={photoUrl} className="object-cover" /> : <AvatarFallback className="bg-primary/15 text-2xl font-semibold text-primary">{initials(currentUser.full_name, currentUser.email)}</AvatarFallback>}
+                {photoUrl ? <AvatarImage src={photoUrl} full className="object-cover" /> : <AvatarFallback className="bg-primary/15 text-2xl font-semibold text-primary">{initials(currentUser.full_name, currentUser.email)}</AvatarFallback>}
               </Avatar>
               <button
                 type="button"

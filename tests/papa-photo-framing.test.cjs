@@ -107,7 +107,9 @@ test('Papa photo: pick, frame, save; then adjust the saved photo; Escape closes 
   const stubs = {
     '@/lib/notify': { notifyError() {}, UserFacingError: Error },
     '@/lib/utils': { cn: require('clsx').clsx },
-    '@/lib/photo-upload': { PHOTO_TOO_LARGE_MESSAGE: 'too large' },
+    '@/lib/photo-upload': { PHOTO_TOO_LARGE_MESSAGE: 'too large', photoExtension: file => file.type === 'image/webp' ? 'webp' : 'jpg' },
+    // jsdom cannot decode a photo, so no small copy is made here.
+    '@/lib/photo-thumb-upload': { makePhotoThumb: async () => null },
     sonner: { toast: { success: m => toasts.push(m), error: m => toasts.push(m) } },
   }
   function load(file) {

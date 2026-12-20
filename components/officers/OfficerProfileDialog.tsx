@@ -295,7 +295,7 @@ export function OfficerProfileDialog({
               <div className="relative shrink-0">
                 <Avatar className="h-20 w-20 border-3 border-background shadow-xl ring-2 ring-primary/20">
                   {mergedOfficer.photo_url ? (
-                    <AvatarImage src={mergedOfficer.photo_url} alt={mergedOfficer.full_name || "Officer"} className="object-cover" />
+                    <AvatarImage src={mergedOfficer.photo_url} full alt={mergedOfficer.full_name || "Officer"} className="object-cover" />
                   ) : (
                     <AvatarFallback className="text-xl font-bold bg-primary/20 text-primary">
                       {getInitials(mergedOfficer.full_name, mergedOfficer.email)}

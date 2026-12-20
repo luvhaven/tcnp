@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { canManagePapas } from '@/lib/utils'
 import { UPLOAD_RULES, validateUploadFiles } from '@/lib/security/upload-validation'
+import { photoName, photoThumbName, photoThumbOf } from '@/lib/photo-thumb'
 
 const BUCKET = 'vip-photos'
 
@@ -54,6 +55,12 @@ function storagePathFromUrl(url: string | null): string | null {
   return index === -1 ? null : decodeURIComponent(url.slice(index + marker.length))
 }
 
+/** A stored photo and, when it has one, its small copy. */
+function withThumb(path: string): string[] {
+  const thumb = photoThumbOf(path)
+  return thumb ? [path, thumb] : [path]
+}
+
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: papaId } = await params
@@ -65,7 +72,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!(file instanceof File)) {
       return NextResponse.json({ error: 'No photo was provided' }, { status: 400 })
     }
-    // The client shrinks photos to a JPEG first (lib/photo-upload.ts). This
+    // The client shrinks photos to a WebP or JPEG first (lib/photo-upload.ts). This
     // rule refuses HEIC (broken on Android and Windows) and stays under
     // Vercel's 4.5 MB function body limit.
     const invalid = validateUploadFiles([file], UPLOAD_RULES.functionPhoto)
@@ -76,10 +83,21 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!papa) return NextResponse.json({ error: 'Papa not found' }, { status: 404 })
 
     const ext = EXTENSIONS[file.type.toLowerCase()] ?? 'jpg'
-    const path = `papas/${papaId}-${Date.now()}.${ext}`
+    const base = `papas/${papaId}-${Date.now()}`
+    // The small copy for lists (lib/photo-thumb.ts) is stored first: the photo
+    // is named as having one only when that worked.
+    const thumb = form.get('thumb')
+    let hasThumb = false
+    if (thumb instanceof File && thumb.size > 0 && thumb.size <= 200 * 1024 && /^image\/(jpeg|webp)$/.test(thumb.type)) {
+      const { error: thumbError } = await adminClient.storage
+        .from(BUCKET)
+        .upload(photoThumbName(base), thumb, { contentType: thumb.type, cacheControl: '31536000', upsert: false })
+      hasThumb = !thumbError
+    }
+    const path = photoName(base, ext, hasThumb)
     const { error: uploadError } = await adminClient.storage
       .from(BUCKET)
-      .upload(path, file, { contentType: file.type, upsert: false })
+      .upload(path, file, { contentType: file.type, cacheControl: '31536000', upsert: false })
     if (uploadError) throw uploadError
 
     const { data: { publicUrl } } = adminClient.storage.from(BUCKET).getPublicUrl(path)
@@ -88,12 +106,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .update({ profile_photo_url: publicUrl })
       .eq('id', papaId)
     if (updateError) {
-      await adminClient.storage.from(BUCKET).remove([path])
+      await adminClient.storage.from(BUCKET).remove(withThumb(path))
       throw updateError
     }
 
     const previous = storagePathFromUrl(papa.profile_photo_url)
-    if (previous) await adminClient.storage.from(BUCKET).remove([previous])
+    if (previous) await adminClient.storage.from(BUCKET).remove(withThumb(previous))
 
     return NextResponse.json({ profile_photo_url: publicUrl })
   } catch (error) {
@@ -116,7 +134,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     if (error) throw error
 
     const previous = storagePathFromUrl(papa.profile_photo_url)
-    if (previous) await adminClient.storage.from(BUCKET).remove([previous])
+    if (previous) await adminClient.storage.from(BUCKET).remove(withThumb(previous))
 
     return NextResponse.json({ profile_photo_url: null })
   } catch (error) {

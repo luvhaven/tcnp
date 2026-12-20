@@ -7,7 +7,7 @@ import {
 import { Button } from "@/components/ui/button"
 import { ZoomIn, ZoomOut, RotateCcw, Check, ScanFace, Loader2, ImageOff } from "lucide-react"
 import {
-  PHOTO_CANNOT_OPEN_MESSAGE, PHOTO_CANNOT_PREPARE_MESSAGE, canvasToBlob, convertWithImageBitmap,
+  PHOTO_CANNOT_OPEN_MESSAGE, PHOTO_CANNOT_PREPARE_MESSAGE, convertWithImageBitmap, drawScaled, encodeCanvas,
 } from "@/lib/headshot-image"
 import { clampPan as clampPanToFrame, initialPan } from "@/lib/headshot-framing"
 import { cn } from "@/lib/utils"
@@ -228,12 +228,17 @@ export function HeadshotCropDialog({
     }
   }
 
-  // Draws the framed area at outputSize and encodes it as a JPEG. Resolves
-  // null when the browser cannot encode (canvas.toBlob gave nothing).
+  // Draws the framed area at outputSize and saves it at 82% as a WebP, or as
+  // a JPEG where the browser cannot make a WebP. Resolves null when the
+  // browser cannot encode (canvas.toBlob gave nothing).
   const cropToBlob = (img: HTMLImageElement, naturalSize: { w: number; h: number }): Promise<Blob | null> => {
+    // A framed area several times larger than the saved photo is drawn at a
+    // multiple of it first and halved from there: one big jump leaves jagged edges.
+    const framedSide = Math.min(naturalSize.w, naturalSize.h, VIEWPORT_SIZE / effectiveScale)
+    const firstSide = outputSize * 2 ** Math.min(3, Math.max(0, Math.floor(Math.log2(framedSide / outputSize))))
     const canvas = document.createElement("canvas")
-    canvas.width = outputSize
-    canvas.height = outputSize
+    canvas.width = firstSide
+    canvas.height = firstSide
     const ctx = canvas.getContext("2d")
     if (!ctx) return Promise.resolve(null)
 
@@ -256,9 +261,12 @@ export function HeadshotCropDialog({
     // A JPEG cannot be see-through: without this, the clear parts of a cut-out
     // portrait come out black.
     ctx.fillStyle = "#ffffff"
-    ctx.fillRect(0, 0, outputSize, outputSize)
-    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, outputSize, outputSize)
-    return canvasToBlob(canvas, "image/jpeg", 0.92)
+    ctx.fillRect(0, 0, firstSide, firstSide)
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, firstSide, firstSide)
+    const saved = firstSide === outputSize ? canvas : drawScaled(canvas, firstSide, firstSide, outputSize)
+    return saved ? encodeCanvas(saved, 0.82, "image/webp") : Promise.resolve(null)
   }
 
   const opening = status === "loading" || status === "converting"
