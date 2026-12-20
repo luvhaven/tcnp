@@ -72,7 +72,7 @@ export function canvasToBlob(canvas: HTMLCanvasElement, type = "image/jpeg", qua
  * `maxSide` on its longest edge. Returns null when the browser cannot decode
  * the file at all.
  */
-export async function convertWithImageBitmap(file: Blob, maxSide = 2048): Promise<Blob | null> {
+export async function convertWithImageBitmap(file: Blob, maxSide = 2048, quality?: number): Promise<Blob | null> {
   if (typeof createImageBitmap !== "function") return null
   let bitmap: ImageBitmap | null = null
   try {
@@ -85,7 +85,7 @@ export async function convertWithImageBitmap(file: Blob, maxSide = 2048): Promis
     const ctx = canvas.getContext("2d")
     if (!ctx) return null
     ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    return await canvasToBlob(canvas)
+    return await canvasToBlob(canvas, "image/jpeg", quality)
   } catch {
     return null
   } finally {
@@ -107,14 +107,14 @@ function loadImage(url: string): Promise<HTMLImageElement> {
  * for buckets that only accept common types and small files. Throws a
  * UserFacingError with plain guidance when the photo cannot be opened.
  */
-export async function photoToJpeg(file: File, maxSide = 1024): Promise<Blob> {
+export async function photoToJpeg(file: File, maxSide = 1024, quality?: number): Promise<Blob> {
   const url = URL.createObjectURL(file)
   try {
     let img: HTMLImageElement | null = null
     try {
       img = await loadImage(url)
     } catch {
-      const converted = await convertWithImageBitmap(file, maxSide)
+      const converted = await convertWithImageBitmap(file, maxSide, quality)
       if (converted) return converted
       throw new UserFacingError(PHOTO_CANNOT_OPEN_MESSAGE)
     }
@@ -125,7 +125,7 @@ export async function photoToJpeg(file: File, maxSide = 1024): Promise<Blob> {
     const ctx = canvas.getContext("2d")
     if (!ctx) throw new UserFacingError(PHOTO_CANNOT_PREPARE_MESSAGE)
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
-    const blob = await canvasToBlob(canvas)
+    const blob = await canvasToBlob(canvas, "image/jpeg", quality)
     if (!blob) throw new UserFacingError(PHOTO_CANNOT_PREPARE_MESSAGE)
     return blob
   } finally {
