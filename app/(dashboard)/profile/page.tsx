@@ -13,6 +13,7 @@ import { oscarLabel, unitSlugForOscarLabel } from "@/lib/second-oscar"
 import { cn, normalizeOscarLabel } from "@/lib/utils"
 import { computeProfileCompletion, requiresProtocolTeam, type ProfileFields } from "@/lib/profile-completion"
 import { LocationSharingControl } from "@/components/tracking/LocationSharingControl"
+import { BackgroundTrackerControl } from "@/components/tracking/BackgroundTrackerControl"
 import { DeviceNotificationControl } from "@/components/notifications/DeviceNotificationControl"
 import { CompletionRing } from "@/components/profile/CompletionRing"
 import { useCelebrate } from "@/components/providers/CelebrateProvider"
@@ -442,6 +443,7 @@ export default function ProfilePage() {
           </CardHeader>
           <CardContent>
             <LocationSharingControl />
+            <BackgroundTrackerControl className="my-4" />
             <DeviceNotificationControl />
           </CardContent>
         </Card>
