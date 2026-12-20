@@ -3,12 +3,16 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
-import { AlertCircle, ArrowDown, AtSign, Check, CornerUpLeft, Hash, Loader2, LockKeyhole, MessageSquare, Pencil, Search, Send, Users, WifiOff, X } from 'lucide-react'
+import { AlertCircle, ArrowDown, AtSign, Check, CornerUpLeft, Hash, ImagePlus, Loader2, LockKeyhole, MessageSquare, Pencil, Search, Send, Users, WifiOff, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
-import { oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { getChatRoomId, oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { firstUnreadIndex } from '@/lib/chat-unread-rooms'
+import { currentRoomUnread } from '@/hooks/useChatUnreadRooms'
+import { canPostChatPhoto, chatPhotoOf, photoRoomKey, CHAT_PHOTO_PLACEHOLDER, type ChatPhoto } from '@/lib/chat-photos'
+import { stageChatPhoto, uploadChatPhoto, type StagedChatPhoto } from '@/hooks/useChatPhotoUrl'
 import { compareChatMessages, conversationKey, newChatMessageId } from '@/lib/chat-conversation'
 import { cn, isPlatformAdministrator, privilegedAccessLabel } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -17,6 +21,9 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { MessageBubble, type Message } from './MessageBubble'
+import { SeenByDialog } from './SeenByDialog'
+import { canSeeWhoSaw } from '@/lib/chat-seen'
+import { ALL_MENTION_ID, ALL_MENTION_NAME, everyoneOptionMatches, mentionedIds, mentionsEveryone } from '@/lib/chat-mention-all'
 
 type Mention = { id: string; name: string; restricted: boolean }
 type SavedConversationDraft = {
@@ -60,6 +67,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const scope = { programId, papaId, team }
   const roomKey = conversationKey(scope)
   const chat = useChatConversation(scope)
+  // How many messages were unread when this room was opened. Opening the room
+  // marks them read, so the figure is taken once, for the "unread" line.
+  const [unreadAtOpen] = useState(() => (programId || team)
+    ? currentRoomUnread(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))?.unread ?? 0 : 0)
   const draftKey = chat.me?.id ? `${chat.me.id}:${roomKey}` : null
   const draftContext = draftKey || `pending:${roomKey}`
   const savedDraft = draftKey ? conversationDrafts.get(draftKey) : undefined
@@ -72,12 +83,36 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const [editingMessage, setEditingMessage] = useState<Message | null>(savedDraft?.editingMessage ?? null)
   const [sending, setSending] = useState(false)
   const sendingRef = useRef(false)
+  // Enter pressed while the previous message is still going: sent as soon as it has gone.
+  const sendNextRef = useRef(false)
+  // A photo chosen but not sent yet. Only offered to officers the database will accept one from.
+  const [photo, setPhoto] = useState<StagedChatPhoto | null>(null)
+  const [stagingPhoto, setStagingPhoto] = useState(false)
+  const photoInput = useRef<HTMLInputElement>(null)
+  // Team chats: heads, admins and executives. Programme chats: everyone in the room.
+  const photoRoom = photoRoomKey({ team, programId, papaId })
+  const canPhoto = canPostChatPhoto(chat.me, { team, programId, papaId })
+  const pickPhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const picked = event.target.files?.[0]
+    event.target.value = ''
+    if (!picked) return
+    setStagingPhoto(true)
+    try {
+      const staged = await stageChatPhoto(picked)
+      setPhoto(previous => { if (previous) URL.revokeObjectURL(previous.previewUrl); return staged })
+      textareaRef.current?.focus()
+    } catch (error) {
+      toast.error(error instanceof Error && error.name === 'UserFacingError' ? error.message : 'That photo could not be opened. Try another one.')
+    } finally { setStagingPhoto(false) }
+  }
+  const dropPhoto = () => setPhoto(previous => { if (previous) URL.revokeObjectURL(previous.previewUrl); return null })
   const [failedMessage, setFailedMessage] = useState<OutgoingChatMessage | null>(savedDraft?.failedMessage ?? null)
   const failedMessageRef = useRef<OutgoingChatMessage | null>(savedDraft?.failedMessage ?? null)
   const restoredDraftContext = useRef(draftContext)
   const [search, setSearch] = useState('')
   const [pickerId, setPickerId] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
+  const [seenId, setSeenId] = useState<string | null>(null)
   const [mentionCursor, setMentionCursor] = useState(0)
   const [mentionIndex, setMentionIndex] = useState(0)
   const [mentionOpen, setMentionOpen] = useState(false)
@@ -105,11 +140,29 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const beforeCursor = draft.slice(0, mentionCursor)
   const token = !editingMessage && mentionOpen ? beforeCursor.match(/(?:^|\s)(@@?)([^@\n]{0,40})$/u) : null
   const mentionQuery = token?.[2].toLocaleLowerCase()
+  const restrictedToken = token?.[1] === '@@'
   const candidates = useMemo(() => {
     if (mentionQuery === undefined) return []
-    return chat.members.filter(member => member.id !== chat.me?.id && member.full_name?.toLocaleLowerCase().includes(mentionQuery)).slice(0, 5)
-  }, [chat.members, chat.me?.id, mentionQuery])
+    const others = chat.members.filter(member => member.id !== chat.me?.id)
+    const named = others.filter(member => member.full_name?.toLocaleLowerCase().includes(mentionQuery))
+    // "@all" mentions everyone in the room. Not offered for "@@": a restricted
+    // message is for the few people named in it.
+    const everyone = !restrictedToken && others.length > 0 && everyoneOptionMatches(mentionQuery)
+      ? [{ id: ALL_MENTION_ID, full_name: ALL_MENTION_NAME, role: null, oscar: null, photo_url: null, is_online: false, last_seen: null, accessType: 'member' } as typeof others[number]]
+      : []
+    return [...everyone, ...named].slice(0, 5)
+  }, [chat.members, chat.me?.id, mentionQuery, restrictedToken])
+  const othersInRoom = chat.members.filter(member => member.id !== chat.me?.id).length
   const visibleMessages = useMemo(() => chat.messages.filter(message => !search.trim() || message.content.toLocaleLowerCase().includes(search.toLocaleLowerCase())), [chat.messages, search])
+  // Pinned to one message when the room first loads, so the line stays put
+  // as new messages arrive.
+  const [unreadLine, setUnreadLine] = useState<{ id: string | null } | null>(null)
+  if (!unreadLine && !chat.loading && chat.messages.length > 0) {
+    const at = firstUnreadIndex(chat.messages, unreadAtOpen, chat.me?.id)
+    setUnreadLine({ id: at >= 0 ? chat.messages[at].id : null })
+  }
+  const unreadLineIndex = unreadLine?.id ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
+  const memberNames = useMemo(() => new Map(chat.members.filter(member => member.full_name).map(member => [member.id, member.full_name as string])), [chat.members])
   const messageMap = useMemo(() => new Map(chat.messages.map(message => [message.id, message])), [chat.messages])
   const activeMentions = mentions.filter(mention => mentionPattern(mention).test(draft))
   const restricted = editingMessage ? Boolean(editingMessage.is_private) : activeMentions.some(mention => mention.restricted)
@@ -244,12 +297,15 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         const saved = conversationDrafts.get(draftKey)
         conversationDrafts.set(draftKey, { draft: '', mentions: [], replyTo: null, editingMessage: null, ...saved, failedMessage: message })
       }
+      // What was typed next stays in the box until the failed one is dealt with.
+      sendNextRef.current = false
       toast.error('Message not sent. Your message is saved here to retry.')
     } finally { sendingRef.current = false; setSending(false); textareaRef.current?.focus() }
   }
 
   const send = async () => {
-    if (!draft.trim() || sendingRef.current || failedMessageRef.current || !chat.allowed || chat.connection === 'offline') return
+    if (sendingRef.current && draft.trim() && !editingMessage && !failedMessageRef.current) { sendNextRef.current = true; return }
+    if ((!draft.trim() && !(photo && !editingMessage)) || sendingRef.current || failedMessageRef.current || !chat.allowed || chat.connection === 'offline') return
     if (editingMessage) {
       if (draft.trim() === editingMessage.content.trim()) {
         setEditingMessage(null); setDraft(''); setMentions([]); setMentionOpen(false)
@@ -282,13 +338,44 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       toast.error('Choose each @@ recipient from the suggestions before sending a restricted message.')
       return
     }
-    const message: OutgoingChatMessage = {
-      id: newChatMessageId(), content: draft, mentions: activeMentions.map(item => item.id),
-      isPrivate: activeMentions.some(item => item.restricted), replyId: replyTo?.id || null,
+    // "@all", picked or simply typed, mentions everyone in the room.
+    const everyone = mentionsEveryone(draft)
+    if (everyone && activeMentions.some(mention => mention.restricted)) {
+      toast.error('A restricted message is only for the people named with @@. Remove @all, or send it as an ordinary message.')
+      return
     }
-    setDraft(''); setMentions([]); setReplyTo(null); setMentionOpen(false)
+    const id = newChatMessageId()
+    let attached: ChatPhoto | undefined
+    if (photo) {
+      if (!photoRoom || !chat.me) return
+      sendingRef.current = true; setSending(true)
+      try { attached = await uploadChatPhoto(photoRoom, chat.me.id, id, photo) }
+      catch (error) {
+        // A refusal (not a dropped connection) in a programme chat means the
+        // database has not been given the programme photo rules yet.
+        const refused = photoRoom.startsWith('program/') && /row-level security|not authorized|unauthorized|403/i.test(String((error as { message?: unknown } | null)?.message ?? ''))
+        toast.error(refused
+          ? 'Photos in programme chats are not switched on yet. Your photo and caption are still here.'
+          : 'The photo could not be uploaded. Check your connection and try again; your photo and caption are still here.')
+        return
+      } finally { sendingRef.current = false; setSending(false) }
+    }
+    const message: OutgoingChatMessage = {
+      id, content: draft.trim() ? draft : CHAT_PHOTO_PLACEHOLDER, mentions: mentionedIds({ picked: activeMentions.map(item => item.id), everyone, memberIds: chat.members.map(member => member.id), senderId: chat.me?.id }),
+      isPrivate: activeMentions.some(item => item.restricted), replyId: replyTo?.id || null,
+      ...(attached ? { photo: attached } : {}),
+    }
+    // The preview link stays alive: the sent bubble shows it until a signed link is needed.
+    setDraft(''); setMentions([]); setReplyTo(null); setMentionOpen(false); setPhoto(null)
     await deliver(message)
   }
+  // After each render: once the message in flight has gone, the one typed behind it follows.
+  useEffect(() => {
+
+    if (sending || !sendNextRef.current) return
+    sendNextRef.current = false
+    void send()
+  })
 
   const remove = async (id: string, permanently = false) => {
     try { await chat.deleteMessage(id, permanently) }
@@ -345,6 +432,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
           <div className="w-full pb-1">
             {chat.hasMore && <div className="pb-4 text-center"><Button variant="ghost" size="sm" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier messages</Button></div>}
             {visibleMessages.map((message, index) => {
+              const unreadStart = !search.trim() && index === unreadLineIndex
               const previous = visibleMessages[index - 1]
               const next = visibleMessages[index + 1]
               const dateChange = !previous || !isSameDay(new Date(previous.created_at), new Date(message.created_at))
@@ -352,10 +440,11 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               const last = !next || next.sender_id !== message.sender_id || Date.parse(next.created_at) - Date.parse(message.created_at) > 300_000
               return (
                 <div key={message.id}>
+                  {unreadStart && <div role="separator" aria-label={`${unreadAtOpen} unread ${unreadAtOpen === 1 ? 'message' : 'messages'}`} className="my-4 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadAtOpen} unread {unreadAtOpen === 1 ? 'message' : 'messages'}</span><span className="h-px flex-1 bg-primary/40" /></div>}
                   {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">{dayLabel(message.created_at)}</span></div>}
-                  <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && Date.now() - Date.parse(message.created_at) < 180_000}
+                  <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === highlightId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
-                    setShowReactionPicker={setPickerId} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
+                    setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
                 </div>
               )
             })}
@@ -366,7 +455,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       {!atBottom && <button type="button" onClick={scrollLatest} aria-label={unreadCount ? `Jump to latest, ${unreadCount} new` : 'Jump to latest messages'} className="absolute bottom-3 right-5 z-20 inline-flex min-h-10 items-center gap-2 rounded-full border bg-card px-3 text-xs font-semibold shadow-elevation-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><ArrowDown className="h-4 w-4" />{unreadCount ? `${unreadCount} new` : 'Latest'}</button>}
       </div>
 
-      <div className="flex-none border-t bg-card p-3 sm:px-4 sm:py-4">
+      <div className="flex-none border-t bg-card px-2 py-2 sm:px-4 sm:py-3">
         <div className="w-full">
           {failedMessage && (
             <div role="alert" className="mb-3 rounded-xl border border-destructive/20 bg-destructive/5 p-3 text-xs">
@@ -382,9 +471,22 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
             </div>
           )}
           {(replyTo || editingMessage) && <div className="mb-2 flex items-center justify-between gap-3 rounded-xl border-l-2 border-primary bg-muted/40 px-3 py-2 text-xs"><div className="min-w-0"><p className="flex items-center gap-1.5 font-semibold text-primary">{editingMessage ? <Pencil className="h-3 w-3" /> : <CornerUpLeft className="h-3 w-3" />}{editingMessage ? 'Editing message' : `Replying to ${replyTo?.users.full_name}`}</p>{replyTo && <p className="mt-0.5 truncate text-muted-foreground">{replyTo.deleted_at ? 'Message removed' : replyTo.content}</p>}</div><button type="button" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-muted" aria-label={editingMessage ? 'Cancel editing' : 'Cancel reply'} onClick={() => { if (editingMessage) setDraft(''); setEditingMessage(null); setReplyTo(null) }}><X className="h-4 w-4" /></button></div>}
-          <div className="relative flex items-end gap-2 rounded-2xl border bg-background p-1.5 shadow-xs focus-within:border-primary/50 focus-within:ring-2 focus-within:ring-primary/10">
+          {photo && !editingMessage && <div className="mb-2 flex items-center gap-3 rounded-2xl bg-muted/60 p-2">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo.previewUrl} alt="Photo ready to send" className="h-16 w-16 shrink-0 rounded-xl object-cover" />
+            <div className="min-w-0 flex-1 text-xs"><p className="font-semibold text-foreground">Photo ready to send</p><p className="mt-0.5 text-muted-foreground">Add a caption if you want one, then send.</p></div>
+            <button type="button" onClick={dropPhoto} disabled={sending} aria-label="Remove photo" className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full hover:bg-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-4 w-4" /></button>
+          </div>}
+          {/* The message box: a rounded field that grows with the text, with
+              the photo button inside it and a round send button beside it. */}
+          <div className="relative flex items-end gap-2">
+            <div className="flex min-w-0 flex-1 items-end rounded-3xl bg-muted/70 px-1 ring-1 ring-inset ring-border/60 transition-colors focus-within:bg-background focus-within:ring-2 focus-within:ring-primary/35">
+            {canPhoto && !editingMessage && <>
+              <input ref={photoInput} type="file" accept="image/*" className="hidden" tabIndex={-1} aria-hidden="true" onChange={event => void pickPhoto(event)} />
+              <Button type="button" variant="ghost" aria-label={photo ? 'Choose a different photo' : 'Send a photo'} title="Send a photo" disabled={!chat.allowed || sending || stagingPhoto || Boolean(failedMessage)} className="h-11 w-11 shrink-0 rounded-full p-0 text-muted-foreground hover:bg-transparent hover:text-primary" onClick={() => photoInput.current?.click()}>{stagingPhoto ? <Loader2 className="h-5 w-5 animate-spin" /> : <ImagePlus className="h-[22px] w-[22px]" />}</Button>
+            </>}
             <textarea ref={textareaRef} aria-label={editingMessage ? 'Edit message' : 'Write a message'} aria-autocomplete={editingMessage ? undefined : 'list'} aria-controls={candidates.length ? 'chat-mention-list' : undefined} aria-activedescendant={mentionOpen && candidates[mentionIndex] ? `chat-mention-${candidates[mentionIndex].id}` : undefined}
-              value={draft} placeholder={chat.denied ? 'You don’t have access to this room' : `Message ${roomLabel}…`} maxLength={4000} rows={1} disabled={!chat.allowed || (sending && Boolean(editingMessage))}
+              value={draft} placeholder={chat.denied ? 'You don’t have access to this room' : photo && !editingMessage ? 'Add a caption…' : 'Message'} maxLength={4000} rows={1} disabled={!chat.allowed || (sending && Boolean(editingMessage))}
               onChange={event => { setDraft(event.target.value); setMentionCursor(event.target.selectionStart); setMentionIndex(0); setMentionOpen(!editingMessage); typing.announce() }}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return
@@ -397,14 +499,16 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
                 const coarse = window.matchMedia?.('(pointer: coarse)').matches
                 if (event.key === 'Enter' && !event.shiftKey && !coarse) { event.preventDefault(); void send() }
               }}
-              className="block max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent px-3 py-2.5 text-base leading-6 outline-none placeholder:text-muted-foreground/75 disabled:opacity-50 sm:text-sm" />
-            <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || !draft.trim() || sending || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-xl p-0" onClick={() => void send()}>{sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}</Button>
-            {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-accent' : 'hover:bg-muted/50')}><Avatar className="h-8 w-8"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></button>)}</div>}
+              className={cn('block max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 pr-3 text-base leading-6 outline-none focus-visible:outline-none placeholder:text-muted-foreground/75 disabled:opacity-50 sm:text-sm', canPhoto && !editingMessage ? 'pl-1' : 'pl-3.5')} />
+            </div>
+            <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !(photo && !editingMessage)) || sending || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-full p-0 shadow-sm transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" onClick={() => void send()}>{sending ? <Loader2 className="h-5 w-5 animate-spin" /> : editingMessage ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5 -translate-x-px translate-y-px" />}</Button>
+            {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-accent' : 'hover:bg-muted/50')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Users aria-hidden="true" className="h-4 w-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">@all</span><span className="block text-xs text-muted-foreground">Mention everyone in this chat ({othersInRoom})</span></span></> : <><Avatar className="h-8 w-8"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
-          <div className="mt-2 flex min-h-4 items-center justify-between gap-3 text-xs text-muted-foreground"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : <><AtSign className="mr-1 inline h-3 w-3" />Mention someone with @</>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send · Shift+Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
+          <div className="mt-1.5 flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground empty:hidden"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3 w-3" />Everyone in this chat will be mentioned</> : <span className="hidden [@media(pointer:fine)]:inline"><AtSign className="mr-1 inline h-3 w-3" />Mention someone with @, or everyone with @all</span>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send · Shift+Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
         </div>
       </div>
 
+      <SeenByDialog message={seenId ? messageMap.get(seenId) ?? null : null} isOwn={Boolean(seenId) && messageMap.get(seenId as string)?.sender_id === chat.me?.id} members={chat.members} onClose={() => setSeenId(null)} />
       <Dialog open={membersOpen} onOpenChange={setMembersOpen}><DialogContent showClose={false} className="max-w-md"><button type="button" onClick={() => setMembersOpen(false)} aria-label="Close members and return to the chat" className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-5 w-5" aria-hidden="true" /></button><DialogHeader className="px-9 sm:pl-0 sm:pr-10"><DialogTitle>Room members</DialogTitle><DialogDescription>Executives and admins have access automatically. Other participants belong to this room.</DialogDescription></DialogHeader><div className="max-h-96 space-y-3 overflow-y-auto">{chat.members.map(member => <div key={member.id} className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.full_name || 'Officer'}</p><p className="text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : member.is_online ? 'Online' : 'Room member'}</p></div>{member.is_online && <Check className="h-4 w-4 text-emerald-600" />}</div>)}</div><Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setMembersOpen(false)}>Back to chat</Button></DialogContent></Dialog>
     </div>
   )

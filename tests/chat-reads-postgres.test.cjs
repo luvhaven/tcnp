@@ -16,6 +16,7 @@ const chatReads = fs.readFileSync('supabase/migrations/20261130120000_chat_reads
 const recentBadge = fs.readFileSync('supabase/migrations/20261202120000_unread_badge_recent_window.sql', 'utf8')
 const roomCheckOnce = fs.readFileSync('supabase/migrations/20261203140000_chat_room_checks_once.sql', 'utf8')
 const runningCount = fs.readFileSync('supabase/migrations/20261203150000_unread_badge_running_count.sql', 'utf8')
+const unreadRooms = fs.readFileSync('supabase/migrations/20261214110000_unread_chat_rooms.sql', 'utf8')
 const feedHints = fs.readFileSync('supabase/migrations/20261203160000_chat_feed_hints.sql', 'utf8')
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const ALPHA_MEMBER = uuid(10), ALPHA_HEAD = uuid(11), TANGO_MEMBER = uuid(12), EXECUTIVE = uuid(13), ADMIN = uuid(14), INACTIVE = uuid(15)
@@ -124,6 +125,8 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
   await db.exec(chatReads) // repeatable
   await db.exec(recentBadge)
   await db.exec(recentBadge) // repeatable
+  await db.exec(unreadRooms)
+  await db.exec(unreadRooms) // repeatable
 
   async function as(userId, fn) {
     await db.exec(`RESET ROLE; SELECT set_config('test.user_id','${userId}',false); SELECT set_config('test.jwt','{"role":"authenticated"}',false); SET ROLE authenticated;`)
@@ -131,6 +134,7 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
   }
   const scalar = async (sql, args = []) => Object.values((await db.query(sql, args)).rows[0])[0]
   const unread = userId => scalar('SELECT public.get_unread_message_count($1)', [userId])
+  const unreadByRoom = () => scalar('SELECT public.get_unread_chat_rooms()')
   const receipts = async () => (await db.query('SELECT message_id, user_id FROM public.chat_message_reads ORDER BY message_id, user_id')).rows
     .map(row => `${row.message_id}:${row.user_id}`)
   const readsFor = async ids => (await db.query('SELECT message_id, user_id FROM public.get_chat_message_reads($1::uuid[]) ORDER BY 1, 2', [ids])).rows
@@ -149,6 +153,21 @@ test('actual PostgreSQL read receipts, unread counts and room reads', { skip: !P
     })
     await as(TANGO_MEMBER, async () => assert.equal(await unread(TANGO_MEMBER), 0))
     await as(INACTIVE, async () => assert.equal(await unread(INACTIVE), 0))
+  })
+
+  await t.test('the same unread messages are reported per room, with the mentions of the caller', async () => {
+    // UNREAD + PRIVATE_MENTION in the Alpha room; one of them mentions this officer.
+    await as(ALPHA_MEMBER, async () => assert.deepEqual(await unreadByRoom(),
+      [{ program_id: null, papa_id: null, team: 'oscar:alpha', unread: 2, mentions: 1 }]))
+    // Tango's member wrote the only Tango message and cannot open Alpha.
+    await as(TANGO_MEMBER, async () => assert.deepEqual(await unreadByRoom(), []))
+    // An executive can open every Oscar: both rooms, and no mention of them.
+    await as(EXECUTIVE, async () => assert.deepEqual(
+      (await unreadByRoom()).sort((a, b) => a.team.localeCompare(b.team)),
+      [{ program_id: null, papa_id: null, team: 'oscar:alpha', unread: 3, mentions: 0 }, { program_id: null, papa_id: null, team: 'oscar:tango', unread: 1, mentions: 0 }]))
+    await as(INACTIVE, async () => assert.deepEqual(await unreadByRoom(), []))
+    await db.exec(`RESET ROLE; SELECT set_config('test.user_id','',false); SELECT set_config('test.jwt','{"role":"anon"}',false); SET ROLE anon;`)
+    try { await assert.rejects(db.query('SELECT public.get_unread_chat_rooms()'), error => error.code === '42501') } finally { await db.exec('RESET ROLE') }
   })
 
   await t.test('marking read writes a receipt row and leaves the message row untouched', async () => {

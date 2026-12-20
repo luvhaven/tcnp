@@ -130,6 +130,7 @@ function hook(options = {}) {
     },
     channel() { const channel = { handlers: [], on(kind, filter, fn) { this.handlers.push({ kind, filter, fn }); return this }, subscribe(fn) { this.status = fn; return this } }; channels.push(channel); return channel },
   }
+  const readRooms = []
   const hookModule = load('hooks/useChatConversation.ts', {
     react: runner.react,
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: input => {
@@ -138,6 +139,8 @@ function hook(options = {}) {
     } },
     '@/lib/supabase/client': { createClient: () => supabase },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
+    '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
+    '@/hooks/useChatUnreadRooms': { noteChatRoomRead(roomId) { readRooms.push(roomId) } },
     '@/lib/realtime/topic': { uniqueTopic: input => input },
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint) => { feed.rooms.push(roomKey); feed.hint = onHint; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
@@ -289,6 +292,38 @@ test('an open room is told about messages by hints, and reads each burst of them
   assert.equal(app.feed.stopped, 1, 'the feed closes with the room')
 })
 
+test('a hint that brings the message with it is shown at once, with no read', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const before = app.reads.length
+  const carried = row(uuid(84), { created_at: '2026-10-25T11:00:02.000+00:00', users: undefined, content: 'Carried' })
+  // Not in the database stub at all: only the hint can have supplied it.
+  app.feed.hint({ messageId: carried.id, op: 'INSERT', row: carried })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => `${message.id}:${message.content}`), [`${MESSAGE}:Message`, `${carried.id}:Carried`])
+  // An edit that arrives the same way replaces the words.
+  app.feed.hint({ messageId: carried.id, op: 'UPDATE', row: { ...carried, content: 'Carried, edited' } })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.find(message => message.id === carried.id).content, 'Carried, edited')
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(app.reads.slice(before).filter(query => query.table === 'chat_messages' && query.columns === '*').length, 0, 'the message was not read back')
+
+  // A row for another room, or a restricted one, is never shown from a hint: it is read under row-level security.
+  const elsewhere = row(uuid(85), { users: undefined, program_id: uuid(999), content: 'Other room' })
+  const restricted = row(uuid(86), { users: undefined, is_private: true, content: 'Restricted' })
+  app.feed.hint({ messageId: elsewhere.id, op: 'INSERT', row: elsewhere })
+  app.feed.hint({ messageId: restricted.id, op: 'INSERT', row: restricted })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.some(message => message.id === elsewhere.id || message.id === restricted.id), false)
+  app.browser.runTimers()
+  await app.runner.flush()
+  const reads = app.reads.slice(before).filter(query => query.table === 'chat_messages' && query.columns === '*')
+  assert.equal(reads.length, 1, 'both went to the ordinary read')
+  assert.equal(app.runner.current.messages.some(message => message.id === elsewhere.id || message.id === restricted.id), false, 'and the read did not return them')
+  app.runner.unmount()
+})
+
 test('the listener shared with the badge keeps the room live if a hint is missed', async () => {
   const app = hook()
   await app.runner.flush()
@@ -413,12 +448,20 @@ function ui(options = {}) {
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
+    '@/lib/chat-unread-rooms': { NO_UNREAD_ROOMS: {}, unreadAcross: () => ({ unread: 0, mentions: 0 }), unreadLabel: () => '', unreadSuffix: () => '', firstUnreadIndex: () => -1, anyMention: () => false },
+    '@/hooks/useChatUnreadRooms': { currentRoomUnread: () => undefined },
+    '@/lib/chat-photos': { canPostChatPhoto: () => false, chatPhotoOf: () => null, photoRoomKey: () => null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
+    '@/hooks/useChatPhotoUrl': { stageChatPhoto: async () => { throw new Error('unused') }, uploadChatPhoto: async () => { throw new Error('unused') } },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },
     '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     './MessageBubble': { MessageBubble: 'MessageBubble' },
+    './SeenByDialog': { SeenByDialog: () => null },
+    '@/lib/chat-seen': { canSeeWhoSaw: () => false },
+    // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
+    '@/lib/chat-mention-all': load('lib/chat-mention-all.ts'),
   }, { ...browser, requestAnimationFrame: fn => fn() })
   function elements(node) {
     if (!node || typeof node !== 'object') return []

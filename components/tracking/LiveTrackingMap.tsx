@@ -165,7 +165,7 @@ function useGeolocationPermission(): PermissionState | 'unknown' {
   return state
 }
 
-export default function LiveTrackingMap() {
+export default function LiveTrackingMap({ startListClosed = false }: { startListClosed?: boolean } = {}) {
   const { enabled: sharingEnabled, checked: sharingChecked, pending: sharingPending, error: sharingError, setEnabled: setSharingEnabled } = useLocationSharing()
   const { data: currentUser } = useCurrentUser()
   const supabase = createClient()
@@ -195,7 +195,7 @@ export default function LiveTrackingMap() {
   const [isClient, setIsClient] = useState(false)
   // On a phone the map is the page: the officer list starts closed so the
   // map fills the screen, and opens from its button.
-  const [sidebarOpen, setSidebarOpen] = useState(() => typeof window === 'undefined' || typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches)
+  const [sidebarOpen, setSidebarOpen] = useState(() => !startListClosed && (typeof window === 'undefined' || typeof window.matchMedia !== 'function' || window.matchMedia('(min-width: 1024px)').matches))
   const [showTraffic, setShowTraffic] = useState(false)
   const [trafficAvailable, setTrafficAvailable] = useState<boolean | null>(null)
 

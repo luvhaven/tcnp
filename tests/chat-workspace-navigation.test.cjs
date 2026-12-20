@@ -47,6 +47,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa]) {
     '@tanstack/react-query': { useQuery: () => query },
     'next/navigation': { useSearchParams: () => params },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: false }) },
+    '@/hooks/useChatUnreadRooms': { useChatUnreadRooms: () => ({}) },
     '@/lib/utils': { isPlatformAdministrator: role => ['captain', 'vice_captain', 'head_of_command', 'admin', 'super_admin'].includes(role) },
     '@/components/chat/ChatSystem': { default: 'ChatSystem' },
     '@/components/chat/TeamChatRoom': { default: 'TeamChatRoom' },

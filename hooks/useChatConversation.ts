@@ -8,12 +8,17 @@ import { uniqueTopic } from '@/lib/realtime/topic'
 import { listenForChatFeed } from '@/lib/realtime/chat-feed'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
-import type { ChatRoomMember, ChatRoomMembersResponse } from '@/lib/chat-access'
+import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
+import { noteChatRoomRead } from '@/hooks/useChatUnreadRooms'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
 type WireMessage = Message & { program_id: string | null; papa_id: string | null; team: string | null }
 type ReactionRow = { message_id: string; user_id: string; emoji: string }
-export type OutgoingChatMessage = { id: string; content: string; mentions: string[]; isPrivate: boolean; replyId: string | null }
+export type OutgoingChatMessage = {
+  id: string; content: string; mentions: string[]; isPrivate: boolean; replyId: string | null
+  /** Already uploaded; team chats only (lib/chat-photos). */
+  photo?: { path: string; width: number; height: number }
+}
 export class ChatRoomError extends Error {
   constructor(message: string, public status: number) { super(message); this.name = 'ChatRoomError' }
 }
@@ -267,7 +272,8 @@ export function useChatConversation(scope: ConversationScope) {
   const reconcileVisibleHistory = useCallback(async () => {
     if (!allowedRef.current || document.visibilityState !== 'visible') return
     const generation = historyGeneration.current
-    const ids = messagesRef.current.map(message => message.id)
+    // A message still on its way to the server is not there to be checked yet.
+    const ids = messagesRef.current.filter(message => !message.pending).map(message => message.id)
     if (!ids.length) return
     const visible = new Set<string>()
     try {
@@ -344,6 +350,10 @@ export function useChatConversation(scope: ConversationScope) {
       if (hint.op === 'DELETE') { removeMessages([hint.messageId]); return }
       // Already on screen: this officer's own send, or the shared listener.
       if (hint.op === 'INSERT' && messagesRef.current.some(message => message.id === hint.messageId)) return
+      // The hint brought the message with it: shown now, with no read. Hints
+      // come from the database only, for this room's ordinary messages. A
+      // removed message, or a sender not in the member list, is read as before.
+      if (hint.row && hint.row.is_private !== true && matchesConversation(hint.row as any, scope) && showRow(hint.row)) return
       hinted.add(hint.messageId)
       hintTimer ??= setTimeout(() => { void readHinted() }, HINT_BATCH_MS)
     })
@@ -457,6 +467,11 @@ export function useChatConversation(scope: ConversationScope) {
     } catch { /* A notification failure never resends a delivered chat message. */ }
   }, [])
 
+  const insertMessage = useCallback(
+    async (payload: Record<string, unknown>) => await supabase.from('chat_messages').insert(payload as any).select(SELECT_MESSAGE).single(),
+    [supabase],
+  )
+
   const sendMessage = useCallback(async (draft: OutgoingChatMessage) => {
     if (!me || !allowedRef.current) throw new ChatRoomError('You no longer have access to this conversation.', 403)
     if (actionLock.current) throw new Error('A message is already being sent.')
@@ -469,13 +484,29 @@ export function useChatConversation(scope: ConversationScope) {
         id: draft.id, sender_id: me.id, content: draft.content.trim(), mentions,
         is_private: draft.isPrivate && mentions.length > 0,
         program_id: programId || null, papa_id: papaId || null, team: team || null, reply_to_id: draft.replyId,
+        // Named only when there is a photo, so ordinary messages are sent exactly as before.
+        ...(draft.photo ? { attachments: [{ type: 'image', path: draft.photo.path, width: draft.photo.width, height: draft.photo.height }] } : {}),
       }
-      const { data, error: sendError } = await supabase.from('chat_messages').insert(payload).select(SELECT_MESSAGE).single()
+      // The sender sees the message at once, marked as sending; the server's
+      // answer replaces it. It is placed after everything on screen, whatever
+      // this phone's clock says, and the saved row then takes the server's time.
+      const latest = messagesRef.current.reduce((newest, message) => Math.max(newest, Date.parse(message.created_at) || 0), 0)
+      const shown = normalizeMessage({
+        ...payload, created_at: new Date(Math.max(Date.now(), latest + 1)).toISOString(), read_by: [], pending: true,
+        users: { full_name: me.full_name, oscar: me.oscar, role: me.role },
+      })
+      const dropShown = () => {
+        if (mountedRef.current) setMessages(previous => previous.some(message => message.id === shown.id && message.pending) ? previous.filter(message => message.id !== shown.id) : previous)
+      }
+      if (mountedRef.current) setMessages(previous => previous.some(message => message.id === shown.id) ? previous : [...previous, shown].sort(compareChatMessages))
+      let sent: Awaited<ReturnType<typeof insertMessage>>
+      try { sent = await insertMessage(payload) } catch (failure) { dropShown(); throw failure }
+      const { data, error: sendError } = sent
       if (sendError) {
         // Retrying an uncertain network response uses the same id, never a second message.
-        if (sendError.code !== '23505') throw sendError
+        if (sendError.code !== '23505') { dropShown(); throw sendError }
         const { data: existing, error: existingError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE)).eq('id', draft.id).eq('sender_id', me.id).single()
-        if (existingError || !existing) throw sendError
+        if (existingError || !existing) { dropShown(); throw sendError }
         if (mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== existing.id), normalizeMessage(existing)].sort(compareChatMessages))
         if (chatIds(existing.mentions).length) void notifyMentions(existing.id)
         return
@@ -483,7 +514,7 @@ export function useChatConversation(scope: ConversationScope) {
       if (data && mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== data.id), normalizeMessage(data)].sort(compareChatMessages))
       if (mentions.length && data?.id) void notifyMentions(data.id)
     } finally { actionLock.current = false }
-  }, [me, membersQuery.data, programId, papaId, team, supabase, scopeQuery, notifyMentions])
+  }, [me, membersQuery.data, programId, papaId, team, supabase, scopeQuery, notifyMentions, insertMessage])
 
   const editMessage = useCallback(async (id: string, content: string) => {
     if (!allowedRef.current) throw new ChatRoomError('This conversation is unavailable.', 403)
@@ -529,8 +560,9 @@ export function useChatConversation(scope: ConversationScope) {
       if (readError) throw readError
       markReadLocally(new Set(batch), me.id)
     }
+    noteChatRoomRead(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))
     window.dispatchEvent(new Event('tcnp:chat-read'))
-  }, [me, supabase, markReadLocally])
+  }, [me, supabase, markReadLocally, programId, papaId, team])
 
   // Opening a room clears its unread badge entirely, including messages older
   // than the loaded page (which the on-screen marker never reaches).
@@ -547,6 +579,7 @@ export function useChatConversation(scope: ConversationScope) {
           : { target_program_id: programId, target_papa_id: papaId || null, target_team: null })
         if (unreadError) throw unreadError
         markReadLocally(null, me.id)
+        noteChatRoomRead(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))
         window.dispatchEvent(new Event('tcnp:chat-read'))
       } catch (catchUpError) {
         caughtUpRoom.current = null

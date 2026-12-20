@@ -36,7 +36,9 @@ import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
 import { acknowledgeEmergency, canReportOnJourney, fetchReportHealth, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
 import { fetchOpsSnapshot, snapshotAge } from '@/lib/ops-monitor'
-import { sitrepAge, sitrepHealth } from '@/lib/sitrep'
+import { sitrepAge, sitrepHealth, sitrepReturning } from '@/lib/sitrep'
+import { travelFromRow, travelStage } from '@/lib/duty-workflow'
+import { isPositionCallSign, positionStands } from '@/lib/do-position'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
@@ -46,7 +48,7 @@ interface LiveBroadcast {
     key: string        // underscored call sign key — drives the shared severity system
     code: string       // Title-case call sign, e.g. "Red Cocktail"
     meaning: string
-    kind: 'status' | 'broadcast' | 'emergency'
+    kind: 'status' | 'broadcast' | 'position' | 'emergency'
     at: string
     notes: string | null
 }
@@ -85,6 +87,10 @@ interface Journey {
     etd: string | null
     status_updated_at: string
     do_return_destination?: string | null
+    /** Travel with the Papa to another city, when the duty officer has reported it. */
+    do_travel_city?: string | null
+    do_travel_started_at?: string | null
+    do_travel_arrived_at?: string | null
     created_at: string
     papas: { full_name: string; title: string; flight_number?: string; flight_departure_time?: string; flight_arrival_time?: string } | null
     cheetahs: { call_sign: string | null; registration_number: string | null } | null
@@ -303,6 +309,10 @@ export default function JourneyStatusTable() {
                     } else if (meta.kind === 'broadcast') {
                         try { audioManager.playChime('info') } catch { /* ignore */ }
                         toast.info(meta.code, { description: meta.meaning })
+                    } else if (meta.kind === 'position') {
+                        // Vanguard, or Arrived with the place the officer sent.
+                        try { audioManager.playChime('info') } catch { /* ignore */ }
+                        toast.info(meta.code, { description: meta.key === 'arrived' && row.description ? `At ${row.description}` : meta.meaning })
                     }
                 }
             )
@@ -655,9 +665,24 @@ export default function JourneyStatusTable() {
         return journey.assigned_duty_officer_id === uid || (journey as any).assigned_do_id === uid
     }
 
+    /**
+     * The journey's standing report. A position (Vanguard, Arrived) stands
+     * only until the journey next moves; the return escort and travel with
+     * Papa move it without a call sign of their own, so it is checked against
+     * the journey's status time as well.
+     */
+    const standingOf = (journey: Journey): LiveBroadcast | undefined => {
+        const broadcast = broadcasts[journey.id]
+        if (!broadcast || broadcast.kind !== 'position' || !isPositionCallSign(broadcast.key)) return broadcast
+        const stands = positionStands({ key: broadcast.key, at: broadcast.at, note: broadcast.notes }, journey.status || journey.current_call_sign, journey.status_updated_at)
+        return stands ? broadcast : undefined
+    }
+
     const healthOf = (journey: Journey) => sitrepHealth({
         status: journey.status || journey.current_call_sign,
-        returning: Boolean(journey.do_return_destination),
+        returning: sitrepReturning(journey.do_return_destination, travelStage(travelFromRow(journey)) === 'arrived'),
+        travelling: travelStage(travelFromRow(journey)) === 'travelling',
+        arrived: standingOf(journey)?.key === 'arrived',
         lastReportAt: reports[journey.id]?.at ?? journey.status_updated_at ?? null,
         now,
     })
@@ -783,7 +808,7 @@ export default function JourneyStatusTable() {
         const callSign = journey.status || journey.current_call_sign || 'planned'
         const callSignLabel = getCallSignLabel(callSign) || callSign.replace(/_/g, ' ')
         const canClick = canReport(journey)
-        const broadcast = broadcasts[journey.id]
+        const broadcast = standingOf(journey)
         return (
             <>
                 {/* Only the assigned DO can change a call sign. Previously the
@@ -848,7 +873,12 @@ export default function JourneyStatusTable() {
                         className="mt-1.5 flex flex-wrap items-center gap-1.5"
                         title={broadcast.notes || broadcast.meaning}
                     >
-                        <CallSignChip callSign={broadcast.key} variant="soft" size="sm" />
+                        <CallSignChip
+                            callSign={broadcast.key}
+                            variant="soft"
+                            size="sm"
+                            label={broadcast.key === 'arrived' && broadcast.notes ? `Arrived · ${broadcast.notes.replace(/^the /i, '')}` : undefined}
+                        />
                         <span className="whitespace-nowrap text-[10px] tabular-nums text-muted-foreground">
                             {formatDistanceToNow(new Date(broadcast.at), { addSuffix: true })}
                         </span>
@@ -863,13 +893,24 @@ export default function JourneyStatusTable() {
         const health = healthOf(journey)
         if (health.state === 'off') return null
         const report = reports[journey.id]
+        const travel = travelFromRow(journey)
         if (health.state === 'paused') {
-            return <p className="mt-1.5 text-[11px] text-muted-foreground">At the Theatre · SITREPs paused</p>
+            if (travelStage(travel) === 'travelling') {
+                return <p className="mt-1.5 text-xs font-medium text-info">Travelling to {travel!.city} with Papa since {receiptTime(travel!.startedAt)} · SITREPs paused</p>
+            }
+            const standing = standingOf(journey)
+            if (standing?.key === 'arrived' && !((journey.status || journey.current_call_sign) === 'chapman' && !journey.do_return_destination)) {
+                return <p className="mt-1.5 text-[11px] text-muted-foreground">Arrived{standing.notes ? ` at ${standing.notes}` : ''} · SITREPs paused</p>
+            }
+            return <p className="mt-1.5 text-[11px] text-muted-foreground">{travel ? `At the venue in ${travel.city}` : 'At the Theatre'} · SITREPs paused</p>
         }
         const detail = report
             ? `Last report: ${report.label ?? 'report'}${report.by ? ` by ${report.by}` : ''} at ${receiptTime(report.at)}`
             : 'No report on record for this leg'
         return (
+            <>
+            {/* The duty officer went on with the Papa to another city; the duty is running there. */}
+            {travelStage(travel) === 'arrived' && <p className="mt-1.5 text-xs font-medium text-info">Out of station · {travel!.city}</p>}
             <p
                 title={detail}
                 className={cn(
@@ -886,6 +927,7 @@ export default function JourneyStatusTable() {
                     {health.state === 'overdue' && ` · ${health.missed} missed`}
                 </span>
             </p>
+            </>
         )
     }
 

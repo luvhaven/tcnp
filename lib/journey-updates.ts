@@ -9,6 +9,7 @@
  * they are on the programme's team; unit heads always hear.
  */
 export type JourneyUpdateEvent = 'call_sign' | 'broken_arrow' | 'return_started' | 'completed' | 'acknowledged' | 'declined'
+  | 'travel_started' | 'travel_arrived' | 'travel_cancelled'
 
 export type JourneyForUpdate = {
   journey_type?: string | null
@@ -19,7 +20,14 @@ export type JourneyForUpdate = {
   assigned_eagle_square_id?: string | null
   do_return_destination: string | null
   do_completion_reason: string | null
+  /** Set while (and after) the duty officer travels with the Papa to another city. */
+  do_travel_city?: string | null
+  do_travel_started_at?: string | null
+  do_travel_arrived_at?: string | null
 }
+
+/** The DO has left with the Papa for another city: the home units have nothing more to act on. */
+const outOfStation = (journey: JourneyForUpdate) => Boolean(journey.do_travel_started_at)
 
 export type UnitMember = { userId: string; unit: string | undefined; isHead: boolean }
 
@@ -31,6 +39,8 @@ const SIGN_TEXT: Record<string, { label: string; meaning: string }> = {
   blue_cocktail: { label: 'Blue Cocktail', meaning: 'mild traffic' },
   red_cocktail: { label: 'Red Cocktail', meaning: 'heavy traffic' },
   re_order: { label: 'Re-order', meaning: 'route change' },
+  vanguard: { label: 'Vanguard', meaning: "at Eagle Square, waiting for the Papa's flight to land" },
+  arrived: { label: 'Arrived', meaning: 'the Papa has arrived' },
 }
 
 const COMPLETION_TEXT: Record<string, string> = {
@@ -53,11 +63,28 @@ export function journeyTouches(journey: JourneyForUpdate) {
   }
 }
 
+/** The unit waiting at the place an officer has arrived at, read from the report's note. */
+export function unitAtArrival(note: string | null | undefined): 'alpha' | 'november_nest' | 'victor' | null {
+  const text = note ?? ''
+  // Another city's venue or lodging is no home unit's post.
+  if (/\bin\s+\S/i.test(text) && /venue|accommodation/i.test(text)) return null
+  if (/nest|hotel/i.test(text)) return 'november_nest'
+  if (/theatre|theater|venue|church/i.test(text)) return 'victor'
+  if (/eagle|airport/i.test(text)) return 'alpha'
+  return null
+}
+
 /** Which units need to hear this move. */
-export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: string, journey: JourneyForUpdate) {
+export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: string, journey: JourneyForUpdate, note?: string | null) {
   const touches = journeyTouches(journey)
   const units = new Set<string>()
   if (event === 'acknowledged' || event === 'declined') return units
+  // Alpha sees the Papa off at Eagle Square, and hears if he is not leaving after all.
+  if (event === 'travel_started' || event === 'travel_cancelled') { units.add('alpha'); return units }
+  if (event === 'travel_arrived') return units
+  // In another city the Nest, the Theatre gate and Eagle Square at home are
+  // not involved: Command and the duty team follow the journey.
+  if (outOfStation(journey)) return units
   if (event === 'broken_arrow') {
     if (touches.eagleSquare) units.add('alpha')
     if (touches.nest) units.add('november_nest')
@@ -72,6 +99,15 @@ export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: strin
   if (event === 'completed') {
     if (journey.do_completion_reason === 'nest_settled') units.add('november_nest')
     if (journey.do_completion_reason === 'flight_departed' || journey.do_completion_reason === 'flight_landed') units.add('alpha')
+    return units
+  }
+  // Where the officer is standing. Alpha runs Eagle Square, so it hears that
+  // an officer is in position for a landing; the unit at the place an officer
+  // arrives at hears the arrival.
+  if (callSign === 'vanguard') { units.add('alpha'); return units }
+  if (callSign === 'arrived') {
+    const unit = unitAtArrival(note)
+    if (unit) units.add(unit)
     return units
   }
   // Call signs: only the moves a unit acts on, not traffic reports. An
@@ -106,6 +142,8 @@ export function journeyUpdateAudience(input: {
   dutyOfficerIds: string[]
   programmeTeamIds: string[]
   unitMembers: UnitMember[]
+  /** What was sent with the report: for Arrived, the place. */
+  note?: string | null
 }) {
   const out = new Map<string, string>()
   const add = (userId: string, url: string) => {
@@ -119,7 +157,7 @@ export function journeyUpdateAudience(input: {
   }
   for (const id of input.dutyOfficerIds) add(id, '/my-operations')
   for (const id of input.leaderIds) add(id, input.event === 'broken_arrow' ? '/incidents' : '/operations-monitor')
-  const units = unitsForJourneyUpdate(input.event, input.callSign, input.journey)
+  const units = unitsForJourneyUpdate(input.event, input.callSign, input.journey, input.note)
   const team = new Set(input.programmeTeamIds)
   for (const member of input.unitMembers) {
     if (!member.unit || !units.has(member.unit)) continue
@@ -134,6 +172,8 @@ export function journeyUpdateMessage(input: {
   journey: JourneyForUpdate
   papaName: string
   actorName: string
+  /** What was sent with the report: for Arrived, the place. */
+  note?: string | null
 }) {
   const { event, callSign, journey, papaName, actorName } = input
   if (event === 'broken_arrow') {
@@ -153,8 +193,33 @@ export function journeyUpdateMessage(input: {
         : `${actorName} is escorting ${papaName} back to the Nest.`,
     }
   }
+  if (event === 'travel_started' || event === 'travel_arrived' || event === 'travel_cancelled') {
+    const city = journey.do_travel_city || 'another city'
+    if (event === 'travel_started') {
+      return {
+        type: 'call_sign', kind: 'journey_travel',
+        title: `Travelling to ${city}: ${papaName}`,
+        message: `${actorName} is travelling with ${papaName} to ${city}. The duty stays open; SITREPs resume on arrival.`,
+      }
+    }
+    if (event === 'travel_arrived') {
+      return {
+        type: 'call_sign', kind: 'journey_travel',
+        title: `Arrived in ${city}: ${papaName}`,
+        message: `${actorName} has arrived in ${city} with ${papaName}. The duty continues there.`,
+      }
+    }
+    return {
+      type: 'call_sign', kind: 'journey_travel',
+      title: `Not travelling: ${papaName}`,
+      message: `${actorName} is not travelling with ${papaName} after all. The duty continues at Eagle Square.`,
+    }
+  }
   if (event === 'completed') {
-    const reason = COMPLETION_TEXT[journey.do_completion_reason ?? ''] ?? 'the duty is complete'
+    const settledAway = outOfStation(journey) && journey.do_completion_reason === 'nest_settled'
+    const reason = settledAway
+      ? `the Papa is settled at his accommodation in ${journey.do_travel_city || 'the city'}`
+      : COMPLETION_TEXT[journey.do_completion_reason ?? ''] ?? 'the duty is complete'
     return {
       type: 'call_sign', kind: 'journey_completed',
       title: `Duty complete: ${papaName}`,
@@ -175,11 +240,33 @@ export function journeyUpdateMessage(input: {
       message: `${actorName} accepted the duty for ${papaName}.`,
     }
   }
+  if (callSign === 'vanguard') {
+    return {
+      type: 'call_sign', kind: 'journey_position',
+      title: `Vanguard: ${papaName}`,
+      message: `${actorName} is at Eagle Square, waiting for ${papaName}'s flight to land.`,
+    }
+  }
+  if (callSign === 'arrived') {
+    const place = (input.note ?? '').trim().replace(/[.\s]+$/, '').slice(0, 80)
+    return {
+      type: 'call_sign', kind: 'journey_position',
+      title: place ? `Arrived at ${place}: ${papaName}` : `Arrived: ${papaName}`,
+      message: place
+        ? `${actorName} has arrived at ${place} with ${papaName}.`
+        : `${actorName} has arrived with ${papaName}.`,
+    }
+  }
   const sign = SIGN_TEXT[callSign] ?? { label: callSign, meaning: 'new status' }
+  // Out of station "the Theatre" is the venue in that city.
+  const away = outOfStation(journey) && journey.do_travel_city
+  const meaning = away && callSign === 'chapman' ? `the Papa has arrived at the venue in ${journey.do_travel_city}`
+    : away && callSign === 'dessert' ? `the Papa is leaving the venue in ${journey.do_travel_city}`
+    : sign.meaning
   return {
     type: 'call_sign', kind: 'journey_call_sign',
     title: `${sign.label}: ${papaName}`,
-    message: `${actorName} reported ${sign.label}: ${sign.meaning} (${papaName}).`,
+    message: `${actorName} reported ${sign.label}: ${meaning} (${papaName}).`,
   }
 }
 

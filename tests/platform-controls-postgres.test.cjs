@@ -94,6 +94,11 @@ test('platform controls: app-wide notifications and the Super Admin test sandbox
   await db.exec(migration)
   // Applying it twice must be harmless.
   await db.exec(migration)
+  // The follow-up that gives the switch functions their WHERE clauses: every
+  // assertion below runs against the functions as they are deployed.
+  const whereClauses = fs.readFileSync('supabase/migrations/20261214100000_platform_controls_where_clauses.sql', 'utf8')
+  await db.exec(whereClauses)
+  await db.exec(whereClauses)
   await db.exec(`
     GRANT SELECT ON public.papas_basic TO authenticated;
     CREATE TRIGGER audit_programs AFTER INSERT OR UPDATE OR DELETE ON public.programs FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();

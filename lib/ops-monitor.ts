@@ -21,6 +21,10 @@ export interface SnapshotJourney {
   etd: string | null
   status_updated_at: string
   do_return_destination: string | null
+  /** Present once the database has the travel columns (20261213140000). */
+  do_travel_city?: string | null
+  do_travel_started_at?: string | null
+  do_travel_arrived_at?: string | null
   created_at: string
   papas: { full_name: string; title: string; flight_number?: string; flight_departure_time?: string; flight_arrival_time?: string } | null
   cheetahs: { call_sign: string | null; registration_number: string | null } | null

@@ -62,9 +62,10 @@ export default function MyOperationsPage() {
   const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort((a, b) =>
     new Date(a.etd ?? a.scheduled_departure ?? 0).getTime() - new Date(b.etd ?? b.scheduled_departure ?? 0).getTime()
   ), [journeys])
-  // One post-op report per Papa, due only once his whole participation is over
-  // and the DO has left him (flown out, own transport, or settled at the Nest
-  // after the Theatre). Until then it waits.
+  // One post-op report per Papa, due only once his sessions are over and he has
+  // gone back to Eagle Square (or, for a Papa who does not fly, once the
+  // programme has ended). A day's trip back to the Nest does not open it.
+  // Until then it waits.
   const { due: pendingReports, submitted: submittedReports, waiting: waitingReports } = useMemo(
     () => postOpReports(completedAssignments, submittedReportIds, finishedPapaKeys),
     [completedAssignments, submittedReportIds, finishedPapaKeys]
@@ -175,6 +176,16 @@ export default function MyOperationsPage() {
   const selectedIsLive = !!selected && !TERMINAL.includes(selected.status)
   const canUpdateSelected = !!selected // only own assignments are ever selected
 
+  // Work from the officer's units. Below the mission while one is running, so
+  // the journey is the first thing on the screen; first when there is none.
+  const unitWork = (
+    <>
+      <MyDenWork currentUserId={userId ?? null} />
+      {/* My tasks in every other unit (the Den's are in MyDenWork above); renders nothing when there are none. */}
+      <MyUnitTasksCard currentUserId={userId ?? null} excludeUnits={['november_den']} />
+    </>
+  )
+
   return (
     <div className={cn('space-y-5', selectedIsLive && 'pb-32 md:pb-0')}>
       {/* Header */}
@@ -194,10 +205,8 @@ export default function MyOperationsPage() {
         }
       />
 
-      {/* ── Current mission — always first ─────────────────────────────── */}
-      <MyDenWork currentUserId={userId ?? null} />
-      {/* My tasks in every other unit (the Den's are in MyDenWork above); renders nothing when there are none. */}
-      <MyUnitTasksCard currentUserId={userId ?? null} excludeUnits={['november_den']} />
+      {/* ── Current mission — first whenever there is one ──────────────── */}
+      {!selected && unitWork}
 
       {myAssigned.length > 1 && (
         <MissionStrip journeys={myAssigned} selectedId={selected?.id ?? null} onSelect={setSelectedJourneyId} currentUserId={userId} />
@@ -233,6 +242,27 @@ export default function MyOperationsPage() {
 
       {/* Rate the driver after every trip, straight away, not only with the post-op report. */}
       <DriverRatings journeys={completedAssignments} userId={userId} pendingOnly />
+
+      {/* A report that is due must not sit unseen below a live mission. */}
+      {selected && pendingReports.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3" role="status">
+          <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
+            {pendingReports.length === 1 ? 'A post-op report is due.' : `${pendingReports.length} post-op reports are due.`}
+          </p>
+          <Button
+            variant="outline"
+            className="min-h-11"
+            onClick={() => {
+              setActiveTab('postop')
+              document.getElementById('my-ops-feeds')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+            }}
+          >
+            Write report
+          </Button>
+        </div>
+      )}
+
+      {selected && unitWork}
 
       {/* ── Supporting material, collapsed until needed ────────────────── */}
       {selected && canUpdateSelected && isPreDeparture(selected.status) && selected.cheetahs?.id && (
@@ -271,7 +301,7 @@ export default function MyOperationsPage() {
 
       {/* ── Feeds and reports ───────────────────────────────────────────── */}
       {tabs.length > 0 && currentTab && (
-        <Tabs value={currentTab} onValueChange={setActiveTab} className="space-y-4">
+        <Tabs id="my-ops-feeds" value={currentTab} onValueChange={setActiveTab} className="scroll-mt-20 space-y-4">
           <TabsList className="h-auto flex-wrap">
             {tabs.includes('program') && (
               <TabsTrigger value="program" className="min-h-10 text-sm">
@@ -308,7 +338,7 @@ export default function MyOperationsPage() {
           </TabsContent>
 
           <TabsContent value="postop" className="space-y-4">
-            <p className="text-sm text-muted-foreground">Submit your post-operation report once your duty with the Papa has fully ended: he has flown out from Eagle Square, left in his own transport, or been settled at the Nest and you were discharged. Required per SOP TCNP.01.08.</p>
+            <p className="text-sm text-muted-foreground">Submit your post-operation report once your duty with the Papa has fully ended: he has flown out from Eagle Square, left in his own transport, been settled at the Nest and you were discharged, or been settled or seen off in the city you travelled to with him. Required per SOP TCNP.01.08.</p>
             {pendingReports.map(j => (
               <DOFeedbackForm
                 key={j.id}
@@ -320,8 +350,8 @@ export default function MyOperationsPage() {
             {waitingReports.length > 0 && (
               <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
                 {waitingReports.length === 1
-                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his participation is over and you have left him.`
-                  : `${waitingReports.length} post-op reports open once each Papa's participation is over and you have left him.`}
+                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has returned to Eagle Square.`
+                  : `${waitingReports.length} post-op reports open once each Papa's sessions are over and he has returned to Eagle Square.`}
               </p>
             )}
             {pendingReports.length === 0 && waitingReports.length === 0 && (

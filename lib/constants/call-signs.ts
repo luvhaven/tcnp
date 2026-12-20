@@ -7,10 +7,15 @@ export type CallSignKey =
     | 're_order'
     | 'chapman'
     | 'broken_arrow'
+    | 'vanguard'
+    | 'arrived'
     | 'eta'
     | 'etd'
 
-export type CallSignCategory = 'movement' | 'incident' | 'time'
+// 'position' is where the duty officer is standing: it is reported from the
+// officer's own card only, so it is kept out of the 'movement' lists that the
+// Operations Monitor and the live map build their menus and filters from.
+export type CallSignCategory = 'movement' | 'incident' | 'time' | 'position'
 
 export interface CallSign {
     key: CallSignKey
@@ -78,6 +83,20 @@ export const CALL_SIGNS: CallSign[] = [
         color: 'bg-destructive',
     },
     {
+        key: 'vanguard',
+        label: 'Vanguard',
+        description: 'At Eagle Square, waiting for Papa’s flight to land',
+        category: 'position',
+        color: 'bg-indigo-600',
+    },
+    {
+        key: 'arrived',
+        label: 'Arrived',
+        description: 'Reached the destination of this trip',
+        category: 'position',
+        color: 'bg-emerald-600',
+    },
+    {
         key: 'eta',
         label: 'ETA',
         description: 'Estimated Time of Arrival',
@@ -117,6 +136,8 @@ export const CALL_SIGN_KEY_TO_DB_ENUM: Partial<Record<CallSignKey, string>> = {
     red_cocktail: 'Red Cocktail',
     re_order: 'Re-order',
     broken_arrow: 'Broken Arrow',
+    vanguard: 'Vanguard',
+    arrived: 'Arrived',
 }
 
 /** Map a Title-Case call_sign enum value back to our underscored key. */
@@ -151,9 +172,16 @@ export const isAirportViaNest = (origin: string | null | undefined, journeyType?
  * The expected next movement sign. Usually First Course → Cocktail → Chapman →
  * Dessert; an airport pickup that lodges at the Nest first runs Cocktail (from
  * Eagle Square) → First Course (Nest to Theatre) → Chapman → Dessert, the same
- * order the Journeys page offers.
+ * order the Journeys page offers. Pass the destination so a transfer that ends
+ * at the Nest or Eagle Square is not prompted for Theatre call signs.
  */
-export const nextCallSignFor = (status: string, origin: string | null | undefined, journeyType?: string | null): NextMovement | null => {
+export const nextCallSignFor = (status: string, origin: string | null | undefined, journeyType?: string | null, destination?: string | null): NextMovement | null => {
+    // A leg that ends at the Nest or Eagle Square never reaches the Theatre, so
+    // it has no Chapman (which would also pause the SITREP clock): once under
+    // way the next step is the final checkpoint.
+    if (/nest|hotel|eagle|airport/i.test(destination ?? '')) {
+        return status === 'first_course' || status === 'broken_arrow' ? 'cocktail' : 'complete'
+    }
     if (isAirportViaNest(origin, journeyType)) {
         if (status === 'cocktail') return 'first_course'
         if (status === 'first_course') return 'chapman'
@@ -192,17 +220,23 @@ export type SitrepCode = {
     key: CallSignKey
     code: string
     meaning: string
-    /** 'status' advances the journey; 'broadcast' is a live traffic/route update; 'emergency' is distress */
-    kind: 'status' | 'broadcast' | 'emergency'
+    /**
+     * 'status' advances the journey; 'broadcast' is a live traffic/route update;
+     * 'position' says where the duty officer is standing (it stands until the
+     * next call sign and never changes the journey status); 'emergency' is distress
+     */
+    kind: 'status' | 'broadcast' | 'position' | 'emergency'
 }
 
 export const SITREP_CODES: SitrepCode[] = [
+    { key: 'vanguard', code: 'Vanguard', meaning: 'At Eagle Square, waiting for Papa’s flight to land', kind: 'position' },
     { key: 'first_course', code: 'First Course', meaning: 'Departure from Nest to Theatre', kind: 'status' },
     { key: 'cocktail', code: 'Cocktail', meaning: 'Principal in-transit', kind: 'status' },
     { key: 'blue_cocktail', code: 'Blue Cocktail', meaning: 'Mild traffic', kind: 'broadcast' },
     { key: 'red_cocktail', code: 'Red Cocktail', meaning: 'Heavy traffic', kind: 'broadcast' },
     { key: 're_order', code: 'Re-order', meaning: 'Route change', kind: 'broadcast' },
     { key: 'chapman', code: 'Chapman', meaning: 'Arrival at Theatre gate', kind: 'status' },
+    { key: 'arrived', code: 'Arrived', meaning: 'Reached the destination of this trip', kind: 'position' },
     { key: 'dessert', code: 'Dessert', meaning: 'Departure from Theatre to Nest', kind: 'status' },
     { key: 'broken_arrow', code: 'Broken Arrow', meaning: 'Distress — major incident immobilizing all Cheetahs', kind: 'emergency' },
 ]
@@ -246,6 +280,11 @@ const CALL_SIGN_VISUALS: Record<string, CallSignVisual> = {
     blue_cocktail: { severity: 'info', direction: 'transit' },
     red_cocktail: { severity: 'warning', direction: 'transit' },
     re_order: { severity: 'info', direction: 'transit' },
+
+    // Where the officer is standing. Waiting for a flight is worth a glance
+    // (info); having arrived is the goal state of the trip (success).
+    vanguard: { severity: 'info', direction: 'arrived' },
+    arrived: { severity: 'success', direction: 'arrived' },
 
     // Emergency — sole owner of red
     broken_arrow: { severity: 'critical', direction: 'alert' },

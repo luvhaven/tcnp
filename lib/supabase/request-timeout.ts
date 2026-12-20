@@ -144,7 +144,17 @@ export function createSupabaseReadTimeoutFetch(
       url.origin === supabaseOrigin &&
       (url.pathname === '/auth/v1/user' || url.pathname.startsWith('/rest/v1/'))
 
-    if (!isBoundedRead) return globalThis.fetch(input, init)
+    // Renewing the session is the one write bounded too. Every session read
+    // waits behind it, so a renewal that never answers (a stalled mobile
+    // connection) left the app on its loading screen. Cut off, the library
+    // treats it as a dropped connection: it keeps the session and tries again.
+    const isSessionRenewal =
+      method === 'POST' &&
+      url.origin === supabaseOrigin &&
+      url.pathname === '/auth/v1/token' &&
+      url.searchParams.get('grant_type') === 'refresh_token'
+
+    if (!isBoundedRead && !isSessionRenewal) return globalThis.fetch(input, init)
 
     const upstreamSignal = init?.signal ?? request?.signal
     if (upstreamSignal?.aborted) {

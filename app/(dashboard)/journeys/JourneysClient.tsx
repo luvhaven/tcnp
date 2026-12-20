@@ -49,7 +49,10 @@ import { isReportableCallSign, receiptTime, sendJourneyReport } from "@/lib/jour
 import { DateTimePicker } from "@/components/ui/date-time-picker"
 import { usePagination } from "@/hooks/usePagination"
 import OperationalReadiness from "@/components/journeys/OperationalReadiness"
+import { DutyOfficerPicker } from "@/components/journeys/DutyOfficerPicker"
+import type { PickerOfficer } from "@/lib/duty-officer-picker"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
+import { journeyTypeForRoute } from '@/lib/journey-type'
 
 /**
  * The role journey permissions are checked against: 'admin' for an admin
@@ -231,7 +234,13 @@ export default function JourneysClient({
   // Multi-DO state
   const [programOfficers, setProgramOfficers] = useState<any[]>([])
   const [loadingOfficers, setLoadingOfficers] = useState(false)
-  const [doSearch, setDoSearch] = useState('')
+  // The programme's officers could not be read; the picker offers a retry
+  // instead of claiming the programme has no officers.
+  const [officersLoadFailed, setOfficersLoadFailed] = useState(false)
+  const [officersReload, setOfficersReload] = useState(0)
+  // The officers already on the journey being edited, so the picker can show
+  // them even when they are no longer on the programme's list.
+  const [journeyOfficers, setJourneyOfficers] = useState<PickerOfficer[]>([])
   const searchParams = useSearchParams()
   const [pulsingJourneyId, setPulsingJourneyId] = useState<string | null>(null)
   const confirm = useConfirm()
@@ -274,13 +283,6 @@ export default function JourneysClient({
   }
   const hasFilters = journeySearch.trim() !== '' || programmeFilter !== 'all'
 
-  const filteredDOOfficers = programOfficers
-    .filter(officer => !['captain', 'head_of_operations'].includes(officer.role))
-    .filter(officer => {
-      if (!doSearch.trim()) return true
-      const q = doSearch.trim().toLowerCase()
-      return (officer.full_name ?? '').toLowerCase().includes(q) || (officer.oscar ?? '').toLowerCase().includes(q)
-    })
   const [selectedDOs, setSelectedDOs] = useState<string[]>([])
   const [teamLeadId, setTeamLeadId] = useState<string>('')
   // True once the officer adds or removes a duty officer in the open dialog.
@@ -321,37 +323,49 @@ export default function JourneysClient({
   useEffect(() => {
     if (!formData.program_id) {
       setProgramOfficers([])
+      setOfficersLoadFailed(false)
       return
     }
+    // A slower answer for a programme the form has moved on from is dropped.
+    let cancelled = false
     const fetchOfficers = async () => {
       setLoadingOfficers(true)
+      setOfficersLoadFailed(false)
       try {
         const res = await fetch(`/api/officers/by-program?program_id=${formData.program_id}`)
+        if (cancelled) return
         if (!res.ok) {
           const errText = await res.text()
+          if (cancelled) return
           console.error('by-program error response:', errText)
           toast.error('Could not load officers for this program')
           setProgramOfficers([])
+          setOfficersLoadFailed(true)
           return
         }
         const json = await res.json()
+        if (cancelled) return
         if (json.error) {
           console.error('by-program API error:', json.error)
           notifyError(json.error, 'Could not load officers')
           setProgramOfficers([])
+          setOfficersLoadFailed(true)
         } else {
           setProgramOfficers(json.officers || [])
         }
       } catch (err) {
+        if (cancelled) return
         console.error('Error fetching program officers:', err)
         toast.error('Failed to load officers for this program')
         setProgramOfficers([])
+        setOfficersLoadFailed(true)
       } finally {
-        setLoadingOfficers(false)
+        if (!cancelled) setLoadingOfficers(false)
       }
     }
     void fetchOfficers()
-  }, [formData.program_id])
+    return () => { cancelled = true }
+  }, [formData.program_id, officersReload])
 
   // Deep link from a notification (e.g. "/journeys?highlight=<id>") — scroll
   // the referenced journey into view and pulse it so it's unmistakable which
@@ -384,6 +398,7 @@ export default function JourneysClient({
   }
 
   const resetDOState = () => {
+    setJourneyOfficers([])
     setSelectedDOs([])
     setTeamLeadId('')
     setDOListTouched(false)
@@ -591,6 +606,7 @@ export default function JourneysClient({
             : null),
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
+        journey_type: journeyTypeForRoute(formData.origin, formData.destination, formData.journey_type),
         scheduled_departure: formData.scheduled_departure || null,
         scheduled_arrival: formData.scheduled_arrival || null,
         etd: formData.etd || null,
@@ -670,6 +686,7 @@ export default function JourneysClient({
     setSelectedJourney(journey)
 
     let initialDOs: string[] = []
+    let journeyTeam: PickerOfficer[] = []
     let initialLead = journey.assigned_duty_officer_id || journey.assigned_do_id || ''
     if (initialLead) {
       initialDOs = [initialLead]
@@ -683,6 +700,9 @@ export default function JourneysClient({
         const json = await res.json()
         if (json.duty_officers && json.duty_officers.length > 0) {
           initialDOs = json.duty_officers.map((d: any) => d.user_id)
+          journeyTeam = json.duty_officers
+            .filter((d: any) => d.users && !d.users.is_directory_hidden)
+            .map((d: any) => ({ id: d.user_id, full_name: d.users.full_name, oscar: d.users.oscar, role: d.users.role }))
           const leadObj = json.duty_officers.find((d: any) => d.is_lead)
           initialLead = leadObj ? leadObj.user_id : initialDOs[0]
         }
@@ -693,6 +713,7 @@ export default function JourneysClient({
     }
 
     setSelectedDOs(initialDOs)
+    setJourneyOfficers(journeyTeam)
     setTeamLeadId(initialLead)
     setDOListTouched(false)
 
@@ -761,6 +782,7 @@ export default function JourneysClient({
         assigned_theatre_id: formData.assigned_theatre_id || null,
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
+        journey_type: journeyTypeForRoute(formData.origin, formData.destination, formData.journey_type),
         scheduled_departure: formData.scheduled_departure || null,
         scheduled_arrival: formData.scheduled_arrival || null,
         etd: formData.etd || null,
@@ -1489,64 +1511,19 @@ export default function JourneysClient({
               <div className="space-y-2 md:col-span-2">
                 <Label>Duty Officer(s) — DO Team</Label>
                 <p className="text-[11px] text-muted-foreground">Only officers working or available for the selected Program are eligible. They&apos;ll be notified and must accept before starting the journey.</p>
-                {!formData.program_id ? (
-                  <p className="text-xs text-muted-foreground bg-muted rounded-md px-3 py-2">Select a Program above to load eligible officers.</p>
-                ) : loadingOfficers ? (
-                  <p className="text-xs text-muted-foreground animate-pulse">Loading officers for this program…</p>
-                ) : filteredDOOfficers.length === 0 ? (
-                  <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-md px-3 py-2">No officers are working or available for this program yet. Send a mission availability request, or assign officers in the Officers page.</p>
-                ) : (
-                  <>
-                    <Input
-                      value={doSearch}
-                      onChange={(e) => setDoSearch(e.target.value)}
-                      placeholder="Search officers by name or Oscar unit…"
-                      className="h-8 text-sm"
-                    />
-                    <div className="border rounded-md divide-y max-h-52 overflow-y-auto">
-                      {filteredDOOfficers.map(officer => {
-                        const isSelected = selectedDOs.includes(officer.id)
-                        const isLead = teamLeadId === officer.id
-                        return (
-                          <div key={officer.id} className={`flex items-center gap-3 px-3 py-2 transition-colors ${isSelected ? 'bg-primary/5' : 'hover:bg-muted/50'}`}>
-                            <input
-                              type="checkbox"
-                              id={`do-${officer.id}`}
-                              checked={isSelected}
-                              onChange={() => toggleDO(officer.id)}
-                              className="h-4 w-4 rounded border-input"
-                            />
-                            <label htmlFor={`do-${officer.id}`} className="flex-1 cursor-pointer">
-                              <span className="font-medium text-sm">{officer.full_name}</span>
-                              <span className="ml-2 text-xs text-muted-foreground">{officer.title_name || officer.oscar || officer.role}</span>
-                              {officer.is_available_only && (
-                                <span className="ml-2 text-xs uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Available</span>
-                              )}
-                            </label>
-                            {isSelected && selectedDOs.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() => setTeamLeadId(officer.id)}
-                                className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${isLead
-                                  ? 'bg-yellow-400 text-yellow-900 border-yellow-500 font-bold'
-                                  : 'bg-muted text-muted-foreground border-border hover:border-yellow-400'
-                                  }`}
-                              >
-                                {isLead ? '⭐ Lead' : 'Set Lead'}
-                              </button>
-                            )}
-                            {isSelected && selectedDOs.length === 1 && (
-                              <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400 text-yellow-900 font-bold">⭐ Lead</span>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </>
-                )}
-                {selectedDOs.length > 0 && (
-                  <p className="text-xs text-muted-foreground">{selectedDOs.length} DO{selectedDOs.length > 1 ? 's' : ''} selected. {selectedDOs.length > 1 ? 'Team lead marked with ⭐.' : 'Auto-designated as Team Lead.'}</p>
-                )}
+                <DutyOfficerPicker
+                  key={formData.program_id}
+                  idPrefix="do"
+                  programId={formData.program_id}
+                  loading={loadingOfficers}
+                  failed={officersLoadFailed}
+                  onRetry={() => setOfficersReload(count => count + 1)}
+                  officers={programOfficers}
+                  selected={selectedDOs}
+                  leadId={teamLeadId}
+                  onToggle={toggleDO}
+                  onSetLead={setTeamLeadId}
+                />
               </div>
             </div>
 
@@ -1803,48 +1780,20 @@ export default function JourneysClient({
 
               <div className="space-y-2">
                 <Label>Duty Officer(s) — DO Team</Label>
-                {!formData.program_id ? (
-                  <p className="text-xs text-muted-foreground bg-muted rounded-md px-3 py-2">Select a Program to load eligible officers.</p>
-                ) : loadingOfficers ? (
-                  <p className="text-xs text-muted-foreground animate-pulse">Loading officers…</p>
-                ) : filteredDOOfficers.length === 0 ? (
-                  <p className="text-xs text-amber-600 bg-amber-50 dark:bg-amber-900/20 rounded-md px-3 py-2">No officers are working or available for this program yet.</p>
-                ) : (
-                  <>
-                    <Input
-                      value={doSearch}
-                      onChange={(e) => setDoSearch(e.target.value)}
-                      placeholder="Search officers by name or Oscar unit…"
-                      className="h-8 text-sm"
-                    />
-                    <div className="border rounded-md divide-y max-h-48 overflow-y-auto">
-                      {filteredDOOfficers.map(officer => {
-                        const isSelected = selectedDOs.includes(officer.id)
-                        const isLead = teamLeadId === officer.id
-                        return (
-                          <div key={officer.id} className={`flex items-center gap-3 px-3 py-2 transition-colors ${isSelected ? 'bg-primary/5' : 'hover:bg-muted/50'}`}>
-                            <input type="checkbox" id={`edit-do-${officer.id}`} checked={isSelected} onChange={() => toggleDO(officer.id)} className="h-4 w-4 rounded border-input" />
-                            <label htmlFor={`edit-do-${officer.id}`} className="flex-1 cursor-pointer">
-                              <span className="font-medium text-sm">{officer.full_name}</span>
-                              <span className="ml-2 text-xs text-muted-foreground">{officer.title_name || officer.oscar || officer.role}</span>
-                              {officer.is_available_only && (
-                                <span className="ml-2 text-xs uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Available</span>
-                              )}
-                            </label>
-                            {isSelected && selectedDOs.length > 1 && (
-                              <button type="button" onClick={() => setTeamLeadId(officer.id)}
-                                className={`text-xs px-2 py-0.5 rounded-full border transition-colors ${isLead ? 'bg-yellow-400 text-yellow-900 border-yellow-500 font-bold' : 'bg-muted text-muted-foreground border-border hover:border-yellow-400'
-                                  }`}>{isLead ? '⭐ Lead' : 'Set Lead'}</button>
-                            )}
-                            {isSelected && selectedDOs.length === 1 && (
-                              <span className="text-xs px-2 py-0.5 rounded-full bg-yellow-400 text-yellow-900 font-bold">⭐ Lead</span>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </>
-                )}
+                <DutyOfficerPicker
+                  key={`${selectedJourney?.id ?? ''}:${formData.program_id}`}
+                  idPrefix="edit-do"
+                  programId={formData.program_id}
+                  loading={loadingOfficers}
+                  failed={officersLoadFailed}
+                  onRetry={() => setOfficersReload(count => count + 1)}
+                  officers={programOfficers}
+                  assigned={journeyOfficers}
+                  selected={selectedDOs}
+                  leadId={teamLeadId}
+                  onToggle={toggleDO}
+                  onSetLead={setTeamLeadId}
+                />
               </div>
             </div>
 

@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { useTheme, type AppTheme } from '@/components/theme/ThemeProvider'
 import { DeviceNotificationControl } from '@/components/notifications/DeviceNotificationControl'
 import { LocationSharingControl } from '@/components/tracking/LocationSharingControl'
+import { BackgroundTrackerControl } from '@/components/tracking/BackgroundTrackerControl'
 import { audioManager } from '@/lib/audio/AudioManager'
 import { NotificationFeedbackControl } from '@/components/notifications/NotificationFeedbackControl'
 import { PlatformControls } from '@/components/platform/PlatformControls'
@@ -55,7 +56,7 @@ export default function SettingsPage() {
       <PlatformControls />
       <Card>
         <CardHeader><CardTitle>Location</CardTitle><CardDescription>Choose whether to share your location with TCNP.</CardDescription></CardHeader>
-        <CardContent><LocationSharingControl /></CardContent>
+        <CardContent><LocationSharingControl /><BackgroundTrackerControl className="mt-4" /></CardContent>
       </Card>
       <Card>
         <CardHeader><CardTitle>Account</CardTitle><CardDescription>Keep your officer details and sign-in credentials up to date.</CardDescription></CardHeader>

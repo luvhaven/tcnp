@@ -2,6 +2,9 @@
 
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
+import { useIsClient } from '@/hooks/useIsClient'
+import { BOOT_RETRY_KEY } from '@/lib/boot-watchdog'
+import { forgetRememberedUser, rememberedUserId } from '@/lib/remembered-user'
 import { reportError } from '@/lib/monitoring/report-error'
 import { createClient } from '@/lib/supabase/client'
 import { isTransientNetworkError } from '@/lib/supabase/error-utils'
@@ -61,14 +64,16 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
       },
     }),
   }))
-  const [ready, setReady] = useState(false)
-  const [delayed, setDelayed] = useState(false)
+  // The loading screen is what the server sends; it goes as soon as the app's
+  // code is running. It used to stay until the sign-in library had reported
+  // the session, and that report waits on a lock and, after an hour away, on
+  // a request to renew the session. When either never finished, officers were
+  // left on the loading screen. Pages now open at once and each waits for the
+  // session inside its own request, which is bounded (lib/supabase/client).
+  const ready = useIsClient()
   useEffect(() => {
-    if (ready) return
-    const timer = window.setTimeout(() => setDelayed(true), 12000)
-    return () => window.clearTimeout(timer)
-  }, [ready])
-  useEffect(() => {
+    // The app started: the next failed start may reload once again.
+    try { sessionStorage.removeItem(BOOT_RETRY_KEY) } catch { /* Storage may be disabled. */ }
     try { localStorage.removeItem('REACT_QUERY_OFFLINE_CACHE') } catch { /* Storage may be disabled. */ }
     const clearRuntimeData = async () => {
       if (!('caches' in window)) return
@@ -80,38 +85,34 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
     let previousUser: string | null | undefined
     const { data: { subscription } } = createClient().auth.onAuthStateChange((event, session) => {
       const userId = session?.user.id ?? null
-      if (event === 'SIGNED_OUT' || previousUser !== userId) {
+      if (previousUser === undefined && event !== 'SIGNED_OUT') {
+        // The first report after opening. Pages are already reading for this
+        // person, so nothing is cleared; only a remembered profile that is
+        // not theirs is dropped.
+        if (rememberedUserId() !== userId) forgetRememberedUser()
+      } else if (event === 'SIGNED_OUT' || previousUser !== userId) {
+        forgetRememberedUser()
         queryClient.clear()
         void clearRuntimeData()
       }
       previousUser = userId
-      setReady(true)
     })
     return () => subscription.unsubscribe()
   }, [queryClient])
   return <QueryClientProvider client={queryClient}>{ready ? children : (
-    <div role="status" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
+    <div role="status" data-boot-splash="" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
       {/* Plain <img>: this paints before the session exists, so it must not wait on the image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src="/tcnp_logo.png" alt="" width={56} height={56} className="h-14 w-14 object-contain" />
       <div className="space-y-1">
         <p className="text-title-sm text-foreground">TCN Protocol</p>
-        {/* No visible caption while loading: the logo and bar say enough. Screen
-            readers still get one, and the delayed message stays visible. */}
-        {delayed
-          ? <p className="text-sm text-muted-foreground">Your workspace is taking longer than expected to connect.</p>
-          : <span className="sr-only">Loading</span>}
+        {/* No visible caption: the logo and bar say enough. If the app never
+            starts, the page's own watchdog offers a reload (lib/boot-watchdog). */}
+        <span className="sr-only">Loading</span>
       </div>
-      {delayed ? (
-        <>
-          <p className="max-w-sm text-sm text-muted-foreground">Check your connection and retry. Your saved device submissions will not be removed.</p>
-          <button type="button" onClick={() => window.location.reload()} className="inline-flex h-11 items-center justify-center rounded-md border border-input bg-background px-5 text-sm font-medium shadow-xs hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2">Retry connection</button>
-        </>
-      ) : (
-        <div className="h-1 w-40 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-          <div className="boot-bar h-full w-2/5 rounded-full bg-primary" />
-        </div>
-      )}
+      <div className="h-1 w-40 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+        <div className="boot-bar h-full w-2/5 rounded-full bg-primary" />
+      </div>
     </div>
   )}</QueryClientProvider>
 }

@@ -49,6 +49,8 @@ test('Settings and the actual profile theme control share a stable, working pref
    if (name === 'next/link') return { __esModule: true, default: ({ children, ...props }) => React.createElement('a', props, children) }
    if (name === '@/components/notifications/DeviceNotificationControl') return { DeviceNotificationControl: () => { primitives.notifications = true; return React.createElement('div', { 'data-control': 'notifications' }) } }
    if (name === '@/components/tracking/LocationSharingControl') return { LocationSharingControl: () => { primitives.location = true; return React.createElement('div', { 'data-control': 'location' }) } }
+   // Phones in the browser only, and it reads the signed-in officer: not part of the theme preference.
+   if (name === '@/components/tracking/BackgroundTrackerControl') return { BackgroundTrackerControl: () => null }
    // Super Admin only, and it renders nothing for anyone else: not part of the theme preference.
    if (name === '@/components/platform/PlatformControls') return { PlatformControls: () => null }
    // Other header dependencies are not used by its standalone theme control.

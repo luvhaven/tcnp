@@ -22,7 +22,12 @@ import { CALL_SIGN_KEY_TO_DB_ENUM, type CallSignKey } from '@/lib/constants/call
 export type ReportSource = 'my_operations' | 'ops_monitor' | 'journeys'
 
 export const STATUS_CALL_SIGNS: CallSignKey[] = ['first_course', 'cocktail', 'chapman', 'dessert']
-export const EVENT_CALL_SIGNS: CallSignKey[] = ['blue_cocktail', 'red_cocktail', 're_order']
+/**
+ * Reports that leave the journey status alone: traffic and route reports, and
+ * where the officer is standing (Vanguard, Arrived; lib/do-position.ts).
+ */
+const POSITION_CALL_SIGNS: CallSignKey[] = ['vanguard', 'arrived']
+export const EVENT_CALL_SIGNS: CallSignKey[] = ['blue_cocktail', 'red_cocktail', 're_order', ...POSITION_CALL_SIGNS]
 const REPORTABLE = new Set<string>([...STATUS_CALL_SIGNS, ...EVENT_CALL_SIGNS, 'broken_arrow'])
 export const isReportableCallSign = (value: string): value is CallSignKey => REPORTABLE.has(value)
 
@@ -129,7 +134,14 @@ async function callReportFunction(report: QueuedJourneyReport, replayed: boolean
     })
     if (controller) request = request.abortSignal(controller.signal)
     const { data, error } = await request
-    if (error) throw error
+    if (error) {
+      // A database that does not know Vanguard and Arrived yet
+      // (20261220120000_vanguard_and_arrived.sql) answers "Unknown call sign".
+      if ((POSITION_CALL_SIGNS as string[]).includes(report.call_sign) && /unknown call sign|invalid input value for enum/i.test(String(error.message ?? ''))) {
+        throw Object.assign(new Error('This call sign is not switched on yet. Report it to Command by radio.'), { code: error.code })
+      }
+      throw error
+    }
     return toReceipt(data, report)
   } finally {
     if (timer) clearTimeout(timer)

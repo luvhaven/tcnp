@@ -35,12 +35,12 @@ const securityHeaders = [
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       // Fonts: self + Google Fonts CDN
       "font-src 'self' https://fonts.gstatic.com",
-      // Images: Allow any image host because map tiles (TomTom, Carto, OSM, OpenSky) are highly dynamic and use many varying subdomains.
+      // Images: Allow any image host because map tiles (TomTom, OSM, OpenSky) are highly dynamic and use many varying subdomains.
       "img-src * data: blob: 'unsafe-inline'",
       // Leaflet loads basemap and traffic tiles as cross-origin image requests.
       // Explicitly allow the tile hosts here so a production CSP does not
       // silently block the live map even though img-src permits their images.
-      `connect-src 'self' https://${supabaseHost} wss://${supabaseHost} https://tile.openstreetmap.org https://*.basemaps.cartocdn.com https://opensky-network.org https://www.youtube.com https://www.youtube-nocookie.com ${postHogOrigin}`,
+      `connect-src 'self' https://${supabaseHost} wss://${supabaseHost} https://tile.openstreetmap.org https://*.tile.openstreetmap.fr https://opensky-network.org https://www.youtube.com https://www.youtube-nocookie.com ${postHogOrigin}`,
       // Workers: self + blob (Next.js SW, Leaflet workers)
       "worker-src 'self' blob:",
       // Privacy-enhanced YouTube embeds are used by the members-only Training workspace.
@@ -109,6 +109,16 @@ const withPWA = require("@ducanh2912/next-pwa").default({
   register: true,
   scope: "/",
   sw: "sw.js",
+  // Never keep a copy of the start page. "/" answers a signed-in officer with
+  // a redirect to the dashboard, and the default start-page cache stored that
+  // redirect as an empty page. A phone that then fell back to the copy (weak
+  // signal, a timeout) opened to a blank white screen. Without the copy a
+  // failed load shows /offline.html, which reloads itself.
+  cacheStartUrl: false,
+  // In next-pwa 10.2.9 the option above is read but never used: the start-page
+  // route and the page script that refills its cache are both switched by
+  // dynamicStartUrl. Keep both off.
+  dynamicStartUrl: false,
   // iOS specific settings
   extendDefaultHandler: false,
   // Cache pages navigated to on the client so they work offline later
@@ -157,7 +167,7 @@ const withPWA = require("@ducanh2912/next-pwa").default({
         handler: "NetworkOnly",
       },
       {
-        urlPattern: /^https:\/\/([a-d]\.basemaps\.cartocdn\.com|tile\.openstreetmap\.org|[a-c]\.tile\.openstreetmap\.org)\//i,
+        urlPattern: /^https:\/\/(tile\.openstreetmap\.org|[a-c]\.tile\.openstreetmap\.(org|fr))\//i,
         handler: "NetworkOnly",
       },
     ],

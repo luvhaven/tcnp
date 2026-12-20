@@ -23,9 +23,10 @@ export const runtime = 'nodejs'
  * broadcast a status that did not happen, then fans the notice out with the
  * service role, because officers cannot write each other's inbox.
  */
-const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'completed', 'acknowledged', 'declined'])
+const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'travel_started', 'travel_arrived', 'travel_cancelled', 'completed', 'acknowledged', 'declined'])
 const STATUS_SIGNS = new Set(['first_course', 'cocktail', 'chapman', 'dessert'])
-const TRAFFIC_SIGNS: Record<string, string> = { blue_cocktail: 'Blue Cocktail', red_cocktail: 'Red Cocktail', re_order: 'Re-order' }
+// Reports that leave the journey status alone: the proof is the timeline entry.
+const TRAFFIC_SIGNS: Record<string, string> = { blue_cocktail: 'Blue Cocktail', red_cocktail: 'Red Cocktail', re_order: 'Re-order', vanguard: 'Vanguard', arrived: 'Arrived' }
 const LEADERSHIP_ROLES = ['super_admin', 'dev_admin', 'admin', 'captain', 'vice_captain', 'head_of_operations', 'head_of_command', 'command']
 // Demo and QA accounts (scripts/qa-accounts.cjs). Their journeys are rehearsals:
 // alerts they trigger reach other test accounts only, never a real officer's phone.
@@ -48,16 +49,26 @@ export async function POST(request: Request) {
 
   const db = createAdminClient() as any
   const unavailable = () => NextResponse.json({ error: 'The alert could not be sent right now. Try again in a moment.' }, { status: 503 })
-  const [{ data: caller, error: callerError }, { data: journey, error: journeyError }, { data: duty, error: dutyError }] = await Promise.all([
+  const [{ data: caller, error: callerError }, { data: journeyRow, error: journeyError }, { data: duty, error: dutyError }, { data: travelRow }] = await Promise.all([
     db.from('users').select('id, email, full_name, role, has_admin_access, is_active, activation_status').eq('id', user.id).maybeSingle(),
     db.from('journeys').select('id, papa_id, program_id, status, journey_type, origin, destination, assigned_theatre_id, assigned_nest_id, assigned_eagle_square_id, do_return_destination, do_completion_reason, completed_by, is_deleted').eq('id', journeyId).maybeSingle(),
     db.from('journey_duty_officers').select('user_id, is_lead, status').eq('journey_id', journeyId),
+    // Travel with the Papa to another city (20261213140000). Read on its own
+    // and allowed to fail, so alerts keep working on a database that does not
+    // have the columns yet: the journey is then treated as not travelling.
+    db.from('journeys').select('do_travel_city, do_travel_started_at, do_travel_arrived_at').eq('id', journeyId).maybeSingle(),
   ])
   if (callerError || journeyError || dutyError) return unavailable()
   if (!caller || caller.is_active === false || caller.activation_status !== 'active') {
     return NextResponse.json({ error: 'Active account required' }, { status: 403 })
   }
-  if (!journey || journey.is_deleted) return NextResponse.json({ error: 'Journey not found' }, { status: 404 })
+  if (!journeyRow || journeyRow.is_deleted) return NextResponse.json({ error: 'Journey not found' }, { status: 404 })
+  const journey = {
+    ...journeyRow,
+    do_travel_city: travelRow?.do_travel_city ?? null,
+    do_travel_started_at: travelRow?.do_travel_started_at ?? null,
+    do_travel_arrived_at: travelRow?.do_travel_arrived_at ?? null,
+  }
   const officers = (duty ?? []) as Array<{ user_id: string; is_lead: boolean; status: string }>
   const onDuty = officers.some((row) => row.user_id === user.id && row.status !== 'rejected')
   // The one thing an officer who declined may announce is that they declined.
@@ -68,9 +79,19 @@ export async function POST(request: Request) {
 
   // The announced state must be the journey's real state.
   const callSign = String(body?.call_sign ?? '')
+  // For Arrived the entry also says where: the place the officer sent with it.
+  let reportNote: string | null = null
   const recentEvent = async (label: string) => {
-    const { data } = await db.from('journey_events').select('id')
+    const { data } = await db.from('journey_events').select('id, description')
       .eq('journey_id', journeyId).eq('event_type', label)
+      .gte('triggered_at', new Date(Date.now() - 5 * 60_000).toISOString())
+      .order('triggered_at', { ascending: false }).limit(1)
+    reportNote = typeof data?.[0]?.description === 'string' ? data[0].description : null
+    return Boolean(data?.length)
+  }
+  const recentTravelCancel = async () => {
+    const { data } = await db.from('journey_events').select('id')
+      .eq('journey_id', journeyId).eq('metadata->>kind', 'do_travel').eq('metadata->>action', 'cancel')
       .gte('triggered_at', new Date(Date.now() - 5 * 60_000).toISOString()).limit(1)
     return Boolean(data?.length)
   }
@@ -81,12 +102,17 @@ export async function POST(request: Request) {
   } else if (event === 'broken_arrow') truthful = journey.status === 'broken_arrow'
   else if (event === 'return_started') truthful = Boolean(journey.do_return_destination) && journey.status !== 'completed'
   else if (event === 'completed') truthful = journey.status === 'completed'
+  else if (event === 'travel_started') truthful = Boolean(journey.do_travel_started_at) && !journey.do_travel_arrived_at && journey.status !== 'completed'
+  else if (event === 'travel_arrived') truthful = Boolean(journey.do_travel_arrived_at) && journey.status !== 'completed'
+  // Cancelling clears the record, so the proof is the timeline entry it leaves.
+  else if (event === 'travel_cancelled') truthful = !journey.do_travel_started_at && journey.status !== 'completed' && await recentTravelCancel()
   else if (event === 'acknowledged') truthful = officers.some((row) => row.user_id === user.id && row.status === 'acknowledged')
   else if (event === 'declined') truthful = declinedIt
   if (!truthful) return NextResponse.json({ error: 'The journey is not in that state' }, { status: 409 })
 
   // One notice per change: a repeated tap or a retry does not notify twice.
-  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? callSign : event === 'acknowledged' || event === 'declined' ? user.id : journey.do_return_destination ?? ''}`
+  const isTravelEvent = event === 'travel_started' || event === 'travel_arrived' || event === 'travel_cancelled'
+  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? (callSign === 'arrived' ? `arrived:${(reportNote ?? '').slice(0, 60)}` : callSign) : event === 'acknowledged' || event === 'declined' ? user.id : isTravelEvent ? journey.do_travel_city ?? '' : journey.do_return_destination ?? ''}`
   const { data: already } = await db.from('notifications').select('id')
     .eq('journey_id', journeyId).eq('metadata->>event_key', eventKey)
     .gte('created_at', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1)
@@ -110,6 +136,7 @@ export async function POST(request: Request) {
     event,
     callSign,
     journey,
+    note: reportNote,
     actorId: user.id,
     leaderIds: (leaders ?? []).map((row: { id: string }) => row.id),
     dutyOfficerIds: officers.filter((row) => row.status !== 'rejected').map((row) => row.user_id),
@@ -128,7 +155,7 @@ export async function POST(request: Request) {
     .map((row: { id: string }) => row.id))
 
   const papaName = papa ? [papa.title, papa.full_name].filter(Boolean).join(' ') : 'the Papa'
-  const { title, message, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer' })
+  const { title, message, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer', note: reportNote })
   const rows = audience.filter((entry) => active.has(entry.userId)).map((entry) => ({
     user_id: entry.userId,
     title,

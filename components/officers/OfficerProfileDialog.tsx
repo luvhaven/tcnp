@@ -12,6 +12,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { computeProfileCompletion } from "@/lib/profile-completion"
 import { normalizeOscarLabel } from "@/lib/utils"
+import { SECOND_OSCAR_SLUGS, oscarLabel, unitSlugForOscarLabel } from "@/lib/second-oscar"
 import { CompletionRing } from "@/components/profile/CompletionRing"
 import {
   User, Mail, Phone, MapPin, Cake, Award, Calendar,
@@ -63,6 +64,9 @@ interface OfficerProfileDialogProps {
   onAssignmentUpdated?: (officerId: string, assignment: { oscar: string; team: string | null }) => void
 }
 
+type SecondOscar = { slug: string; access_level: string }
+const NO_SECOND_OSCAR = "none"
+
 const OSCAR_UNITS = ["Command", "Alpha Oscar", "Compliance Oscar", "November (Den)", "November (Nest)", "Serial Oscar", "Tango Oscar", "Training Oscar", "Victor Oscar", "Welfare Oscar"]
 const PROTOCOL_TEAMS = [
   { value: "strength", label: "Team Strength" },
@@ -87,6 +91,8 @@ export function OfficerProfileDialog({
   onAssignmentUpdated
 }: OfficerProfileDialogProps) {
   const [assignmentDraft, setAssignmentDraft] = useState({ oscar: "", team: "" })
+  // null until the officer's details have loaded: nothing is sent before then.
+  const [secondDraft, setSecondDraft] = useState<string | null>(null)
   const [savingAssignment, setSavingAssignment] = useState(false)
 
   useEffect(() => {
@@ -100,11 +106,19 @@ export function OfficerProfileDialog({
       const response = await fetch(`/api/officers/${officer.id}/assignment`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ oscar: assignmentDraft.oscar, team: assignmentDraft.team || null }),
+        body: JSON.stringify({
+          oscar: assignmentDraft.oscar,
+          team: assignmentDraft.team || null,
+          // Only when it was changed; left out, the second Oscar is not touched.
+          ...(secondChanged ? { second_oscar: secondDraft === NO_SECOND_OSCAR ? null : secondDraft } : {}),
+        }),
       })
       const result = await response.json()
+      // The Oscar and team may have been saved even when the second Oscar was refused.
+      if (result.officer) onAssignmentUpdated?.(officer.id, { oscar: result.officer.oscar, team: result.officer.team })
+      // Read the second Oscar back as it now stands, saved or refused.
+      if (secondChanged) void refetchDetails()
       if (!response.ok) throw new UserFacingError(result.error || "Failed to update officer assignment")
-      onAssignmentUpdated?.(officer.id, result.officer)
       toast.success("Officer assignment updated")
     } catch (error) {
       notifyError(error, "Failed to update officer assignment")
@@ -113,7 +127,7 @@ export function OfficerProfileDialog({
     }
   }
   // Query full assignment and operational data when dialog is opened
-  const { data: details, isLoading: loadingDetails } = useQuery({
+  const { data: details, isLoading: loadingDetails, refetch: refetchDetails } = useQuery({
     queryKey: ['officer-details', officer?.id],
     queryFn: async () => {
       if (!officer?.id) return null
@@ -124,6 +138,15 @@ export function OfficerProfileDialog({
     enabled: open && !!officer?.id,
     staleTime: 30 * 1000
   })
+
+  const secondOscars: SecondOscar[] = useMemo(() => (details?.secondOscars ?? []) as SecondOscar[], [details])
+  const savedSecond = secondOscars[0]?.slug ?? NO_SECOND_OSCAR
+  const detailsLoaded = Boolean(details)
+  useEffect(() => {
+    setSecondDraft(detailsLoaded ? savedSecond : null)
+  }, [officer?.id, detailsLoaded, savedSecond])
+  const secondChanged = secondDraft !== null && secondDraft !== savedSecond
+  const firstOscarSlug = unitSlugForOscarLabel(assignmentDraft.oscar)
 
   const mergedOfficer: OfficerProfileData | null = useMemo(() => {
     if (!officer) return null
@@ -322,6 +345,11 @@ export function OfficerProfileDialog({
                       {normalizeOscarLabel(mergedOfficer.oscar)}
                     </Badge>
                   )}
+                  {secondOscars.map((second) => (
+                    <Badge key={second.slug} variant="secondary" className="text-xs font-medium">
+                      {oscarLabel(second.slug)}
+                    </Badge>
+                  ))}
 
                   {mergedOfficer.team && (
                     <Badge variant="outline" className="text-xs uppercase border-primary/40 text-primary bg-primary/5">
@@ -477,6 +505,23 @@ export function OfficerProfileDialog({
                         </Select>
                       ) : <span className="font-medium">{normalizeOscarLabel(mergedOfficer.oscar) || "—"}</span>}
                     </div>
+                    <div className="flex justify-between items-center gap-2 py-1 border-b border-border/40">
+                      <span className="text-muted-foreground">Second Oscar:</span>
+                      {canManage ? (
+                        <Select value={secondDraft ?? NO_SECOND_OSCAR} onValueChange={setSecondDraft} disabled={secondDraft === null}>
+                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Second Oscar"><SelectValue placeholder="None" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value={NO_SECOND_OSCAR}>None</SelectItem>
+                            {SECOND_OSCAR_SLUGS.filter((slug) => slug !== firstOscarSlug).map((slug) => <SelectItem key={slug} value={slug}>{oscarLabel(slug)}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      ) : <span className="font-medium">{secondOscars.length > 0 ? secondOscars.map((second) => oscarLabel(second.slug)).join(", ") : "—"}</span>}
+                    </div>
+                    {canManage && secondOscars.length > 1 && (
+                      <p className="text-[11px] leading-snug text-muted-foreground">
+                        Also in {secondOscars.slice(1).map((second) => oscarLabel(second.slug)).join(", ")}. Saving a second Oscar here replaces these.
+                      </p>
+                    )}
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
                       <span className="text-muted-foreground">Team:</span>
                       {canManage ? (
@@ -499,7 +544,7 @@ export function OfficerProfileDialog({
                     </div>
                     {canManage && (
                       <div className="flex justify-end pt-1">
-                        <Button size="sm" onClick={saveAssignment} disabled={savingAssignment || !assignmentDraft.oscar || (assignmentDraft.oscar === (mergedOfficer.oscar || "") && (assignmentDraft.team || "") === (mergedOfficer.team || ""))}>
+                        <Button size="sm" onClick={saveAssignment} disabled={savingAssignment || !assignmentDraft.oscar || secondDraft === firstOscarSlug || (!secondChanged && assignmentDraft.oscar === (mergedOfficer.oscar || "") && (assignmentDraft.team || "") === (mergedOfficer.team || ""))}>
                           {savingAssignment ? "Saving…" : "Save assignment"}
                         </Button>
                       </div>

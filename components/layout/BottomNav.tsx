@@ -9,6 +9,8 @@ import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useMyUnitMemberships } from "@/hooks/useUnitAccess"
 import { memberUnitSlugs } from "@/lib/unit-access"
 import { useUnreadChatCount } from "@/hooks/useUnreadChatCount"
+import { useChatUnreadRooms } from "@/hooks/useChatUnreadRooms"
+import { anyMention } from "@/lib/chat-unread-rooms"
 import { useUnreadAssignments } from "@/hooks/useUnreadAssignments"
 import { ALL_NAV, getVisibleNav } from "@/components/layout/nav-config"
 
@@ -51,6 +53,7 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
   // head role exactly as that page does, instead of hiding the link.
   const navMemberships = membershipsLoading || membershipsFailed ? undefined : memberships
   const { count: unreadChat } = useUnreadChatCount()
+  const mentioned = anyMention(useChatUnreadRooms())
   const { count: unreadAssignments } = useUnreadAssignments()
 
   const tabs = useMemo(() => {
@@ -63,7 +66,7 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
   }, [currentUser?.role, currentUser?.has_admin_access, unitSlugs, navMemberships])
 
   const badgeFor = (href: string) => {
-    if (href === "/chat" && unreadChat > 0) return unreadChat > 99 ? "99+" : String(unreadChat)
+    if (href === "/chat" && unreadChat > 0) return `${mentioned ? "@ " : ""}${unreadChat > 99 ? "99+" : unreadChat}`
     if (href === "/my-operations" && unreadAssignments > 0) return unreadAssignments > 9 ? "9+" : String(unreadAssignments)
     return null
   }
@@ -82,7 +85,7 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                aria-label={badge ? `${name}, ${badge} unread` : undefined}
+                aria-label={badge ? `${name}, ${badge.replace("@ ", "")} unread${badge.startsWith("@") ? ", you were mentioned" : ""}` : undefined}
                 className={cn(
                   "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition-[color,background-color,transform] duration-150 active:scale-95 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active ? "text-primary" : "text-muted-foreground hover:text-foreground"

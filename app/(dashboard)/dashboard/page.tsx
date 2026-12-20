@@ -10,7 +10,7 @@ import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { cn, canAccessCommandCentre } from "@/lib/utils"
+import { cn, canAccessCommandCentre, canViewLiveTracking } from "@/lib/utils"
 import { memberUnitSlugs } from "@/lib/unit-access"
 import { useMyUnitMemberships } from "@/hooks/useUnitAccess"
 import { canDownloadOfficerStatusReport } from "@/lib/officer-status-access"
@@ -18,7 +18,7 @@ import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/l
 import {
   Users, Car, MapPin, AlertTriangle, Download, ChevronRight, ArrowRight, Radio,
   MessageSquare, Zap, Shield, Plane, Landmark, Hotel, Home, Camera,
-  UtensilsCrossed, BookOpen, LayoutDashboard, RefreshCw,
+  UtensilsCrossed, BookOpen, LayoutDashboard, RefreshCw, Columns2,
 } from "lucide-react"
 import { format, formatDistanceToNow, isThisYear, isToday, isTomorrow, isYesterday } from "date-fns"
 import { PageHeader } from "@/components/ui/page-header"
@@ -239,11 +239,14 @@ export default function DashboardPage() {
     // also empty when nobody is signed in, so separate the two before
     // treating an absent user as something that went wrong.
     if (!currentUser?.id) {
-      const { data: { session } } = await supabase.auth.getSession()
-        .catch(() => ({ data: { session: null } }))
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+        .catch(() => ({ data: { session: null }, error: null }))
 
       if (sequence !== loadSequence.current) return
-      if (!session) {
+      // A session that could not be renewed just now (a weak connection) is
+      // reported as no session plus an error. That officer is still signed
+      // in: they get the retry below, not the sign-in page.
+      if (!session && !sessionError) {
         // Signed out, or the token expired while this page was open. That is
         // a state, not a failure: nothing is broken and nobody is on the
         // dashboard any more. Send them to /login and leave the skeleton up
@@ -557,6 +560,21 @@ export default function DashboardPage() {
               <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
               {refreshing ? "Refreshing" : "Refresh"}
             </Button>
+            {currentUser && canViewLiveTracking(
+              currentUser.role,
+              null,
+              "has_admin_access" in currentUser && currentUser.has_admin_access === true,
+            ) && (
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5"
+                onClick={() => router.push("/command/watch?from=dashboard")}
+              >
+                <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
+                Monitor + Map
+              </Button>
+            )}
             {currentUser?.is_active && canDownloadOfficerStatusReport(
               currentUser.role,
               "has_admin_access" in currentUser && currentUser.has_admin_access === true,

@@ -9,7 +9,10 @@ import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerI
 import { oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 
-const MAX_RECIPIENTS = 50
+// "@all" mentions a whole room, so this is a room's worth of people. It stays
+// bounded: every id travels in the lookups below, and one message must not
+// become an unlimited burst of alerts.
+const MAX_RECIPIENTS = 200
 const MAX_MESSAGE_AGE_MS = 10 * 60 * 1000
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
