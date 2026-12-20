@@ -130,7 +130,13 @@ function hook(options = {}) {
     },
     channel() { const channel = { handlers: [], on(kind, filter, fn) { this.handlers.push({ kind, filter, fn }); return this }, subscribe(fn) { this.status = fn; return this } }; channels.push(channel); return channel },
   }
-  const readRooms = []
+  // The unread store: what was announced to it, and what it reports unread at opening.
+  const readRooms = [], restored = []
+  const store = {
+    announceChatRoomRead(roomId, settled) { readRooms.push({ roomId, settled }); return settled ? 0 : config.unreadAtOpen ?? 0 },
+    chatUnreadRoomsSettled: () => config.figures ?? Promise.resolve(),
+    restoreChatUnread(userId, roomId) { restored.push({ userId, roomId }) },
+  }
   const hookModule = load('hooks/useChatConversation.ts', {
     react: runner.react,
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: input => {
@@ -140,14 +146,14 @@ function hook(options = {}) {
     '@/lib/supabase/client': { createClient: () => supabase },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
-    '@/hooks/useChatUnreadRooms': { noteChatRoomRead(roomId) { readRooms.push(roomId) } },
+    '@/hooks/useChatUnreadRooms': store,
     '@/lib/realtime/topic': { uniqueTopic: input => input },
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint) => { feed.rooms.push(roomKey); feed.hint = onHint; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
   }, { ...browser, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
   runner.setRender(() => hookModule.useChatConversation({ programId: PROGRAM }))
-  return { runner, browser, config, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared }
+  return { runner, browser, config, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
 }
 
 test('keyset pagination traverses hundreds of messages with identical timestamps without gaps', () => {
@@ -219,6 +225,66 @@ test('opening a room marks the whole room read in one call, with no unread-id qu
   assert.deepEqual({ ...roomReads[0].args }, { target_program_id: PROGRAM, target_papa_id: null, target_team: null })
   assert.ok(!app.reads.some(query => query.table === 'chat_messages' && query.columns === 'id' && !query.filters.some(([method]) => method === 'in')), 'no per-message unread scan')
   assert.ok(app.runner.current.messages.every(message => message.sender_id === ME || message.read_by.includes(ME)), 'loaded messages show as read straight away')
+  app.runner.unmount()
+})
+
+const ROOM = `program:${PROGRAM}`
+
+test('opening a room clears its marker before the database answers, and keeps how many were unread', async () => {
+  let announcedAtWrite = -1
+  const app = hook({ unreadAtOpen: 3, rpcData: { mark_chat_room_read: () => { announcedAtWrite = app.readRooms.length; return 3 } } })
+  await app.runner.flush()
+  assert.equal(announcedAtWrite, 1, 'the marker and the badge were cleared before the receipts were written')
+  assert.deepEqual(app.readRooms, [{ roomId: ROOM, settled: false }, { roomId: ROOM, settled: true }])
+  assert.equal(app.runner.current.unreadAtOpen, 3, 'for the "unread messages" line')
+  assert.equal(app.restored.length, 0)
+  // Coming back to the app with the room still open does not read the whole room again.
+  app.browser.emit('document', 'visibilitychange')
+  await app.runner.flush()
+  assert.equal(app.rpcs.filter(call => call.name === 'mark_chat_room_read').length, 1)
+  assert.equal(app.runner.current.unreadAtOpen, 3)
+  app.runner.unmount()
+})
+
+test('a room opened in the background is not read until the officer is looking at it', async () => {
+  const app = hook({ unreadAtOpen: 2 })
+  app.browser.document.visibilityState = 'hidden'
+  await app.runner.flush()
+  assert.equal(app.rpcs.filter(call => call.name === 'mark_chat_room_read').length, 0)
+  assert.deepEqual(app.readRooms, [])
+  assert.equal(app.runner.current.unreadAtOpen, null, 'not known yet, so no line is placed')
+  await app.runner.current.markRead([MESSAGE])
+  assert.equal(app.rpcs.filter(call => call.name === 'mark_chat_messages_read').length, 0, 'nothing is marked read while hidden')
+  app.browser.document.visibilityState = 'visible'
+  app.browser.emit('document', 'visibilitychange')
+  await app.runner.flush()
+  assert.equal(app.rpcs.filter(call => call.name === 'mark_chat_room_read').length, 1)
+  assert.equal(app.runner.current.unreadAtOpen, 2)
+  app.runner.unmount()
+})
+
+test('receipts that cannot be written put the unread figures back', async () => {
+  const app = hook({ unreadAtOpen: 1, rpcData: { mark_chat_room_read: () => { throw new Error('offline') }, mark_chat_messages_read: () => { throw new Error('offline') } } })
+  const warn = console.warn
+  console.warn = () => {}
+  try { await app.runner.flush() } finally { console.warn = warn }
+  assert.deepEqual(app.readRooms, [{ roomId: ROOM, settled: false }], 'never confirmed')
+  assert.deepEqual(app.restored, [{ userId: ME, roomId: ROOM }])
+  assert.ok(app.runner.current.messages.every(message => !message.read_by.includes(ME)), 'nothing shows as read')
+  await assert.rejects(app.runner.current.markRead([MESSAGE]), /offline/)
+  assert.deepEqual(app.restored, [{ userId: ME, roomId: ROOM }, { userId: ME, roomId: ROOM }])
+  assert.equal(app.readRooms.filter(call => call.settled).length, 0)
+  app.runner.unmount()
+})
+
+test('reading what arrives clears the marker first and confirms it when the receipts are saved', async () => {
+  let announcedAtWrite = -1
+  const app = hook({ rpcData: { mark_chat_messages_read: () => { announcedAtWrite = app.readRooms.length } } })
+  await app.runner.flush()
+  app.readRooms.length = 0
+  await app.runner.current.markRead([MESSAGE])
+  assert.equal(announcedAtWrite, 1)
+  assert.deepEqual(app.readRooms, [{ roomId: ROOM, settled: false }, { roomId: ROOM, settled: true }])
   app.runner.unmount()
 })
 
@@ -429,11 +495,11 @@ function ui(options = {}) {
   const browser = surface()
   let activeRunner
   const react = Object.fromEntries(['useState', 'useRef', 'useMemo', 'useCallback', 'useEffect', 'useLayoutEffect'].map(name => [name, (...args) => activeRunner.react[name](...args)]))
-  const markCalls = [], sends = [], edits = [], errors = []
+  const markCalls = [], sends = [], edits = [], errors = [], announced = [], onScreen = []
   const chat = {
     me: { id: ME, role: 'tango_oscar' }, members: [], messages: [row(MESSAGE, { read_by: [ME] })],
-    allowed: true, denied: false, loading: false, connection: 'connected', reactions: {},
-    async markRead(ids) { markCalls.push(ids) },
+    allowed: true, denied: false, loading: false, connection: 'connected', reactions: {}, unreadAtOpen: 0,
+    async markRead(ids) { markCalls.push(ids); if (options.failMark) throw new Error('Offline') },
     async sendMessage(message) { sends.push(message); if (options.failSend) throw new Error('Offline') },
     async editMessage(id, content) { edits.push({ id, content }) },
     ...options.chat,
@@ -441,15 +507,20 @@ function ui(options = {}) {
   const jsx = (type, props) => ({ type, props })
   const componentModule = load('components/chat/ChatSystem.tsx', {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
-    'next/navigation': { useSearchParams: () => new URLSearchParams() },
+    'next/navigation': { useSearchParams: () => new URLSearchParams(options.search ?? '') },
     'lucide-react': new Proxy({}, { get: (_target, name) => name }),
     sonner: { toast: { error(message) { errors.push(message) } } },
     '@/hooks/useChatConversation': { useChatConversation: () => chat },
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
-    '@/lib/chat-unread-rooms': { NO_UNREAD_ROOMS: {}, unreadAcross: () => ({ unread: 0, mentions: 0 }), unreadLabel: () => '', unreadSuffix: () => '', firstUnreadIndex: () => -1, anyMention: () => false },
-    '@/hooks/useChatUnreadRooms': { currentRoomUnread: () => undefined },
+    // The real rules for the unread line; the store only records what it is told.
+    '@/lib/chat-unread-rooms': load('lib/chat-unread-rooms.ts', { '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }) }),
+    '@/hooks/useChatUnreadRooms': {
+      announceChatRoomRead(roomId, settled) { announced.push({ roomId, settled }); return 0 },
+      setChatRoomOnScreen(roomId) { onScreen.push(roomId) },
+      clearChatRoomOnScreen() { onScreen.push(null) },
+    },
     '@/lib/chat-photos': { canPostChatPhoto: () => false, chatPhotoOf: () => null, photoRoomKey: () => null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
     '@/hooks/useChatPhotoUrl': { stageChatPhoto: async () => { throw new Error('unused') }, uploadChatPhoto: async () => { throw new Error('unused') } },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
@@ -469,7 +540,7 @@ function ui(options = {}) {
     return [node, ...elements(node.props?.children)]
   }
   return {
-    chat, browser, markCalls, sends, edits, errors,
+    chat, browser, markCalls, sends, edits, errors, announced, onScreen,
     mount(props = {}) {
       const runner = lifecycle()
       runner.setRender(() => { activeRunner = runner; return componentModule.default({ programId: PROGRAM, ...props }) })
@@ -510,6 +581,234 @@ test('returning to a visible tab marks messages which arrived while hidden', asy
   app.browser.runTimers()
   assert.equal(app.markCalls.length, 1)
   assert.deepEqual(Array.from(app.markCalls[0]), [uuid(40)])
+  runner.unmount()
+})
+
+// The room as on WhatsApp: who was unread when it opened, and what happens next.
+const minute = n => `2026-10-25T10:${String(n).padStart(2, '0')}:00.000+00:00`
+const READ = uuid(50), FIRST_UNREAD = uuid(51), SECOND_UNREAD = uuid(52)
+const openedWithUnread = () => [
+  row(READ, { created_at: minute(1), read_by: [ME] }),
+  row(FIRST_UNREAD, { created_at: minute(20), read_by: [ME] }),
+  row(SECOND_UNREAD, { created_at: minute(21), read_by: [ME] }),
+]
+/** The unread line on screen: its wording and the message it sits above, or null. */
+function unreadLine(runner) {
+  const holder = runner.find(node => Array.isArray(node.props?.children) && node.props.children.some(child => child?.props?.role === 'separator'))
+  if (!holder) return null
+  return {
+    label: holder.props.children.find(child => child?.props?.role === 'separator').props['aria-label'],
+    above: holder.props.children.find(child => child?.type === 'MessageBubble').props.msg.id,
+  }
+}
+const atBottom = runner => {
+  const log = runner.find(node => node.props?.role === 'log')
+  log.props.ref.current = { scrollHeight: 1000, scrollTop: 900, clientHeight: 100, getBoundingClientRect: () => ({ top: 0 }) }
+  log.props.onScroll()
+  return log
+}
+const scrolledUp = runner => {
+  const log = runner.find(node => node.props?.role === 'log')
+  log.props.ref.current = { scrollHeight: 1000, scrollTop: 0, clientHeight: 100, getBoundingClientRect: () => ({ top: 0 }) }
+  log.props.onScroll()
+  return log
+}
+
+test('the unread line is placed once when the room opens, stays put as messages arrive, and goes when the officer sends', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: null } }), runner = app.mount()
+  await runner.flush()
+  assert.equal(unreadLine(runner), null, 'not placed before the room knows how many were unread')
+  app.chat.unreadAtOpen = 2
+  await runner.rerender()
+  assert.deepEqual(unreadLine(runner), { label: '2 unread messages', above: FIRST_UNREAD })
+
+  // A message arrives while the officer is reading: the line does not move or recount.
+  app.chat.messages = [...app.chat.messages, row(uuid(53), { created_at: minute(22) })]
+  await runner.rerender()
+  assert.deepEqual(unreadLine(runner), { label: '2 unread messages', above: FIRST_UNREAD })
+  app.browser.runTimers()
+  assert.equal(app.markCalls.length, 1, 'and it is read, being on screen')
+
+  // The officer answers: nothing is unread any more.
+  runner.find(node => node.type === 'textarea').props.onChange({ target: { value: 'On my way', selectionStart: 9 } })
+  await runner.flush()
+  runner.find(node => node.props?.['aria-label'] === 'Send message').props.onClick()
+  await runner.flush()
+  assert.equal(app.sends.length, 1)
+  assert.equal(unreadLine(runner), null)
+  // ...and it does not come back for those messages as more arrive.
+  app.chat.messages = [...app.chat.messages, row(uuid(54), { created_at: minute(23) })]
+  await runner.rerender()
+  assert.equal(unreadLine(runner), null)
+  runner.unmount()
+})
+
+test('one unread message: the line says so, above that message only', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 1 } }), runner = app.mount()
+  await runner.flush()
+  assert.deepEqual(unreadLine(runner), { label: '1 unread message', above: SECOND_UNREAD })
+  runner.unmount()
+  // Nothing unread at opening: no line, whatever is in the room.
+  const quiet = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 0 } }), second = quiet.mount()
+  await second.flush()
+  assert.equal(unreadLine(second), null)
+  second.unmount()
+})
+
+test('coming back to the app starts a new viewing: the old line goes, and only what arrived while away is marked', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 2 } }), runner = app.mount()
+  await runner.flush()
+  assert.deepEqual(unreadLine(runner), { label: '2 unread messages', above: FIRST_UNREAD })
+
+  // Away and back with nothing new: those two were read, so the line is gone.
+  app.browser.document.visibilityState = 'hidden'
+  app.browser.emit('document', 'visibilitychange')
+  await runner.flush()
+  app.browser.document.visibilityState = 'visible'
+  app.browser.emit('document', 'visibilitychange')
+  await runner.flush()
+  assert.equal(unreadLine(runner), null, 'never again for messages already read')
+
+  // Away again; two messages arrive (and one of the officer's own, sent from another phone).
+  app.browser.document.visibilityState = 'hidden'
+  app.browser.emit('document', 'visibilitychange')
+  await runner.flush()
+  const announcedBefore = app.announced.length
+  app.chat.messages = [...app.chat.messages, row(uuid(60), { created_at: minute(30) }), row(uuid(61), { created_at: minute(31), sender_id: ME }), row(uuid(62), { created_at: minute(32) })]
+  await runner.rerender()
+  app.browser.runTimers()
+  assert.equal(app.markCalls.length, 0, 'unread while the app is in the background')
+  assert.equal(app.announced.length, announcedBefore, 'and the badge is not cleared for them')
+  assert.equal(app.onScreen.at(-1), null, 'the room is not on screen')
+
+  app.browser.document.visibilityState = 'visible'
+  app.browser.emit('document', 'visibilitychange')
+  await runner.flush()
+  assert.deepEqual(unreadLine(runner), { label: '2 unread messages', above: uuid(60) })
+  assert.deepEqual(app.announced.at(-1), { roomId: ROOM, settled: false }, 'read on return: the badge clears at once')
+  app.browser.runTimers()
+  assert.deepEqual(Array.from(app.markCalls.at(-1)), [uuid(60), uuid(62)], 'the officer\'s own message is never marked')
+  runner.unmount()
+})
+
+test('history read again after a lost connection cannot bring the line back for messages already read', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 2 } }), runner = app.mount()
+  await runner.flush()
+  assert.ok(unreadLine(runner))
+  // Reconnecting replaces the history; the fresh rows carry no receipts yet.
+  app.chat.loading = true; app.chat.messages = []
+  await runner.rerender()
+  app.chat.loading = false
+  app.chat.messages = [...openedWithUnread().map(message => ({ ...message, read_by: [] })), row(uuid(63), { created_at: minute(40) })]
+  await runner.rerender()
+  assert.deepEqual(unreadLine(runner), { label: '1 unread message', above: uuid(63) }, 'only the message that arrived while disconnected')
+  runner.unmount()
+})
+
+test('a message arriving in a visible room at its newest message is read at once; scrolled up it waits for the bottom', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 0 } }), runner = app.mount()
+  await runner.flush()
+  atBottom(runner)
+  await runner.flush()
+  assert.equal(app.onScreen.at(-1), ROOM, 'the badge is told this room is being read')
+  app.chat.messages = [...app.chat.messages, row(uuid(70), { created_at: minute(40) })]
+  await runner.rerender()
+  assert.deepEqual(app.announced, [{ roomId: ROOM, settled: false }], 'cleared as it arrives, before any timer')
+  assert.equal(unreadLine(runner), null, 'no line for it')
+  assert.equal(runner.find(node => String(node.props?.['aria-label']).startsWith('Jump to latest')), undefined)
+  app.browser.runTimers()
+  assert.deepEqual(Array.from(app.markCalls[0]), [uuid(70)])
+  app.chat.messages = app.chat.messages.map(message => ({ ...message, read_by: [ME] }))
+  await runner.rerender()
+
+  // Scrolled up to older messages.
+  scrolledUp(runner)
+  await runner.flush()
+  assert.equal(app.onScreen.at(-1), null, 'what arrives now counts as unread')
+  app.chat.messages = [...app.chat.messages, row(uuid(71), { created_at: minute(41) }), row(uuid(72), { created_at: minute(42) })]
+  await runner.rerender()
+  app.browser.runTimers()
+  assert.equal(app.markCalls.length, 1, 'not read while out of sight')
+  assert.equal(app.announced.length, 1)
+  assert.ok(runner.find(node => node.props?.['aria-label'] === 'Jump to latest, 2 new'), 'the count is on the jump button instead')
+  assert.equal(unreadLine(runner), null)
+
+  // Reaching the bottom reads them.
+  atBottom(runner)
+  await runner.flush()
+  assert.equal(app.onScreen.at(-1), ROOM)
+  assert.deepEqual(app.announced.at(-1), { roomId: ROOM, settled: false })
+  assert.equal(runner.find(node => String(node.props?.['aria-label']).startsWith('Jump to latest')), undefined)
+  app.browser.runTimers()
+  assert.deepEqual(Array.from(app.markCalls[1]), [uuid(71), uuid(72)])
+  runner.unmount()
+  assert.equal(app.onScreen.at(-1), null, 'leaving the room takes it off the screen')
+})
+
+test('leaving the room straight after a message arrives still writes its receipt', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 0 } }), runner = app.mount()
+  await runner.flush()
+  app.chat.messages = [...app.chat.messages, row(uuid(75), { created_at: minute(45) })]
+  await runner.rerender()
+  assert.equal(app.markCalls.length, 0, 'the receipts wait a moment for a burst of messages')
+  runner.unmount()
+  assert.deepEqual(app.markCalls.map(ids => Array.from(ids)), [[uuid(75)]], 'the officer saw it, so it is read')
+  app.browser.runTimers()
+  assert.equal(app.markCalls.length, 1, 'and only once')
+})
+
+test('receipts that fail are tried again a few times, then left to the next message or return', async () => {
+  const app = ui({ failMark: true, chat: { messages: [...openedWithUnread(), row(uuid(76), { created_at: minute(46) })], unreadAtOpen: 0 } }), runner = app.mount()
+  await runner.flush()
+  // Each round lets one timer run: a try, then the wait before the next one.
+  for (let round = 1; round <= 12; round += 1) {
+    app.browser.runTimers()
+    await runner.flush()
+  }
+  assert.equal(app.markCalls.length, 4, 'the first try and three more')
+  runner.unmount()
+})
+
+test('a notification link picks its message out for a moment only, and a linked newest message keeps the room at the bottom', async () => {
+  const app = ui({ search: `highlight=${SECOND_UNREAD}`, chat: { messages: openedWithUnread(), unreadAtOpen: 1 } })
+  const bubble = (runner, id) => runner.find(node => node.type === 'MessageBubble' && node.props.msg.id === id)
+  // The linked message is the newest one, already in view at the bottom.
+  app.browser.document.getElementById = id => id === `msg-${SECOND_UNREAD}` ? { getBoundingClientRect: () => ({ top: 70 }) } : null
+  let runner = app.mount()
+  await runner.flush()
+  atBottom(runner)
+  app.chat.messages = [...app.chat.messages]
+  await runner.rerender()
+  assert.equal(bubble(runner, SECOND_UNREAD).props.isHighlighted, true)
+  assert.equal(bubble(runner, FIRST_UNREAD).props.isHighlighted, false)
+  assert.equal(runner.find(node => String(node.props?.['aria-label']).startsWith('Jump to latest')), undefined, 'still at the bottom')
+  assert.equal(app.onScreen.at(-1), ROOM)
+  // The next message is followed and read like any other.
+  app.chat.messages = [...app.chat.messages, row(uuid(80), { created_at: minute(50) })]
+  await runner.rerender()
+  assert.deepEqual(app.announced.at(-1), { roomId: ROOM, settled: false })
+  // The highlight fades by itself; the address still names the message.
+  app.browser.runTimers()
+  await runner.flush()
+  assert.equal(bubble(runner, SECOND_UNREAD).props.isHighlighted, false, 'it is not an unread marker and does not stay')
+  app.chat.messages = [...app.chat.messages]
+  await runner.rerender()
+  assert.equal(bubble(runner, SECOND_UNREAD).props.isHighlighted, false, 'and it is not picked out a second time')
+  runner.unmount()
+
+  // A linked message further up: the room scrolls to it and offers the way back down.
+  app.chat.messages = openedWithUnread()
+  runner = app.mount()
+  await runner.flush()
+  const log = runner.find(node => node.props?.role === 'log')
+  log.props.ref.current = { scrollHeight: 2000, scrollTop: 1900, clientHeight: 100, getBoundingClientRect: () => ({ top: 0 }) }
+  app.browser.document.getElementById = id => id === `msg-${SECOND_UNREAD}` ? { getBoundingClientRect: () => ({ top: -900 }) } : null
+  app.chat.messages = [...app.chat.messages]
+  await runner.rerender()
+  // From the bottom (2000 here: this pretend pane does not clamp) up to 60 above the message.
+  assert.equal(log.props.ref.current.scrollTop, 2000 - 900 - 60)
+  assert.equal(bubble(runner, SECOND_UNREAD).props.isHighlighted, true)
+  assert.ok(runner.find(node => node.props?.['aria-label'] === 'Jump to latest messages'))
   runner.unmount()
 })
 

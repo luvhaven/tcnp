@@ -9,7 +9,7 @@ import { listenForChatFeed } from '@/lib/realtime/chat-feed'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
 import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
-import { noteChatRoomRead } from '@/hooks/useChatUnreadRooms'
+import { announceChatRoomRead, chatUnreadRoomsSettled, restoreChatUnread } from '@/hooks/useChatUnreadRooms'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
 type WireMessage = Message & { program_id: string | null; papa_id: string | null; team: string | null }
@@ -550,49 +550,72 @@ export function useChatConversation(scope: ConversationScope) {
     } finally { reactionLocks.current.delete(key) }
   }, [me, reactionsQuery.data, supabase, queryClient, reactionKey])
 
-  const markRead = useCallback(async (ids: string[]) => {
-    if (!me || !allowedRef.current || document.visibilityState !== 'visible') return
-    const uniqueIds = [...new Set(ids)]
-    for (let offset = 0; offset < uniqueIds.length; offset += 100) {
-      if (!allowedRef.current || document.visibilityState !== 'visible') return
-      const batch = uniqueIds.slice(offset, offset + 100)
-      const { error: readError } = await (supabase as any).rpc('mark_chat_messages_read', { message_ids: batch })
-      if (readError) throw readError
-      markReadLocally(new Set(batch), me.id)
-    }
-    noteChatRoomRead(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))
-    window.dispatchEvent(new Event('tcnp:chat-read'))
-  }, [me, supabase, markReadLocally, programId, papaId, team])
+  const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
+  const meId = me?.id
 
-  // Opening a room clears its unread badge entirely, including messages older
-  // than the loaded page (which the on-screen marker never reaches).
+  const markRead = useCallback(async (ids: string[]) => {
+    if (!meId || !allowedRef.current || document.visibilityState !== 'visible') return
+    const uniqueIds = [...new Set(ids)]
+    // The officer is looking at these: the room's marker and the Chat badge
+    // clear now, not when the database answers.
+    announceChatRoomRead(roomId, false)
+    try {
+      for (let offset = 0; offset < uniqueIds.length; offset += 100) {
+        if (!allowedRef.current || document.visibilityState !== 'visible') break
+        const batch = uniqueIds.slice(offset, offset + 100)
+        const { error: readError } = await (supabase as any).rpc('mark_chat_messages_read', { message_ids: batch })
+        if (readError) throw readError
+        markReadLocally(new Set(batch), meId)
+      }
+    } catch (readError) {
+      // The receipts did not reach the database: put the true figures back.
+      restoreChatUnread(meId, roomId)
+      throw readError
+    }
+    announceChatRoomRead(roomId, true)
+  }, [meId, supabase, markReadLocally, roomId])
+
+  // Opening a room reads all of it, as on WhatsApp: its marker and the Chat
+  // badge clear at once, and one call writes the receipts, including for
+  // messages older than the loaded page (which the on-screen marker never
+  // reaches). How many were unread is kept for the "unread messages" line.
   const caughtUpRoom = useRef<string | null>(null)
+  const [opened, setOpened] = useState<{ room: string; unread: number } | null>(null)
+  const openRoom = useRef(roomKey)
+  useEffect(() => { openRoom.current = roomKey }, [roomKey])
   useEffect(() => {
-    if (!allowed || !me || caughtUpRoom.current === roomKey) return
+    if (!allowed || !meId) return
     const catchUp = async () => {
-      if (document.visibilityState !== 'visible') return
+      if (caughtUpRoom.current === roomKey || document.visibilityState !== 'visible') return
       caughtUpRoom.current = roomKey
+      // Straight after the app opens the figures may still be on their way;
+      // a slow answer never holds the receipts up for long.
+      await Promise.race([chatUnreadRoomsSettled(), new Promise(resolve => setTimeout(resolve, 1500))])
+      const unread = announceChatRoomRead(roomId, false)
+      if (openRoom.current === roomKey) setOpened(previous => previous?.room === roomKey ? previous : { room: roomKey, unread })
       try {
         // One call marks the whole room; access is checked once for the room.
         const { error: unreadError } = await (supabase as any).rpc('mark_chat_room_read', team
           ? { target_program_id: null, target_papa_id: null, target_team: team }
           : { target_program_id: programId, target_papa_id: papaId || null, target_team: null })
         if (unreadError) throw unreadError
-        markReadLocally(null, me.id)
-        noteChatRoomRead(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))
-        window.dispatchEvent(new Event('tcnp:chat-read'))
+        markReadLocally(null, meId)
+        announceChatRoomRead(roomId, true)
       } catch (catchUpError) {
         caughtUpRoom.current = null
+        restoreChatUnread(meId, roomId)
         console.warn('Could not mark this room read (non-fatal):', catchUpError)
       }
     }
     void catchUp()
-    const onVisible = () => { if (caughtUpRoom.current !== roomKey) void catchUp() }
+    const onVisible = () => { void catchUp() }
     document.addEventListener('visibilitychange', onVisible)
     return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [allowed, me, roomKey, programId, papaId, team, supabase, markReadLocally])
+  }, [allowed, meId, roomKey, roomId, programId, papaId, team, supabase, markReadLocally])
 
   return {
+    /** Unread messages in this room when it was opened; null until that is known. */
+    unreadAtOpen: opened?.room === roomKey ? opened.unread : null,
     me, messages: allowed ? messages : [], members: membersQuery.data?.members ?? [], membersData: membersQuery.data,
     loading: userLoading || membersQuery.isPending || (allowed && loading),
     // A failed background re-check keeps the conversation on screen: only a room

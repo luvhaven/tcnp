@@ -9,8 +9,8 @@ import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatCo
 import { useChatTyping } from '@/hooks/useChatTyping'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { getChatRoomId, oscarSlugFromChatTeam } from '@/lib/chat-access'
-import { firstUnreadIndex } from '@/lib/chat-unread-rooms'
-import { currentRoomUnread } from '@/hooks/useChatUnreadRooms'
+import { newestSaved, unreadLineFor, type ReadThrough, type UnreadLine } from '@/lib/chat-unread-rooms'
+import { announceChatRoomRead, clearChatRoomOnScreen, setChatRoomOnScreen } from '@/hooks/useChatUnreadRooms'
 import { canPostChatPhoto, chatPhotoOf, photoRoomKey, CHAT_PHOTO_PLACEHOLDER, type ChatPhoto } from '@/lib/chat-photos'
 import { stageChatPhoto, uploadChatPhoto, type StagedChatPhoto } from '@/hooks/useChatPhotoUrl'
 import { compareChatMessages, conversationKey, newChatMessageId } from '@/lib/chat-conversation'
@@ -66,11 +66,8 @@ function dayLabel(value: string) {
 export default function ChatSystem({ programId, papaId, team, initialMessage, roomLabel = 'Conversation', embedded = false, onOpenMembers }: Props) {
   const scope = { programId, papaId, team }
   const roomKey = conversationKey(scope)
+  const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
   const chat = useChatConversation(scope)
-  // How many messages were unread when this room was opened. Opening the room
-  // marks them read, so the figure is taken once, for the "unread" line.
-  const [unreadAtOpen] = useState(() => (programId || team)
-    ? currentRoomUnread(getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null }))?.unread ?? 0 : 0)
   const draftKey = chat.me?.id ? `${chat.me.id}:${roomKey}` : null
   const draftContext = draftKey || `pending:${roomKey}`
   const savedDraft = draftKey ? conversationDrafts.get(draftKey) : undefined
@@ -128,6 +125,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const prependAnchor = useRef<{ height: number; top: number } | null>(null)
   const marked = useRef(new Set<string>())
   const highlightDone = useRef(false)
+  // The message a notification linked to is picked out for a moment, then
+  // looks like any other: it is not an unread marker.
+  const [flashId, setFlashId] = useState<string | null>(null)
   const typing = useChatTyping(roomKey, chat.me?.id, chat.members, chat.allowed && chat.connection !== 'offline')
   const admin = isPlatformAdministrator(chat.me?.role, chat.me?.has_admin_access)
   // Moderators: executives and admins everywhere, a team's head in its team
@@ -154,14 +154,17 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }, [chat.members, chat.me?.id, mentionQuery, restrictedToken])
   const othersInRoom = chat.members.filter(member => member.id !== chat.me?.id).length
   const visibleMessages = useMemo(() => chat.messages.filter(message => !search.trim() || message.content.toLocaleLowerCase().includes(search.toLocaleLowerCase())), [chat.messages, search])
-  // Pinned to one message when the room first loads, so the line stays put
-  // as new messages arrive.
-  const [unreadLine, setUnreadLine] = useState<{ id: string | null } | null>(null)
-  if (!unreadLine && !chat.loading && chat.messages.length > 0) {
-    const at = firstUnreadIndex(chat.messages, unreadAtOpen, chat.me?.id)
-    setUnreadLine({ id: at >= 0 ? chat.messages[at].id : null })
-  }
-  const unreadLineIndex = unreadLine?.id ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
+  // The "unread messages" line, as on WhatsApp. It belongs to one viewing of
+  // the room: worked out once when the room comes on screen, it stays put
+  // while new messages arrive and goes when the officer sends a message. A
+  // new viewing starts when the officer comes back to the app (or the
+  // history is read again after a lost connection); it only ever counts
+  // messages newer than the last one read here, so the line never returns
+  // for messages already read.
+  const [unreadLine, setUnreadLine] = useState<UnreadLine | null>(null)
+  const viewing = useRef(false)
+  const readThrough = useRef<ReadThrough | null>(null)
+  const unreadLineIndex = unreadLine ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
   const memberNames = useMemo(() => new Map(chat.members.filter(member => member.full_name).map(member => [member.id, member.full_name as string])), [chat.members])
   const messageMap = useMemo(() => new Map(chat.messages.map(message => [message.id, message])), [chat.messages])
   const activeMentions = mentions.filter(mention => mentionPattern(mention).test(draft))
@@ -198,9 +201,20 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     previousRoom.current = roomKey
     previousIds.current.clear(); marked.current.clear(); highlightDone.current = false
     previousNewest.current = null
-    setAtBottom(true); setUnreadCount(0)
+    viewing.current = false; readThrough.current = null
+    setAtBottom(true); setUnreadCount(0); setUnreadLine(null); setFlashId(null)
     stickToBottom.current = true
   }, [roomKey])
+
+  useLayoutEffect(() => {
+    // Hidden, or the history is being read again: the next sight of the room is a new viewing.
+    if (!documentVisible || chat.loading) { viewing.current = false; return }
+    if (viewing.current || chat.unreadAtOpen === null || !chat.messages.length) return
+    viewing.current = true
+    setUnreadLine(unreadLineFor(chat.messages, chat.me?.id, { readThrough: readThrough.current, unreadAtOpen: chat.unreadAtOpen }))
+    // Opening the room read everything in it.
+    readThrough.current ??= newestSaved(chat.messages)
+  }, [documentVisible, chat.loading, chat.unreadAtOpen, chat.messages, chat.me?.id])
 
   useLayoutEffect(() => {
     const pane = paneRef.current
@@ -209,7 +223,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       pane.scrollTop = prependAnchor.current.top + pane.scrollHeight - prependAnchor.current.height
       prependAnchor.current = null
     } else if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
-  }, [chat.messages, chat.loading])
+  }, [chat.messages, chat.loading, unreadLine])
 
   useEffect(() => {
     if (chat.loading) return
@@ -223,17 +237,47 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     previousNewest.current = chat.messages.at(-1) ?? null
   }, [chat.messages, chat.loading, chat.me?.id])
 
+  // Open, in view and at the newest message: what arrives here is read as it
+  // arrives, so the Chat badge and this room's marker do not count it.
+  const reading = chat.allowed && atBottom && documentVisible
   useEffect(() => {
-    if (!chat.allowed || !atBottom || !documentVisible) return
+    if (!reading) return
+    setChatRoomOnScreen(roomId)
+    return () => clearChatRoomOnScreen(roomId)
+  }, [reading, roomId])
+
+  const writeReceipts = useRef<(() => void) | null>(null)
+  const markFailures = useRef(0)
+  const [markAgain, setMarkAgain] = useState(0)
+  useEffect(() => {
+    writeReceipts.current = null
+    if (!reading) return
     const pending = marked.current
     const ids = chat.messages.filter(message => message.sender_id !== chat.me?.id && !message.read_by.includes(chat.me?.id || '') && !pending.has(message.id)).map(message => message.id)
     if (!ids.length) return
     ids.forEach(id => pending.add(id))
-    const timer = setTimeout(() => {
-      void markRead(ids).catch(() => { ids.forEach(id => pending.delete(id)) })
-    }, 800)
+    // Read now, as far as the officer can tell: the marker and the badge
+    // clear at once. The receipts follow in one call for a burst of messages.
+    announceChatRoomRead(roomId, false)
+    const through = newestSaved(chat.messages)
+    const write = () => {
+      writeReceipts.current = null
+      void markRead(ids).then(() => {
+        markFailures.current = 0
+        if (through) readThrough.current = through
+      }, () => {
+        ids.forEach(id => pending.delete(id))
+        // A few more tries, further apart; after that the next message, scroll or return to the app tries again.
+        markFailures.current += 1
+        if (markFailures.current <= 3) setTimeout(() => setMarkAgain(value => value + 1), 5000 * markFailures.current)
+      })
+    }
+    writeReceipts.current = write
+    const timer = setTimeout(write, 800)
     return () => { clearTimeout(timer); ids.forEach(id => pending.delete(id)) }
-  }, [chat.messages, chat.allowed, chat.me?.id, atBottom, documentVisible, markRead])
+  }, [chat.messages, chat.me?.id, reading, markRead, roomId, markAgain])
+  // Leaving the room within that moment still counts: the officer saw them.
+  useEffect(() => () => { writeReceipts.current?.() }, [])
 
   useEffect(() => {
     const onVisible = () => setDocumentVisible(document.visibilityState === 'visible')
@@ -245,13 +289,24 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   useEffect(() => {
     if (!highlightId || chat.loading || highlightDone.current) return
     const element = document.getElementById(`msg-${highlightId}`)
-    if (element && paneRef.current) {
-      stickToBottom.current = false
-      paneRef.current.scrollTop += element.getBoundingClientRect().top - paneRef.current.getBoundingClientRect().top - 60
+    const pane = paneRef.current
+    if (element && pane) {
+      pane.scrollTop += element.getBoundingClientRect().top - pane.getBoundingClientRect().top - 60
+      // The linked message is often the newest one. Then this is still the
+      // bottom of the room: what arrives next is followed and read as usual.
+      const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
+      stickToBottom.current = bottom
       highlightDone.current = true
-      setAtBottom(false)
+      setAtBottom(bottom)
+      setFlashId(highlightId)
     }
   }, [highlightId, chat.loading, chat.messages])
+
+  useEffect(() => {
+    if (!flashId) return
+    const timer = setTimeout(() => setFlashId(null), 2500)
+    return () => clearTimeout(timer)
+  }, [flashId])
 
   useLayoutEffect(() => {
     if (!textareaRef.current) return
@@ -281,6 +336,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const deliver = async (message: OutgoingChatMessage, retry = false) => {
     if (sendingRef.current || !chat.allowed || (failedMessageRef.current && !retry)) return
     sendingRef.current = true; setSending(true)
+    // Answering means the officer has read the room: the unread line goes.
+    setUnreadLine(null)
     try {
       await chat.sendMessage(message)
       if (retry) {
@@ -440,10 +497,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               const last = !next || next.sender_id !== message.sender_id || Date.parse(next.created_at) - Date.parse(message.created_at) > 300_000
               return (
                 <div key={message.id}>
-                  {unreadStart && <div role="separator" aria-label={`${unreadAtOpen} unread ${unreadAtOpen === 1 ? 'message' : 'messages'}`} className="my-4 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadAtOpen} unread {unreadAtOpen === 1 ? 'message' : 'messages'}</span><span className="h-px flex-1 bg-primary/40" /></div>}
+                  {unreadStart && unreadLine && <div role="separator" aria-label={`${unreadLine.count} unread ${unreadLine.count === 1 ? 'message' : 'messages'}`} className="my-4 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadLine.count} unread {unreadLine.count === 1 ? 'message' : 'messages'}</span><span className="h-px flex-1 bg-primary/40" /></div>}
                   {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">{dayLabel(message.created_at)}</span></div>}
                   <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
-                    repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === highlightId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
+                    repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === flashId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
                     setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
                 </div>
               )

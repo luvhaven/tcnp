@@ -276,9 +276,11 @@ export const MessageBubble = memo(({
     return (
         <div id={`msg-${msg.id}`}
             className={cn(
-                'w-full',
+                // Wider by its own padding when picked out, so nothing shifts
+                // when the highlight fades a moment later.
+                'rounded-xl transition-[background-color,box-shadow] duration-700',
                 isFirst ? 'mt-3' : 'mt-0.5',
-                isHighlighted && 'rounded-xl bg-primary/5 ring-2 ring-primary/40 px-2'
+                isHighlighted ? '-mx-2 w-[calc(100%+1rem)] bg-primary/5 px-2 ring-2 ring-primary/40' : 'w-full'
             )}
         >
           {/* The avatar lines up with the message itself. Reactions hang from

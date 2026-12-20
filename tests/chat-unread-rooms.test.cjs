@@ -119,5 +119,59 @@ test('the app reads the rooms once and keeps them current without a timer', () =
   assert.match(counter, /noteIncomingChatMessage\(message\)/)
   assert.match(counter, /loadChatUnreadRooms\(userId, true\)/)
   const conversation = fs.readFileSync('hooks/useChatConversation.ts', 'utf8')
-  assert.equal((conversation.match(/noteChatRoomRead\(/g) || []).length, 2)
+  // Opening a room and reading what arrives both clear the marker at once
+  // (settled false), then confirm it when the receipts are saved.
+  assert.equal((conversation.match(/announceChatRoomRead\(roomId, false\)/g) || []).length, 2)
+  assert.equal((conversation.match(/announceChatRoomRead\(roomId, true\)/g) || []).length, 2)
+  assert.equal((conversation.match(/restoreChatUnread\(meId, roomId\)/g) || []).length, 2, 'a failed write puts the figures back')
+})
+
+const at = (minute, id, sender = OTHER, extra = {}) => ({ id, sender_id: sender, created_at: `2026-12-20T22:${String(minute).padStart(2, '0')}:00.000+00:00`, ...extra })
+
+test('first viewing: the line sits above the oldest unread message and carries the count from opening', () => {
+  const list = [at(10, 'a'), at(15, 'b', ME), at(20, 'c'), at(21, 'd')]
+  assert.deepEqual(plain(rooms.unreadLineFor(list, ME, { readThrough: null, unreadAtOpen: 1 })), { id: 'd', count: 1 })
+  assert.deepEqual(plain(rooms.unreadLineFor(list, ME, { readThrough: null, unreadAtOpen: 2 })), { id: 'c', count: 2 })
+  assert.equal(rooms.unreadLineFor(list, ME, { readThrough: null, unreadAtOpen: 0 }), null, 'nothing unread, no line')
+  assert.equal(rooms.unreadLineFor(list, ME, { readThrough: null, unreadAtOpen: 9 }), null, 'older than what is loaded')
+  assert.equal(rooms.unreadLineFor(list, undefined, { readThrough: null, unreadAtOpen: 2 }), null)
+})
+
+test('a later viewing only counts messages newer than the last one read here', () => {
+  const list = [at(10, 'a'), at(20, 'c'), at(21, 'd')]
+  const readThrough = rooms.newestSaved(list)
+  assert.deepEqual(plain(readThrough), { created_at: list[2].created_at, id: 'd' })
+  // Nothing arrived while away: the line for what was read at opening does not come back,
+  // whatever count the room had when it was opened.
+  assert.equal(rooms.unreadLineFor(list, ME, { readThrough, unreadAtOpen: 2 }), null)
+  // Two arrived while away, around one of the officer's own from another phone.
+  const later = [...list, at(30, 'e'), at(31, 'f', ME), at(32, 'g'), at(33, 'h', OTHER, { deleted_at: 'x' })]
+  assert.deepEqual(plain(rooms.unreadLineFor(later, ME, { readThrough, unreadAtOpen: 2 })), { id: 'e', count: 2 })
+  // Same instant as the last one read: the id decides, as in the message order.
+  const tie = [...list, { ...at(21, 'e') }, { ...at(21, 'b') }]
+  assert.deepEqual(plain(rooms.unreadLineFor(tie, ME, { readThrough, unreadAtOpen: 0 })), { id: 'e', count: 1 })
+})
+
+test('the officer\'s own messages are never unread, and one still being sent is no reading mark', () => {
+  const list = [at(10, 'a'), at(11, 'mine', ME)]
+  assert.equal(rooms.unreadLineFor(list, ME, { readThrough: { created_at: at(9, 'x').created_at, id: 'x' }, unreadAtOpen: 0 })?.id, 'a')
+  assert.equal(rooms.unreadLineFor([at(11, 'mine', ME)], ME, { readThrough: { created_at: at(9, 'x').created_at, id: 'x' }, unreadAtOpen: 0 }), null)
+  assert.equal(rooms.unreadLineFor([at(11, 'mine', ME)], ME, { readThrough: null, unreadAtOpen: 1 }), null)
+  // A message on its way out carries this phone's clock, which may be fast.
+  const sending = [...list, at(59, 'going', ME, { pending: true })]
+  assert.deepEqual(plain(rooms.newestSaved(sending)), { created_at: list[1].created_at, id: 'mine' })
+  assert.equal(rooms.newestSaved([at(59, 'going', ME, { pending: true })]), null)
+  assert.equal(rooms.newestSaved([]), null)
+})
+
+test('figures read from the database cannot bring back a room read in the meantime', () => {
+  const loaded = { 'team:swift': { unread: 1, mentions: 1 }, 'team:wisdom': { unread: 4, mentions: 0 } }
+  // Swift was opened while the read was on its way; nothing is held for it now.
+  assert.deepEqual(plain(rooms.withLocalReads(loaded, {}, id => id === 'team:swift')), { 'team:wisdom': { unread: 4, mentions: 0 } })
+  // A message that arrived in it after it was read is kept.
+  const current = { 'team:swift': { unread: 1, mentions: 0 } }
+  assert.deepEqual(plain(rooms.withLocalReads(loaded, current, id => id === 'team:swift')), { 'team:swift': { unread: 1, mentions: 0 }, 'team:wisdom': { unread: 4, mentions: 0 } })
+  // A room the database no longer counts, read here since and with a new message: kept too.
+  assert.deepEqual(plain(rooms.withLocalReads({}, current, () => true)), current)
+  assert.equal(rooms.withLocalReads(loaded, {}, () => false), loaded, 'no room read since: the answer is used as it is')
 })
