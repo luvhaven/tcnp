@@ -5,7 +5,8 @@
  *
  * Any report counts: a call sign or an "All normal" check-in. The clock runs
  * only in transit. It pauses at the Theatre and starts again on Dessert or
- * when the return escort begins.
+ * when the return escort begins. It also waits while the officer has reported
+ * Arrived (lib/do-position.ts): a parked Cheetah has nothing to report.
  */
 
 export const SITREP_INTERVAL_MS = 3 * 60 * 1000
@@ -59,12 +60,15 @@ export function sitrepHealth(input: {
   returning?: boolean
   /** Travel with the Papa to another city has started and arrival is not yet reported. */
   travelling?: boolean
+  /** The officer has reported Arrived and has not moved since. An emergency is never paused. */
+  arrived?: boolean
   lastReportAt: string | number | null | undefined
   now: number
 }): SitrepHealth {
   const status = input.status ?? ''
   if (sitrepTravelling(status, Boolean(input.travelling))) return { state: 'paused', ageMs: null, missed: 0 }
   if (sitrepPaused(status, Boolean(input.returning))) return { state: 'paused', ageMs: null, missed: 0 }
+  if (input.arrived && status !== 'broken_arrow' && (IN_TRANSIT.has(status) || status === 'chapman')) return { state: 'paused', ageMs: null, missed: 0 }
   if (!IN_TRANSIT.has(status) && status !== 'chapman') return { state: 'off', ageMs: null, missed: 0 }
   const last = typeof input.lastReportAt === 'number' ? input.lastReportAt : input.lastReportAt ? Date.parse(input.lastReportAt) : NaN
   // In transit with no report on record: treat as one missed, never as fine.

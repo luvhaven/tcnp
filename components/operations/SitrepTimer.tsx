@@ -50,10 +50,10 @@ function alertSitrepDue(missed: number) {
  * server once when the card opens, then kept up to date from the receipts this
  * phone gets, so it costs no requests while the officer is reporting on time.
  * When a deadline passes, the card checks once whether a team mate reported
- * before it alerts. Paused at the Theatre, and while the officer is travelling
- * with the Papa to another city.
+ * before it alerts. Paused at the Theatre, while the officer is travelling
+ * with the Papa to another city, and while a reported arrival stands.
  */
-export function SitrepTimer({ journeyId, status, underWay, returning, lastStatusAt, travellingTo = null, awayCity = null, transport = LIVE_TRANSPORT }: {
+export function SitrepTimer({ journeyId, status, underWay, returning, lastStatusAt, travellingTo = null, awayCity = null, arrivedAt = null, transport = LIVE_TRANSPORT }: {
   journeyId: string
   status: string
   /** The journey has been started and is not finished. */
@@ -66,11 +66,15 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   travellingTo?: string | null
   /** The city the officer has arrived in with the Papa. */
   awayCity?: string | null
+  /** The place the officer has reported Arrived at and not left ("the Nest"). */
+  arrivedAt?: string | null
   transport?: SitrepTransport
 }) {
   const paused = sitrepPaused(status, returning)
   const travelPaused = sitrepTravelling(status, Boolean(travellingTo))
-  const running = underWay && !paused && !travelPaused
+  // Stopped at the place the trip was going to. An emergency is never paused.
+  const arrivedPaused = Boolean(arrivedAt) && status !== 'broken_arrow'
+  const running = underWay && !paused && !travelPaused && !arrivedPaused
   const [mountedAt] = useState(() => Date.now())
   const [fetched, setFetched] = useState<KnownReport | null>(null)
   const [local, setLocal] = useState<KnownReport | null>(null)
@@ -182,6 +186,15 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
       <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-foreground">
         <Plane className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
         <span>SITREPs are paused while you travel to {travellingTo}. They start again when you report arrival.</span>
+      </p>
+    )
+  }
+
+  if (arrivedPaused && !paused) {
+    return (
+      <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
+        <Pause className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+        <span>SITREPs are paused while you are at {arrivedAt}. They start again when you move.</span>
       </p>
     )
   }

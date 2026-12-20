@@ -31,6 +31,8 @@ export interface LastReport {
   /** When it was first saved on this phone, if it had to wait for a connection. */
   queuedAt?: string
   incidentId?: string | null
+  /** What was sent with it: for Arrived, the place. */
+  note?: string | null
 }
 
 interface UpdateVariables {
@@ -180,6 +182,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId,
       // A report that waited in the outbox keeps the time it was saved.
       queuedAt: previous?.state === 'queued' && previous.callSign === receipt.callSign ? previous.at : undefined,
+      note: previous?.callSign === receipt.callSign ? previous.note : undefined,
     }))
   }), [journeyId])
 
@@ -201,11 +204,11 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
         allowQueue: true,
       })
       if (outcome.state === 'queued') {
-        setLastReport({ callSign: outcome.callSign, state: 'queued', at: outcome.queuedAt })
+        setLastReport({ callSign: outcome.callSign, state: 'queued', at: outcome.queuedAt, note: notes ?? null })
         return { callSign, isEventOnly, queued: true }
       }
       const { receipt } = outcome
-      setLastReport({ callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId })
+      setLastReport({ callSign: receipt.callSign, state: 'received', at: receipt.receivedAt, incidentId: receipt.incidentId, note: notes ?? null })
       return { callSign, isEventOnly, queued: false, receivedAt: receipt.receivedAt, incidentId: receipt.incidentId, reportId: receipt.reportId }
     },
     onMutate: async ({ callSign }) => {

@@ -25,7 +25,8 @@ export const runtime = 'nodejs'
  */
 const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'travel_started', 'travel_arrived', 'travel_cancelled', 'completed', 'acknowledged', 'declined'])
 const STATUS_SIGNS = new Set(['first_course', 'cocktail', 'chapman', 'dessert'])
-const TRAFFIC_SIGNS: Record<string, string> = { blue_cocktail: 'Blue Cocktail', red_cocktail: 'Red Cocktail', re_order: 'Re-order' }
+// Reports that leave the journey status alone: the proof is the timeline entry.
+const TRAFFIC_SIGNS: Record<string, string> = { blue_cocktail: 'Blue Cocktail', red_cocktail: 'Red Cocktail', re_order: 'Re-order', vanguard: 'Vanguard', arrived: 'Arrived' }
 const LEADERSHIP_ROLES = ['super_admin', 'dev_admin', 'admin', 'captain', 'vice_captain', 'head_of_operations', 'head_of_command', 'command']
 // Demo and QA accounts (scripts/qa-accounts.cjs). Their journeys are rehearsals:
 // alerts they trigger reach other test accounts only, never a real officer's phone.
@@ -78,10 +79,14 @@ export async function POST(request: Request) {
 
   // The announced state must be the journey's real state.
   const callSign = String(body?.call_sign ?? '')
+  // For Arrived the entry also says where: the place the officer sent with it.
+  let reportNote: string | null = null
   const recentEvent = async (label: string) => {
-    const { data } = await db.from('journey_events').select('id')
+    const { data } = await db.from('journey_events').select('id, description')
       .eq('journey_id', journeyId).eq('event_type', label)
-      .gte('triggered_at', new Date(Date.now() - 5 * 60_000).toISOString()).limit(1)
+      .gte('triggered_at', new Date(Date.now() - 5 * 60_000).toISOString())
+      .order('triggered_at', { ascending: false }).limit(1)
+    reportNote = typeof data?.[0]?.description === 'string' ? data[0].description : null
     return Boolean(data?.length)
   }
   const recentTravelCancel = async () => {
@@ -107,7 +112,7 @@ export async function POST(request: Request) {
 
   // One notice per change: a repeated tap or a retry does not notify twice.
   const isTravelEvent = event === 'travel_started' || event === 'travel_arrived' || event === 'travel_cancelled'
-  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? callSign : event === 'acknowledged' || event === 'declined' ? user.id : isTravelEvent ? journey.do_travel_city ?? '' : journey.do_return_destination ?? ''}`
+  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? (callSign === 'arrived' ? `arrived:${(reportNote ?? '').slice(0, 60)}` : callSign) : event === 'acknowledged' || event === 'declined' ? user.id : isTravelEvent ? journey.do_travel_city ?? '' : journey.do_return_destination ?? ''}`
   const { data: already } = await db.from('notifications').select('id')
     .eq('journey_id', journeyId).eq('metadata->>event_key', eventKey)
     .gte('created_at', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1)
@@ -131,6 +136,7 @@ export async function POST(request: Request) {
     event,
     callSign,
     journey,
+    note: reportNote,
     actorId: user.id,
     leaderIds: (leaders ?? []).map((row: { id: string }) => row.id),
     dutyOfficerIds: officers.filter((row) => row.status !== 'rejected').map((row) => row.user_id),
@@ -149,7 +155,7 @@ export async function POST(request: Request) {
     .map((row: { id: string }) => row.id))
 
   const papaName = papa ? [papa.title, papa.full_name].filter(Boolean).join(' ') : 'the Papa'
-  const { title, message, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer' })
+  const { title, message, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer', note: reportNote })
   const rows = audience.filter((entry) => active.has(entry.userId)).map((entry) => ({
     user_id: entry.userId,
     title,
