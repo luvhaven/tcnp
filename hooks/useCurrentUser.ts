@@ -5,6 +5,7 @@ import { isTransientNetworkError, isMissingSessionError } from '@/lib/supabase/e
 import { isSupabaseRequestTimeout } from '@/lib/supabase/request-timeout'
 import { reportError } from '@/lib/monitoring/report-error'
 import { supabaseErrorCodeTag } from '@/lib/monitoring/sentry-shared'
+import { readRememberedUser, rememberUser } from '@/lib/remembered-user'
 
 export type CurrentUser = {
     id: string
@@ -42,7 +43,35 @@ export function useCurrentUser() {
 
     return useQuery<CurrentUser | null>({
         queryKey: ['currentUser'],
+        // Open with the profile this device last saw for this same person, so
+        // pages can start reading at once. It counts as out of date, so the
+        // real profile is read straight away and replaces it.
+        initialData: () => readRememberedUser<CurrentUser>(),
+        initialDataUpdatedAt: 0,
         queryFn: async () => {
+            const answer = await readCurrentUser()
+            // Only an answer is remembered; a failed read throws above and
+            // leaves the last known profile in place.
+            rememberUser(answer)
+            return answer
+        },
+        staleTime: 5 * 60 * 1000,   // 5 minutes — profile changes are not realtime-critical
+        gcTime: 10 * 60 * 1000,     // keep in cache for 10 minutes after last subscriber
+        // retry/retryDelay come from QueryProvider: transport failures are
+        // retried with backoff, everything else fails on the first answer.
+        // Everything thrown above reports through here instead of at the call
+        // site, so it is filed once after the retries rather than once per
+        // attempt — a spent deadline included, which is why `transient_read`
+        // covers both a dropped connection and a timeout.
+        meta: {
+            sentry: {
+                tags: { feature: 'current-user', profile_stage: 'transient_read' },
+            },
+        },
+    })
+
+    async function readCurrentUser(): Promise<CurrentUser | null> {
+        {
             const { data: { user }, error: authError } = await supabase.auth.getUser()
             if (authError) {
                 // A dropped connection says nothing about who the user is.
@@ -161,19 +190,6 @@ export function useCurrentUser() {
                 city: p.city ?? null,
                 profile_completed_at: p.profile_completed_at ?? null,
             }
-        },
-        staleTime: 5 * 60 * 1000,   // 5 minutes — profile changes are not realtime-critical
-        gcTime: 10 * 60 * 1000,     // keep in cache for 10 minutes after last subscriber
-        // retry/retryDelay come from QueryProvider: transport failures are
-        // retried with backoff, everything else fails on the first answer.
-        // Everything thrown above reports through here instead of at the call
-        // site, so it is filed once after the retries rather than once per
-        // attempt — a spent deadline included, which is why `transient_read`
-        // covers both a dropped connection and a timeout.
-        meta: {
-            sentry: {
-                tags: { feature: 'current-user', profile_stage: 'transient_read' },
-            },
-        },
-    })
+        }
+    }
 }

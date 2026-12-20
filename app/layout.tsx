@@ -5,6 +5,7 @@ import { SafeProviders } from "@/components/providers/SafeProviders";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme";
 import { INSTALL_BOOTSTRAP_SCRIPT } from "@/lib/pwa-install";
 import { NATIVE_BOOTSTRAP_SCRIPT } from "@/lib/native-bootstrap";
+import { BOOT_WATCHDOG_SCRIPT } from "@/lib/boot-watchdog";
 import { InlineScript } from "@/components/utils/InlineScript";
 
 export const metadata: Metadata = {
@@ -61,6 +62,9 @@ export default function RootLayout({
         {/* Catch the browser's install offer before the app loads — it fires
             once, long before any install button has mounted (lib/pwa-install). */}
         <InlineScript html={INSTALL_BOOTSTRAP_SCRIPT} />
+        {/* Notices when the app's own code never arrives, and offers a reload
+            instead of a loading bar that moves for ever (lib/boot-watchdog). */}
+        <InlineScript html={BOOT_WATCHDOG_SCRIPT} />
         <SafeProviders>
           {children}
         </SafeProviders>

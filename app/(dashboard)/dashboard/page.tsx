@@ -239,11 +239,14 @@ export default function DashboardPage() {
     // also empty when nobody is signed in, so separate the two before
     // treating an absent user as something that went wrong.
     if (!currentUser?.id) {
-      const { data: { session } } = await supabase.auth.getSession()
-        .catch(() => ({ data: { session: null } }))
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+        .catch(() => ({ data: { session: null }, error: null }))
 
       if (sequence !== loadSequence.current) return
-      if (!session) {
+      // A session that could not be renewed just now (a weak connection) is
+      // reported as no session plus an error. That officer is still signed
+      // in: they get the retry below, not the sign-in page.
+      if (!session && !sessionError) {
         // Signed out, or the token expired while this page was open. That is
         // a state, not a failure: nothing is broken and nobody is on the
         // dashboard any more. Send them to /login and leave the skeleton up
