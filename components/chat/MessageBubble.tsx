@@ -276,12 +276,15 @@ export const MessageBubble = memo(({
     return (
         <div id={`msg-${msg.id}`}
             className={cn(
-                'flex items-end gap-2 w-full',
-                isOwn ? 'flex-row-reverse' : 'justify-start',
+                'w-full',
                 isFirst ? 'mt-3' : 'mt-0.5',
                 isHighlighted && 'rounded-xl bg-primary/5 ring-2 ring-primary/40 px-2'
             )}
         >
+          {/* The avatar lines up with the message itself. Reactions hang from
+              the bubble's bottom edge, below this row, so they are never read
+              as a message from the person whose avatar is beside them. */}
+          <div className={cn('flex w-full items-end gap-2', isOwn ? 'flex-row-reverse' : 'justify-start')}>
             {!isOwn && (
                 <div className="w-7 flex-shrink-0 self-end">
                     {isLast ? (
@@ -379,29 +382,31 @@ export const MessageBubble = memo(({
                     )}
                 </div>
 
-                {msgReactions.length > 0 && (
-                    <div className={cn('mt-1 flex flex-wrap gap-1 px-0.5', isOwn ? 'justify-end' : 'justify-start')}>
-                        {msgReactions.map(r => {
-                            const mine = r.userIds.includes(currentUserId ?? '')
-                            const who = reactionNames(r.userIds, memberNames, currentUserId)
-                            return (
-                                <span key={r.emoji} className="group/react relative">
-                                    <button type="button" aria-pressed={mine} aria-label={`${r.emoji} ${r.count}: ${who}`}
-                                        onPointerDown={startHold(r.emoji)} onPointerUp={cancelHold} onPointerLeave={cancelHold} onPointerCancel={cancelHold}
-                                        onContextMenu={event => { if (heldJustNow.current) event.preventDefault() }}
-                                        onClick={() => { if (heldJustNow.current) { heldJustNow.current = false; return } void toggleReaction(msg.id, r.emoji) }}
-                                        className={cn('flex h-7 select-none items-center gap-1 rounded-full border px-2 text-xs transition-colors [-webkit-touch-callout:none]', mine ? 'border-primary/40 bg-primary/10 font-semibold text-primary' : 'border-border bg-background text-muted-foreground hover:border-primary/30')}>
-                                        {r.emoji}<span>{r.count}</span>
-                                    </button>
-                                    <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-xs font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
-                                        <span className="mr-1">{r.emoji}</span>{who}
-                                    </span>
-                                </span>
-                            )
-                        })}
-                    </div>
-                )}
             </div>
+          </div>
+
+            {msgReactions.length > 0 && (
+                <div data-chat-reactions className={cn('relative z-10 -mt-2 flex flex-wrap gap-1', isOwn ? 'justify-end pr-2' : 'justify-start pl-11')}>
+                    {msgReactions.map(r => {
+                        const mine = r.userIds.includes(currentUserId ?? '')
+                        const who = reactionNames(r.userIds, memberNames, currentUserId)
+                        return (
+                            <span key={r.emoji} className="group/react relative">
+                                <button type="button" aria-pressed={mine} aria-label={`${r.emoji} ${r.count}: ${who}`}
+                                    onPointerDown={startHold(r.emoji)} onPointerUp={cancelHold} onPointerLeave={cancelHold} onPointerCancel={cancelHold}
+                                    onContextMenu={event => { if (heldJustNow.current) event.preventDefault() }}
+                                    onClick={() => { if (heldJustNow.current) { heldJustNow.current = false; return } void toggleReaction(msg.id, r.emoji) }}
+                                    className={cn('flex h-7 select-none items-center gap-1 rounded-full border bg-background px-2 text-xs shadow-sm transition-colors [-webkit-touch-callout:none]', mine ? 'border-primary/50 font-semibold text-primary' : 'border-border text-muted-foreground hover:border-primary/30')}>
+                                    {r.emoji}<span>{r.count}</span>
+                                </button>
+                                <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-xs font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
+                                    <span className="mr-1">{r.emoji}</span>{who}
+                                </span>
+                            </span>
+                        )
+                    })}
+                </div>
+            )}
         </div>
     )
 })
