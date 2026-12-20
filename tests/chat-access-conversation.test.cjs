@@ -428,6 +428,8 @@ function ui(options = {}) {
     './MessageBubble': { MessageBubble: 'MessageBubble' },
     './SeenByDialog': { SeenByDialog: () => null },
     '@/lib/chat-seen': { canSeeWhoSaw: () => false },
+    // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
+    '@/lib/chat-mention-all': load('lib/chat-mention-all.ts'),
   }, { ...browser, requestAnimationFrame: fn => fn() })
   function elements(node) {
     if (!node || typeof node !== 'object') return []

@@ -98,7 +98,8 @@ function highlightSearch(text: string, searchQuery: string, keyPrefix: string): 
 }
 
 function renderText(content: string, searchQuery: string, isOwnBubble: boolean): React.ReactNode {
-    const parts = content.split(/(@@?[\w]+(?:\s[\w]+)?)/g)
+    // "@all" is one word: the word after it is not part of a name.
+    const parts = content.split(/(@all\b|@@?[\w]+(?:\s[\w]+)?)/gi)
     return parts.map((part, i) => {
         if (part.startsWith('@@')) return <span key={i} className={cn('inline-flex items-center gap-0.5 rounded px-1 font-semibold', isOwnBubble ? 'bg-white/20' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300')}><Lock aria-hidden="true" className="inline h-3 w-3" />{part}</span>
         if (part.startsWith('@') && part.length > 1) return <span key={i} className={cn('rounded px-1 font-semibold', isOwnBubble ? 'bg-white/20' : 'bg-primary/10 text-primary')}>{part}</span>
