@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { CHAT_PHOTO_BUCKET, chatPhotoPath, chatPhotoThumbPath, type ChatPhoto } from '@/lib/chat-photos'
 import { drawScaled, encodeCanvas } from '@/lib/headshot-image'
@@ -63,8 +63,12 @@ function linkFor(path: string): Promise<string | null> {
   })
 }
 
-/** undefined while loading, null when the photo cannot be opened. */
-export function useChatPhotoUrl(path: string | null | undefined): string | null | undefined {
+/**
+ * undefined while loading, null when the photo cannot be opened. A bubble
+ * keeps the link it was given; raising `turn` asks again, which signs a new
+ * link only when the one held is older than 50 minutes.
+ */
+export function useChatPhotoUrl(path: string | null | undefined, turn = 0): string | null | undefined {
   const known = path ? links.get(path) : undefined
   const [state, setState] = useState<{ path: string; url: string | null } | null>(null)
   useEffect(() => {
@@ -72,7 +76,7 @@ export function useChatPhotoUrl(path: string | null | undefined): string | null 
     let current = true
     void linkFor(path).then(url => { if (current) setState({ path, url }) })
     return () => { current = false }
-  }, [path])
+  }, [path, turn])
   if (!path) return null
   if (state?.path === path) return state.url
   return known && Date.now() - known.at < REUSE_MS ? known.url : undefined
@@ -82,11 +86,18 @@ export function useChatPhotoUrl(path: string | null | undefined): string | null 
  * The link the thread shows (the small copy when the photo has one, otherwise
  * the photo itself) and the link to the full photo. Both are signed in the one
  * request. undefined while loading, null when the photo cannot be opened.
+ *
+ * A link lasts an hour, and a chat can stay open longer than that. `renew`
+ * asks for links again: call it when the photo is opened, or when a link fails
+ * to load. Links that are still good are handed back unchanged, so nothing is
+ * downloaded twice.
  */
-export function useChatPhotoUrls(path: string): { thread: string | null | undefined; full: string | null | undefined } {
-  const full = useChatPhotoUrl(path)
-  const thumb = useChatPhotoUrl(chatPhotoThumbPath(path))
-  return { thread: thumb === undefined ? undefined : thumb ?? full, full }
+export function useChatPhotoUrls(path: string): { thread: string | null | undefined; full: string | null | undefined; renew: () => void } {
+  const [turn, setTurn] = useState(0)
+  const full = useChatPhotoUrl(path, turn)
+  const thumb = useChatPhotoUrl(chatPhotoThumbPath(path), turn)
+  const renew = useCallback(() => setTurn(count => count + 1), [])
+  return { thread: thumb === undefined ? undefined : thumb ?? full, full, renew }
 }
 
 export type StagedChatPhoto = { file: File; previewUrl: string; width: number; height: number; thumb?: File | null }

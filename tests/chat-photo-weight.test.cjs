@@ -135,12 +135,44 @@ test('the thread shows the small copy and fetches the full photo only when it is
   assert.match(hook, /Promise\.all\(\[sign\(paths\.filter\(path => !isThumb\(path\)\)\), sign\(paths\.filter\(isThumb\)\)\]\)/)
   assert.match(hook, /else if \(isThumb\(path\) && thumbs\.answered\) missing\.set\(path, Date\.now\(\)\)/)
   // No small copy (an older photo): the thread shows the photo itself.
-  assert.match(hook, /return \{ thread: thumb === undefined \? undefined : thumb \?\? full, full \}/)
+  assert.match(hook, /return \{ thread: thumb === undefined \? undefined : thumb \?\? full, full, renew \}/)
 
   const bubble = read('components/chat/ChatPhoto.tsx')
-  assert.match(bubble, /const \{ thread, full \} = useChatPhotoUrls\(photo\.path\)/)
+  assert.match(bubble, /const \{ thread, full, renew \} = useChatPhotoUrls\(photo\.path\)/)
   // A small copy that fails to load falls back to the photo before anything is called broken.
-  assert.match(bubble, /const url = thread && thread === brokenUrl && full && full !== thread \? full : thread/)
+  assert.match(bubble, /const url = thread === undefined \? undefined : usable\(thread\) \?\? usable\(full\)/)
   assert.match(bubble, /<img src=\{url\}[^>]*loading="lazy" decoding="async"/)
   assert.match(bubble, /<img src=\{full \|\| url \|\| undefined\}/)
+})
+
+test('a chat left open for over an hour still opens its photos', () => {
+  // A link lasts an hour and is treated as old after 50 minutes.
+  const hook = read('hooks/useChatPhotoUrl.ts')
+  assert.match(hook, /const LINK_SECONDS = 60 \* 60\nconst REUSE_MS = 50 \* 60_000/)
+  // Asking again goes through the same store: a link still good is handed back, an old one is signed anew.
+  assert.match(hook, /export function useChatPhotoUrl\(path: string \| null \| undefined, turn = 0\)/)
+  assert.match(hook, /\}, \[path, turn\]\)/)
+  assert.match(hook, /if \(known && Date\.now\(\) - known\.at < REUSE_MS\) return Promise\.resolve\(known\.url\)/)
+  assert.match(hook, /const renew = useCallback\(\(\) => setTurn\(count => count \+ 1\), \[\]\)/)
+
+  const bubble = read('components/chat/ChatPhoto.tsx')
+  // Opening the photo asks for links first, so the full photo is never fetched with one that ran out.
+  assert.match(bubble, /onClick=\{event => \{ event\.stopPropagation\(\); renew\(\); setOpen\(true\) \}\}/)
+  // A link that fails is remembered and new ones are asked for.
+  assert.match(bubble, /onError=\{\(\) => \{ setBroken\(list => \(list\.includes\(url\) \? list : \[\.\.\.list, url\]\)\); renew\(\) \}\}/)
+
+  // The choice the bubble makes, with every failed link remembered (not only the last one).
+  const pick = (thread, full, broken) => {
+    const usable = link => (link && !broken.includes(link) ? link : null)
+    return thread === undefined ? undefined : usable(thread) ?? usable(full)
+  }
+  assert.equal(pick(undefined, undefined, []), undefined, 'still loading')
+  assert.equal(pick('small-1', 'full-1', []), 'small-1')
+  assert.equal(pick('small-1', 'full-1', ['small-1']), 'full-1', 'the small copy failed: the photo itself')
+  // Both ran out: nothing is tried twice, so there is no loop of failing requests...
+  assert.equal(pick('small-1', 'full-1', ['small-1', 'full-1']), null)
+  // ...and the new links that arrive are used.
+  assert.equal(pick('small-2', 'full-2', ['small-1', 'full-1']), 'small-2')
+  // An older photo has no small copy: the thread link is the photo.
+  assert.equal(pick('full-1', 'full-1', ['full-1']), null)
 })
