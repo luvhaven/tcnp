@@ -40,6 +40,17 @@ export type PreparePhotoOptions = {
   format?: "jpeg" | "webp"
 }
 
+/**
+ * The settings every photo upload shares: saved at 82% as a WebP where the
+ * browser can make one (a JPEG where it cannot), a PNG or WebP kept as it is
+ * only when it is small, and a JPEG that is already smaller left alone.
+ * Every photo bucket accepts WebP (checked against the live buckets 2026-12-21).
+ */
+export const LIGHT_PHOTO = { quality: 0.82, format: "webp", keepBytes: 400 * 1024, keepSmallerOriginal: true } as const
+
+/** Photos are stored under names that never repeat, so a phone may keep its copy for a year. */
+export const PHOTO_CACHE_SECONDS = "31536000"
+
 /** PNG and WebP can be transparent; a JPEG cannot, so these are kept when they already fit. */
 const KEPT_TYPES = new Set(["image/png", "image/webp"])
 /** Types that may carry transparency and must be flattened onto white, not black. */

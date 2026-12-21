@@ -20,7 +20,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { UserCircle, Plus, Edit, Trash2, UserCheck, UserX, Award, Search, LayoutGrid, List, Download, Filter, Eye } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
-import { looksLikeImage, photoToJpeg, uploadErrorForUser } from '@/lib/headshot-image'
+import { looksLikeImage, photoToBlob, uploadErrorForUser } from '@/lib/headshot-image'
+import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS } from '@/lib/photo-upload'
+import { uploadPhotoWithThumb } from '@/lib/photo-thumb-upload'
 import { motion, AnimatePresence } from "framer-motion"
 import { OfficerProfileDialog } from "@/components/officers/OfficerProfileDialog"
 import { cn, isExecutiveRole, isPlatformAdministrator, normalizeOscarLabel, oscarToRole, privilegedAccessLabel } from "@/lib/utils"
@@ -620,11 +622,12 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
     }
     setPhotoUploading(true)
     try {
-      // Converted to a 1024px JPEG first: the bucket accepts common types up
-      // to 5 MB, and phone photos (HEIC, 8 MB+) would otherwise be refused.
-      const jpeg = await photoToJpeg(file, 1024)
-      const fileName = `${crypto.randomUUID()}.jpg`
-      const { error: uploadError } = await supabase.storage.from('officer-photos').upload(fileName, jpeg, { contentType: 'image/jpeg' })
+      // Shrunk to 1024px first (a WebP, or a JPEG on Safari): the bucket
+      // accepts common types up to 5 MB, and phone photos (HEIC, 8 MB+) would
+      // otherwise be refused. Stored with a small copy for lists.
+      const photo = await photoToBlob(file, 1024, LIGHT_PHOTO.quality, 'image/webp')
+      const put = (to: string, blob: Blob) => supabase.storage.from('officer-photos').upload(to, blob, { contentType: blob.type, cacheControl: PHOTO_CACHE_SECONDS })
+      const { path: fileName, error: uploadError } = await uploadPhotoWithThumb(put, crypto.randomUUID(), photo)
       if (uploadError) throw uploadErrorForUser(uploadError)
       const { data: { publicUrl } } = supabase.storage.from('officer-photos').getPublicUrl(fileName)
       setFormData(prev => ({ ...prev, photo_url: publicUrl }))

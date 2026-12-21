@@ -40,6 +40,7 @@ import { fromLocalInputValue } from "@/lib/den-work"
 import PapaPhotoStep from "@/components/papas/PapaPhotoStep"
 import PapaDetailsView from "@/components/papas/PapaDetailsView"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
+import { thumbImgProps } from "@/lib/photo-thumb"
 import {
   PAPA_DIRECTORY_COLUMNS,
   canEditPapaPassport,
@@ -521,7 +522,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                         >
                           {papa.profile_photo_url ? (
                             // eslint-disable-next-line @next/next/no-img-element
-                            <img src={papa.profile_photo_url} alt="" className="h-full w-full object-cover object-top" />
+                            <img {...thumbImgProps(papa.profile_photo_url)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover object-top" />
                           ) : (
                             initials || "VIP"
                           )}

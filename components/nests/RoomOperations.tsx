@@ -39,7 +39,7 @@ import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { uploadErrorForUser } from "@/lib/headshot-image"
-import { photoExtension, preparePhotoForUpload } from "@/lib/photo-upload"
+import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from "@/lib/photo-upload"
 import { PHOTO_INPUT_ACCEPT, UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
 
 type RoomOperationsProps = {
@@ -407,13 +407,13 @@ export default function RoomOperations({ nests, selectedProgram, legacyCanManage
       if (!itemForm.room_id || !itemForm.item_name.trim()) throw new UserFacingError("Room and item name are required")
       let photoPath: string | null = null
       if (itemPhoto) {
-        // nest-room-media accepts only jpeg/png/webp up to 10 MB. Shrink and
-        // convert phone photos (HEIC, 12 MB shots) to JPEG before uploading.
-        const photo = await preparePhotoForUpload(itemPhoto, { maxSide: 1600, maxBytes: UPLOAD_RULES.roomPhoto.maxBytes })
+        // nest-room-media accepts only jpeg/png/webp up to 10 MB. Shrink
+        // phone photos (HEIC, 12 MB shots) to a WebP or JPEG before uploading.
+        const photo = await preparePhotoForUpload(itemPhoto, { maxSide: 1600, maxBytes: UPLOAD_RULES.roomPhoto.maxBytes, ...LIGHT_PHOTO })
         const invalid = validateUploadFiles([photo], UPLOAD_RULES.roomPhoto)
         if (invalid) throw new UserFacingError(invalid)
         photoPath = `${itemForm.room_id}/${crypto.randomUUID()}.${photoExtension(photo)}`
-        const upload = await supabase.storage.from("nest-room-media").upload(photoPath, photo, { contentType: photo.type, upsert: false })
+        const upload = await supabase.storage.from("nest-room-media").upload(photoPath, photo, { contentType: photo.type, cacheControl: PHOTO_CACHE_SECONDS, upsert: false })
         if (upload.error) throw uploadErrorForUser(upload.error)
       }
       const { error } = await (supabase as any).from("nest_room_items").insert({

@@ -6,7 +6,8 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { HeadshotCropDialog } from '@/components/profile/HeadshotCropDialog'
 import { PHOTO_INPUT_ACCEPT, UPLOAD_RULES, validateUploadFiles } from '@/lib/security/upload-validation'
-import { PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload'
+import { photoExtension, PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload'
+import { makePhotoThumb } from '@/lib/photo-thumb-upload'
 import { looksLikeImage, PHOTO_CANNOT_OPEN_MESSAGE } from '@/lib/headshot-image'
 import { notifyError } from '@/lib/notify'
 
@@ -61,14 +62,15 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
     }
   }
 
-  // The cropper hands back a square JPEG of the framed area, so HEIC photos
+  // The cropper hands back a square WebP or JPEG of the framed area, so HEIC photos
   // and 12 MB camera files never reach the function (Vercel refuses bodies
   // over 4.5 MB, and a stored HEIC is a broken image on Android and Windows).
   const upload = async (framed: Blob) => {
     setFraming(null)
     setBusy(true)
     try {
-      const file = new File([framed], 'papa-photo.jpg', { type: 'image/jpeg', lastModified: Date.now() })
+      const type = framed.type === 'image/webp' ? 'image/webp' : 'image/jpeg'
+      const file = new File([framed], `papa-photo.${photoExtension({ type })}`, { type, lastModified: Date.now() })
       const invalid = validateUploadFiles([file], UPLOAD_RULES.functionPhoto)
       if (invalid) {
         toast.error(invalid)
@@ -76,6 +78,9 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
       }
       const body = new FormData()
       body.append('file', file)
+      // A small copy for the Papa list (lib/photo-thumb.ts); the photo is saved without one if it cannot be made.
+      const thumb = await makePhotoThumb(file)
+      if (thumb) body.append('thumb', new File([thumb], 'papa-photo.thumb', { type: thumb.type }))
       const res = await fetch(`/api/papas/${papa.id}/photo`, { method: 'POST', body })
       const json = await res.json().catch(() => ({}))
       if (res.status === 413) throw new Error(PHOTO_TOO_LARGE_MESSAGE)

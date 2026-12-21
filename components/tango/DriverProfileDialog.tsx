@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Skeleton } from "@/components/ui/skeleton"
-import { looksLikeImage, photoToJpeg, uploadErrorForUser } from "@/lib/headshot-image"
+import { looksLikeImage, photoToBlob, uploadErrorForUser } from "@/lib/headshot-image"
+import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension } from "@/lib/photo-upload"
 import { notifyError, UserFacingError } from "@/lib/notify"
 
 type Driver = { id: string; full_name: string; phone?: string | null }
@@ -114,9 +115,10 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
     mutationFn: async (file: File) => {
       if (!driverId) return
       if (!looksLikeImage(file)) throw new UserFacingError("Choose a photo (JPEG, PNG or WebP).")
-      const jpeg = await photoToJpeg(file, 800)
-      const path = `${driverId}/${crypto.randomUUID()}.jpg`
-      const { error: uploadError } = await supabase.storage.from("tango-driver-photos").upload(path, jpeg, { contentType: "image/jpeg" })
+      // 800px at 82%: a WebP where the browser can make one, otherwise a JPEG.
+      const photo = await photoToBlob(file, 800, LIGHT_PHOTO.quality, "image/webp")
+      const path = `${driverId}/${crypto.randomUUID()}.${photoExtension(photo)}`
+      const { error: uploadError } = await supabase.storage.from("tango-driver-photos").upload(path, photo, { contentType: photo.type, cacheControl: PHOTO_CACHE_SECONDS })
       if (uploadError) throw uploadErrorForUser(uploadError)
       const { data } = supabase.storage.from("tango-driver-photos").getPublicUrl(path)
       const { error } = await (supabase as any).from("tango_drivers").update({ photo_url: data.publicUrl }).eq("id", driverId)

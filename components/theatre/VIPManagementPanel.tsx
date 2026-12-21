@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { uploadErrorForUser } from '@/lib/headshot-image'
-import { photoExtension, preparePhotoForUpload } from '@/lib/photo-upload'
+import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from '@/lib/photo-upload'
 import { PHOTO_INPUT_ACCEPT } from '@/lib/security/upload-validation'
 import { ShieldCheck, Loader2, Search, Plus, Edit, Trash2, User, Upload, Eye, X, RotateCw } from "lucide-react"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -111,14 +111,14 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
         setUploading(true)
         try {
-            // Shrink and convert to JPEG in the browser instead of refusing
-            // ordinary phone photos (5-12 MB, or HEIC from iPhones).
-            const photo = await preparePhotoForUpload(file, { maxSide: 1600, maxBytes: 5 * 1024 * 1024 })
+            // Shrink in the browser (a WebP, or a JPEG on Safari) instead of
+            // refusing ordinary phone photos (5-12 MB, or HEIC from iPhones).
+            const photo = await preparePhotoForUpload(file, { maxSide: 1600, maxBytes: 5 * 1024 * 1024, ...LIGHT_PHOTO })
             const filePath = `vip-photos/${crypto.randomUUID()}.${photoExtension(photo)}`
 
             const { error: uploadError } = await supabase.storage
                 .from('vip-photos')
-                .upload(filePath, photo, { contentType: photo.type })
+                .upload(filePath, photo, { contentType: photo.type, cacheControl: PHOTO_CACHE_SECONDS })
 
             if (uploadError) throw uploadErrorForUser(uploadError)
 
