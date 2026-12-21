@@ -17,20 +17,23 @@ type Props = {
 
 /** A photo inside a chat bubble: fixed frame while it loads, tap to open it full size. */
 export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
-  const { thread, full } = useChatPhotoUrls(photo.path)
+  const { thread, full, renew } = useChatPhotoUrls(photo.path)
   const [open, setOpen] = useState(false)
-  // The link that failed to load. The small copy failing falls back to the photo itself.
-  const [brokenUrl, setBrokenUrl] = useState<string | null>(null)
+  // Links that failed to load. Each is tried once: the small copy first, then
+  // the photo itself. A failure also asks for new links, because the usual
+  // cause is a link that ran out while the chat stayed open.
+  const [broken, setBroken] = useState<string[]>([])
   const box = chatPhotoBox(photo)
-  const url = thread && thread === brokenUrl && full && full !== thread ? full : thread
-  const failed = url === null || (Boolean(url) && url === brokenUrl)
+  const usable = (link: string | null | undefined) => (link && !broken.includes(link) ? link : null)
+  const url = thread === undefined ? undefined : usable(thread) ?? usable(full)
+  const failed = url === null
 
   return (
     <>
       <button
         type="button"
         disabled={!url || failed}
-        onClick={event => { event.stopPropagation(); setOpen(true) }}
+        onClick={event => { event.stopPropagation(); renew(); setOpen(true) }}
         aria-label={`Open photo from ${sender}${caption ? `: ${caption}` : ''}`}
         className="relative block max-w-full overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
@@ -43,7 +46,7 @@ export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
           // A signed link to a private file: the image optimiser cannot fetch it.
           // eslint-disable-next-line @next/next/no-img-element
           <img src={url} alt={caption || `Photo from ${sender}`} width={box.width} height={box.height} loading="lazy" decoding="async"
-            onError={() => setBrokenUrl(url)} className="h-full w-full object-cover" />
+            onError={() => { setBroken(list => (list.includes(url) ? list : [...list, url])); renew() }} className="h-full w-full object-cover" />
         ) : <span className="skeleton block h-full w-full" aria-label="Loading photo" />}
         {overlay && !failed && <span className="absolute bottom-1.5 right-1.5 rounded-full bg-black/55 px-2 py-1 text-white [&_*]:text-white">{overlay}</span>}
       </button>
