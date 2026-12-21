@@ -256,12 +256,15 @@ test('resubscribing and returning to a background tab refreshes a changed device
   assert.equal(p.events.has('focus'), false)
 })
 
-const position = { coords: { latitude: 6.5, longitude: 3.4, accuracy: 10 }, timestamp: 1 }
+const position = { coords: { latitude: 6.5, longitude: 3.4, accuracy: 10 }, timestamp: Date.now() }
 async function settle() { for (let i = 0; i < 15; i++) await Promise.resolve() }
 
 test('the dashboard tracker clears its actual GPS watch and rejects late uploads when switched off', async () => {
   const p = preference('on')
-  p.window.setInterval = () => 0; p.window.clearInterval = () => {}
+  let now = Date.now()
+  const intervals = new Map()
+  p.window.setInterval = (fn, ms) => { intervals.set(ms, fn); return ms }
+  p.window.clearInterval = ms => intervals.delete(ms)
   const slots = [], pending = [], requests = [], writes = [], cleared = []
   const watches = new Map()
   let cursor = 0
@@ -275,9 +278,11 @@ test('the dashboard tracker clears its actual GPS watch and rejects late uploads
     watchPosition: (success, error) => { watches.set(1, { success, error }); return 1 },
     clearWatch: id => { cleared.push(id); watches.delete(id) },
   } }
+  const handlers = new Map()
+  const document = { visibilityState: 'visible', addEventListener: (name, fn) => handlers.set(name, fn), removeEventListener: name => handlers.delete(name) }
   const { LocationTracker } = compile('components/tracking/LocationTracker.tsx', {
     window: p.window, navigator, console: { log() {}, warn() {} }, setTimeout, clearTimeout,
-    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+    document, Date: { now: () => now },
     require(name) {
       if (name === 'react') return react
       if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null }
@@ -298,14 +303,130 @@ test('the dashboard tracker clears its actual GPS watch and rejects late uploads
   requests[0].success(position)
   await settle()
   assert.equal(watches.size, 1)
+  const old = watches.get(1).success
+  document.visibilityState = 'hidden'
+  handlers.get('visibilitychange')()
+  assert.equal(watches.size, 0)
+  document.visibilityState = 'visible'
+  handlers.get('visibilitychange')()
+  await settle()
+  assert.equal(watches.size, 1, 'short app switch replaces the watch')
+  const before = writes.length
+  old({ ...position, timestamp: position.timestamp + 1 })
+  assert.equal(writes.length, before, 'superseded callbacks cannot publish')
+  watches.get(1).success({ ...position, timestamp: Date.now() - 61_000 })
+  assert.equal(writes.length, before, 'an old fix after resume must not look live')
+  watches.get(1).success({ ...position, timestamp: position.timestamp + 2 })
+  assert.equal(writes.length, before + 1)
+  p.events.get('online')()
+  await settle()
+  assert.equal(watches.size, 1, 'reconnect restores the watch')
+  const silent = watches.get(1)
+  now += 90000
+  intervals.get(10000)()
+  await settle()
+  assert.notEqual(watches.get(1), silent, 'a silent watch gets replaced')
   const late = watches.get(1).success
   const writesBefore = writes.length
   p.store.setLocationSharingEnabled(false)
   // Dashboard unmounts this component when the dropdown switch goes off.
   slots.forEach(slot => slot?.cleanup?.())
   assert.equal(watches.size, 0)
-  assert.deepEqual(cleared, [1])
+  assert.deepEqual(cleared, [1, 1, 1, 1])
+  assert.equal(intervals.size, 0)
   await late(position)
   await settle()
   assert.equal(writes.length, writesBefore)
+})
+
+test('a GPS timeout during opt-in can recover without cycling the switch', async () => {
+  const p = toggleDevice()
+  p.toggle(true)
+  p.requests[0].error({ code: 3 })
+  assert.equal(p.requests.length, 2)
+  assert.equal(p.store.isLocationSharingEnabled(), false)
+  p.requests[1].success(position)
+  await settle()
+  assert.equal(p.store.isLocationSharingEnabled(), true)
+  assert.equal(p.serverEnabled(), true)
+})
+
+function uploader() {
+  const p = preference()
+  const calls = [], timers = new Map(), events = []
+  const navigator = { onLine: true }
+  let now = 100000, next = 0, error = null
+  p.window.dispatchEvent = event => events.push(event.type)
+  const { publishLocation } = compile('lib/location-upload.ts', {
+    window: p.window, navigator, AbortController, Event, console,
+    Date: { now: () => now },
+    setTimeout(fn, delay) { timers.set(++next, { fn, delay }); return next },
+    clearTimeout(id) { timers.delete(id) },
+    require(name) {
+      if (name === '@/lib/location-sharing') return p.store
+      if (name === '@/lib/supabase/client') return { createClient: () => ({
+        rpc(_, body) {
+          calls.push(body)
+          return { abortSignal: async () => ({ error }) }
+        },
+      }) }
+      throw Error(name)
+    },
+  })
+  return { ...p, calls, timers, eventsSent: events, navigator,
+    advance: ms => { now += ms }, fail: value => { error = value },
+    publish: latitude => publishLocation('officer', { latitude, longitude: 3.4 }),
+  }
+}
+
+test('queued uploads expire and cannot cross an off/on cycle', async () => {
+  const u = uploader()
+  u.navigator.onLine = false
+  u.publish(6)
+  u.store.setLocationSharingEnabled(false)
+  u.store.setLocationSharingEnabled(true)
+  u.navigator.onLine = true
+  u.events.get('online')()
+  assert.equal(u.calls.length, 0)
+  u.navigator.onLine = false
+  u.publish(7)
+  u.advance(61000)
+  u.navigator.onLine = true
+  u.events.get('online')()
+  assert.equal(u.calls.length, 0)
+  u.publish(8)
+  await settle()
+  assert.equal(u.calls.length, 1)
+  assert.equal(u.calls[0].p_latitude, 8)
+  assert.deepEqual(u.eventsSent, ['tcnp-location-sent'])
+})
+
+test('network failures respect backoff, coalesce fixes and recover on reconnect', async () => {
+  const u = uploader()
+  u.fail({ message: 'Network error' })
+  u.publish(6)
+  await settle()
+  assert.deepEqual([...u.timers.values()].map(t => t.delay), [15000])
+  u.advance(11000)
+  u.publish(7)
+  u.publish(8)
+  assert.equal(u.calls.length, 1)
+  u.fail(null)
+  u.events.get('online')()
+  await settle()
+  assert.deepEqual(u.calls.map(c => c.p_latitude), [6, 8])
+  assert.deepEqual(u.eventsSent, ['tcnp-location-sent'])
+  assert.equal(u.timers.size, 0)
+})
+
+test('an in-flight fix from a previous session cannot confirm or strand a new upload', async () => {
+  const u = uploader()
+  u.publish(6)
+  u.store.setLocationSharingEnabled(false)
+  u.store.setLocationSharingEnabled(true)
+  u.advance(11000)
+  u.publish(8)
+  await settle()
+  assert.deepEqual(u.calls.map(c => c.p_latitude), [6, 8])
+  assert.deepEqual(u.eventsSent, ['tcnp-location-sent'])
 })

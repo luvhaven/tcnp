@@ -33,7 +33,8 @@ export function LocationTracker() {
   const isClient = useIsClient()
   const [isTracking, setIsTracking] = useState(false)
   const [bannerDismissed, setBannerDismissed] = useState(false)
-  const [permissionRequested, setPermissionRequested] = useState(false)
+  const resumeRef = useRef<(() => void) | null>(null)
+  const [confirmed, setConfirmed] = useState(false)
   const [hasEverTracked, setHasEverTracked] = useState(false) // NEW: Track if we've successfully tracked before
   // iPhone: sharing is on but location must be re-allowed from a tap. Shown as
   // a visible button so the officer knows the map is not receiving them.
@@ -43,8 +44,6 @@ export function LocationTracker() {
   const [lastSentAt, setLastSentAt] = useState<number | null>(null)
   const [screenHeld, setScreenHeld] = useState(false)
   const keepAwakeRef = useRef<KeepAwake | null>(null)
-  const watchIdRef = useRef<number | null>(null)
-  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mountedRef = useRef(true)
   const lastPositionRef = useRef<{ latitude: number; longitude: number; timestamp: number } | null>(null)
   // The watch callbacks are created once per start, so they read the live
@@ -184,9 +183,24 @@ export function LocationTracker() {
 
   // When this phone's position last reached the server (shown in pocket mode).
   useEffect(() => {
-    const sent = () => setLastSentAt(Date.now())
+    let expires: ReturnType<typeof setTimeout> | undefined
+    const invalidate = () => setConfirmed(false)
+    const sent = () => {
+      clearTimeout(expires)
+      expires = setTimeout(invalidate, 120000)
+      if (!isLocationSharingEnabled()) return
+      setLastSentAt(Date.now())
+      setConfirmed(true)
+    }
     window.addEventListener('tcnp-location-sent', sent)
-    return () => window.removeEventListener('tcnp-location-sent', sent)
+    window.addEventListener('tcnp-location-rejected', invalidate)
+    window.addEventListener('offline', invalidate)
+    return () => {
+      clearTimeout(expires)
+      window.removeEventListener('tcnp-location-sent', sent)
+      window.removeEventListener('tcnp-location-rejected', invalidate)
+      window.removeEventListener('offline', invalidate)
+    }
   }, [])
 
   // Helper to calculate distance in meters
@@ -210,19 +224,11 @@ export function LocationTracker() {
     mountedRef.current = true
     return () => {
       mountedRef.current = false
-      if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current)
-      if (watchIdRef.current !== null) {
-        try {
-          navigator.geolocation.clearWatch(watchIdRef.current)
-        } catch (e) {
-          // Ignore cleanup errors
-        }
-      }
     }
   }, [])
 
   // Battery tracking state
-  const [batteryLevel, setBatteryLevel] = useState<number | null>(null)
+  const batteryLevel = useRef<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -234,7 +240,7 @@ export function LocationTracker() {
           if (cancelled) return
           const updateBattery = () => {
             const level = Math.round(battery.level * 100)
-            setBatteryLevel(level)
+            batteryLevel.current = level
             // Tell Command once per browser session when a sharing officer's
             // phone is about to die, so they know the dot may go dark. The
             // session is only marked once the RPC succeeds, so a failed send
@@ -286,286 +292,192 @@ export function LocationTracker() {
     if (isTracking) batteryCheckRef.current?.()
   }, [isTracking])
 
-  // The switch requests permission within the tap gesture. Also restart when
-  // that request finishes on Safari versions without a Permissions API event.
-  useEffect(() => {
-    const ready = () => { if (isLocationSharingEnabled()) setPermissionRequested(false) }
-    window.addEventListener('tcnp-location-ready', ready)
-    return () => window.removeEventListener('tcnp-location-ready', ready)
-  }, [])
-
-  // iOS Safari suspends geolocation watches while the app is in the background
-  // and doesn't always resume them. Restart the watch when the officer returns.
-  useEffect(() => {
-    let hiddenAt = 0
-    const onVisibility = () => {
-      if (document.visibilityState === 'hidden') { hiddenAt = Date.now(); return }
-      if (!isLocationSharingEnabled() || !hiddenAt || Date.now() - hiddenAt < 15000) return
-      hiddenAt = 0
-      if (watchIdRef.current !== null) {
-        try { navigator.geolocation.clearWatch(watchIdRef.current) } catch { /* already gone */ }
-        watchIdRef.current = null
-      }
-      setPermissionRequested(false)
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => document.removeEventListener('visibilitychange', onVisibility)
-  }, [])
-
-  // Permissions API Listener for robustness (silent - no alerts on permission changes)
-  useEffect(() => {
-    let cancelled = false
-    let permission: PermissionStatus | null = null
-    const handleChange = () => {
-      if (cancelled || !isLocationSharingEnabled()) return
-      if (permission?.state === 'granted') setPermissionRequested(false)
-      else if (permission?.state === 'denied') setIsTracking(false)
-    }
-    if (typeof navigator !== 'undefined' && 'permissions' in navigator) {
-      navigator.permissions.query({ name: 'geolocation' }).then((permissionStatus) => {
-        if (cancelled) return
-        permission = permissionStatus
-        permission.addEventListener('change', handleChange)
-      }).catch(() => { /* Permissions API is unavailable on some browsers. */ })
-    }
-    return () => {
-      cancelled = true
-      permission?.removeEventListener('change', handleChange)
-    }
-  }, [])
-
-  // Start tracking with permission request - IMMEDIATE, NO DELAY
   useEffect(() => {
     if (!isClient) return
-    if (permissionRequested) return
+    const canShare = createLocationSharingGuard()
+    const geo = navigator.geolocation
+    if (!geo) return
+    let disposed = false
+    let generation = 0
+    let watch: number | null = null
+    let retry: ReturnType<typeof setTimeout> | null = null
+    let permission: PermissionStatus | undefined
+    let lastActivity = Date.now()
+    let failures = 0
+    let waitingForTap = false
+    const active = () => !disposed && canShare()
+    const clear = () => {
+      generation++
+      if (retry !== null) clearTimeout(retry)
+      retry = null
+      if (watch !== null) { try { geo.clearWatch(watch) } catch { /* already gone */ } }
+      watch = null
+    }
+    const publish = (userId: string, position: GeolocationPosition) => {
+      let speed = position.coords.speed
+      const currentTimestamp = position.timestamp || Date.now()
 
-    const startTracking = async () => {
-      setPermissionRequested(true)
+      if (speed === null && lastPositionRef.current) {
+        const dist = getDistanceMeters(
+          lastPositionRef.current.latitude,
+          lastPositionRef.current.longitude,
+          position.coords.latitude,
+          position.coords.longitude
+        )
+        const timeDiff = (currentTimestamp - lastPositionRef.current.timestamp) / 1000
 
-      try {
-        if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
-          console.log('📍 Geolocation not available on this device')
-          return
+        if (timeDiff > 0) {
+          speed = dist / timeDiff
         }
-
-        const canShare = createLocationSharingGuard()
-        const isActive = () => mountedRef.current && canShare()
-        if (!isActive()) return
-
-        const { createClient } = await import('@/lib/supabase/client')
-        const supabase = createClient()
-        const { data: { user } } = await supabase.auth.getUser()
-        if (!user || !isActive()) return
-
-        // iOS: never auto-fire the native prompt without a user gesture.
-        // If permission hasn't been decided yet, wait — the profile switch
-        // provides the gesture, and the permission-change listener
-        // above restarts this effect once granted.
-        const isIOSDevice = /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-          (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-        if (isIOSDevice && 'permissions' in navigator) {
-          try {
-            const status = await (navigator as any).permissions.query({ name: 'geolocation' })
-            if (status.state === 'prompt') {
-              // Safari often reports "prompt" again after a reload even though the
-              // officer opted in. Ask on their next tap (a real gesture) rather
-              // than waiting for them to find the profile switch again.
-              console.log('📍 iOS: will request location on the next tap')
-              setNeedsTap(true)
-              const onGesture = () => {
-                window.removeEventListener('touchend', onGesture)
-                window.removeEventListener('click', onGesture)
-                setNeedsTap(false)
-                if (isActive()) setPermissionRequested(false)
-              }
-              window.addEventListener('touchend', onGesture, { once: true, passive: true })
-              window.addEventListener('click', onGesture, { once: true })
-              return
-            }
-            if (status.state === 'denied') return
-          } catch {
-            // Permissions API unavailable — proceed; worst case iOS shows the prompt
-          }
-        }
-
-        if (!isActive()) return
-
-        // Function to update location in database
-        const updateLocation = async (position: GeolocationPosition) => {
-          if (!isActive()) return
-
-          try {
-            let currentBattery = batteryLevel
-            if (currentBattery === null && 'getBattery' in navigator) {
-              try {
-                // @ts-ignore
-                const batt = await navigator.getBattery()
-                currentBattery = Math.round(batt.level * 100)
-                setBatteryLevel(currentBattery)
-              } catch (e) { }
-            }
-
-            if (!isActive()) return
-            let speed = position.coords.speed
-            const currentTimestamp = position.timestamp || Date.now()
-
-            if (speed === null && lastPositionRef.current) {
-              const dist = getDistanceMeters(
-                lastPositionRef.current.latitude,
-                lastPositionRef.current.longitude,
-                position.coords.latitude,
-                position.coords.longitude
-              )
-              const timeDiff = (currentTimestamp - lastPositionRef.current.timestamp) / 1000
-
-              if (timeDiff > 0) {
-                speed = dist / timeDiff
-              }
-            }
-
-            lastPositionRef.current = {
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              timestamp: currentTimestamp
-            }
-
-            publishLocation(user.id, {
-              latitude: position.coords.latitude,
-              longitude: position.coords.longitude,
-              accuracy: position.coords.accuracy,
-              altitude: position.coords.altitude ?? null,
-              heading: position.coords.heading ?? null,
-              speed: speed ?? 0,
-              batteryLevel: currentBattery
-            })
-          } catch (e) {
-            console.warn('📍 Location DB update failed (non-fatal):', e)
-          }
-        }
-
-        console.log('📍 Requesting location permission (Native Trigger)...')
-
-        try {
-          // Silent retry - only for background recovery
-          const silentRetry = () => {
-            if (!isActive()) return
-            console.log('📍 Silent background retry...')
-            navigator.geolocation.getCurrentPosition(
-              (pos) => {
-                if (!isActive()) return
-                setIsTracking(true)
-                setHasEverTracked(true)
-                updateLocation(pos)
-              },
-              (err) => {
-                console.warn('Silent retry failed:', err)
-                // Silent - no alert, will try again later via permission change
-              },
-              { enableHighAccuracy: true, timeout: 10000 }
-            )
-          }
-
-          // Initial fix. Older iPhones often can't get a high-accuracy fix
-          // within 10s indoors; fall back to a coarse fix, and if that also
-          // times out still start the watch below — it delivers once GPS locks.
-          const getFix = (highAccuracy: boolean, timeout: number) => new Promise<GeolocationPosition>((resolve, reject) => {
-            navigator.geolocation.getCurrentPosition(
-              resolve,
-              reject,
-              { enableHighAccuracy: highAccuracy, timeout, maximumAge: highAccuracy ? 0 : 60000 }
-            )
-          })
-          let position: GeolocationPosition | null = null
-          try {
-            position = await getFix(true, 10000)
-          } catch (firstError: any) {
-            if (firstError?.code === 1) throw firstError // PERMISSION_DENIED
-            if (!isActive()) return
-            try {
-              position = await getFix(false, 20000)
-            } catch (secondError: any) {
-              if (secondError?.code === 1) throw secondError
-              console.warn('📍 No initial fix yet; continuing with the watch')
-            }
-          }
-
-          if (!isActive()) return
-
-          if (position) {
-            console.log('📍 Initial location obtained, starting continuous tracking')
-            setHasEverTracked(true)
-            await updateLocation(position)
-            if (!isActive()) return
-          }
-
-          if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current)
-
-          watchIdRef.current = navigator.geolocation.watchPosition(
-            async (pos) => {
-              if (isActive()) {
-                if (!isTrackingRef.current) {
-                  isTrackingRef.current = true
-                  setIsTracking(true)
-                  console.log('📍 Tracking recovered via watch.')
-                }
-                await updateLocation(pos)
-              }
-            },
-            (error) => {
-              if (!isActive()) return
-              console.warn('📍 Watch position error:', error.message)
-              const wasTracking = isTrackingRef.current
-              isTrackingRef.current = false
-              setIsTracking(false)
-
-              // ONLY alert if we were already tracking (not initial setup)
-              if (wasTracking && hasEverTrackedRef.current) {
-                sendAdminAlert('LOCATION_LOSS')
-                playAlert('location_lost')
-                toast.error('Location Access Lost! Please check settings.')
-              }
-
-              // Silent retry for recovery
-              if (error.code === error.PERMISSION_DENIED || error.code === error.POSITION_UNAVAILABLE) {
-                if (retryTimerRef.current !== null) clearTimeout(retryTimerRef.current)
-                retryTimerRef.current = setTimeout(silentRetry, 5000)
-              }
-            },
-            // A few seconds of cached position keeps older iPhones from timing
-            // out between fixes without making the map noticeably stale.
-            { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 }
-          )
-
-          setIsTracking(true)
-
-        } catch (error: any) {
-          if (!isActive()) return
-          console.warn('📍 Initial Location Permission Failed:', error)
-          // NO ALERT on initial failure - user hasn't granted permission yet
-          // Just show a silent toast
-          toast('Location permission needed for tracking', {
-            description: 'Please enable location access to use live tracking features.',
-            duration: 5000
-          })
-        }
-      } catch (error) {
-        console.warn('📍 Location tracking setup failed:', error)
       }
+
+      lastPositionRef.current = {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        timestamp: currentTimestamp
+      }
+
+      publishLocation(userId, {
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
+        accuracy: position.coords.accuracy,
+        altitude: position.coords.altitude ?? null,
+        heading: position.coords.heading ?? null,
+        speed: speed ?? 0,
+        batteryLevel: batteryLevel.current
+      })
     }
 
-    startTracking()
-  }, [isClient, permissionRequested])
+    // A watch id only confirms registration. A fresh fix and an upload
+    // acknowledgement are separate milestones.
+    const start = async (fromTap = false) => {
+      if (!active() || navigator.onLine === false || document.visibilityState === 'hidden') return
+      clear()
+      setIsTracking(false)
+      lastPositionRef.current = null
+      const run = generation
+      const current = () => active() && run === generation
+      lastActivity = Date.now()
+      waitingForTap = false
+      setNeedsTap(false)
+      setConfirmed(false)
+      const fail = (denied: boolean) => {
+        if (!current()) return
+        clear()
+        const wasTracking = isTrackingRef.current
+        isTrackingRef.current = false
+        setIsTracking(false)
+        setConfirmed(false)
+        if (wasTracking && hasEverTrackedRef.current) {
+          void sendAdminAlert('LOCATION_LOSS')
+          playAlert('location_lost')
+          toast.error('Location lost. Check location settings and signal.')
+        }
+        if (denied) {
+          waitingForTap = true
+          setNeedsTap(true)
+          return
+        }
+        retry = setTimeout(() => void start(), Math.min(60000, 5000 * 2 ** failures++))
+      }
+      try {
+        // Begin inside the button gesture, before any await. Safari can
+        // continue to report "prompt" even after the officer tapped Allow.
+        const getFix = () => new Promise<GeolocationPosition | null>((resolve, reject) =>
+          geo.getCurrentPosition(resolve, e => e.code === 1 ? reject(e) : resolve(null),
+            { enableHighAccuracy: false, timeout: 10000, maximumAge: 5000 }))
+        const gesture = fromTap ? await getFix() : null
+        if (!current()) return
+        const { createClient } = await import('@/lib/supabase/client')
+        const { data: { user } } = await createClient().auth.getUser()
+        if (!current()) return
+        if (!user) { fail(false); return }
+        const accept = (position: GeolocationPosition) => {
+          if (!current()) return
+          if (Date.now() - position.timestamp > 60_000) return
+          if (lastPositionRef.current && position.timestamp <= lastPositionRef.current.timestamp) return
+          lastActivity = Date.now()
+          failures = 0
+          isTrackingRef.current = true
+          hasEverTrackedRef.current = true
+          setIsTracking(true)
+          setHasEverTracked(true)
+          publish(user.id, position)
+        }
+        if (gesture) accept(gesture)
+        // Start the high accuracy watch immediately, even indoors.
+        watch = geo.watchPosition(accept, error => fail(error.code === 1),
+          { enableHighAccuracy: true, timeout: 30000, maximumAge: 5000 })
+        if (!fromTap) {
+          const first = await getFix()
+          if (first) accept(first)
+        }
+      } catch (error) {
+        fail((error as GeolocationPositionError)?.code === 1)
+      }
+    }
+    resumeRef.current = () => void start(true)
+    const resume = () => {
+      if (document.visibilityState === 'hidden') { clear(); setConfirmed(false); return }
+      void start()
+    }
+    const changed = () => {
+      if (permission?.state === 'granted') resume()
+      else if (active()) {
+        clear()
+        waitingForTap = true
+        setNeedsTap(true)
+        setConfirmed(false)
+        setIsTracking(false)
+      }
+    }
+    if (navigator.permissions?.query) {
+      void navigator.permissions.query({ name: 'geolocation' }).then(status => {
+        if (!active()) return
+        permission = status
+        status.addEventListener('change', changed)
+      }).catch(() => {})
+    }
+    const restore = (event: PageTransitionEvent) => { if (event.persisted) resume() }
+    const focus = () => { if (waitingForTap || Date.now() - lastActivity > 15000) resume() }
+    document.addEventListener('visibilitychange', resume)
+    window.addEventListener('online', resume)
+    window.addEventListener('focus', focus)
+    window.addEventListener('pageshow', restore)
+    window.addEventListener('tcnp-location-ready', resume)
+    // A silent watch can survive an OS interruption without producing errors.
+    const check = window.setInterval(() => {
+      if (!waitingForTap && retry === null && Date.now() - lastActivity >= 90000) void start()
+    }, 10000)
+    void start()
+    return () => {
+      disposed = true
+      clear()
+      resumeRef.current = null
+      window.clearInterval(check)
+      permission?.removeEventListener('change', changed)
+      document.removeEventListener('visibilitychange', resume)
+      window.removeEventListener('online', resume)
+      window.removeEventListener('focus', focus)
+      window.removeEventListener('pageshow', restore)
+      window.removeEventListener('tcnp-location-ready', resume)
+    }
+  }, [isClient])
+
+  if (isClient && !navigator.geolocation) {
+    return <div role="alert" className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">Location is unavailable in this browser.</div>
+  }
 
   if (needsTap) {
     return (
       <div className="pointer-events-none flex justify-center sm:justify-end">
         <button
           type="button"
-          onClick={() => { setNeedsTap(false); setPermissionRequested(false) }}
+          onClick={() => resumeRef.current?.()}
           className="pointer-events-auto flex min-h-11 items-center gap-2 rounded-full bg-amber-500 px-4 py-2 text-sm font-semibold text-white shadow-lg"
         >
           <span className="inline-flex h-2 w-2 rounded-full bg-white animate-pulse" />
-          Tap to resume sharing your location
+          Allow location in Settings, then tap to retry
         </button>
       </div>
     )
@@ -575,7 +487,12 @@ export function LocationTracker() {
     return <PocketModeScreen lastSentAt={lastSentAt} screenHeld={screenHeld} onExit={() => setPocketMode(false)} />
   }
 
-  // Only show banner if tracking is active and not dismissed
+  if (!confirmed || !isTracking) {
+    return <button type="button" onClick={() => resumeRef.current?.()} className="pointer-events-auto rounded-full bg-amber-100 px-3 py-2 text-sm text-amber-950">
+      {isTracking ? 'Waiting for upload' : 'Waiting for location'} - Tap to retry
+    </button>
+  }
+
   const showBanner = isTracking && !bannerDismissed
 
   if (!showBanner) return null

@@ -182,3 +182,32 @@ test('the Home Screen app keeps its own tracker; only the native app swaps it', 
   assert.match(fs.readFileSync('tsconfig.json', 'utf8'), /"mobile"/)
   assert.match(fs.readFileSync('.vercelignore', 'utf8'), /^mobile$/m)
 })
+
+test('a manual native retry restarts a silent task but preserves a fresh one', async () => {
+  const s = shell({ running: true })
+  s.state.lastSentAt = Date.now() - 121000
+  await s.bridge.ensureNativeTracking()
+  assert.equal(s.fetches.length, 0, 'normal visibility changes do not replace the token')
+  await s.bridge.ensureNativeTracking({ retryStalled: true })
+  assert.equal(s.fetches.length, 1)
+  s.state.lastSentAt = Date.now()
+  await s.bridge.ensureNativeTracking({ retryStalled: true })
+  assert.equal(s.fetches.length, 1)
+})
+
+test('opting out while native startup is pending prevents a late start', async () => {
+  const s = shell()
+  const start = s.bridge.ensureNativeTracking()
+  const stopped = s.bridge.stopNativeTracking()
+  await assert.rejects(start, /sharing stopped/)
+  await stopped
+  assert.equal(s.state.running, false)
+  assert.equal(s.sent.some(message => message.type === 'location:start'), false)
+  assert.equal(s.fetches.some(request => request.method === 'POST'), false)
+})
+
+test('a missing native permission cannot cause repeated device token writes', async () => {
+  const s = shell({ permission: 'denied' })
+  assert.equal((await s.bridge.ensureNativeTracking()).permission, 'denied')
+  assert.equal(s.fetches.length, 0)
+})

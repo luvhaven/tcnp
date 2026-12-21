@@ -29,7 +29,7 @@ const RETRY_MS = 15000
 let deviceId: string | null = null
 let deviceParamSupported = true
 let inFlight = false
-let pending: { userId: string; fix: LocationFix } | null = null
+let pending: { userId: string; fix: LocationFix; queuedAt: number; canShare: () => boolean } | null = null
 let retryTimer: ReturnType<typeof setTimeout> | null = null
 
 export function getDeviceId(): string {
@@ -106,7 +106,8 @@ let lastSendStartedAt = 0
 let throttleTimer: ReturnType<typeof setTimeout> | null = null
 
 async function drain() {
-  if (inFlight || !pending) return
+  if (inFlight || !pending || retryTimer !== null) return
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return
   const wait = lastSendStartedAt + MIN_UPLOAD_INTERVAL_MS - Date.now()
   if (wait > 0) {
     if (!throttleTimer && typeof window !== 'undefined') {
@@ -114,18 +115,21 @@ async function drain() {
     }
     return
   }
-  lastSendStartedAt = Date.now()
   const job = pending
   pending = null
-  const canShare = createLocationSharingGuard()
-  if (!canShare()) return
+  // Never re-label a pre-opt-out or long-offline position as a live fix.
+  const { canShare } = job
+  if (!canShare() || Date.now() - job.queuedAt > 60_000) return
+  lastSendStartedAt = Date.now()
   inFlight = true
   try {
     await send(job.userId, job.fix)
+    if (!canShare()) return
     // Lets the phone show the officer when their position last reached the server.
     if (typeof window !== 'undefined') window.dispatchEvent(new Event('tcnp-location-sent'))
   } catch (error) {
-    if (isNetworkError(error) && canShare()) {
+    if (!canShare()) return
+    if (isNetworkError(error)) {
       // Keep the newest position: a fresher fix that arrived meanwhile wins.
       if (!pending) pending = job
       scheduleRetry()
@@ -138,16 +142,21 @@ async function drain() {
     }
   } finally {
     inFlight = false
+    // A new sharing session may already be waiting behind a cancelled one.
+    if (pending) void drain()
   }
-  if (pending) void drain()
 }
 
 /** Queue this device's latest fix for upload. Resolves once it has been handed to the uploader. */
 export function publishLocation(userId: string, fix: LocationFix) {
-  pending = { userId, fix }
+  pending = { userId, fix, queuedAt: Date.now(), canShare: createLocationSharingGuard() }
   void drain()
 }
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('online', () => { void drain() })
+  window.addEventListener('online', () => {
+    if (retryTimer !== null) clearTimeout(retryTimer)
+    retryTimer = null
+    void drain()
+  })
 }

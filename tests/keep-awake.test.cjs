@@ -93,7 +93,7 @@ test('the tracker keeps the screen on, reports each sent position, and offers po
   assert.match(tracker, /addEventListener\('pointerup', hold/)
   assert.match(tracker, /addEventListener\('tcnp-location-sent', sent\)/)
   assert.match(tracker, /<PocketModeScreen /)
-  assert.match(fs.readFileSync('lib/location-upload.ts', 'utf8'), /await send\(job\.userId, job\.fix\)\s*\/\/[^\n]*\n\s*if \(typeof window !== 'undefined'\) window\.dispatchEvent\(new Event\('tcnp-location-sent'\)\)/)
+  assert.match(fs.readFileSync('lib/location-upload.ts', 'utf8'), /await send\(job\.userId, job\.fix\)\s*if \(!canShare\(\)\) return\s*\/\/[^\n]*\n\s*if \(typeof window !== 'undefined'\) window\.dispatchEvent\(new Event\('tcnp-location-sent'\)\)/)
   const media = fs.readFileSync('lib/keep-awake-media.ts', 'utf8')
   assert.match(media, /MIT License, Copyright \(c\) Rich Tibbett/)
   assert.match(media, /KEEP_AWAKE_MP4 =\s*"data:video\/mp4;base64,/)
