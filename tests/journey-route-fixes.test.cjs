@@ -61,7 +61,26 @@ test('a route with Self-Driven at either end is saved as a self-arrival duty', (
   assert.equal(route.journeyTypeForRoute('Eagle Square', 'Theatre', 'airport_to_theatre'), 'airport_to_theatre')
   assert.equal(route.journeyTypeForRoute('Nest', 'Theatre', ''), DEFAULT)
   const form = read('app/(dashboard)/journeys/JourneysClient.tsx')
-  assert.equal((form.match(/journey_type: journeyTypeForRoute\(formData\.origin, formData\.destination, formData\.journey_type\),/g) || []).length, 2, 'create and edit both save it')
+  assert.equal((form.match(/journey_type: journeyTypeForRoute\(formData\.origin, formData\.destination, formData\.journey_type\),/g) || []).length, 1, 'create saves it')
+  assert.equal((form.match(/journey_type: journeyTypeForEditedRoute\(selectedJourney, formData\.origin, formData\.destination, formData\.journey_type\),/g) || []).length, 1, 'edit saves it')
+})
+
+test('Edit Journey has no Journey Type picker; the route decides', () => {
+  const form = read('app/(dashboard)/journeys/JourneysClient.tsx')
+  assert.doesNotMatch(form, /edit_journey_type/)
+  assert.doesNotMatch(form, /Eagle Square → Nest → Theatre/)
+  const was = { origin: 'Theatre', destination: 'Self-Driven' }
+  // Route left alone: keeps what it was saved with.
+  assert.equal(route.journeyTypeForEditedRoute(was, 'Theatre', 'Self-Driven', 'self_arrival'), 'self_arrival')
+  assert.equal(route.journeyTypeForEditedRoute({ origin: 'Eagle Square', destination: 'Theatre' }, 'Eagle Square', 'Theatre', 'airport_to_theatre'), 'airport_to_theatre')
+  // An older self-arrival with no Self-Driven in its route is not changed by an edit that leaves the route alone.
+  assert.equal(route.journeyTypeForEditedRoute({ origin: 'Nest', destination: 'Theatre' }, 'Nest', 'Theatre', 'self_arrival'), 'self_arrival')
+  // Route moved off Self-Driven: no longer a self-arrival.
+  assert.equal(route.journeyTypeForEditedRoute(was, 'Theatre', 'Nest', 'self_arrival'), DEFAULT)
+  // Route moved onto Self-Driven: becomes one.
+  assert.equal(route.journeyTypeForEditedRoute({ origin: 'Nest', destination: 'Theatre' }, 'Theatre', 'Self-Driven', DEFAULT), 'self_arrival')
+  // Other types survive a route change.
+  assert.equal(route.journeyTypeForEditedRoute({ origin: 'Eagle Square', destination: 'Nest' }, 'Eagle Square', 'Theatre', 'airport_to_theatre'), 'airport_to_theatre')
 })
 
 test('Theatre to Self-Driven needs no escort and ends when Papa has left in his own transport', () => {

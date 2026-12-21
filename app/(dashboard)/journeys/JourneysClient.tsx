@@ -52,7 +52,7 @@ import OperationalReadiness from "@/components/journeys/OperationalReadiness"
 import { DutyOfficerPicker } from "@/components/journeys/DutyOfficerPicker"
 import type { PickerOfficer } from "@/lib/duty-officer-picker"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
-import { journeyTypeForRoute } from '@/lib/journey-type'
+import { journeyTypeForEditedRoute, journeyTypeForRoute } from '@/lib/journey-type'
 
 /**
  * The role journey permissions are checked against: 'admin' for an admin
@@ -782,7 +782,7 @@ export default function JourneysClient({
         assigned_theatre_id: formData.assigned_theatre_id || null,
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
-        journey_type: journeyTypeForRoute(formData.origin, formData.destination, formData.journey_type),
+        journey_type: journeyTypeForEditedRoute(selectedJourney, formData.origin, formData.destination, formData.journey_type),
         scheduled_departure: formData.scheduled_departure || null,
         scheduled_arrival: formData.scheduled_arrival || null,
         etd: formData.etd || null,
@@ -1795,21 +1795,6 @@ export default function JourneysClient({
                   onSetLead={setTeamLeadId}
                 />
               </div>
-            </div>
-
-            {/* Journey Type */}
-            <div className="space-y-2">
-              <Label htmlFor="edit_journey_type">Journey Type</Label>
-              <select
-                id="edit_journey_type"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                value={formData.journey_type}
-                onChange={(e) => setFormData({ ...formData, journey_type: e.target.value })}
-              >
-                <option value="airport_to_nest_to_theatre">Eagle Square → Nest → Theatre → Return</option>
-                <option value="airport_to_theatre">Eagle Square → Theatre (Direct) → Return</option>
-                <option value="self_arrival">Self-Arrival — Papa arrives own way to Theatre</option>
-              </select>
             </div>
 
             {/* Route Details */}
