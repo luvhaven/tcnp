@@ -130,8 +130,9 @@ test('the alarm, the mission card and the assignment notice are wired to the rec
   assert.match(alarm, /acknowledgeEmergency\(current\.journeyId\)/)
   assert.match(alarm, /Acknowledge for Command/)
   assert.doesNotMatch(alarm, /Acknowledge &amp; Dismiss/)
-  // An update to a journey whose alarm is already showing must not restart it.
-  assert.ok(alarm.indexOf('alertRef.current?.journeyId === updated.id') < alarm.indexOf('audioManager.setMuted(false)'))
+  // An update to a journey whose alarm is already showing must not restart it
+  // (tests/broken-arrow-alarm.test.cjs runs the component).
+  assert.ok(alarm.indexOf('showing.declaredAt === declaredAt') < alarm.indexOf('audioManager.setMuted(false)'))
 
   const card = fs.readFileSync('components/operations/CurrentMissionCard.tsx', 'utf8')
   assert.match(card, /fetchEmergencyStatus\(journey\.id\)/)

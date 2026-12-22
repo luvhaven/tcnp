@@ -84,7 +84,8 @@ test('alerts that never become an inbox row check the app-wide switch', () => {
   assert.ok(chat.indexOf('if (await alertsMutedForMe()) return') < chat.indexOf('presentNotification('))
 
   const brokenArrow = read('components/operations/BrokenArrowAlert.tsx')
-  assert.ok(brokenArrow.indexOf('if (await alertsMutedForMe()) return') < brokenArrow.indexOf('setAlert(newAlert)'))
+  const asksFirst = brokenArrow.indexOf('if (await withinTime(alertsMutedForMe(), DECIDE_WITHIN_MS, false)) return')
+  assert.ok(asksFirst > 0 && asksFirst < brokenArrow.indexOf('audioManager.setMuted(false)'))
 
   // The accept / decline prompt still shows; only the alarm is silenced.
   const assignment = read('components/missions/MissionNotificationHandler.tsx')

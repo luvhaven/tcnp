@@ -99,9 +99,11 @@ test('the alert route lets an officer who declined announce only that, and both 
 
 test('once Command acknowledges, the Broken Arrow alarm goes quiet on every screen', () => {
   const alarm = fs.readFileSync('components/operations/BrokenArrowAlert.tsx', 'utf8')
-  assert.match(alarm, /if \(!alert \|\| dismissed \|\| acknowledgedAt\) \{\s*audioManager\.stopAlarm\(\)/)
-  assert.match(alarm, /\[alert, dismissed, acknowledgedAt\]/)
+  // Run on screen in tests/broken-arrow-alarm.test.cjs.
+  assert.match(alarm, /const sounding = alerts\.filter\(entry => !entry\.acknowledgedAt\)/)
+  assert.match(alarm, /if \(!sounding\) \{\s*audioManager\.stopAlarm\(\)/)
+  assert.match(alarm, /\}, \[sounding\]\)/)
   assert.match(alarm, /Command has this\. Alarm silenced\./)
   // Unmuting must not restart an alarm Command has already taken.
-  assert.match(alarm, /!nowMuted && alert && !dismissed && !alert\.acknowledgedAt/)
+  assert.match(alarm, /!nowMuted && sounding\) audioManager\.startAlarm\(\)/)
 })
