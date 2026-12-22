@@ -78,6 +78,18 @@ export function isNetworkFailure(err: unknown): boolean {
   return /TypeError|AbortError|aborted|Load failed|NetworkError|Failed to fetch|fetch failed|Network request failed/i.test(message)
 }
 
+/**
+ * True when the server answered but was too busy or too broken to do the work:
+ * a statement timeout, no free connections, a restart, a gateway error. Trying
+ * the same report again later is right, unlike a refusal. PostgREST gives some
+ * refusals a 500 too, so the database's own code decides whenever there is one.
+ */
+export function isServerBusy(err: unknown): boolean {
+  const { code, status } = (err ?? {}) as { code?: unknown; status?: unknown }
+  if (typeof code === 'string' && code !== '') return /^(08|53|57)...$|^55P03$|^40P01$|^PGRST00[0-3]$/.test(code)
+  return typeof status === 'number' && status >= 500
+}
+
 /** The database function is not on this database yet (migration not applied). */
 const isMissingFunction = (err: any) =>
   err?.code === 'PGRST202' || err?.code === '42883' || /report_journey_call_sign/.test(String(err?.message ?? '')) && /not find|does not exist/i.test(String(err?.message ?? ''))
@@ -133,14 +145,14 @@ async function callReportFunction(report: QueuedJourneyReport, replayed: boolean
       p_source: report.source,
     })
     if (controller) request = request.abortSignal(controller.signal)
-    const { data, error } = await request
+    const { data, error, status } = await request
     if (error) {
       // A database that does not know Vanguard and Arrived yet
       // (20261220120000_vanguard_and_arrived.sql) answers "Unknown call sign".
       if ((POSITION_CALL_SIGNS as string[]).includes(report.call_sign) && /unknown call sign|invalid input value for enum/i.test(String(error.message ?? ''))) {
         throw Object.assign(new Error('This call sign is not switched on yet. Report it to Command by radio.'), { code: error.code })
       }
-      throw error
+      throw Object.assign(error, { status })
     }
     return toReceipt(data, report)
   } finally {
@@ -217,8 +229,8 @@ function announce(receipt: JourneyReceipt) {
 
 /**
  * Sends a call sign. Resolves with the receipt, or — when the connection is
- * down or the answer is lost and `allowQueue` is set — with the report saved in
- * the outbox under the same id, so a later replay cannot record it twice.
+ * down, the answer is lost or the server is too busy, and `allowQueue` is set —
+ * with the report saved in the outbox under the same id, so a later replay cannot record it twice.
  * Throws when the server refuses it.
  */
 export async function sendJourneyReport(input: {
@@ -246,7 +258,7 @@ export async function sendJourneyReport(input: {
     emitReceipt(receipt)
     return { state: 'received', receipt }
   } catch (error) {
-    if (!input.allowQueue || !isNetworkFailure(error)) throw error
+    if (!input.allowQueue || !(isNetworkFailure(error) || isServerBusy(error))) throw error
     await offlineQueue.addToQueue('journey_report', { ...report, isEmergency: report.call_sign === 'broken_arrow' })
     return { state: 'queued', reportId: report.report_id, journeyId: report.journey_id, callSign: report.call_sign, queuedAt: report.client_at }
   }

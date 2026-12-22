@@ -93,6 +93,31 @@ test('a refusal is shown, never queued; a desk screen without an outbox throws o
   assert.equal(offline.calls.queued.length, 0)
 })
 
+test('a server too busy to answer saves the report under the same id; its refusals are never saved', async () => {
+  const send = (error, status) => {
+    const { lib, calls } = load({ rpc: () => ({ data: null, error, status }) })
+    return { calls, outcome: lib.sendJourneyReport({ journeyId: 'j1', callSign: 'broken_arrow', source: 'my_operations', allowQueue: true }) }
+  }
+  for (const [error, status] of [
+    [{ code: '57014', message: 'canceling statement due to statement timeout' }, 500],
+    [{ code: '53300', message: 'too many connections' }, 503],
+    [{ code: '55P03', message: 'canceling statement due to lock timeout' }, 500],
+    [{ code: 'PGRST003', message: 'Timed out acquiring connection from connection pool.' }, 504],
+    [{ message: '<html>502 Bad Gateway</html>' }, 502],
+  ]) {
+    const { outcome, calls } = send(error, status)
+    assert.equal((await outcome).state, 'queued', error.message)
+    assert.equal(calls.queued[0].data.report_id, calls.rpc[0].params.p_report_id)
+    assert.equal(calls.queued[0].data.isEmergency, true)
+  }
+  // PostgREST answers "no such journey" with a 500 as well: still a refusal.
+  for (const [error, status] of [[{ code: 'P0002', message: 'This journey no longer exists' }, 500], [{ code: '23514', message: 'This journey is already closed' }, 400], [{ message: 'JWT expired' }, 401]]) {
+    const { outcome, calls } = send(error, status)
+    await assert.rejects(outcome, e => e.message === error.message)
+    assert.equal(calls.queued.length, 0)
+  }
+})
+
 test('before the migration is applied, the old writes run but no longer report success for nothing', async () => {
   const missing = () => ({ data: null, error: { code: 'PGRST202', message: 'Could not find the function public.report_journey_call_sign' } })
   const chain = rows => ({ update: () => ({ eq: () => ({ select: async () => ({ data: rows, error: null }) }) }), insert: async () => ({ error: null }) })

@@ -110,9 +110,22 @@ export async function POST(request: Request) {
   else if (event === 'declined') truthful = declinedIt
   if (!truthful) return NextResponse.json({ error: 'The journey is not in that state' }, { status: 409 })
 
+  // A Broken Arrow is announced once per incident, so a second emergency on
+  // the same journey is never mistaken for a repeat of the first. The database
+  // already announces it with the report, under this same key
+  // (20261222120000_offline_reports_and_emergency_alerts.sql); this request
+  // then finds that notice and stops. It still sends when that one failed.
+  let incidentId: string | null = null
+  if (event === 'broken_arrow') {
+    const { data: incident } = await db.from('incidents').select('id')
+      .eq('journey_id', journeyId).eq('type', 'BROKEN ARROW').not('status', 'in', '(resolved,closed)')
+      .order('created_at', { ascending: false }).limit(1)
+    incidentId = incident?.[0]?.id ?? null
+  }
+
   // One notice per change: a repeated tap or a retry does not notify twice.
   const isTravelEvent = event === 'travel_started' || event === 'travel_arrived' || event === 'travel_cancelled'
-  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? (callSign === 'arrived' ? `arrived:${(reportNote ?? '').slice(0, 60)}` : callSign) : event === 'acknowledged' || event === 'declined' ? user.id : isTravelEvent ? journey.do_travel_city ?? '' : journey.do_return_destination ?? ''}`
+  const eventKey = `${journeyId}:${event}:${event === 'call_sign' ? (callSign === 'arrived' ? `arrived:${(reportNote ?? '').slice(0, 60)}` : callSign) : event === 'acknowledged' || event === 'declined' ? user.id : isTravelEvent ? journey.do_travel_city ?? '' : event === 'broken_arrow' ? incidentId ?? '' : journey.do_return_destination ?? ''}`
   const { data: already } = await db.from('notifications').select('id')
     .eq('journey_id', journeyId).eq('metadata->>event_key', eventKey)
     .gte('created_at', new Date(Date.now() - 10 * 60_000).toISOString()).limit(1)
@@ -163,7 +176,7 @@ export async function POST(request: Request) {
     type,
     channel: 'push',
     journey_id: journeyId,
-    metadata: { kind, event, call_sign: callSign || null, event_key: eventKey, url: entry.url, program_id: journey.program_id, sent_by: user.id },
+    metadata: { kind, event, call_sign: callSign || null, event_key: eventKey, url: entry.url, program_id: journey.program_id, sent_by: user.id, ...(incidentId ? { incident_id: incidentId } : {}) },
   }))
   for (let i = 0; i < rows.length; i += 200) {
     const { error } = await db.from('notifications').insert(rows.slice(i, i + 200))
