@@ -27,6 +27,8 @@ import { RequestAvailabilityButton, AvailabilityRosterButton } from "@/component
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { isAdmin, isPlatformAdministrator } from "@/lib/utils"
 import { isCommandAuthority } from "@/lib/unit-access"
+import { isProgrammeHead } from "@/lib/programme-head"
+import { OfficerPicker } from "@/components/platform/OfficerPicker"
 import { ErrorState } from "@/components/ui/error-state"
 
 type Program = {
@@ -38,6 +40,8 @@ type Program = {
   end_date: string | null
   status: string
   created_at: string
+  /** The Head of Operations; absent until the database has the column. */
+  hop_user_id?: string | null
   theatres: { name: string } | null
 }
 
@@ -102,6 +106,10 @@ export default function ProgramsClient({
   // Adding named officers without an availability request. Platform
   // administrators only: /api/admin/bulk-assign-program refuses anyone else.
   const canAddOfficers = isPlatformAdministrator(currentUser?.role, currentUser?.has_admin_access)
+  // Choosing the HOP hands out administrator rights over a programme, so it
+  // stays with platform administrators (guard_programme_hop() enforces it).
+  const canChooseHop = canAddOfficers
+  const isHop = (program: Program | null) => isProgrammeHead(program, currentUser?.id)
   const [addOfficersTo, setAddOfficersTo] = useState<{ id: string; name: string } | null>(null)
 
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -116,6 +124,9 @@ export default function ProgramsClient({
     end_date: '',
     status: 'planning'
   })
+  // Kept apart from the form fields: it is sent only when it was changed.
+  const [hop, setHop] = useState<{ id: string; name: string } | null>(null)
+  const [choosingHop, setChoosingHop] = useState(false)
   const [scheduleOpen, setScheduleOpen] = useState(false)
   const [scheduleProgram, setScheduleProgram] = useState<Program | null>(null)
 
@@ -177,6 +188,19 @@ export default function ProgramsClient({
     initialDataUpdatedAt: 0,
   })
 
+  // HOP names are read on their own, so the list never depends on them.
+  const hopIds = useMemo(() => [...new Set(programs.map(p => p.hop_user_id).filter((id): id is string => Boolean(id)))].sort(), [programs])
+  const { data: hopNames = {} } = useQuery({
+    queryKey: ['programme-hop-names', hopIds],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('users').select('id, full_name').in('id', hopIds)
+      if (error) throw error
+      return Object.fromEntries(((data ?? []) as Array<{ id: string; full_name: string | null }>).map(row => [row.id, row.full_name || 'Unnamed officer'])) as Record<string, string>
+    },
+    enabled: hopIds.length > 0,
+    staleTime: 5 * 60_000,
+  })
+
   // React Query: Fetch Theatres
   const { data: theatres = [] } = useQuery({
     queryKey: ['theatres'],
@@ -192,8 +216,10 @@ export default function ProgramsClient({
   const saveMutation = useMutation({
     mutationFn: async (data: any) => {
       if (editing) {
-        const { error } = await supabase.from('programs').update(data).eq('id', editing.id)
+        const { data: saved, error } = await supabase.from('programs').update(data).eq('id', editing.id).select('id')
         if (error) throw error
+        // The database filters a refused update to no rows instead of failing.
+        if (!saved?.length) throw new UserFacingError('You can no longer edit this program.')
       } else {
         const { error } = await supabase.from('programs').insert([data])
         if (error) throw error
@@ -238,8 +264,9 @@ export default function ProgramsClient({
 
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string, status: string }) => {
-      const { error } = await supabase.from('programs').update({ status }).eq('id', id)
+      const { data: saved, error } = await supabase.from('programs').update({ status }).eq('id', id).select('id')
       if (error) throw error
+      if (!saved?.length) throw new Error('The program was not updated')
       return { id, status }
     },
     onMutate: async ({ id, status }) => {
@@ -263,13 +290,15 @@ export default function ProgramsClient({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!canManagePrograms) {
+    if (!canManagePrograms && !isHop(editing)) {
       toast.error('Only Command and leadership can create or edit a program.')
       return
     }
+    const hopId = hop?.id ?? null
     const data = {
       ...formData,
-      theatre_id: formData.theatre_id || null
+      theatre_id: formData.theatre_id || null,
+      ...(canChooseHop && hopId !== (editing?.hop_user_id ?? null) ? { hop_user_id: hopId } : {}),
     }
     saveMutation.mutate(data)
   }
@@ -284,6 +313,8 @@ export default function ProgramsClient({
       end_date: program.end_date ? program.end_date.split('T')[0] : '',
       status: program.status
     })
+    setHop(program.hop_user_id ? { id: program.hop_user_id, name: hopNames[program.hop_user_id] ?? 'Current HOP' } : null)
+    setChoosingHop(false)
     setDialogOpen(true)
   }
 
@@ -299,7 +330,8 @@ export default function ProgramsClient({
   }
 
   const handleStatusChange = async (id: string, newStatus: string, name?: string) => {
-    if (!canManagePrograms) {
+    const ownProgramme = newStatus !== 'archived' && isHop(programs.find(p => p.id === id) ?? null)
+    if (!canManagePrograms && !ownProgramme) {
       toast.error('Only Command and leadership can change a program’s status.')
       return
     }
@@ -325,6 +357,8 @@ export default function ProgramsClient({
       end_date: '',
       status: 'planning'
     })
+    setHop(null)
+    setChoosingHop(false)
   }
 
   const openSchedule = (program: Program) => {
@@ -486,9 +520,12 @@ export default function ProgramsClient({
                   }
                   const badgeInfo = statusBadges[program.status] || { label: program.status, className: 'bg-muted' }
                   const hasLifecycleStep = ['planning', 'active', 'completed'].includes(program.status)
-                  const showAvailability = canRequestAvailability && ['planning', 'active'].includes(program.status)
-                  const showAddOfficers = canAddOfficers && ['planning', 'active'].includes(program.status)
-                  const hasOverflowActions = hasLifecycleStep || showAvailability || showAddOfficers || canManagePrograms
+                  // The programme's own HOP runs it, except deleting and archiving.
+                  const heads = isHop(program)
+                  const canEditProgram = canManagePrograms || heads
+                  const showAvailability = (canRequestAvailability || heads) && ['planning', 'active'].includes(program.status)
+                  const showAddOfficers = (canAddOfficers || heads) && ['planning', 'active'].includes(program.status)
+                  const hasOverflowActions = hasLifecycleStep || showAvailability || showAddOfficers || canEditProgram
 
                   return (
                     <motion.div
@@ -530,6 +567,12 @@ export default function ProgramsClient({
                                 </>
                               )}
                             </p>
+                            {program.hop_user_id && (
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                HOP: <span className="font-medium text-foreground">{hopNames[program.hop_user_id] ?? '…'}</span>
+                                {heads && ' (you)'}
+                              </p>
+                            )}
                             {program.description && (
                               <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{program.description}</p>
                             )}
@@ -555,7 +598,7 @@ export default function ProgramsClient({
                             <AvailabilityRosterButton
                               programId={program.id}
                               programName={program.name}
-                              canAssign={isPlatformAdministrator(currentUser?.role, currentUser?.has_admin_access)}
+                              canAssign={canAddOfficers || heads}
                               triggerClassName="hidden sm:inline-flex"
                               open={availabilityDialog?.programId === program.id && availabilityDialog.kind === 'roster'}
                               onOpenChange={open => setAvailabilityDialog(open ? { programId: program.id, kind: 'roster' } : null)}
@@ -620,14 +663,16 @@ export default function ProgramsClient({
                           <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
                           Schedule
                         </Button>
-                        {canManagePrograms && (
+                        {canEditProgram && (
                           <>
                             <Button variant="ghost" size="icon" onClick={() => handleEdit(program)} className="hidden h-9 w-9 hover:bg-primary/10 sm:inline-flex" aria-label={`Edit ${program.name}`}>
                               <Edit className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" aria-hidden="true" />
                             </Button>
-                            <Button variant="ghost" size="icon" onClick={() => handleDelete(program.id)} className="hidden h-9 w-9 hover:bg-destructive/10 text-destructive sm:inline-flex" aria-label={`Delete ${program.name}`}>
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </Button>
+                            {canManagePrograms && (
+                              <Button variant="ghost" size="icon" onClick={() => handleDelete(program.id)} className="hidden h-9 w-9 hover:bg-destructive/10 text-destructive sm:inline-flex" aria-label={`Delete ${program.name}`}>
+                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              </Button>
+                            )}
                           </>
                         )}
 
@@ -664,12 +709,14 @@ export default function ProgramsClient({
                                   Add officers
                                 </DropdownMenuItem>
                               )}
+                              {canEditProgram && (
+                                <DropdownMenuItem onSelect={() => handleEdit(program)}>
+                                  <Edit className="mr-2 h-4 w-4" aria-hidden="true" />
+                                  Edit program
+                                </DropdownMenuItem>
+                              )}
                               {canManagePrograms && (
                                 <>
-                                  <DropdownMenuItem onSelect={() => handleEdit(program)}>
-                                    <Edit className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Edit program
-                                  </DropdownMenuItem>
                                   <DropdownMenuSeparator />
                                   <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => handleDelete(program.id)}>
                                     <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
@@ -765,7 +812,7 @@ export default function ProgramsClient({
                     <SelectItem value="planning">Planning</SelectItem>
                     <SelectItem value="active">Active</SelectItem>
                     <SelectItem value="completed">Completed</SelectItem>
-                    <SelectItem value="archived">Archived</SelectItem>
+                    {canManagePrograms && <SelectItem value="archived">Archived</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
@@ -803,6 +850,34 @@ export default function ProgramsClient({
                 />
               </div>
             </div>
+
+            {canChooseHop && (
+              <div className="space-y-2 rounded-lg border border-border/70 p-3">
+                <p className="text-sm font-medium">Head of Operations (HOP)</p>
+                <p className="text-xs text-muted-foreground">
+                  Runs this program with administrator rights over it only: its details, schedule, officers, journeys and duty teams. The rights end when the program is completed.
+                </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm">{hop ? hop.name : 'No HOP chosen'}</span>
+                  {hop && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => setHop(null)}>Remove HOP</Button>
+                  )}
+                  <Button type="button" variant="outline" size="sm" aria-expanded={choosingHop} onClick={() => setChoosingHop(open => !open)}>
+                    {choosingHop ? 'Close list' : hop ? 'Change HOP' : 'Choose HOP'}
+                  </Button>
+                </div>
+                {choosingHop && (
+                  <OfficerPicker
+                    label="Find the HOP"
+                    selected={hop ? [hop.id] : []}
+                    onToggle={officer => {
+                      setHop(hop?.id === officer.id ? null : { id: officer.id, name: officer.full_name || 'Unnamed officer' })
+                      setChoosingHop(false)
+                    }}
+                  />
+                )}
+              </div>
+            )}
 
             <div className="flex justify-end space-x-2">
               <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
@@ -870,7 +945,7 @@ export default function ProgramsClient({
               Manage days, sessions, and speaker assignments for this program.
             </DialogDescription>
           </DialogHeader>
-          {scheduleProgram && <ProgramSchedule programId={scheduleProgram.id} canManage={canManagePrograms} />}
+          {scheduleProgram && <ProgramSchedule programId={scheduleProgram.id} canManage={canManagePrograms || isHop(scheduleProgram)} />}
         </DialogContent>
       </Dialog>
     </div>

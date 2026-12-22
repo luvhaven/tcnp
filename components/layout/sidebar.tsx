@@ -15,6 +15,7 @@ import { useChatUnreadRooms } from '@/hooks/useChatUnreadRooms'
 import { anyMention } from '@/lib/chat-unread-rooms'
 import { useUnreadAssignments } from '@/hooks/useUnreadAssignments'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { memberUnitSlugs } from '@/lib/unit-access'
 import {
@@ -98,6 +99,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
   // Shared with BottomNav and every unit page: one cached memberships query.
   const { data: currentUser } = useCurrentUser()
   const { memberships, isLoading: membershipsLoading, loadFailed: membershipsFailed } = useMyUnitMemberships()
+  const headsProgramme = useHeadedProgrammes().size > 0
   const unitSlugs = useMemo(() => memberUnitSlugs(memberships), [memberships])
   // Approvals follows head MEMBERSHIP (approvals/page.tsx). Until the rows are
   // read (or if the read failed) pass none, so headship falls back to the
@@ -105,11 +107,11 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
   const navMemberships = membershipsLoading || membershipsFailed ? undefined : memberships
 
   const visibleSections = useMemo(() => {
-    const allowed = new Set(getVisibleNav(currentUser?.role ?? null, null, unitSlugs, currentUser?.has_admin_access ?? undefined, navMemberships).map(i => i.href))
+    const allowed = new Set(getVisibleNav(currentUser?.role ?? null, null, unitSlugs, currentUser?.has_admin_access ?? undefined, navMemberships, headsProgramme).map(i => i.href))
     return NAV_SECTIONS
       .map(section => ({ ...section, items: section.items.filter(i => allowed.has(i.href)) }))
       .filter(section => section.items.length > 0)
-  }, [currentUser?.role, currentUser?.has_admin_access, unitSlugs, navMemberships])
+  }, [currentUser?.role, currentUser?.has_admin_access, unitSlugs, navMemberships, headsProgramme])
   const filteredSections = filterNavigation(visibleSections, collapsed && !isMobile ? '' : search)
   const resultCount = filteredSections.reduce((count, section) => count + section.items.length, 0)
 

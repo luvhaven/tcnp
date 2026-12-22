@@ -120,7 +120,7 @@ test('the nav link and the Approvals page use the same three checks', () => {
 test('sidebar and BottomNav pass head memberships to getVisibleNav, and never the Oscar', () => {
   for (const file of ['components/layout/sidebar.tsx', 'components/layout/BottomNav.tsx']) {
     const source = fs.readFileSync(file, 'utf8')
-    assert.match(source, /getVisibleNav\(currentUser\?\.role \?\? null, null, unitSlugs, currentUser\?\.has_admin_access \?\? undefined, navMemberships\)/, file)
+    assert.match(source, /getVisibleNav\(currentUser\?\.role \?\? null, null, unitSlugs, currentUser\?\.has_admin_access \?\? undefined, navMemberships, headsProgramme\)/, file)
     assert.match(source, /const navMemberships = membershipsLoading \|\| membershipsFailed \? undefined : memberships/, file)
     assert.doesNotMatch(source, /currentUser\?\.oscar/, file)
   }
@@ -129,6 +129,11 @@ test('sidebar and BottomNav pass head memberships to getVisibleNav, and never th
 test('an Oscar label never opens the Command Centre link', () => {
   assert.ok(!hrefs('delta_oscar', 'Command', []).includes('/command'))
   assert.ok(!hrefs('viewer', 'Head of Command', ['command']).includes('/command'))
+})
+
+test('the HOP of an open programme gets the pages that run it, and nothing else', () => {
+  const plain = hrefs('viewer', null, []), head = hrefs('viewer', null, [], false, [], true)
+  assert.deepEqual(Array.from(head).filter(href => !plain.includes(href)).sort(), ['/incidents', '/journeys'])
 })
 
 test('Journeys is listed for leadership', () => {

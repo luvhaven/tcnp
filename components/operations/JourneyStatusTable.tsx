@@ -40,6 +40,7 @@ import { sitrepAge, sitrepHealth, sitrepReturning } from '@/lib/sitrep'
 import { travelFromRow, travelStage } from '@/lib/duty-workflow'
 import { isPositionCallSign, positionStands } from '@/lib/do-position'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
+import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
 // come from journey_events, not journeys.status, so they'd otherwise be invisible
@@ -130,6 +131,7 @@ export default function JourneyStatusTable() {
     const [selectedJourney, setSelectedJourney] = useState<Journey | null>(null)
     const [callSignDialogOpen, setCallSignDialogOpen] = useState(false)
     const [currentUser, setCurrentUser] = useState<any>(null)
+    const headedProgrammes = useHeadedProgrammes()
     const [canUpdateCallSigns, setCanUpdateCallSigns] = useState(false)
     const [setTimesDialogOpen, setSetTimesDialogOpen] = useState(false)
     const [selectedJourneyForTimes, setSelectedJourneyForTimes] = useState<Journey | null>(null)
@@ -652,12 +654,14 @@ export default function JourneyStatusTable() {
     // and have been removed rather than re-synced, so there is only one source.
 
     const isLeadership = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
+    // Leadership, or the HOP of this journey's programme.
+    const managesJourney = (journey: Journey) => isLeadership || headedProgrammes.has((journey as any).program_id ?? '')
 
     // Mirrors journeys_update_role_scoped (supabase/migrations/20260927120000):
     // leadership roles, or a DO on this journey whose assignment wasn't rejected.
     // Everyone else is refused by the database, so the button would only fail.
     const canEditTimes = (journey: Journey) => {
-        if (isLeadership) return true
+        if (managesJourney(journey)) return true
         const uid = currentUser?.id as string | undefined
         if (!uid) return false
         const ownRow = journey.duty_officers?.find(d => d.user_id === uid)
@@ -850,7 +854,7 @@ export default function JourneyStatusTable() {
                     ) : (
                         <div className="mt-1 flex flex-wrap items-center gap-2">
                             <span className="text-[11px] font-semibold text-destructive">Not acknowledged</span>
-                            {isLeadership && (
+                            {managesJourney(journey) && (
                                 <Button
                                     type="button"
                                     size="sm"

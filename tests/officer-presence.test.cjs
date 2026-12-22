@@ -32,9 +32,9 @@ test('online means a recent signed-in heartbeat, independently of GPS and progra
   ]) assert.equal(isOfficerOnline({ ...live, ...patch }, now), false, JSON.stringify(patch))
 })
 
-function directory(caller, signedIn = true) {
+function directory(caller, signedIn = true, headed = []) {
   let adminReads = 0
-  const filters = []
+  const filters = [], own = []
   const users = [
     { ...live, last_seen: new Date().toISOString() },
     { ...live, id: 'signed-out', is_online: false, last_seen: new Date().toISOString() },
@@ -46,7 +46,9 @@ function directory(caller, signedIn = true) {
   }
   const server = {
     auth: { getUser: async () => ({ data: { user: signedIn ? { id: 'caller', user_metadata: { role: 'admin' } } : null } }) },
-    from: () => callerQuery,
+    from: table => table === 'programs'
+      ? { select() { return this }, eq(key, value) { own.push([key, value]); return this }, in(key, value) { own.push([key, Array.from(value)]); return this }, limit: async () => ({ data: headed, error: null }) }
+      : { ...callerQuery, select(columns) { this.columns = columns; return this }, order: async function () { own.push(this.columns); return { data: users.slice(0, 1), error: null } } },
   }
   const admin = {
     from(table) {
@@ -66,8 +68,9 @@ function directory(caller, signedIn = true) {
     '@/lib/supabase/admin': { createAdminClient: () => admin },
     '@/lib/utils': utils,
     '@/lib/presence': presence,
+    '@/lib/programme-head': load('lib/programme-head.ts'),
   })
-  return { GET, filters, adminReads: () => adminReads }
+  return { GET, filters, own, adminReads: () => adminReads }
 }
 
 for (const role of utils.PLATFORM_ADMIN_ROLES) {
@@ -99,6 +102,16 @@ test('ordinary roles, suspended leaders and forged metadata cannot reach the ser
   const anonymous = directory(null, false)
   assert.equal((await anonymous.GET()).status, 401)
   assert.equal(anonymous.adminReads(), 0)
+})
+
+test('a HOP gets officer names with their own access, never the contact details or the service-role read', async () => {
+  const caller = { role: 'viewer', activation_status: 'active', is_active: true }
+  const route = directory(caller, true, [{ id: 'programme' }])
+  const response = await route.GET()
+  assert.equal(response.status, 200)
+  assert.equal(route.adminReads(), 0)
+  assert.deepEqual(route.own, [['hop_user_id', 'caller'], ['status', ['planning', 'active']], 'id, full_name, role, oscar, activation_status, is_active'])
+  assert.equal((await directory({ ...caller, is_active: false }, true, [{ id: 'programme' }]).GET()).status, 403)
 })
 
 test('leadership navigation exposes every Admin destination, including Command and Approvals', () => {

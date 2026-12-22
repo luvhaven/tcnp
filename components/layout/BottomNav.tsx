@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation"
 import { Menu } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { useHeadedProgrammes } from "@/hooks/useHeadedProgrammes"
 import { useMyUnitMemberships } from "@/hooks/useUnitAccess"
 import { memberUnitSlugs } from "@/lib/unit-access"
 import { useUnreadChatCount } from "@/hooks/useUnreadChatCount"
@@ -47,6 +48,7 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
   // The sidebar's own memberships query (shared cache), so both navs agree.
   const { data: currentUser } = useCurrentUser()
   const { memberships, isLoading: membershipsLoading, loadFailed: membershipsFailed } = useMyUnitMemberships()
+  const headsProgramme = useHeadedProgrammes().size > 0
   const unitSlugs = useMemo(() => memberUnitSlugs(memberships), [memberships])
   // Approvals follows head MEMBERSHIP (approvals/page.tsx). Until the rows are
   // read (or if the read failed) pass none, so headship falls back to the
@@ -58,12 +60,12 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
 
   const tabs = useMemo(() => {
     const allowed = new Set(
-      getVisibleNav(currentUser?.role ?? null, null, unitSlugs, currentUser?.has_admin_access ?? undefined, navMemberships).map((item) => item.href)
+      getVisibleNav(currentUser?.role ?? null, null, unitSlugs, currentUser?.has_admin_access ?? undefined, navMemberships, headsProgramme).map((item) => item.href)
     )
     return TAB_HREFS.filter((href) => allowed.has(href))
       .map((href) => ALL_NAV.find((item) => item.href === href))
       .filter((item): item is (typeof ALL_NAV)[number] => Boolean(item))
-  }, [currentUser?.role, currentUser?.has_admin_access, unitSlugs, navMemberships])
+  }, [currentUser?.role, currentUser?.has_admin_access, unitSlugs, navMemberships, headsProgramme])
 
   const badgeFor = (href: string) => {
     if (href === "/chat" && unreadChat > 0) return `${mentioned ? "@ " : ""}${unreadChat > 99 ? "99+" : unreadChat}`

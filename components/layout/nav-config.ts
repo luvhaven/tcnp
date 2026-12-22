@@ -126,6 +126,9 @@ const BASE_HREFS = [
   "/profile", "/change-password", "/settings",
 ]
 
+/** What the HOP of an open programme needs to run it (lib/programme-head.ts). */
+const PROGRAMME_HEAD_HREFS = ["/journeys", "/incidents"]
+
 /**
  * Who may open the Audit Log: platform admins and Command (SQL is_admin()),
  * the audience the audit_logs SELECT policy is aligned to. The client-only
@@ -176,8 +179,12 @@ export function getVisibleNav(
   unitSlugs: string[] = [],
   hasAdminAccess?: boolean,
   unitMemberships?: readonly SignupApproverMembership[] | null,
+  headsProgramme = false,
 ): typeof ALL_NAV {
-  const membershipHrefs = unitSlugs.flatMap(slug => UNIT_HREFS[slug] ?? [])
+  const membershipHrefs = [
+    ...unitSlugs.flatMap(slug => UNIT_HREFS[slug] ?? []),
+    ...(headsProgramme ? PROGRAMME_HEAD_HREFS : []),
+  ]
   // The same check command/page.tsx uses, so the link never bounces anyone.
   const canAccessCommand = canAccessCommandCentre(role, null, hasAdminAccess)
 

@@ -28,8 +28,8 @@ async function loadProgramOfficers(programId: string): Promise<ProgramOfficer[]>
  * by /api/officers/by-program, which is where the journey form gets the
  * officers a Duty Officer can be picked from.
  *
- * Platform administrators only: both that route and the officer list refuse
- * anyone else, so the page does not offer this to anyone else.
+ * Platform administrators, and the programme's own HOP: both that route and
+ * the officer list refuse anyone else, so the page offers it to nobody else.
  */
 export function AddProgramOfficersDialog({
   program, onClose,
