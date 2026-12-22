@@ -165,13 +165,58 @@ type FilterTab = "all" | "unread" | "broken_arrow"
 
 // ─── Main NotificationCenter ─────────────────────────────────────────────────
 
+/**
+ * Dismissing everything cannot be undone, so it asks once, inside the panel.
+ * Closing the panel unmounts this, which forgets an unanswered question.
+ */
+function DismissAll({ onDismissAll }: { onDismissAll: () => Promise<boolean> }) {
+  const [confirming, setConfirming] = useState(false)
+  const [dismissing, setDismissing] = useState(false)
+  const dismiss = async () => {
+    if (dismissing) return
+    setDismissing(true)
+    const done = await onDismissAll()
+    setDismissing(false)
+    if (done) setConfirming(false)
+  }
+  return (
+    <div className="border-t bg-card/80 px-4 py-2">
+      {confirming ? (
+        <div role="group" aria-label="Dismiss all notifications" className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-muted-foreground">
+            Dismiss all your notifications, older ones too? This can&apos;t be undone.
+          </p>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" className="h-9 text-xs" disabled={dismissing} onClick={() => setConfirming(false)}>
+              Keep
+            </Button>
+            <Button variant="destructive" size="sm" className="h-9 text-xs" disabled={dismissing} onClick={() => { void dismiss() }}>
+              {dismissing ? 'Dismissing…' : 'Yes, dismiss all'}
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setConfirming(true)}
+          className="h-9 w-full gap-1.5 text-xs text-muted-foreground hover:text-destructive"
+        >
+          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          Dismiss all
+        </Button>
+      )}
+    </div>
+  )
+}
+
 export default function NotificationCenter() {
   const router = useRouter()
   // The activity log is leadership-only; offering it to everyone sent most
   // officers to a "no permission" screen.
   const { data: currentUser } = useCurrentUser()
   const showActivityLog = canReadAuditLogs(currentUser?.role, currentUser?.has_admin_access)
-  const { notifications, unreadCount, loading, error, reload, markAsRead, markAllAsRead, deleteNotification } = useNotifications()
+  const { notifications, unreadCount, loading, error, reload, markAsRead, markAllAsRead, deleteNotification, dismissAll } = useNotifications()
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState<FilterTab>("all")
   const panelRef = useRef<HTMLDivElement>(null)
@@ -412,6 +457,9 @@ export default function NotificationCenter() {
                   </AnimatePresence>
                 )}
               </div>
+
+              {/* Dismiss all */}
+              {!loading && notifications.length > 0 && <DismissAll onDismissAll={dismissAll} />}
 
               {/* Footer */}
               {notifications.length > 0 && showActivityLog && (

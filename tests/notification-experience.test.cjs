@@ -76,7 +76,7 @@ test('real notification banner, inbox and feedback controls work together withou
   previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name)); Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: name === 'window' ? dom.window : name === 'IS_REACT_ACT_ENVIRONMENT' ? true : dom.window[name] })
  }
  const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
- let documentHasFocus = true, rows = [], writeError = null, sounds = [], vibrations = [], routes = [], muted = false
+ let documentHasFocus = true, rows = [], writeError = null, deletes = [], sounds = [], vibrations = [], routes = [], muted = false
  const systemAlerts = []
  const audioListeners = new Set(), toastListeners = new Set(), toasts = new Map(), channels = [], errors = [], workerHandlers = {}
  Object.defineProperty(navigator, 'vibrate', { configurable: true, value: () => true })
@@ -84,8 +84,13 @@ test('real notification banner, inbox and feedback controls work together withou
  const audio = { subscribe: fn => { audioListeners.add(fn); return () => audioListeners.delete(fn) }, getMuted: () => muted, playChime: tone => { if (!muted) sounds.push(tone) }, vibrate: pattern => vibrations.push(pattern) }
  const toast = { custom: (render, options) => { toasts.set(options.id, { render, options }); toastListeners.forEach(fn => fn()); return options.id }, dismiss: id => { toasts.delete(id); toastListeners.forEach(fn => fn()) }, error: message => errors.push(message) }
  const db = { auth: { getUser: async () => ({ data: { user: { id: 'officer' } } }) }, from: () => {
-  const filters = {}; let writing = false
-  const chain = { select: () => chain, eq: (key,value) => { filters[key] = value; return chain }, order: () => chain, limit: async () => ({ data: rows }), maybeSingle: async () => ({ data: rows.find(row => Object.entries(filters).every(([key,value]) => row[key] === value)) }), update: () => { writing = true; return chain }, then: resolve => resolve({ error: writing ? writeError : null }) }
+  const filters = {}; let writing = false, removing = false
+  const chain = { select: () => chain, eq: (key,value) => { filters[key] = value; return chain }, order: () => chain, limit: async () => ({ data: rows }), maybeSingle: async () => ({ data: rows.find(row => Object.entries(filters).every(([key,value]) => row[key] === value)) }), update: () => { writing = true; return chain }, delete: () => { writing = removing = true; return chain }, lte: (key,value) => { filters[`${key}<=`] = value; return chain },
+   then: resolve => {
+    if (removing) deletes.push({ ...filters })
+    if (removing && !writeError) rows = rows.filter(row => !(row.user_id === filters.user_id && row.created_at <= filters['created_at<=']))
+    resolve({ error: writing ? writeError : null })
+   } }
   return chain
  }, channel: name => { const callbacks = { name }; const channel = { on: (_, filter, fn) => { callbacks[filter.event] = fn; return channel }, subscribe: () => { channels.push(callbacks); return channel } }; return channel }, removeChannel() {} }
  const cache = new Map()
@@ -154,6 +159,33 @@ test('real notification banner, inbox and feedback controls work together withou
   await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
   assert.ok(!document.getElementById('notification-panel'))
   assert.equal(document.activeElement.id, 'notification-bell')
+ })
+ await t.test('Dismiss all asks first, keeps everything when it fails, and spares an alert that arrives meanwhile', async () => {
+  const panel = () => document.getElementById('notification-panel').textContent
+  await act(async () => button('Notifications (1 unread)').click())
+  await act(async () => button('Dismiss all').click())
+  assert.equal(deletes.length, 0, 'one press only asks')
+  await act(async () => button('Keep').click())
+  assert.ok(button('Dismiss all')); assert.equal(deletes.length, 0)
+
+  await act(async () => button('Dismiss all').click())
+  await act(async () => button('Yes, dismiss all').click())
+  assert.equal(deletes.length, 1)
+  assert.ok(errors.includes('Could not dismiss your notifications. Please retry.'))
+  assert.ok(panel().includes(base.title), 'a failed dismiss removes nothing')
+  assert.ok(button('Notifications (1 unread)'))
+
+  writeError = null
+  const late = { ...base, id: 'late', title: 'Broken Arrow just now', created_at: new Date(Date.now() + 60_000).toISOString() }
+  rows = [late, { ...base, id: 'someone-else', title: 'Not yours', user_id: 'other', created_at: '2020-01-01T00:00:00.000Z' }, base]
+  await act(async () => button('Yes, dismiss all').click())
+  assert.deepEqual(deletes.at(-1), { user_id: 'officer', 'created_at<=': base.created_at })
+  assert.deepEqual(rows.map(row => row.id), ['late', 'someone-else'])
+  assert.ok(!panel().includes(base.title)); assert.ok(panel().includes(late.title))
+
+  // Leave the inbox as the next checks expect it.
+  rows = []
+  await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
  })
  await t.test('tone selection persists and preview respects mute and vibration preferences', async () => {
   const select = document.getElementById('notification-tone')
