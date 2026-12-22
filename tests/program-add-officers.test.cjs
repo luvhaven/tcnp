@@ -36,18 +36,20 @@ test('the list shows every officer: no cap of 30, and officers who are not activ
   assert.match(picker, /showAll = false, everyone = false, marked,/)
   assert.match(picker, /queryKey: everyone \? \['officers-for-picker', 'everyone'\] : \['active-officers-for-picker'\]/)
   // The route behind Add skips deactivated officers, so the list does not offer them a tick box.
-  assert.match(read('app/api/admin/bulk-assign-program/route.ts'), /const mappedUsers = loadedUsers\.filter\(\(u: any\) => isActive\(u\) \|\| isPending\(u\)\)/)
+  assert.match(read('app/api/admin/bulk-assign-program/route.ts'), /const mappedUsers = loadedUsers\.filter\(\(u: any\) => isActive\(u\) \|\| \(platformAdministrator && isPending\(u\)\)\)/)
 })
 
-test('the Programmes page offers Add officers to platform administrators, on programmes that can take officers', () => {
+test('the Programmes page offers Add officers to platform administrators and the programme\'s HOP, on programmes that can take officers', () => {
   const page = read('app/(dashboard)/programs/ProgramsClient.tsx')
   assert.match(page, /const canAddOfficers = isPlatformAdministrator\(currentUser\?\.role, currentUser\?\.has_admin_access\)/)
-  assert.match(page, /const showAddOfficers = canAddOfficers && \['planning', 'active'\]\.includes\(program\.status\)/)
+  assert.match(page, /const showAddOfficers = \(canAddOfficers \|\| heads\) && \['planning', 'active'\]\.includes\(program\.status\)/)
   // One button on wide screens and the same action in the phone menu.
   assert.equal((page.match(/setAddOfficersTo\(\{ id: program\.id, name: program\.name \}\)/g) || []).length, 2)
-  assert.match(page, /hasOverflowActions = hasLifecycleStep \|\| showAvailability \|\| showAddOfficers \|\| canManagePrograms/)
+  assert.match(page, /hasOverflowActions = hasLifecycleStep \|\| showAvailability \|\| showAddOfficers \|\| canEditProgram/)
   // The routes behind it apply the same rule, so nobody is offered a button that refuses them.
-  assert.match(read('app/api/admin/bulk-assign-program/route.ts'), /!isPlatformAdministrator\(role, currentUser\?\.has_admin_access\)/)
+  const assign = read('app/api/admin/bulk-assign-program/route.ts')
+  assert.match(assign, /const platformAdministrator = isPlatformAdministrator\(role, currentUser\?\.has_admin_access\)/)
+  assert.match(assign, /!platformAdministrator && !await callerHeadsProgramme\(supabase, program_id\)/)
   assert.match(read('app/api/officers/list/route.ts'), /!isPlatformAdministrator\(caller\.role, caller\.has_admin_access\)/)
 })
 

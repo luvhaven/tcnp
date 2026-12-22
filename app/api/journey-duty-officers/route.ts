@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
+import { callerHeadsJourneyProgramme } from '@/lib/programme-head'
 
 export async function POST(req: NextRequest) {
   try {
@@ -19,15 +20,16 @@ export async function POST(req: NextRequest) {
     if (!currentUser || currentUser.activation_status !== 'active' || currentUser.is_active === false) {
       return NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 })
     }
-    // Authority comes from users.role; the oscar label grants nothing.
-    if (!isAdmin(currentUser.role, currentUser.has_admin_access)) {
-      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
-    }
-
     const body = await req.json()
     const { journey_id, officers } = body as {
       journey_id: string
       officers: Array<{ user_id: string; is_lead: boolean }>
+    }
+
+    // Authority comes from users.role or from being the programme's HOP; the
+    // oscar label grants nothing.
+    if (!isAdmin(currentUser.role, currentUser.has_admin_access) && !await callerHeadsJourneyProgramme(supabase, journey_id)) {
+      return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
     if (!journey_id || !Array.isArray(officers)) {
@@ -74,7 +76,7 @@ export async function GET(req: NextRequest) {
     if (!currentUser || currentUser.activation_status !== 'active' || currentUser.is_active === false) {
       return NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 })
     }
-    const canManage = isAdmin(currentUser.role, currentUser.has_admin_access)
+    const canManage = isAdmin(currentUser.role, currentUser.has_admin_access) || await callerHeadsJourneyProgramme(supabase, journeyId)
     if (!canManage) {
       const { data: ownAssignment, error: assignmentError } = await (supabase as any)
         .from('journey_duty_officers')

@@ -116,7 +116,8 @@ test('My Operations reads unit scope from the officer\'s own memberships', () =>
 
 test('journey powers stay with leadership and the duty officers who accepted the journey', () => {
   const client = read('app/(dashboard)/journeys/JourneysClient.tsx')
-  assert.match(client, /canManageJourney\(resolvedRole, isOnDutyTeam\(journey, resolvedUserId\)\)/)
+  assert.match(client, /canManageJourney\(resolvedRole, canEditJourney\(journey\) \|\| isOnDutyTeam\(journey, resolvedUserId\)\)/)
+  assert.match(client, /isJourneyLeadership \|\| headedProgrammes\.has\(journey\.program_id \?\? ''\)/)
   assert.match(client, /row\.user_id === userId && row\.status === 'acknowledged'/)
   assert.match(client, /function journeyAuthorityRole\(/)
   const monitor = read('components/operations/JourneyStatusTable.tsx')

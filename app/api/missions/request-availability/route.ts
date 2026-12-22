@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isMissionAudience } from '@/lib/mission-audiences'
 import { isCommandAuthority } from '@/lib/unit-access'
+import { callerHeadsProgramme } from '@/lib/programme-head'
 
 /**
  * The deadline as officers read it: Lagos time, day-month order. The server
@@ -117,12 +118,12 @@ export async function POST(req: NextRequest) {
         if (!profile || profile.activation_status !== 'active' || profile.is_active === false) {
             return NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 })
         }
-        // Command and administrators only (mirrors SQL is_admin()); no unit role grants this.
-        if (!isCommandAuthority(profile.role, profile.has_admin_access)) {
+        const { program_id, title, message, deadline, audience = 'all', include_unset_gender = false, officer_ids } = await req.json()
+        // Command and administrators (mirrors SQL is_admin()), or the HOP of this
+        // programme; no unit role grants this.
+        if (!isCommandAuthority(profile.role, profile.has_admin_access) && !await callerHeadsProgramme(supabase, program_id)) {
             return NextResponse.json({ error: 'Forbidden: Command or Admin access required' }, { status: 403 })
         }
-
-        const { program_id, title, message, deadline, audience = 'all', include_unset_gender = false, officer_ids } = await req.json()
         if (!program_id || !deadline) {
             return NextResponse.json({ error: 'program_id and deadline are required' }, { status: 400 })
         }

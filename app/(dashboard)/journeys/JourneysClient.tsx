@@ -33,8 +33,10 @@ import {
   Trash2,
   History,
   Route,
-  Search
+  Search,
+  Activity,
 } from "lucide-react"
+import Link from "next/link"
 import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -53,6 +55,7 @@ import { DutyOfficerPicker } from "@/components/journeys/DutyOfficerPicker"
 import type { PickerOfficer } from "@/lib/duty-officer-picker"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
 import { journeyTypeForEditedRoute, journeyTypeForRoute } from '@/lib/journey-type'
+import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
 
 /**
  * The role journey permissions are checked against: 'admin' for an admin
@@ -313,7 +316,14 @@ export default function JourneysClient({
     notes: ''
   })
 
-  const canCreateJourney = resolvedRole ? isAdmin(resolvedRole) : false
+  // Leadership plans journeys on any programme; a programme's HOP plans them on
+  // their own. The database applies the same rule (journeys_hop_* policies).
+  const isJourneyLeadership = resolvedRole ? isAdmin(resolvedRole) : false
+  const headedProgrammes = useHeadedProgrammes()
+  const canCreateJourney = isJourneyLeadership || headedProgrammes.size > 0
+  const canEditJourney = (journey: Pick<Journey, 'program_id'>) =>
+    isJourneyLeadership || headedProgrammes.has(journey.program_id ?? '')
+  const plannablePrograms = isJourneyLeadership ? programs : programs.filter((program: any) => headedProgrammes.has(program.id))
 
   // Fetch officers eligible for the SELECTED program only — eligible means
   // formally title-assigned to it, or having responded "available" to a
@@ -756,7 +766,7 @@ export default function JourneysClient({
     e.preventDefault()
 
     if (!selectedJourney) return
-    if (!canCreateJourney) {
+    if (!canEditJourney(selectedJourney)) {
       toast.error('You are not authorized to edit journeys')
       return
     }
@@ -851,7 +861,7 @@ export default function JourneysClient({
   const handleCallSign = async (journey: Journey, newStatus: string) => {
     try {
       const canUpdate = resolvedRole && resolvedUserId
-        ? canManageJourney(resolvedRole, isOnDutyTeam(journey, resolvedUserId))
+        ? canManageJourney(resolvedRole, canEditJourney(journey) || isOnDutyTeam(journey, resolvedUserId))
         : false
 
       if (!canUpdate) {
@@ -993,7 +1003,7 @@ export default function JourneysClient({
   // One rule for opening the call-sign dialog, showing its actions and
   // executing a call sign (handleCallSign applies the same check).
   const canUpdateJourney = (journey: Journey | null) => journey && resolvedRole && resolvedUserId
-    ? canManageJourney(resolvedRole, isOnDutyTeam(journey, resolvedUserId))
+    ? canManageJourney(resolvedRole, canEditJourney(journey) || isOnDutyTeam(journey, resolvedUserId))
     : false
   const canUpdateSelectedJourney = canUpdateJourney(selectedJourney)
 
@@ -1122,10 +1132,18 @@ export default function JourneysClient({
         title="Journeys"
         description="Manage all Papa journeys and call-signs."
         actions={canCreateJourney && (
-          <Button onClick={openCreateDialog}>
-            <Plus aria-hidden="true" />
-            Create Journey
-          </Button>
+          <>
+            {/* Leadership reaches the monitor from the Command Centre, which a HOP cannot open. */}
+            {!isJourneyLeadership && (
+              <Button asChild variant="outline">
+                <Link href="/operations-monitor"><Activity aria-hidden="true" />Ops Monitor</Link>
+              </Button>
+            )}
+            <Button onClick={openCreateDialog}>
+              <Plus aria-hidden="true" />
+              Create Journey
+            </Button>
+          </>
         )}
       />
 
@@ -1291,7 +1309,7 @@ export default function JourneysClient({
                               <History className="h-4 w-4" />
                               <span className="sr-only">History</span>
                             </Button>
-                            {canCreateJourney && (
+                            {canEditJourney(journey) && (
                               <>
                                 <Button
                                   variant="ghost"
@@ -1437,7 +1455,7 @@ export default function JourneysClient({
                         >
                           <History className="h-4 w-4" />
                         </Button>
-                        {canCreateJourney && (
+                        {canEditJourney(journey) && (
                           <Button
                             variant="ghost"
                             size="icon"
@@ -1500,7 +1518,7 @@ export default function JourneysClient({
                   onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
                 >
                   <option value="">Select Program</option>
-                  {programs.map((program) => (
+                  {plannablePrograms.map((program) => (
                     <option key={program.id} value={program.id}>
                       {program.name}
                     </option>
@@ -1751,7 +1769,7 @@ export default function JourneysClient({
                   onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
                 >
                   <option value="">Select Program</option>
-                  {programs.map((prog) => (
+                  {plannablePrograms.map((prog) => (
                     <option key={prog.id} value={prog.id}>
                       {prog.name}
                     </option>

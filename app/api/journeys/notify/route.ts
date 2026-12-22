@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
+import { callerHeadsProgramme } from '@/lib/programme-head'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import {
   journeyUpdateAudience,
@@ -73,7 +74,8 @@ export async function POST(request: Request) {
   const onDuty = officers.some((row) => row.user_id === user.id && row.status !== 'rejected')
   // The one thing an officer who declined may announce is that they declined.
   const declinedIt = event === 'declined' && officers.some((row) => row.user_id === user.id && row.status === 'rejected')
-  if (!onDuty && !declinedIt && !isAdmin(caller.role, caller.has_admin_access)) {
+  if (!onDuty && !declinedIt && !isAdmin(caller.role, caller.has_admin_access)
+    && !await callerHeadsProgramme(supabase, journeyRow.program_id)) {
     return NextResponse.json({ error: 'Only the duty officers or Command can announce this journey' }, { status: 403 })
   }
 
@@ -142,6 +144,12 @@ export async function POST(request: Request) {
       .eq('status', 'active').eq('units.is_active', true).in('units.slug', ['alpha', 'november_nest', 'victor']),
   ])
 
+  // The programme's HOP hears what leadership hears. Read on its own and
+  // allowed to fail, so alerts keep working on a database without the column.
+  const { data: programme } = journey.program_id
+    ? await db.from('programs').select('hop_user_id').eq('id', journey.program_id).maybeSingle()
+    : { data: null }
+
   // A failed read must not quietly shrink who is told.
   if (leadersError || teamError || unitError) return unavailable()
 
@@ -151,7 +159,7 @@ export async function POST(request: Request) {
     journey,
     note: reportNote,
     actorId: user.id,
-    leaderIds: (leaders ?? []).map((row: { id: string }) => row.id),
+    leaderIds: [...(leaders ?? []).map((row: { id: string }) => row.id), ...(programme?.hop_user_id ? [programme.hop_user_id] : [])],
     dutyOfficerIds: officers.filter((row) => row.status !== 'rejected').map((row) => row.user_id),
     programmeTeamIds: (programmeTeam ?? []).map((row: { user_id: string }) => row.user_id).filter(Boolean),
     unitMembers: (unitRows ?? []).map((row: any) => ({ userId: row.user_id, unit: row.units?.slug, isHead: row.access_level === 'head' })),

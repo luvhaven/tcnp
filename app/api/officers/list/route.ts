@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
+import { HOP_PROGRAMME_STATUSES } from '@/lib/programme-head'
 
 export async function GET() {
   try {
@@ -25,7 +26,26 @@ export async function GET() {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     if (!isPlatformAdministrator(caller.role, caller.has_admin_access)) {
-      return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
+      // The HOP of an open programme picks its officers by name. They get who
+      // is active and what they do, never the contact and profile details,
+      // read with their own access.
+      const { data: headed } = await (supabase as any)
+        .from('programs').select('id').eq('hop_user_id', user.id).in('status', [...HOP_PROGRAMME_STATUSES]).limit(1)
+      if (!headed?.length) {
+        return NextResponse.json({ error: 'Forbidden: Admin access required' }, { status: 403 })
+      }
+      const { data: names, error: namesError } = await supabase
+        .from('users')
+        .select('id, full_name, role, oscar, activation_status, is_active')
+        .eq('is_directory_hidden', false)
+        .eq('is_active', true)
+        .eq('activation_status', 'active')
+        .order('full_name')
+      if (namesError) {
+        console.error('Error loading officers for a HOP:', namesError)
+        return NextResponse.json({ error: 'Failed to load officers' }, { status: 500 })
+      }
+      return NextResponse.json({ officers: names || [] }, { headers: { 'Cache-Control': 'private, no-store' } })
     }
 
     const adminClient = createAdminClient()

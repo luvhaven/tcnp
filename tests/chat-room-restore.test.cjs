@@ -130,6 +130,7 @@ function bulkAssign(tables) {
     '@/lib/supabase/admin': { createAdminClient: () => admin },
     '@/lib/utils': load('lib/utils.ts'),
     '@/lib/chat-room-restore': restore,
+    '@/lib/programme-head': { callerHeadsProgramme: async () => false },
   })
   return { admin, post: officerIds => route.POST({ json: async () => ({ officer_ids: officerIds, program_id: PROGRAM }) }) }
 }

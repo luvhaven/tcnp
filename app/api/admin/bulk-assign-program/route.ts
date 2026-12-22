@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isPlatformAdministrator, oscarToRole } from '@/lib/utils'
+import { callerHeadsProgramme } from '@/lib/programme-head'
 import { programChatRemovedIds, restoreProgramChatAccess } from '@/lib/chat-room-restore'
 
 export async function POST(request: Request) {
@@ -25,12 +26,14 @@ export async function POST(request: Request) {
 
         const role = (currentUser as { role?: string } | null)?.role
 
-        if (!role || !isPlatformAdministrator(role, currentUser?.has_admin_access)) {
+        const body = await request.json().catch(() => ({}))
+        const { officer_ids, program_id } = body as { officer_ids?: string[], program_id?: string }
+
+        // The programme's HOP adds officers to their own programme.
+        const platformAdministrator = isPlatformAdministrator(role, currentUser?.has_admin_access)
+        if (!role || (!platformAdministrator && !await callerHeadsProgramme(supabase, program_id))) {
             return NextResponse.json({ error: 'Forbidden: platform administrator access required' }, { status: 403 })
         }
-
-        const body = await request.json()
-        const { officer_ids, program_id } = body as { officer_ids?: string[], program_id?: string }
 
         if (!officer_ids || !Array.isArray(officer_ids) || officer_ids.length === 0 || typeof program_id !== 'string' || !program_id) {
             return NextResponse.json({ error: 'Missing or invalid officer_ids' }, { status: 400 })
@@ -116,8 +119,10 @@ export async function POST(request: Request) {
         const isPending = (u: { activation_status?: string | null }) => u.activation_status === 'pending'
         const isActive = (u: { is_active?: boolean | null; activation_status?: string | null }) =>
             u.is_active !== false && u.activation_status === 'active'
-        const mappedUsers = loadedUsers.filter((u: any) => isActive(u) || isPending(u))
-        const inactiveIds: string[] = loadedUsers.filter((u: any) => !isActive(u) && !isPending(u)).map((u: any) => u.id)
+        const mappedUsers = loadedUsers.filter((u: any) => isActive(u) || (platformAdministrator && isPending(u)))
+        // Approving an account is not a programme matter, so a HOP cannot add a
+        // pending officer (which would activate them on a live programme).
+        const inactiveIds: string[] = loadedUsers.filter((u: any) => !mappedUsers.includes(u)).map((u: any) => u.id)
 
         const roleToTitleMap: Record<string, string> = {
             'alpha_oscar': 'ALPHA_OSCAR',

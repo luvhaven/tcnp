@@ -97,7 +97,7 @@ test('officer full-profile endpoint limits access to self or approved profile vi
 
 test('program officer roster is restricted to journey managers or program participants', () => {
   const source = fs.readFileSync('app/api/officers/by-program/route.ts', 'utf8')
-  assert.match(source, /if \(!isAdmin\(caller\.role, caller\.has_admin_access\)\)/)
+  assert.match(source, /if \(!isAdmin\(caller\.role, caller\.has_admin_access\) && !await callerHeadsProgramme\(supabase, programId\)\)/)
   assert.match(source, /current_title_assignments[\s\S]*?user\.id/)
   assert.match(source, /mission_responses[\s\S]*?user\.id/)
   assert.match(source, /You are not assigned to this program/)

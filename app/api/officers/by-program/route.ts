@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
+import { callerHeadsProgramme } from '@/lib/programme-head'
 
 export async function GET(req: NextRequest) {
   try {
@@ -27,7 +28,7 @@ export async function GET(req: NextRequest) {
     // The roster contains officer identities. A caller may inspect it only
     // when they administer the platform or belong to this program (including
     // an explicit availability response for this program).
-    if (!isAdmin(caller.role, caller.has_admin_access)) {
+    if (!isAdmin(caller.role, caller.has_admin_access) && !await callerHeadsProgramme(supabase, programId)) {
       const [{ data: titleAssignment, error: titleError }, { data: programRequests, error: requestsAccessError }] = await Promise.all([
         db.from('current_title_assignments').select('id').eq('program_id', programId).eq('user_id', user.id).eq('is_active', true).limit(1),
         db.from('mission_requests').select('id').eq('program_id', programId),
