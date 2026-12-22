@@ -244,6 +244,34 @@ export function useNotifications() {
     }
   }, [supabase, userId, refreshUnreadTotal])
 
+  /**
+   * Deletes every notification up to the newest one on screen, older ones the
+   * list does not show included. One that arrives while this runs is newer
+   * than the cut-off, so it is kept: nobody has seen it yet.
+   */
+  const dismissAll = useCallback(async (): Promise<boolean> => {
+    if (!userId || notifications.length === 0) return false
+    const newest = notifications.reduce((latest, n) =>
+      new Date(n.created_at).getTime() > new Date(latest.created_at).getTime() ? n : latest).created_at
+    try {
+      const { error } = await (supabase.from('notifications') as any)
+        .delete()
+        .eq('user_id', userId)
+        .lte('created_at', newest)
+      if (error) throw error
+      const cutOff = new Date(newest).getTime()
+      setNotifications((prev) => prev.filter((n) => new Date(n.created_at).getTime() > cutOff))
+      setUnreadTotal(0)
+      void loadNotifications(userId)
+      window.dispatchEvent(new Event('tcnp:notifications-changed'))
+      return true
+    } catch (err) {
+      console.error('[useNotifications] dismissAll failed:', err)
+      toast.error('Could not dismiss your notifications. Please retry.')
+      return false
+    }
+  }, [supabase, userId, notifications, loadNotifications])
+
   // The loaded page can only under-count; the server total covers older unread
   // rows. Taking the max also covers an insert that arrives before the recount.
   const unreadInPage = useMemo(() => notifications.filter((n) => !n.is_read).length, [notifications])
@@ -258,6 +286,7 @@ export function useNotifications() {
     markAsRead,
     markAllAsRead,
     deleteNotification,
+    dismissAll,
     reload: () => userId ? loadNotifications(userId) : undefined,
   }
 }

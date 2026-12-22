@@ -171,7 +171,7 @@ const sections = [
       },
       {
         heading: 'Mark as Read',
-        body: 'Click **Mark all read** in the panel header to clear all unread badges at once. Individual notifications can be dismissed with the × button.',
+        body: 'Click **Mark all read** in the panel header to clear all unread badges at once. Remove one notification with its bin button, or all of them with **Dismiss all** at the bottom of the panel.',
       },
     ],
   },
