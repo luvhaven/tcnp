@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { isLocationSharingEnabled } from '@/lib/location-sharing'
+import { createLocationSharingGuard, isLocationSharingEnabled } from '@/lib/location-sharing'
 import {
   ensureNativeTracking, requestNativeLocationPermission, stopNativeTracking, subscribeToNativeLocation, type NativeLocationStatus,
 } from '@/lib/native-shell'
@@ -18,22 +18,35 @@ import {
 export function NativeLocationTracker() {
   const [status, setStatus] = useState<NativeLocationStatus | null>(null)
   const [failed, setFailed] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
   const [hidden, setHidden] = useState(false)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
     let live = true
-    const start = () => ensureNativeTracking().then(
-      next => { if (live) { setStatus(next); setFailed(null) } },
-      error => { if (live) setFailed(error instanceof Error ? error.message : 'Location sharing could not start.') },
-    )
+    const canShare = createLocationSharingGuard()
+    const start = () => {
+      if (!live || !canShare()) return
+      return ensureNativeTracking().then(
+        next => { if (live && canShare()) { setStatus(next); setFailed(null) } },
+        error => { if (live && canShare()) setFailed(error instanceof Error ? error.message : 'Location sharing could not start.') },
+      )
+    }
     void start()
-    const unsubscribe = subscribeToNativeLocation(next => { if (live) setStatus(next) })
+    const unsubscribe = subscribeToNativeLocation(next => {
+      if (!live || !canShare()) return
+      setStatus(next)
+      if (next.running && next.lastSentAt) setFailed(null)
+    })
     // The system can end tracking (permission changed in Settings, app updated).
     const onVisible = () => { if (document.visibilityState === 'visible') void start() }
+    const clock = window.setInterval(() => setNow(Date.now()), 10000)
+    window.addEventListener('online', onVisible)
     document.addEventListener('visibilitychange', onVisible)
     return () => {
       live = false
+      window.clearInterval(clock)
+      window.removeEventListener('online', onVisible)
       unsubscribe()
       document.removeEventListener('visibilitychange', onVisible)
       // Unmounted because sharing was switched off: stop the app and give up
@@ -42,10 +55,32 @@ export function NativeLocationTracker() {
     }
   }, [])
 
+  const retry = async () => {
+    const canShare = createLocationSharingGuard()
+    if (!canShare() || busy) return
+    setBusy(true)
+    try {
+      const next = await ensureNativeTracking({ retryStalled: true })
+      if (!canShare()) return
+      setStatus(next)
+      setFailed(null)
+    } catch (error) {
+      if (canShare()) setFailed(error instanceof Error ? error.message : 'Location sharing could not start.')
+    } finally { setBusy(false) }
+  }
+  const retryButton = (
+    <button type="button" className="pointer-events-auto min-h-10 px-2 font-semibold underline" disabled={busy} onClick={() => void retry()}>
+      {busy ? 'Retrying...' : 'Retry tracking'}
+    </button>
+  )
+
   const allowAlways = async () => {
+    const canShare = createLocationSharingGuard()
+    if (!canShare()) return
     setBusy(true)
     try {
       const permission = await requestNativeLocationPermission()
+      if (!canShare()) return
       if (permission !== 'always') toast.error('Choose “Always” (or “Allow all the time”) for TCNP in your phone’s location settings.')
       setStatus(await ensureNativeTracking())
     } catch (error) {
@@ -58,6 +93,7 @@ export function NativeLocationTracker() {
       <div className="pointer-events-auto w-full rounded-xl border border-amber-300 bg-card p-3 text-sm shadow-elevation-lg dark:border-amber-700" role="alert">
         <p className="font-semibold">Location sharing could not start</p>
         <p className="mt-1 text-muted-foreground">{failed}</p>
+        {retryButton}
       </div>
     )
   }
@@ -75,12 +111,18 @@ export function NativeLocationTracker() {
     )
   }
 
-  if (!status.running || hidden) return null
+  if (!status.running || !status.lastSentAt || now - status.lastSentAt >= 120000) {
+    return <div role="status" className="rounded-xl bg-amber-100 p-3 text-sm text-amber-950">
+      {!status.running ? 'Tracking stopped.' : !status.lastSentAt ? 'Waiting for first upload.' : 'No recent location upload.'} Check GPS and connection.
+      {retryButton}
+    </div>
+  }
+  if (hidden) return null
   return (
     <div className="pointer-events-none flex justify-center sm:justify-end">
       <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600 px-3 py-2 text-xs text-white shadow-lg sm:text-sm whitespace-nowrap">
         <span className="inline-flex h-2 w-2 rounded-full bg-emerald-300 animate-pulse" />
-        <span>Sharing your location, even when locked.</span>
+        <span>Location sent recently.</span>
         <button type="button" onClick={() => setHidden(true)} className="ml-1 text-xs font-medium text-emerald-100 hover:text-white">Hide</button>
       </div>
     </div>

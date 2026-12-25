@@ -139,16 +139,23 @@ export function toggleLocationSharing(value: boolean, onError: (message: string)
     return
   }
   if (typeof navigator === 'undefined' || !navigator.geolocation) { fail('Location is unavailable on this device.'); return }
-  try {
-    // This native request stays in the switch's click gesture, including Safari.
-    navigator.geolocation.getCurrentPosition(
-      () => { void confirm() },
-      error => fail(error.code === 1
-        ? 'Location is blocked. Allow location for TCNP in your browser or device settings, then turn tracking on again.'
-        : 'Could not get your location. Check device location is on, then try again.'),
-      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
-    )
-  } catch { fail('Location could not start. Check your browser location settings and try again.') }
+  // The first request stays inside the switch gesture. Indoors, a failed
+  // precise fix can still be followed by a fresh network-assisted position.
+  const requestFix = (precise: boolean) => {
+    if (version !== intent) return
+    try {
+      navigator.geolocation.getCurrentPosition(
+        () => { void confirm() },
+        error => {
+          if (error.code === 1) fail('Location is blocked. Allow location for TCNP in your browser or device settings, then turn tracking on again.')
+          else if (precise) requestFix(false)
+          else fail('Could not get your location. Check device location is on, then try again.')
+        },
+        { enableHighAccuracy: precise, timeout: precise ? 10000 : 15000, maximumAge: 0 }
+      )
+    } catch { fail('Location could not start. Check your browser location settings and try again.') }
+  }
+  requestFix(true)
 }
 /** Resume a failed opt-out on reconnect; never opt a device in from a background refresh. */
 export async function refreshLocationSharing() {
