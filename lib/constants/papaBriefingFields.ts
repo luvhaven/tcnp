@@ -101,6 +101,48 @@ const DELTA_FIELDS: PapaField[] = [
   { key: 'special_requirements',  label: 'Special Requirements',     type: 'textarea' },
 ]
 
+// ── Music ministers ─────────────────────────────────────────────────────────
+
+/**
+ * What only a speaker needs. A music minister (papas.is_music_minister) is
+ * neither asked for these nor shown with them. They are hidden, never erased,
+ * so nothing is lost if he is marked by mistake.
+ */
+const SPEAKER_ONLY_FIELDS: readonly string[] = ['has_slides', 'needs_clicker', 'uses_stage_props', 'stage_props_details', 'presentation_style']
+
+type MaybeMusicMinister = { is_music_minister?: boolean | null }
+
+/**
+ * The Papa as a screen should show him: a music minister without the
+ * speaker-only details or topics. For showing only, never for saving.
+ */
+export function withoutSpeakerDetails<T extends MaybeMusicMinister>(papa: T): T {
+  if (!papa.is_music_minister) return papa
+  const shown: Record<string, any> = { ...papa }
+  for (const key of SPEAKER_ONLY_FIELDS) if (key in shown) shown[key] = null
+  if (Array.isArray(shown.speaking_schedule)) shown.speaking_schedule = shown.speaking_schedule.map((slot: any) => ({ ...slot, topic: undefined }))
+  return shown as T
+}
+
+/** Mic choices for this Papa. A singer has no podium; a value already saved always stays selectable. */
+export function micOptionsFor(isMusicMinister: boolean, current?: string | null): string[] {
+  const options = isMusicMinister ? MIC_PREF_OPTIONS.filter(option => option !== 'Podium / Fixed') : MIC_PREF_OPTIONS
+  return current && !options.includes(current) ? [...options, current] : options
+}
+
+/** A unit's briefing for this Papa: a music minister's leaves out the speaker-only fields. */
+export function briefingConfigFor(config: RoleBriefingConfig, papa: MaybeMusicMinister & { mic_preference?: string | null }): RoleBriefingConfig {
+  if (!papa.is_music_minister) return config
+  return {
+    ...config,
+    viewFields: config.viewFields.filter(field => !SPEAKER_ONLY_FIELDS.includes(field.key)).map(field =>
+      field.key === 'speaking_schedule' ? { ...field, label: 'Ministration Schedule' }
+      : field.key === 'mic_preference' ? { ...field, options: micOptionsFor(true, papa.mic_preference) }
+      : field),
+    editableFields: config.editableFields.filter(key => !SPEAKER_ONLY_FIELDS.includes(key)),
+  }
+}
+
 // ── Role → Config map ────────────────────────────────────────────────────────
 
 export const ROLE_BRIEFING_CONFIG: Record<string, RoleBriefingConfig> = {

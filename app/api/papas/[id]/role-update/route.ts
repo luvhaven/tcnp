@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { ROLE_BRIEFING_CONFIG, type RoleBriefingConfig } from '@/lib/constants/papaBriefingFields'
+import { ROLE_BRIEFING_CONFIG, briefingConfigFor, type RoleBriefingConfig } from '@/lib/constants/papaBriefingFields'
+import { withMusicMinisterMark } from '@/lib/music-ministers'
 import { fetchActiveUnitMemberships, isPlatformAdminAuthority, unitAccess } from '@/lib/unit-access'
 
 /**
@@ -60,11 +61,11 @@ export async function PATCH(
     }
 
     const adminClient = createAdminClient()
-    const { data: targetPapa, error: targetError } = await (adminClient as any)
+    const { data: targetPapa, error: targetError } = await withMusicMinisterMark<any>(hasMark => (adminClient as any)
       .from('papas')
-      .select('id, program_id, is_deleted')
+      .select(`id, program_id, is_deleted${hasMark ? ', is_music_minister' : ''}`)
       .eq('id', papaId)
-      .maybeSingle()
+      .maybeSingle())
 
     if (targetError || !targetPapa || targetPapa.is_deleted) {
       return NextResponse.json({ error: 'Papa not found' }, { status: 404 })
@@ -87,6 +88,8 @@ export async function PATCH(
     const configs = editableUnits
       .map(slug => ROLE_BRIEFING_CONFIG[BRIEFING_UNITS[slug]])
       .filter((config): config is RoleBriefingConfig => Boolean(config) && config.editableFields.length > 0)
+      // A music minister's briefing has no speaker-only fields to edit.
+      .map(config => briefingConfigFor(config, targetPapa))
 
     if (configs.length === 0) {
       return NextResponse.json(

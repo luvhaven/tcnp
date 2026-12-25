@@ -30,7 +30,7 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
   const config = getBriefingConfig(role)
   const canEdit = canEditBriefing(role)
   const papaFields = [...new Set([
-    'id', 'program_id', 'title', 'full_name', 'profile_photo_url', 'organization', 'position',
+    'id', 'program_id', 'title', 'full_name', 'profile_photo_url', 'organization', 'position', 'is_music_minister',
     ...((config?.viewFields ?? []).map((field) => field.key)),
   ])]
   const { data: papas = [], isLoading, isError, refetch } = useQuery<PapaBriefingPapa[]>({
