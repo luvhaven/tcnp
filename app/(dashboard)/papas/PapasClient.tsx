@@ -38,6 +38,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import PapaFormTabs from "@/components/papas/PapaFormTabs"
 import { papaColumns, withMusicMinisterMark } from "@/lib/music-ministers"
+import { withoutSpeakerDetails } from "@/lib/constants/papaBriefingFields"
 import { fromLocalInputValue } from "@/lib/den-work"
 import PapaPhotoStep from "@/components/papas/PapaPhotoStep"
 import PapaDetailsView from "@/components/papas/PapaDetailsView"
@@ -393,7 +394,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       <StatGrid>
         <StatCard label="Total Papas" value={papas.length} icon={Users} />
         <StatCard label="With Flights" value={papas.filter(p => p.flight_number).length} icon={Plane} tone="info" />
-        <StatCard label="Stage Directives" value={papas.filter(p => p.needs_water_on_stage || p.has_slides || p.uses_stage_props).length} icon={Sparkles} tone="warning" />
+        <StatCard label="Stage Directives" value={papas.map(withoutSpeakerDetails).filter(p => p.needs_water_on_stage || p.has_slides || p.uses_stage_props).length} icon={Sparkles} tone="warning" />
         <StatCard label="With Entourage" value={papas.filter(p => (p.entourage_count || 0) > 0).length} icon={UserCheck} tone="success" />
       </StatGrid>
 
@@ -582,7 +583,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                           </div>
 
                           {/* Stage Requirements Tags */}
-                          {(papa.needs_water_on_stage || papa.has_slides || papa.mic_preference || (papa.entourage_count || 0) > 0) && (
+                          {(papa.needs_water_on_stage || (papa.has_slides && !papa.is_music_minister) || papa.mic_preference || (papa.entourage_count || 0) > 0) && (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                               {papa.needs_water_on_stage && (
                                 <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-sky-500/10 text-sky-600 dark:text-sky-400 border-0">
@@ -590,7 +591,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                                   Stage Water ({papa.water_temperature || "Room"})
                                 </Badge>
                               )}
-                              {papa.has_slides && (
+                              {papa.has_slides && !papa.is_music_minister && (
                                 <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-primary/10 text-primary border-0">
                                   <Sliders className="h-2.5 w-2.5" />
                                   Slides Ready

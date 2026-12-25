@@ -284,7 +284,8 @@ export default function MyOperationsPage() {
         </Section>
       )}
 
-      {selected?.papa_id && (
+      {/* A music minister has no slides to hand over. */}
+      {selected?.papa_id && !selected.papas?.is_music_minister && (
         <Section title="Presentation assets" icon={Images}>
           <DOPresentationAssets
             papaId={selected.papa_id}

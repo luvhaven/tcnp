@@ -44,7 +44,7 @@ export default function EchoBriefings({
     work: ProgrammeWork
 }) {
     const fields = [...new Set([
-        'id', 'program_id', 'title', 'full_name', 'profile_photo_url', 'organization', 'position',
+        'id', 'program_id', 'title', 'full_name', 'profile_photo_url', 'organization', 'position', 'is_music_minister',
         ...ECHO_CONFIG.viewFields.map(field => field.key),
     ])]
 

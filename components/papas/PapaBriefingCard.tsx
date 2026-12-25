@@ -10,10 +10,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
-import { Edit2, Save, X, CheckCircle, User, Loader2 } from 'lucide-react'
+import { Edit2, Save, X, CheckCircle, User, Loader2, Music } from 'lucide-react'
 import { format } from 'date-fns'
 import { cn } from '@/lib/utils'
-import { type RoleBriefingConfig, type PapaField } from '@/lib/constants/papaBriefingFields'
+import { briefingConfigFor, withoutSpeakerDetails, type RoleBriefingConfig, type PapaField } from '@/lib/constants/papaBriefingFields'
 import { PapaPassportPanel, type PapaPassportState } from '@/components/papas/PapaDetailsView'
 import type { PapaPrivateDetails } from '@/lib/papa-privacy'
 
@@ -26,6 +26,7 @@ export type PapaBriefingPapa = {
   profile_photo_url?: string | null
   organization?: string | null
   position?: string | null
+  is_music_minister?: boolean | null
   [key: string]: any // all the flexible Papa columns
 }
 
@@ -167,10 +168,12 @@ function EditableField({
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
-export default function PapaBriefingCard({ papa: papaProp, config, canEdit, passport, canEditPassport = false, onPassportSaved }: PapaBriefingCardProps) {
+export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, canEdit, passport, canEditPassport = false, onPassportSaved }: PapaBriefingCardProps) {
   // Saved edits overlay the row we were given (props are never mutated).
   const [savedValues, setSavedValues] = useState<Record<string, any>>({})
   const papa: PapaBriefingPapa = { ...papaProp, ...savedValues }
+  const config = briefingConfigFor(unitConfig, papa)
+  const shown = withoutSpeakerDetails(papa) // for reading; edits start from papa itself
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState<Record<string, any>>({})
@@ -250,6 +253,9 @@ export default function PapaBriefingCard({ papa: papaProp, config, canEdit, pass
               <CardTitle className="text-base">
                 {papa.title ? `${papa.title} ` : ''}{papa.full_name}
               </CardTitle>
+              {papa.is_music_minister && (
+                <Badge variant="secondary" className="mt-1 gap-1 text-xs font-medium"><Music className="h-3 w-3" aria-hidden="true" />Music minister</Badge>
+              )}
               {(papa.organization || papa.position) && (
                 <CardDescription className="text-xs">
                   {[papa.position, papa.organization].filter(Boolean).join(' · ')}
@@ -288,7 +294,7 @@ export default function PapaBriefingCard({ papa: papaProp, config, canEdit, pass
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
           {config.viewFields.map((field) => {
             const isEditable = editing && editableSet.has(field.key)
-            const value = editing && editableSet.has(field.key) ? draft[field.key] : papa[field.key]
+            const value = editing && editableSet.has(field.key) ? draft[field.key] : shown[field.key]
 
             return (
               <div

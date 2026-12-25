@@ -6,6 +6,7 @@ import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { notificationService } from '@/lib/services/notificationService'
 import { isAdmin } from '@/lib/utils'
+import { withMusicMinisterMark } from '@/lib/music-ministers'
 import { fetchActiveUnitMemberships, memberUnitSlugs } from '@/lib/unit-access'
 import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
 import { finishedPapaParticipations, type DOCompletionReason, type DOReturnDestination } from '@/lib/duty-workflow'
@@ -60,7 +61,7 @@ export interface OpsJourney {
   do_return_destination?: DOReturnDestination | null
   do_completion_reason?: DOCompletionReason | null
   completed_at?: string | null
-  papas: { full_name: string; title: string } | null
+  papas: { full_name: string; title: string; is_music_minister?: boolean | null } | null
   cheetahs: { id: string; call_sign: string | null; registration_number: string } | null
   nests: { name: string } | null
   eagle_squares: { name: string; code: string } | null
@@ -76,7 +77,7 @@ const JOURNEY_COLUMNS = `
   program_id, papa_id, assigned_duty_officer_id,
   assigned_nest_id, assigned_eagle_square_id, assigned_theatre_id, journey_type,
   do_return_destination, do_completion_reason, completed_at,
-  papas:papas!papa_id(full_name, title),
+  papas:papas!papa_id(full_name, title, is_music_minister),
   cheetahs:cheetahs!assigned_cheetah_id(id, call_sign, registration_number),
   nests:nests!assigned_nest_id(name),
   eagle_squares:eagle_squares!assigned_eagle_square_id(name, code)
@@ -413,11 +414,11 @@ export function useMyOperations() {
       const namelessPapaIds = Array.from(new Set(
         [...rawActive, ...rawCompleted].filter(j => j.papa_id && !j.papas).map(j => j.papa_id as string)
       ))
-      const papaNames: Record<string, { full_name: string; title: string }> = {}
+      const papaNames: Record<string, NonNullable<OpsJourney['papas']>> = {}
       if (namelessPapaIds.length) {
-        const basicRes = await (supabase as any).from('papas_basic').select('id, full_name, title').in('id', namelessPapaIds)
+        const basicRes = await withMusicMinisterMark<any>(hasMark => (supabase as any).from('papas_basic').select(`id, full_name, title${hasMark ? ', is_music_minister' : ''}`).in('id', namelessPapaIds))
         if (basicRes.error) console.warn('Papa names read failed (non-critical):', basicRes.error)
-        for (const row of basicRes.data || []) papaNames[row.id] = { full_name: row.full_name, title: row.title ?? '' }
+        for (const row of basicRes.data || []) papaNames[row.id] = { full_name: row.full_name, title: row.title ?? '', is_music_minister: row.is_music_minister }
       }
       const enrich = (j: any): OpsJourney => ({
         ...j,

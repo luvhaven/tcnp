@@ -169,7 +169,7 @@ export default function CurrentMissionCard({
   }, [lastReportAt])
 
   const escortReturn = async (destination: DOReturnDestination) => {
-    if (!await confirm({ title: 'Start Papa’s return escort?', message: `Confirm Papa has finished speaking and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`, confirmText: 'Record return escort' })) return
+    if (!await confirm({ title: 'Start Papa’s return escort?', message: `Confirm Papa has finished on stage and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`, confirmText: 'Record return escort' })) return
     await startReturn(destination)
   }
 
@@ -416,7 +416,7 @@ export function MissionCardView({
     : returnDestination === 'nest' ? 'Stay with Papa until he is settled at the Nest.'
     : returnDestination === 'eagle_square' ? 'Stay with Papa at Eagle Square until he has boarded. The plane does not have to take off first. Going with him? Report it below.'
     : selfArrival ? (isPlanned ? 'Papa is coming in his own transport. Your duty starts when he reaches the Theatre gate.' : 'Stay with Papa through the engagement. Finish after he has left in his own transport.')
-    : needsReturnChoice && (status === 'chapman' || status === 'dessert') ? 'Stay with Papa until he finishes speaking. Then record where you are escorting him.'
+    : needsReturnChoice && (status === 'chapman' || status === 'dessert') ? 'Stay with Papa until he finishes on stage. Then record where you are escorting him.'
     : travelOffered ? 'Finish when Papa has boarded. The plane does not have to take off first. Going with him? Report it below.'
     : null
 

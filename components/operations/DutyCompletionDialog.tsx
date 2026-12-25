@@ -88,7 +88,7 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
             })}
             {reasons.length === 0 && (
               <p className="rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
-                After Papa finishes speaking, record the escort to the Nest or Eagle Square first.
+                After Papa finishes on stage, record the escort to the Nest or Eagle Square first.
               </p>
             )}
             {chosen && (

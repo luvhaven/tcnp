@@ -106,6 +106,13 @@ test('platform controls: app-wide notifications and the Super Admin test sandbox
     CREATE TRIGGER audit_jdo AFTER INSERT OR UPDATE OR DELETE ON public.journey_duty_officers FOR EACH ROW EXECUTE FUNCTION public.audit_log_trigger();
   `)
 
+  // The later file that adds the music minister mark to papas_basic. It runs after
+  // the grant above, so every check below also proves the grant and the test scope survive it.
+  await db.exec('ALTER TABLE public.papas ADD COLUMN is_music_minister boolean NOT NULL DEFAULT false')
+  const basicMark = fs.readFileSync('supabase/migrations/20261225200000_papas_basic_music_minister.sql', 'utf8')
+  await db.exec(basicMark)
+  await db.exec(basicMark)
+
   const as = userId => db.exec(`RESET ROLE; SELECT set_config('test.user_id', '${userId}', false); SET ROLE authenticated;`)
   const backend = () => db.exec(`RESET ROLE; SELECT set_config('test.user_id', '', false); SET ROLE service_role;`)
   const rows = async (sql, params) => (await db.query(sql, params)).rows
@@ -221,7 +228,7 @@ test('platform controls: app-wide notifications and the Super Admin test sandbox
       assert.deepEqual(await names('papas'), ['Live Papa'])
       assert.deepEqual(await names('journeys'), ['Live journey'])
       for (const table of ['cheetahs', 'tango_drivers', 'theatres', 'nests', 'eagle_squares']) assert.deepEqual(await names(table), [])
-      assert.deepEqual((await rows('SELECT full_name FROM public.papas_basic')).map(r => r.full_name), ['Live Papa'])
+      assert.deepEqual(await rows('SELECT full_name, is_music_minister FROM public.papas_basic'), [{ full_name: 'Live Papa', is_music_minister: false }])
       assert.deepEqual(await rows('SELECT * FROM public.tango_driver_licences'), [])
       // Knowing the id is not enough to read, change, delete or attach to it.
       assert.equal((await db.query(`UPDATE public.journeys SET origin = 'seen' WHERE id = $1`, [testJourney])).affectedRows, 0)

@@ -11,6 +11,7 @@ import { ErrorState } from '@/components/ui/error-state'
 import { Camera, Edit, Globe, Lock, Mail, Mic, Music, Phone, Users } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { notifyError } from '@/lib/notify'
+import { withoutSpeakerDetails } from '@/lib/constants/papaBriefingFields'
 import {
   EMPTY_PAPA_PRIVATE_DETAILS,
   PASSPORT_COUNTRY_MAX,
@@ -261,7 +262,7 @@ export function PapaPassportPanel({
 
 /** Read-only dossier for a single Papa: photo, contact, flight, stage and entourage details. */
 export default function PapaDetailsView({
-  papa,
+  papa: storedPapa,
   programName,
   canManage,
   canViewPassport = false,
@@ -271,6 +272,9 @@ export default function PapaDetailsView({
   onEdit,
   onChangePhoto,
 }: PapaDetailsViewProps) {
+  // A music minister's dossier leaves out what only a speaker needs.
+  const papa = withoutSpeakerDetails(storedPapa)
+  const isMusicMinister = Boolean(papa.is_music_minister)
   const initials = papa.full_name.split(' ').map((n) => n[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()
   const schedule = Array.isArray(papa.speaking_schedule) ? papa.speaking_schedule : []
   const assistants = Array.isArray(papa.personal_assistants) ? papa.personal_assistants : []
@@ -362,7 +366,7 @@ export default function PapaDetailsView({
         </Section>
       )}
 
-      <Section title="Presentation">
+      <Section title={isMusicMinister ? 'Stage' : 'Presentation'}>
         <Field label="Mic preference" value={papa.mic_preference || 'Not set'} />
         <Field label="Presentation style" value={papa.presentation_style} />
         <Field label="Stage needs" value={stageNeeds.length ? stageNeeds.join(', ') : 'None recorded'} wide />
@@ -381,7 +385,7 @@ export default function PapaDetailsView({
 
       {schedule.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Speaking schedule</h4>
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Ministration schedule' : 'Speaking schedule'}</h4>
           <ul className="space-y-2">
             {schedule.map((slot: any, i: number) => (
               <li key={i} className="text-sm">
@@ -395,7 +399,7 @@ export default function PapaDetailsView({
 
       {assistants.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Personal assistants</h4>
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}</h4>
           <ul className="space-y-2">
             {assistants.map((pa: any, i: number) => (
               <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-sm">

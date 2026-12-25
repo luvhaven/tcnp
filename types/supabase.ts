@@ -9199,6 +9199,7 @@ export type Database = {
         Row: {
           full_name: string | null
           id: string | null
+          is_music_minister: boolean | null
           profile_photo_url: string | null
           program_id: string | null
           title: string | null
@@ -9206,6 +9207,7 @@ export type Database = {
         Insert: {
           full_name?: string | null
           id?: string | null
+          is_music_minister?: boolean | null
           profile_photo_url?: string | null
           program_id?: string | null
           title?: string | null
@@ -9213,6 +9215,7 @@ export type Database = {
         Update: {
           full_name?: string | null
           id?: string | null
+          is_music_minister?: boolean | null
           profile_photo_url?: string | null
           program_id?: string | null
           title?: string | null

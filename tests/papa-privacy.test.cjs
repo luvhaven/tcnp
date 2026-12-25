@@ -452,9 +452,12 @@ test('Papas page: a music minister is added like any other Papa, with one box ti
 })
 
 test('Papas page: a music minister is labelled, found by it, and can be changed back', { skip: !JSDOM }, async t => {
-  const tolu = { id: 'm1', full_name: 'Tolu Bello', title: '', program_id: 'p1', phone: '', created_at: '2026-12-01', is_music_minister: true }
+  const tolu = { id: 'm1', full_name: 'Tolu Bello', title: '', program_id: 'p1', phone: '', created_at: '2026-12-01', is_music_minister: true, has_slides: true, uses_stage_props: true, mic_preference: 'Handheld' }
   const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }], others: [tolu] })
   assert.equal(ui.doc.body.textContent.split('Music minister').length - 1, 1, 'only on him')
+  // Slides and props filled in before he was marked are neither shown nor counted.
+  assert.match(ui.doc.body.textContent, /Mic: Handheld/); assert.doesNotMatch(ui.doc.body.textContent, /Slides Ready/)
+  assert.match(ui.doc.body.textContent, /Stage Directives\s*0|0\s*Stage Directives/)
   await enter(ui, ui.doc.querySelector('input[placeholder*="Search"]'), 'music minister'); await ui.settle()
   assert.ok(ui.button('Edit Tolu Bello')); assert.equal(ui.button('Edit Grace Okafor'), undefined)
   await ui.act(async () => ui.button('Edit Tolu Bello').click()); await ui.settle()
@@ -462,7 +465,9 @@ test('Papas page: a music minister is labelled, found by it, and can be changed 
   assert.equal(box.checked, true)
   await ui.act(async () => box.click())
   await send(ui)
-  assert.equal(ui.writes.find(w => w.table === 'papas' && w.kind === 'update').patch.is_music_minister, false)
+  const { patch } = ui.writes.find(w => w.table === 'papas' && w.kind === 'update')
+  assert.equal(patch.is_music_minister, false)
+  assert.equal(patch.has_slides, true); assert.equal(patch.uses_stage_props, true) // and nothing was lost meanwhile
 })
 
 test('Papas page: before the database update every Papa still saves, and a mark is refused in words', { skip: !JSDOM }, async t => {

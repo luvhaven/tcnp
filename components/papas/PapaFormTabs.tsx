@@ -9,7 +9,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Lock, Plus, X } from 'lucide-react'
-import { MIC_PREF_OPTIONS } from '@/lib/constants/papaBriefingFields'
+import { micOptionsFor } from '@/lib/constants/papaBriefingFields'
 import { PASSPORT_COUNTRY_MAX, PASSPORT_NUMBER_MAX } from '@/lib/papa-privacy'
 import { toLocalInputValue } from '@/lib/den-work'
 
@@ -142,10 +142,11 @@ export default function PapaFormTabs({
     personal_assistants: initialData?.personal_assistants || []
   })
 
-  // Keep a legacy free-text value selectable so editing an older Papa doesn't drop it.
-  const micOptions = formData.mic_preference && !MIC_PREF_OPTIONS.includes(formData.mic_preference)
-    ? [...MIC_PREF_OPTIONS, formData.mic_preference]
-    : MIC_PREF_OPTIONS
+  // A music minister does not speak: what only a speaker needs is left out of
+  // the form. Anything already filled in stays in formData, so it is saved as
+  // it was and comes back if the box is cleared.
+  const isMusicMinister = formData.is_music_minister
+  const micOptions = micOptionsFor(isMusicMinister, formData.mic_preference)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -210,9 +211,9 @@ export default function PapaFormTabs({
         {/* Three columns on phones (two rows) so Speaking and Entourage stay visible at 360px. */}
         <TabsList className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-5">
           <TabsTrigger value="basic" className={PHONE_TAB}>Basic Info</TabsTrigger>
-          <TabsTrigger value="presentation" className={PHONE_TAB}>Presentation</TabsTrigger>
+          <TabsTrigger value="presentation" className={PHONE_TAB}>{isMusicMinister ? 'Stage' : 'Presentation'}</TabsTrigger>
           <TabsTrigger value="preferences" className={PHONE_TAB}>Preferences</TabsTrigger>
-          <TabsTrigger value="speaking" className={PHONE_TAB}>Speaking</TabsTrigger>
+          <TabsTrigger value="speaking" className={PHONE_TAB}>{isMusicMinister ? 'Ministration' : 'Speaking'}</TabsTrigger>
           <TabsTrigger value="entourage" className={PHONE_TAB}>Entourage</TabsTrigger>
         </TabsList>
 
@@ -240,11 +241,11 @@ export default function PapaFormTabs({
                 </div>
 
                 <div className="space-y-2">
-                  <Label htmlFor="title">Title *</Label>
+                  <Label htmlFor="title">{isMusicMinister ? 'Title' : 'Title *'}</Label>
                   <Input
                     id="title"
-                    required
-                    placeholder="e.g., Bishop, Pastor, Dr."
+                    required={!isMusicMinister}
+                    placeholder={isMusicMinister ? 'Leave blank if he has none' : 'e.g., Bishop, Pastor, Dr.'}
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                   />
@@ -277,7 +278,7 @@ export default function PapaFormTabs({
                 <span className="min-w-0">
                   <span className="block text-sm font-medium">Music minister</span>
                   <span id="is_music_minister_hint" className="block text-sm text-muted-foreground">
-                    All the music ministers of a program share one chat, named Music Ministers. He gets no chat of his own.
+                    All the music ministers of a program share one chat, named Music Ministers. He gets no chat of his own, and the options only a speaker needs are left out.
                   </span>
                 </span>
               </label>
@@ -455,6 +456,7 @@ export default function PapaFormTabs({
         <TabsContent value="presentation" className="space-y-4">
           <Card>
             <CardContent className="pt-6 space-y-4">
+              {!isMusicMinister && <>
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="flex items-center space-x-2">
                   <input
@@ -504,6 +506,7 @@ export default function PapaFormTabs({
                   />
                 </div>
               )}
+              </>}
 
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="flex items-center space-x-2">
@@ -567,22 +570,24 @@ export default function PapaFormTabs({
                 </div>
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="presentation_style">Presentation Style</Label>
-                <Textarea
-                  id="presentation_style"
-                  placeholder="Describe presentation style..."
-                  rows={3}
-                  value={formData.presentation_style}
-                  onChange={(e) => setFormData({ ...formData, presentation_style: e.target.value })}
-                />
-              </div>
+              {!isMusicMinister && (
+                <div className="space-y-2">
+                  <Label htmlFor="presentation_style">Presentation Style</Label>
+                  <Textarea
+                    id="presentation_style"
+                    placeholder="Describe presentation style..."
+                    rows={3}
+                    value={formData.presentation_style}
+                    onChange={(e) => setFormData({ ...formData, presentation_style: e.target.value })}
+                  />
+                </div>
+              )}
 
               <div className="space-y-2">
                 <Label htmlFor="special_requirements">Special Requirements</Label>
                 <Textarea
                   id="special_requirements"
-                  placeholder="Any special requirements..."
+                  placeholder={isMusicMinister ? 'Instruments, backing tracks, stage monitors, or anything else he needs...' : 'Any special requirements...'}
                   rows={3}
                   value={formData.special_requirements}
                   onChange={(e) => setFormData({ ...formData, special_requirements: e.target.value })}
@@ -648,7 +653,7 @@ export default function PapaFormTabs({
           <Card>
             <CardContent className="pt-6 space-y-4">
               <div className="flex items-center justify-between">
-                <Label>Speaking Schedule (Day & Time)</Label>
+                <Label>{isMusicMinister ? 'When He Ministers (Day & Time)' : 'Speaking Schedule (Day & Time)'}</Label>
                 <Button
                   type="button"
                   variant="outline"
@@ -656,19 +661,21 @@ export default function PapaFormTabs({
                   onClick={addSpeakingSchedule}
                 >
                   <Plus className="mr-2 h-4 w-4" />
-                  Add Schedule
+                  {isMusicMinister ? 'Add Time' : 'Add Schedule'}
                 </Button>
               </div>
 
               {formData.speaking_schedule.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-8">
-                  No speaking schedule added yet. Click &quot;Add Schedule&quot; to add speaking days and times.
+                  {isMusicMinister
+                    ? 'No times added yet. Click "Add Time" to add the days and times he ministers.'
+                    : 'No speaking schedule added yet. Click "Add Schedule" to add speaking days and times.'}
                 </p>
               ) : (
                 <div className="space-y-3">
                   {formData.speaking_schedule.map((schedule, index) => (
                     <div key={index} className="flex items-start space-x-2 p-3 border rounded-lg">
-                      <div className="flex-1 grid gap-3 md:grid-cols-3">
+                      <div className={`flex-1 grid gap-3 ${isMusicMinister ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
                         <Input
                           placeholder="Day (e.g., Monday)"
                           value={schedule.day}
@@ -679,11 +686,13 @@ export default function PapaFormTabs({
                           value={schedule.time}
                           onChange={(e) => updateSpeakingSchedule(index, 'time', e.target.value)}
                         />
-                        <Input
-                          placeholder="Topic"
-                          value={schedule.topic}
-                          onChange={(e) => updateSpeakingSchedule(index, 'topic', e.target.value)}
-                        />
+                        {!isMusicMinister && (
+                          <Input
+                            placeholder="Topic"
+                            value={schedule.topic}
+                            onChange={(e) => updateSpeakingSchedule(index, 'topic', e.target.value)}
+                          />
+                        )}
                       </div>
                       <Button
                         type="button"
@@ -717,7 +726,7 @@ export default function PapaFormTabs({
               </div>
 
               <div className="flex items-center justify-between">
-                <Label>Personal Assistants</Label>
+                <Label>{isMusicMinister ? 'Personal Assistants and Band' : 'Personal Assistants'}</Label>
                 <Button
                   type="button"
                   variant="outline"
@@ -725,13 +734,15 @@ export default function PapaFormTabs({
                   onClick={addPersonalAssistant}
                 >
                   <Plus className="mr-2 h-4 w-4" />
-                  Add PA
+                  {isMusicMinister ? 'Add Person' : 'Add PA'}
                 </Button>
               </div>
 
               {formData.personal_assistants.length === 0 ? (
                 <p className="text-sm text-muted-foreground text-center py-8">
-                  No personal assistants added yet. Click &quot;Add PA&quot; to add personal assistants.
+                  {isMusicMinister
+                    ? 'Nobody added yet. Click "Add Person" to add assistants, instrumentalists or backing singers.'
+                    : 'No personal assistants added yet. Click "Add PA" to add personal assistants.'}
                 </p>
               ) : (
                 <div className="space-y-3">
@@ -744,7 +755,7 @@ export default function PapaFormTabs({
                           onChange={(e) => updatePersonalAssistant(index, 'name', e.target.value)}
                         />
                         <Input
-                          placeholder="Role"
+                          placeholder={isMusicMinister ? 'Role (e.g., PA, Keyboardist)' : 'Role'}
                           value={pa.role}
                           onChange={(e) => updatePersonalAssistant(index, 'role', e.target.value)}
                         />

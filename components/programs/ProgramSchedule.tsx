@@ -3,6 +3,7 @@
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
+import { withMusicMinisterMark } from "@/lib/music-ministers"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -91,7 +92,7 @@ export default function ProgramSchedule({
                 (supabase as any).from('program_days').select('*').eq('program_id', programId).order('date'),
                 (supabase as any).from('program_sessions').select('*').order('start_time'),
                 (supabase as any).from('session_speakers').select('*').order('time_slot'),
-                (supabase as any).from('papas_basic').select('id, full_name, title').order('full_name')
+                withMusicMinisterMark(hasMark => (supabase as any).from('papas_basic').select(`id, full_name, title${hasMark ? ', is_music_minister' : ''}`).order('full_name')) as Promise<any>
             ])
 
             if (daysRes.data) {
@@ -330,7 +331,8 @@ export default function ProgramSchedule({
                                 onChange={e => setSpeakerForm({ ...speakerForm, papa_id: e.target.value })}
                             >
                                 <option value="">Select Speaker</option>
-                                {papas.map(p => (
+                                {/* A music minister does not speak, so he is not offered here. */}
+                                {papas.filter(p => !p.is_music_minister).map(p => (
                                     <option key={p.id} value={p.id}>{p.title} {p.full_name}</option>
                                 ))}
                             </select>
