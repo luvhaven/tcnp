@@ -67,7 +67,7 @@ const sections = [
       },
       {
         heading: 'Music Ministers',
-        body: 'Music ministers are not added one by one. Each programme has a single **Music Ministers** group.\n\nTo move them, create a journey and choose **Music Ministers** under Papa. The group is made for you the first time. Use **Notes** to say which of them are on that journey; the DO sees it on the mission card.\n\nTo keep the list of names and phone numbers, open **Papas** and choose **Add Papa**, then **Music Ministers**.',
+        body: 'Add each music minister like any other Papa: open **Papas**, choose **Add Papa**, and tick **Music minister**. His journeys, duty officers, driver ratings and post-op report work the same way.\n\nThe difference is the chat. All the music ministers of a programme share one chat, named **Music Ministers**, under that programme. It appears by itself with the first of them, and their duty officers join automatically. They have no Papa rooms of their own.\n\nTicking or clearing **Music minister** later moves him in or out. If he had a Papa room, it closes while he is a music minister; its messages are kept.',
       },
       {
         heading: 'Setting ETA / ETD',
@@ -137,7 +137,7 @@ const sections = [
     content: [
       {
         heading: 'Choosing a Room',
-        body: 'At the top of the Chat page, choose **Programs** or **Teams**.\n• **Programs** — pick the program, then the room under **Room**: **Program chat** (active officers assigned to the program join automatically) or a **Papa room** (each needs its own invitation)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programs are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
+        body: 'At the top of the Chat page, choose **Programs** or **Teams**.\n• **Programs** — pick the program, then the room under **Room**: **Program chat** (active officers assigned to the program join automatically) a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the program)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programs are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
       },
       {
         heading: 'Mentions',

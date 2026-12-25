@@ -79,9 +79,8 @@ test('completion wording says the Papa boarded when the flight departed', () => 
 test('boarding for another city says he is still with us, and Alpha hears it like any departure', () => {
   const onward = { ...dayOne, do_return_destination: 'eagle_square', do_completion_reason: 'flight_onward' }
   assert.deepEqual([...unitsForJourneyUpdate('completed', '', onward)], ['alpha'])
-  const say = isGroup => journeyUpdateMessage({ event: 'completed', callSign: '', journey: onward, papaName: 'Rev. Demo', actorName: 'DO', isGroup }).message
-  assert.match(say(false), /the Papa has boarded for another city and is still with us/)
-  assert.match(say(true), /these music ministers have boarded, and the group still has sessions with us/)
+  const { message } = journeyUpdateMessage({ event: 'completed', callSign: '', journey: onward, papaName: 'Rev. Demo', actorName: 'DO' })
+  assert.match(message, /the Papa has boarded for another city and is still with us/)
 })
 
 test('a declined duty reaches Command only, on the page where another officer is assigned', () => {

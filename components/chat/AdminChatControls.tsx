@@ -24,12 +24,14 @@ export function AdminChatControls({ programId, papaId, programName, team, teamNa
   const confirm = useConfirm()
   const contextName = programName || teamName || 'this room'
   const fetchChats = async () => {
-    if ((!programId && !team) || (programId && team) || (papaId && !programId)) throw new Error('Choose a valid room first.')
+    if ((!programId && !team) || (papaId && !programId)) throw new Error('Choose a valid room first.')
     const client = createClient()
     const rows: { id: string; created_at: string | null; content: string; sender: { full_name: string | null } | null }[] = []
     for (let offset = 0; ; offset += 500) {
       let query = client.from('chat_messages').select('id, created_at, content, sender:sender_id(full_name)').is('deleted_at', null).or('is_archived.is.null,is_archived.eq.false').order('created_at').order('id').range(offset, offset + 499)
-      if (team) query = query.eq('team', team).is('program_id', null).is('papa_id', null)
+      // A program with a team value is its Music Ministers room.
+      if (team && programId) query = query.eq('team', team).eq('program_id', programId).is('papa_id', null)
+      else if (team) query = query.eq('team', team).is('program_id', null).is('papa_id', null)
       else { query = query.eq('program_id', programId!).is('team', null); query = papaId ? query.eq('papa_id', papaId) : query.is('papa_id', null) }
       const { data, error } = await query
       if (error) throw error

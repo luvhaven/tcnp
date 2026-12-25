@@ -3,7 +3,6 @@
 import { useRef, useState } from 'react'
 import { Plane } from 'lucide-react'
 import { DO_TRAVEL_CITIES, normaliseTravelCity } from '@/lib/duty-workflow'
-import { guestText, isMusicMinisters } from '@/lib/music-ministers'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -26,7 +25,6 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
   const [other, setOther] = useState('')
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
-  const isGroup = isMusicMinisters(papaName)
   const city = choice === OTHER ? normaliseTravelCity(other) : choice || null
 
   const close = (value: boolean) => {
@@ -53,12 +51,12 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
         <DialogHeader>
           <DialogTitle>Travelling with {papaName}?</DialogTitle>
           <DialogDescription>
-            {guestText('Report this when you are leaving Eagle Square with him for another city. Your duty stays open until he is settled there, or has boarded his flight after the event.', isGroup)}
+            Report this when you are leaving Eagle Square with him for another city. Your duty stays open until he is settled there, or has boarded his flight after the event.
           </DialogDescription>
         </DialogHeader>
 
         <fieldset className="mt-4 space-y-2">
-          <legend className="mb-2 text-sm font-medium">{guestText('Where are you going with him?', isGroup)}</legend>
+          <legend className="mb-2 text-sm font-medium">Where are you going with him?</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {[...DO_TRAVEL_CITIES, OTHER].map(value => {
               const selected = choice === value

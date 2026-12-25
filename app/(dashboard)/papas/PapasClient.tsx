@@ -32,20 +32,18 @@ import {
   UserCheck,
   Eye,
   PlaneLanding,
+  Music,
 } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import PapaFormTabs from "@/components/papas/PapaFormTabs"
-import MusicMinistersForm, { type MusicMinistersInput } from "@/components/papas/MusicMinistersForm"
-import { MUSIC_MINISTERS_NAME, groupMembers, guestName, isMusicMinisters } from "@/lib/music-ministers"
+import { papaColumns, withMusicMinisterMark } from "@/lib/music-ministers"
 import { fromLocalInputValue } from "@/lib/den-work"
 import PapaPhotoStep from "@/components/papas/PapaPhotoStep"
 import PapaDetailsView from "@/components/papas/PapaDetailsView"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { thumbImgProps } from "@/lib/photo-thumb"
-import { cn } from "@/lib/utils"
 import {
-  PAPA_DIRECTORY_COLUMNS,
   canEditPapaPassport,
   canViewPapaPassport,
   fetchPapaPrivateDetails,
@@ -89,6 +87,7 @@ type Papa = {
   entourage_count?: number
   personal_assistants?: any
   profile_photo_url?: string | null
+  is_music_minister?: boolean
   created_at: string
 }
 
@@ -99,8 +98,6 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPapa, setEditingPapa] = useState<Papa | null>(null)
-  // Music ministers are one group per programme, not a Papa each.
-  const [addingGroup, setAddingGroup] = useState(false)
   const [search, setSearch] = useState('')
   // The programme and the arrivals quick filter live in the address bar so a
   // shared link or a refresh lands on the same view.
@@ -147,7 +144,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       // Read every Papa (PostgREST caps a single response), never a silent first page.
       const rows: Papa[] = []
       for (let offset = 0; ; offset += 1000) {
-        const { data, error } = await supabase.from('papas').select(PAPA_DIRECTORY_COLUMNS).order('full_name').order('id').range(offset, offset + 999)
+        const { data, error } = await withMusicMinisterMark(hasMark => supabase.from('papas').select(papaColumns(hasMark)).order('full_name').order('id').range(offset, offset + 999))
         if (error) throw error
         rows.push(...((data || []) as unknown as Papa[]))
         if (!data || data.length < 1000) return rows
@@ -184,7 +181,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         if (Number.isNaN(arrival) || arrival < now || arrival > horizon) return false
       }
       if (!q) return true
-      return [p.full_name, p.title, p.nationality, p.phone, p.email, p.flight_number, p.airline]
+      return [p.full_name, p.title, p.nationality, p.phone, p.email, p.flight_number, p.airline, p.is_music_minister && 'music minister']
         .filter(Boolean).join(' ').toLowerCase().includes(q)
     })
   }, [papas, search, programmeFilter, arrivingSoon])
@@ -234,7 +231,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       // Passport fields never go into papas; they are written separately
       // below, and only when allowed and actually changed.
       const { papa: formPapa, privateDetails: nextPrivate } = splitPapaPrivate(data)
-      const { event_id, speaking_schedule, personal_assistants, ...rest } = formPapa as any
+      const { event_id, speaking_schedule, personal_assistants, is_music_minister, ...rest } = formPapa as any
       const papaData = {
         ...rest,
         program_id: event_id || null,
@@ -252,15 +249,21 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         next: nextPrivate,
       })
 
+      // Without the column every other field still saves, but a mark is never dropped in silence.
+      const withMark = (hasMark: boolean) => {
+        if (hasMark) return { ...papaData, is_music_minister: Boolean(is_music_minister) }
+        if (is_music_minister) throw new UserFacingError('Music ministers cannot be marked yet: the database update for them has not been applied. Untick Music minister to save the rest.')
+        return papaData
+      }
       let isEdit = false
       let result: Papa[] | null = null
       if (editingPapa) {
-        const { data: updated, error } = await supabase.from('papas').update(papaData).eq('id', editingPapa.id).select(PAPA_DIRECTORY_COLUMNS)
+        const { data: updated, error } = await withMusicMinisterMark(hasMark => supabase.from('papas').update(withMark(hasMark)).eq('id', editingPapa.id).select(papaColumns(hasMark)))
         if (error) throw error
         isEdit = true
         result = updated as unknown as Papa[]
       } else {
-        const { data: inserted, error } = await supabase.from('papas').insert([papaData]).select(PAPA_DIRECTORY_COLUMNS)
+        const { data: inserted, error } = await withMusicMinisterMark(hasMark => supabase.from('papas').insert([withMark(hasMark)]).select(papaColumns(hasMark)))
         if (error) throw error
         result = inserted as unknown as Papa[]
       }
@@ -301,35 +304,6 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       console.error('Error saving papa:', error)
       notifyError(error, 'Failed to save Papa')
     }
-  })
-
-  // The Music Ministers group: only its own fields are written, so nothing else
-  // on an existing record is touched.
-  const saveGroupMutation = useMutation({
-    mutationFn: async (input: MusicMinistersInput) => {
-      const fields = { personal_assistants: input.members, additional_notes: input.notes || null }
-      const { data, error } = input.id
-        ? await supabase.from('papas').update({ ...fields, program_id: input.program_id }).eq('id', input.id).select(PAPA_DIRECTORY_COLUMNS)
-        : await supabase.from('papas').insert([{ ...fields, full_name: MUSIC_MINISTERS_NAME, title: '', program_id: input.program_id }]).select(PAPA_DIRECTORY_COLUMNS)
-      if (error?.code === '23505') throw new UserFacingError('This program already has its Music Ministers group. Close this form and open the group from the list.')
-      if (error) throw error
-      const saved = (data as unknown as Papa[] | null)?.[0]
-      if (!saved) throw new UserFacingError('The Music Ministers group was not saved. It may have been removed, or you may not be allowed to change it.')
-      return { saved, created: !input.id }
-    },
-    onSuccess: ({ saved, created }) => {
-      queryClient.setQueryData(['papas'], (old: Papa[] | undefined) =>
-        [...(old || []).filter(p => p.id !== saved.id), saved].sort((a, b) => a.full_name.localeCompare(b.full_name)))
-      toast.success(created ? 'Music Ministers group created' : 'Music Ministers group saved', {
-        description: created ? 'Choose Music Ministers under Papa when you create a journey.' : undefined,
-      })
-      setDialogOpen(false)
-      setEditingPapa(null)
-      setViewer({ papaId: saved.id, step: 'details' })
-    },
-    onError: (error) => notifyError(error, 'Failed to save the Music Ministers group'),
-    // Also after a refusal: the list may be missing a group someone else made.
-    onSettled: () => { void queryClient.invalidateQueries({ queryKey: ['papas'] }) },
   })
 
   const deleteMutation = useMutation({
@@ -387,7 +361,6 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     deleteMutation.mutate(id)
   }
 
-  const editingGroup = Boolean(editingPapa && isMusicMinisters(editingPapa.full_name))
   const viewerPapa = viewer ? papas.find(p => p.id === viewer.papaId) ?? null : null
 
   const setPapaPhoto = (papaId: string, url: string | null) => {
@@ -398,7 +371,6 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
   const openCreateDialog = () => {
     setEditingPapa(null)
-    setAddingGroup(false)
     setDialogOpen(true)
   }
 
@@ -530,7 +502,6 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               <AnimatePresence>
                 {filteredPapas.map((papa) => {
                   const programName = papa.program_id ? programMap.get(papa.program_id) : null
-                  const members = isMusicMinisters(papa.full_name) ? groupMembers(papa.personal_assistants) : null
                   const initials = papa.full_name
                     .split(' ')
                     .map(n => n[0])
@@ -568,22 +539,22 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <h3 className="font-semibold text-base text-foreground truncate">
-                              {guestName(papa)}
+                              {papa.title} {papa.full_name}
                             </h3>
                             {programName && (
                               <Badge variant="outline" className="text-xs font-medium bg-primary/5 text-primary border-primary/20">
                                 {programName}
                               </Badge>
                             )}
+                            {papa.is_music_minister && (
+                              <Badge variant="secondary" className="gap-1 text-xs font-medium">
+                                <Music className="h-3 w-3" aria-hidden="true" />
+                                Music minister
+                              </Badge>
+                            )}
                           </div>
 
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                            {members && (
-                              <span className="inline-flex items-center gap-1">
-                                <Users className="h-3 w-3 text-muted-foreground/70" aria-hidden="true" />
-                                {members.length === 0 ? 'Group · no names added yet' : members.length === 1 ? 'Group · 1 person' : `Group · ${members.length} people`}
-                              </span>
-                            )}
                             {papa.nationality && (
                               <span className="inline-flex items-center gap-1">
                                 <Globe className="h-3 w-3 text-muted-foreground/70" />
@@ -680,45 +651,9 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">{editingGroup ? 'Music Ministers' : editingPapa ? 'Edit Papa Dossier' : addingGroup ? 'Add Music Ministers' : 'Add New Guest Minister'}</DialogTitle>
+            <DialogTitle className="text-xl font-bold">{editingPapa ? 'Edit Papa Dossier' : 'Add New Guest Minister'}</DialogTitle>
           </DialogHeader>
-          {!editingPapa && (
-            <div className="grid gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Who are you adding?">
-              {[
-                { group: false, name: 'A Papa', hint: 'One guest minister with his own details' },
-                { group: true, name: MUSIC_MINISTERS_NAME, hint: 'One group for the whole program' },
-              ].map(choice => (
-                <button
-                  key={choice.name}
-                  type="button"
-                  role="radio"
-                  aria-checked={addingGroup === choice.group}
-                  onClick={() => setAddingGroup(choice.group)}
-                  className={cn(
-                    'min-h-12 rounded-xl border px-4 py-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                    addingGroup === choice.group ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border bg-card hover:bg-muted',
-                  )}
-                >
-                  <span className="block text-sm font-semibold">{choice.name}</span>
-                  <span className="block text-sm text-muted-foreground">{choice.hint}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {editingGroup || (!editingPapa && addingGroup) ? (
-            <MusicMinistersForm
-              key={editingPapa?.id ?? 'new'}
-              group={editingPapa}
-              papas={papas}
-              programs={programs}
-              pending={saveGroupMutation.isPending}
-              onSubmit={(input) => { if (canManage) saveGroupMutation.mutate(input) }}
-              onCancel={() => {
-                setDialogOpen(false)
-                setEditingPapa(null)
-              }}
-            />
-          ) : editingPapa && canViewPassport && !editPrivateLoaded && privateDetails.isLoading ? (
+          {editingPapa && canViewPassport && !editPrivateLoaded && privateDetails.isLoading ? (
             <div className="space-y-3" aria-busy="true" aria-label="Loading Papa details">
               <Skeleton className="h-10 w-full" />
               <Skeleton className="h-10 w-full" />
@@ -761,7 +696,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">
-              {viewer?.step === 'photo' ? (viewer.fromCreate ? 'Papa Photo' : 'Change Papa Photo') : isMusicMinisters(viewerPapa?.full_name) ? MUSIC_MINISTERS_NAME : 'Papa Details'}
+              {viewer?.step === 'photo' ? (viewer.fromCreate ? 'Papa Photo' : 'Change Papa Photo') : 'Papa Details'}
             </DialogTitle>
           </DialogHeader>
           {viewerPapa && viewer?.step === 'photo' && (

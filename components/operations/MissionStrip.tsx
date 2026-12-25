@@ -2,7 +2,6 @@
 
 import { getCallSignLabel, getCallSignVisual, SEVERITY_SOFT, SEVERITY_SOLID } from '@/lib/constants/call-signs'
 import type { OpsJourney } from '@/hooks/useMyOperations'
-import { guestName } from '@/lib/music-ministers'
 import { cn } from '@/lib/utils'
 
 /**
@@ -46,7 +45,7 @@ export default function MissionStrip({
           >
             <span className={cn('h-2.5 w-2.5 rounded-full', SEVERITY_SOLID[severity])} aria-hidden />
             <span className="flex min-w-0 flex-col items-start leading-tight">
-              <span className="max-w-[12rem] truncate">{j.papas ? guestName({ full_name: j.papas.full_name }) : 'Journey'}</span>
+              <span className="max-w-[12rem] truncate">{j.papas?.full_name ?? 'Journey'}</span>
               {j.papa_id && (perPapa.get(j.papa_id) ?? 0) > 1 && (
                 <span className="max-w-[12rem] truncate text-xs font-medium text-muted-foreground">{j.origin} → {j.destination}</span>
               )}

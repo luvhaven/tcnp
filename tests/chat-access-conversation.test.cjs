@@ -171,6 +171,15 @@ test('keyset pagination traverses hundreds of messages with identical timestamps
   assert.throws(() => conversation.chatCursorFilter({ id: 'invalid', created_at: 'today' }))
 })
 
+test('the Music Ministers room is told apart from the Program chat and the officer teams', () => {
+  const music = { programId: PROGRAM, team: 'music_ministers' }
+  assert.equal(conversation.conversationKey(music), `music:${PROGRAM}`)
+  assert.equal(conversation.matchesConversation(row(MESSAGE, { team: 'music_ministers' }), music), true)
+  assert.equal(conversation.matchesConversation(row(MESSAGE, { team: 'music_ministers' }), { programId: PROGRAM }), false)
+  assert.equal(conversation.matchesConversation(row(), music), false)
+  assert.equal(conversation.matchesConversation(row(MESSAGE, { program_id: PAPA, team: 'music_ministers' }), music), false, 'another program')
+})
+
 test('room matching isolates program-level, Papa and team message coordinates', () => {
   assert.equal(conversation.matchesConversation(row(), { programId: PROGRAM }), true)
   assert.equal(conversation.matchesConversation(row(MESSAGE, { papa_id: PAPA }), { programId: PROGRAM }), false)

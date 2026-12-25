@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { CHAT_PRIVATE_HEADERS, assertOpenChatScope, chatError, getChatCaller } from '@/lib/chat-server'
-import { CHAT_UUID_PATTERN, canManageChatMemberships, oscarSlugFromChatTeam, parseChatRoomScope, type ChatRoomMember } from '@/lib/chat-access'
+import { CHAT_UUID_PATTERN, canManageChatMemberships, MUSIC_CHAT_TEAM, oscarSlugFromChatTeam, parseChatRoomScope, type ChatRoomMember } from '@/lib/chat-access'
+import { getMusicRoomMembers } from '@/lib/chat-music-room'
 import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 import { PLATFORM_ACCESS_FILTER, isExecutiveRole } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
@@ -54,6 +55,17 @@ export async function GET(request: Request) {
       oscarLevels = result.levels
       memberIds = [...oscarLevels.keys()]
     }
+    // A programme's Music Ministers room is managed like a Papa room, whatever its team value.
+    const musicRoom = scope.team === MUSIC_CHAT_TEAM
+    const teamRoom = Boolean(scope.team) && !musicRoom
+    if (musicRoom) {
+      const room = await getMusicRoomMembers(db, scope.programId!)
+      memberIds = [...room.memberIds]
+      for (const id of room.dutyIds) dutyMemberIds.add(id)
+      removedIds = room.removedIds
+      removalsSupported = true
+      availableIds = await getAvailableOfficerIds(db, scope.programId!).catch(() => new Set<string>())
+    }
     if (!scope.team) {
       let query = db.from('chat_room_memberships').select('user_id').eq('program_id', scope.programId)
       query = scope.papaId ? query.eq('papa_id', scope.papaId) : query.is('papa_id', null)
@@ -93,7 +105,7 @@ export async function GET(request: Request) {
     } else {
       const privileged = await readUsers(() => baseUsers().or(PLATFORM_ACCESS_FILTER))
       let assigned: any[] = []
-      if (scope.team && !oscarSlug) assigned = await readUsers(() => baseUsers().eq('team', scope.team))
+      if (teamRoom && !oscarSlug) assigned = await readUsers(() => baseUsers().eq('team', scope.team))
       else for (let offset = 0; offset < memberIds.length; offset += 100) {
         const ids = memberIds.slice(offset, offset + 100)
         assigned.push(...await readUsers(() => baseUsers().in('id', ids)))
@@ -109,25 +121,25 @@ export async function GET(request: Request) {
             : canManageChatMemberships(user.role, user.has_admin_access) ? 'admin' : 'oscar'))
         // Executives, then the Oscar's head(s), then everyone else by name.
         .sort((a, b) => oscarRank(a) - oscarRank(b))
-      : activeUsers.filter(user => canManageChatMemberships(user.role, user.has_admin_access) || (scope.team ? user.team === scope.team : explicitIds.has(user.id)))
+      : activeUsers.filter(user => canManageChatMemberships(user.role, user.has_admin_access) || (teamRoom ? user.team === scope.team : explicitIds.has(user.id)))
       .map(user => memberView(
         user,
         canManageChatMemberships(user.role, user.has_admin_access) ? isExecutiveRole(user.role) ? 'executive' : 'admin'
-          : scope.team ? 'team' : dutyMemberIds.has(user.id) ? 'duty' : programMemberIds.has(user.id) ? 'program' : 'member',
+          : teamRoom ? 'team' : dutyMemberIds.has(user.id) ? 'duty' : programMemberIds.has(user.id) ? 'program' : 'member',
         availableIds.has(user.id),
       ))
     // Officers removed from this room come first so an admin can add them back,
     // then available officers (keeping alphabetical order within each group).
-    const candidates = canManageMembers && !scope.team
+    const candidates = canManageMembers && !teamRoom
       ? activeUsers.filter(user => !canManageChatMemberships(user.role, user.has_admin_access) && !explicitIds.has(user.id))
         .map(user => memberView(user, 'member', availableIds.has(user.id), removedIds.has(user.id)))
         .sort((a, b) => Number(b.removed) - Number(a.removed) || Number(b.available) - Number(a.available))
       : undefined
     return NextResponse.json({
       members, candidates,
-      canManageMembers: canManageMembers && !scope.team,
+      canManageMembers: canManageMembers && !teamRoom,
       // Removing automatic members needs the chat_room_removals migration.
-      canRemoveAutomatic: canManageMembers && !scope.team && removalsSupported,
+      canRemoveAutomatic: canManageMembers && !teamRoom && removalsSupported,
     }, { headers: CHAT_PRIVATE_HEADERS })
   } catch (error) {
     console.error('[chat/room-members] Could not load members:', error)
@@ -145,7 +157,8 @@ async function changeMembership(request: Request, remove: boolean) {
     const body = await request.json().catch(() => null)
     if (!body || typeof body !== 'object') return chatError('Provide a valid room and officer.', 400)
     const scope = parseChatRoomScope(body)
-    if (!scope || scope.team) return chatError('Choose a program or Papa chat room.', 400)
+    const musicRoom = scope?.team === MUSIC_CHAT_TEAM
+    if (!scope || (scope.team && !musicRoom)) return chatError('Choose a program, Papa or Music Ministers chat room.', 400)
     if (typeof body.userId !== 'string' || !CHAT_UUID_PATTERN.test(body.userId)) return chatError('Choose a valid officer.', 400)
     const scopeError = await assertOpenChatScope(caller.db, scope)
     if (scopeError) return scopeError
@@ -155,6 +168,20 @@ async function changeMembership(request: Request, remove: boolean) {
     if (!target || target.is_directory_hidden) return chatError('Choose a valid officer.', 400)
     if (!remove && (target.is_active !== true || target.activation_status !== 'active')) return chatError('Choose an active officer.', 400)
     if (canManageChatMemberships(target.role, target.has_admin_access)) return chatError('Executives and admins always have access to every chat room and cannot be removed.', 400)
+    if (musicRoom) {
+      // One row an officer: added or removed, overriding the automatic rule. Adding back
+      // a duty officer only lifts the removal, so they are in for as long as they are on duty.
+      const automatic = !remove && (await getMusicRoomMembers(caller.db, scope.programId!)).dutyIds.has(body.userId)
+      const choices = caller.db.from('chat_music_room_members')
+      const { error } = automatic
+        ? await choices.delete().eq('program_id', scope.programId).eq('user_id', body.userId)
+        : await choices.upsert({
+          program_id: scope.programId, user_id: body.userId, allowed: !remove,
+          changed_by: caller.profile.id, changed_at: new Date().toISOString(),
+        }, { onConflict: 'program_id,user_id' })
+      if (error) return chatError(`Could not ${remove ? 'remove' : 'add'} this room member. Please retry.`, 500)
+      return NextResponse.json({ success: true }, { headers: CHAT_PRIVATE_HEADERS })
+    }
     const removals = await getChatRemovals(caller.db, { programId: scope.programId!, papaId: scope.papaId, userId: body.userId })
     let automatic = false
     if (!scope.papaId) {

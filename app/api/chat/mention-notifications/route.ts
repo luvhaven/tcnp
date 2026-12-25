@@ -6,7 +6,8 @@ import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
 import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
-import { oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { MUSIC_CHAT_TEAM, oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { getMusicRoomMembers } from '@/lib/chat-music-room'
 import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 
 // "@all" mentions a whole room, so this is a room's worth of people. It stays
@@ -81,6 +82,9 @@ export async function POST(req: NextRequest) {
       const { levels, error: oscarError } = await getOscarMemberLevels(db, oscarSlug)
       if (oscarError) throw oscarError
       candidates.filter(recipient => levels.has(recipient.id)).forEach(recipient => permitted.add(recipient.id))
+    } else if (message.team === MUSIC_CHAT_TEAM && message.program_id) {
+      const { memberIds } = await getMusicRoomMembers(db, message.program_id)
+      candidates.filter(recipient => memberIds.has(recipient.id)).forEach(recipient => permitted.add(recipient.id))
     } else if (message.team) {
       candidates.filter(recipient => recipient.team === message.team).forEach(recipient => permitted.add(recipient.id))
     } else if (message.program_id) {

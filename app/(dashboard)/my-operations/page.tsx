@@ -34,7 +34,6 @@ import { markMyOpsWorkRead } from '@/hooks/useUnreadAssignments'
 import { createClient } from '@/lib/supabase/client'
 import { canViewLiveTracking, cn } from '@/lib/utils'
 import { postOpReports } from '@/lib/duty-workflow'
-import { guestName, guestText, isMusicMinisters } from '@/lib/music-ministers'
 
 const TERMINAL = ['completed', 'cancelled']
 
@@ -100,7 +99,7 @@ export default function MyOperationsPage() {
       const now = Date.now()
       for (const j of myAssigned) {
         if (TERMINAL.includes(j.status)) continue
-        const papa = guestName(j.papas)
+        const papa = j.papas ? `${j.papas.title} ${j.papas.full_name}` : 'Papa'
         const route = `${j.origin} → ${j.destination}`
         const fire = (key: string, title: string) => {
           if (firedReminders.current.has(key)) return
@@ -355,7 +354,7 @@ export default function MyOperationsPage() {
             {waitingReports.length > 0 && (
               <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
                 {waitingReports.length === 1
-                  ? guestText(`The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has boarded his flight.`, isMusicMinisters(waitingReports[0].papas?.full_name))
+                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has boarded his flight.`
                   : `${waitingReports.length} post-op reports open once each Papa's sessions are over and he has boarded his flight.`}
               </p>
             )}

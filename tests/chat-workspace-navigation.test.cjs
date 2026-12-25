@@ -6,6 +6,7 @@ const ts = require('typescript')
 
 const program = { id: 'program:one', kind: 'program', label: 'Operation One', programId: 'one', programName: 'Operation One', papaId: null, team: null }
 const papa = { id: 'papa:two', kind: 'papa', label: 'Papa Two', programId: 'one', programName: 'Operation One', papaId: 'two', team: null }
+const music = { id: 'music:one', kind: 'music', label: 'Music Ministers', programId: 'one', programName: 'Operation One', papaId: null, team: 'music_ministers' }
 const team = { id: 'team:wisdom', kind: 'team', label: 'Team Wisdom', programId: null, papaId: null, team: 'wisdom' }
 
 function nodes(element) {
@@ -124,6 +125,17 @@ test('direct roomId, legacy program/Papa aliases and team links select exact sco
     assert.equal(rendered.engine.props.papaId, expected.papaId ?? undefined)
     assert.equal(rendered.engine.props.team, expected.team ?? undefined)
     assert.equal(rendered.members.props.room, expected)
+  }
+})
+
+test('a program link opens the Program chat, and with the team value its Music Ministers room', () => {
+  // The music room listed first, so the match cannot be by luck of the order.
+  const rooms = [team, music, program, papa]
+  for (const [url, expected] of [['programId=one', program], ['programId=one&team=music_ministers', music], ['roomId=music%3Aone', music], ['programId=one&papaId=two', papa], ['team=wisdom', team]]) {
+    const { frame, engine, members } = workspace(url, rooms).render()
+    assert.equal(frame.props.selectedRoomId, expected.id, url)
+    assert.equal(engine.props.programId, expected.programId ?? undefined); assert.equal(engine.props.papaId, expected.papaId ?? undefined); assert.equal(engine.props.team, expected.team ?? undefined)
+    assert.equal(members.props.room, expected)
   }
 })
 

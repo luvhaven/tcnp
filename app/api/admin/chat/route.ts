@@ -3,7 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPlatformAdministrator } from '@/lib/utils'
-import { isChatTeamValue, oscarSlugFromChatTeam } from '@/lib/chat-access'
+import { isChatTeamValue, MUSIC_CHAT_TEAM, oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { getHeadedUnitSlugs } from '@/lib/chat-oscar-rooms'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -19,11 +19,14 @@ function parseScope(input: Record<string, unknown>): Scope | null {
     }
   }
   if (input.team != null && input.team !== '') {
-    if (!isChatTeamValue(input.team)) return null
-    scope.team = input.team
+    if (input.team !== MUSIC_CHAT_TEAM && !isChatTeamValue(input.team)) return null
+    scope.team = input.team as string
   }
+  // The Music Ministers room is one target, named by its program and team value together.
+  const musicRoom = scope.team === MUSIC_CHAT_TEAM
+  if (musicRoom && (!scope.programId || scope.papaId)) return null
   if (scope.papaId && !scope.programId) return null
-  const targets = Number(!!scope.programId) + Number(!!scope.team) + Number(!!scope.messageId) + Number(scope.all)
+  const targets = Number(!!scope.programId) + Number(!!scope.team && !musicRoom) + Number(!!scope.messageId) + Number(scope.all)
   if (targets !== 1) return null
   return scope
 }
@@ -31,7 +34,8 @@ function parseScope(input: Record<string, unknown>): Scope | null {
 function scoped(query: any, scope: Scope) {
   if (scope.messageId) return query.eq('id', scope.messageId)
   if (scope.programId) {
-    query = query.eq('program_id', scope.programId).is('team', null)
+    query = query.eq('program_id', scope.programId)
+    query = scope.team ? query.eq('team', scope.team) : query.is('team', null)
     return scope.papaId ? query.eq('papa_id', scope.papaId) : query.is('papa_id', null)
   }
   if (scope.team) return query.eq('team', scope.team).is('program_id', null).is('papa_id', null)

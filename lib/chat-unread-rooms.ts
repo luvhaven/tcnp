@@ -5,7 +5,7 @@
  * has, so marking rooms costs no repeated query.
  */
 
-import { getChatRoomId, isChatTeamValue, CHAT_UUID_PATTERN } from '@/lib/chat-access'
+import { getChatRoomId, isChatTeamValue, parseChatRoomScope, CHAT_UUID_PATTERN, MUSIC_CHAT_TEAM } from '@/lib/chat-access'
 
 export type RoomUnread = { unread: number; mentions: number }
 export type UnreadRooms = Readonly<Record<string, RoomUnread>>
@@ -16,6 +16,10 @@ type RoomColumns = { program_id?: unknown; papa_id?: unknown; team?: unknown }
 
 /** The room a chat_messages row belongs to, as the room list names it. */
 export function roomIdOfMessage(row: RoomColumns): string | null {
+  if (row.team === MUSIC_CHAT_TEAM) {
+    const scope = parseChatRoomScope({ programId: row.program_id, papaId: row.papa_id, team: row.team })
+    return scope && getChatRoomId(scope)
+  }
   if (row.team != null && row.team !== '') {
     return isChatTeamValue(row.team) ? getChatRoomId({ programId: null, papaId: null, team: row.team }) : null
   }

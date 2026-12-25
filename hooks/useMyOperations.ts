@@ -9,7 +9,6 @@ import { isAdmin } from '@/lib/utils'
 import { fetchActiveUnitMemberships, memberUnitSlugs } from '@/lib/unit-access'
 import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
 import { finishedPapaParticipations, type DOCompletionReason, type DOReturnDestination } from '@/lib/duty-workflow'
-import { guestName } from '@/lib/music-ministers'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -437,7 +436,7 @@ export function useMyOperations() {
       if (!isInitial && knownOwnIds.current) {
         for (const j of active) {
           if (!ownIds.has(j.id) || knownOwnIds.current.has(j.id)) continue
-          const papa = guestName(j.papas, 'Unknown Papa')
+          const papa = j.papas?.full_name || 'Unknown Papa'
           toast.info(`📋 New assignment: ${papa}`, {
             description: `${j.origin} → ${j.destination}`,
             duration: 10000,

@@ -50,9 +50,10 @@ function ChatContent() {
   const hasRequestedRoom = Boolean(requestedId || requestedPapa || requestedProgram || requestedTeam)
   const requestedRoom = rooms.find(room => requestedId ? room.id === requestedId : requestedPapa
     ? room.papaId === requestedPapa && (!requestedProgram || room.programId === requestedProgram)
-    : requestedProgram ? room.programId === requestedProgram && !room.papaId
+    // A program with a team value is its Music Ministers room; without one, the Program chat.
+    : requestedProgram ? room.programId === requestedProgram && !room.papaId && room.team === requestedTeam
       : requestedTeam ? room.team === requestedTeam : false)
-  const active = selected ? rooms.find(room => room.id === selected) : requestedRoom || (!hasRequestedRoom ? rooms.find(room => room.kind === 'program') || rooms.find(room => room.kind === 'papa') || rooms[0] : undefined)
+  const active = selected ? rooms.find(room => room.id === selected) : requestedRoom || (!hasRequestedRoom ? rooms.find(room => room.kind === 'program') || rooms.find(room => room.kind === 'papa' || room.kind === 'music') || rooms[0] : undefined)
   // Addresses written by selectRoom below. They change useSearchParams like a
   // navigation would, but they are not one: the workspace (and its remembered
   // Programs/Teams choices) must not be remounted for them.
@@ -94,7 +95,7 @@ function ChatContent() {
         : !me && !userLoading ? 'Sign in to load your conversations.' : null}
       canManageMembers={query.data?.canManageMembers} showConversationInitially={hasRequestedRoom} unread={unread}
       onSelectRoom={selectRoom} onRetry={() => { void (userUnavailable ? refetchUser() : query.refetch()) }} onOpenMembers={() => setMembersOpen(true)}
-      actions={active && platform ? <AdminChatControls programId={active.programId} papaId={active.papaId} programName={active.kind === 'program' || active.kind === 'papa' ? active.label : null} team={active.team} teamName={active.kind === 'team' || active.kind === 'oscar' ? active.label : null} canManageAll onChanged={() => setVersion(value => value + 1)} /> : null}>
+      actions={active && platform ? <AdminChatControls programId={active.programId} papaId={active.papaId} programName={active.kind === 'program' || active.kind === 'papa' ? active.label : active.kind === 'music' ? `${active.label}, ${active.programName}` : null} team={active.team} teamName={active.kind === 'team' || active.kind === 'oscar' ? active.label : null} canManageAll onChanged={() => setVersion(value => value + 1)} /> : null}>
       {active && me && <ErrorBoundary key={`${active.id}:${version}`} fallback={<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><AlertTriangle className="h-6 w-6 text-muted-foreground" /><p className="text-sm">This conversation could not display.</p><Button variant="outline" onClick={() => setVersion(value => value + 1)}>Try again</Button></div>}><ChatSystem key={`${me.id}:${active.id}:${version}`} programId={active.programId ?? undefined} papaId={active.papaId ?? undefined} team={active.team ?? undefined} roomLabel={active.label} initialMessage={initialMessage} embedded onOpenMembers={() => setMembersOpen(true)} /></ErrorBoundary>}
     </ChatWorkspace>
     {active && <ChatMembersPanel key={active.id} room={active} open={membersOpen} onOpenChange={setMembersOpen} />}
