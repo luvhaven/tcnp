@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { canManageChatMemberships, isChatProgramOpen, type ChatRoomScope } from '@/lib/chat-access'
+import { canManageChatMemberships, isChatProgramOpen, MUSIC_CHAT_TEAM, type ChatRoomScope } from '@/lib/chat-access'
 
 export const CHAT_PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' }
 
@@ -28,12 +28,18 @@ export async function getChatCaller() {
 }
 
 export async function assertOpenChatScope(db: any, scope: ChatRoomScope) {
-  if (scope.team) return null
+  if (scope.team && scope.team !== MUSIC_CHAT_TEAM) return null
   // Some deployed schemas have archive/delete flags in addition to status.
   // Read the row rather than naming optional columns; never return it verbatim.
   const { data: program, error } = await db.from('programs').select('*').eq('id', scope.programId).maybeSingle()
   if (error) return chatError('Could not check this chat room. Please retry.', 500)
   if (!program || !isChatProgramOpen(program)) return chatError('This program chat is no longer available.', 404)
+  if (scope.team === MUSIC_CHAT_TEAM) {
+    const { data: ministers, error: ministerError } = await db.from('papas')
+      .select('id, is_deleted').eq('program_id', scope.programId).eq('is_music_minister', true)
+    if (ministerError) return chatError('Could not check this chat room. Please retry.', 500)
+    if (!(ministers ?? []).some((papa: { is_deleted: boolean | null }) => papa.is_deleted !== true)) return chatError('This program has no music ministers, so it has no Music Ministers chat.', 404)
+  }
   if (scope.papaId) {
     const { data: papa, error: papaError } = await db.from('papas')
       .select('id, program_id, is_deleted').eq('id', scope.papaId).maybeSingle()

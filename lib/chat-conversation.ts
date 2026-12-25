@@ -19,6 +19,8 @@ export function conversationKey(scope: ConversationScope): string {
   // Oscar rooms already carry their kind ('oscar:alpha'); realtime topics are
   // chat-room:<kind>:<id> and SQL can_access_chat_topic() expects two parts.
   if (scope.team?.startsWith('oscar:')) return scope.team
+  // Only the Music Ministers room has both a program and a team value.
+  if (scope.team && scope.programId) return `music:${scope.programId}`
   return scope.team ? `team:${scope.team}` : scope.papaId ? `papa:${scope.papaId}` : `program:${scope.programId ?? 'unavailable'}`
 }
 
@@ -31,7 +33,7 @@ export function roomSearchParams(scope: ConversationScope): URLSearchParams {
 }
 
 export function matchesConversation(message: ConversationMessage, scope: ConversationScope): boolean {
-  if (scope.team) return message.team === scope.team && !message.program_id && !message.papa_id
+  if (scope.team) return message.team === scope.team && (message.program_id || null) === (scope.programId || null) && !message.papa_id
   if (!scope.programId || message.program_id !== scope.programId || message.team) return false
   return (message.papa_id ?? null) === (scope.papaId ?? null)
 }

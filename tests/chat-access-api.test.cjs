@@ -21,6 +21,7 @@ const programMembership = load('lib/chat-program-membership.ts')
 const autoMembership = load('lib/chat-auto-membership.ts')
 const access = load('lib/chat-access.ts', { '@/lib/utils': utils })
 const unitAccess = load('lib/unit-access.ts')
+const musicRoom = load('lib/chat-music-room.ts', { '@/lib/chat-auto-membership': autoMembership })
 const oscarRooms = load('lib/chat-oscar-rooms.ts', { '@/lib/unit-access': unitAccess, '@/lib/chat-access': access })
 const unitRow = (userId, slug, level = 'member') => ({ user_id: userId, access_level: level, status: 'active', units: { slug, is_active: true }, 'units.slug': slug, 'units.is_active': true })
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
@@ -98,6 +99,7 @@ function api(options = {}) {
     '@/lib/chat-auto-membership': autoMembership,
     '@/lib/chat-access': access,
     '@/lib/chat-oscar-rooms': oscarRooms,
+    '@/lib/chat-music-room': musicRoom,
   }
   const admin = load('app/api/admin/chat/route.ts', imports)
   const mentions = load('app/api/chat/mention-notifications/route.ts', imports)
@@ -251,6 +253,35 @@ test('a Papa room mention reaches the duty officers who are in the room automati
   assert.equal(response.status, 200)
   // The lead DO is notified; the removed DO and the one who rejected the duty are not.
   assert.deepEqual([...app.notifications.values()].map(row => row.user_id), [MEMBER])
+})
+
+test('a Music Ministers mention reaches that room only: its duty officers, those added, the executives', async () => {
+  const app = api({ recipients: [recipient(MEMBER), recipient(OUTSIDER), recipient(PAPA_MEMBER), recipient(EXECUTIVE, 'captain')], memberships: [{ program_id: PROGRAM, papa_id: null, user_id: OUTSIDER }], tables: {
+    papas: [{ id: PAPA, program_id: PROGRAM, is_music_minister: true, is_deleted: false }],
+    journeys: [{ id: id(50), papa_id: PAPA, program_id: PROGRAM, assigned_duty_officer_id: MEMBER, assigned_do_id: null }],
+    chat_music_room_members: [{ program_id: PROGRAM, user_id: PAPA_MEMBER, allowed: true }],
+  } })
+  Object.assign(app.config.message, { team: 'music_ministers', mentions: [MEMBER, OUTSIDER, PAPA_MEMBER, EXECUTIVE] })
+  const send = async () => { app.notifications.clear(); assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 200); return [...app.notifications.values()] }
+  const sent = await send()
+  assert.deepEqual(sent.map(row => row.user_id).sort(), [MEMBER, PAPA_MEMBER, EXECUTIVE].sort())
+  assert.match(sent[0].metadata.url, new RegExp(`programId=${PROGRAM}`)); assert.match(sent[0].metadata.url, /team=music_ministers/)
+  app.config.tables.chat_music_room_members = [{ program_id: PROGRAM, user_id: MEMBER, allowed: false }]
+  assert.deepEqual((await send()).map(row => row.user_id), [EXECUTIVE])
+})
+
+test('moderating the Music Ministers room touches its messages only, and the Program chat never includes them', async () => {
+  const archive = async body => {
+    const app = api({ role: 'captain' })
+    const response = await app.admin.POST(app.request({ action: 'archive', ...body }))
+    return { status: response.status, filters: app.calls.filter(call => call.table === 'chat_messages' && call.action === 'update').flatMap(call => call.filters) }
+  }
+  const music = await archive({ programId: PROGRAM, team: 'music_ministers' })
+  assert.equal(music.status, 200)
+  assert.ok(music.filters.some(f => f[1] === 'program_id' && f[2] === PROGRAM) && music.filters.some(f => f[0] === 'eq' && f[1] === 'team' && f[2] === 'music_ministers'))
+  const main = await archive({ programId: PROGRAM })
+  assert.ok(main.filters.some(f => f[0] === 'is' && f[1] === 'team' && f[2] === null))
+  for (const body of [{ team: 'music_ministers' }, { programId: PROGRAM, papaId: PAPA, team: 'music_ministers' }]) assert.equal((await archive(body)).status, 400)
 })
 
 test('program assignment enables main-room mentions only, never Papa or another program', async () => {

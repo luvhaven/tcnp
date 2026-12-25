@@ -21,6 +21,7 @@ type PapaFormData = {
   event_id: string
   title: string
   full_name: string
+  is_music_minister: boolean
   // Restricted (papa_private_details). Only shown, and only saved, for
   // people can_view_papa_passport admits; the parent writes them separately.
   passport_number: string
@@ -105,6 +106,7 @@ export default function PapaFormTabs({
     event_id: initialData?.event_id || '',
     title: initialData?.title || '',
     full_name: initialData?.full_name || '',
+    is_music_minister: initialData?.is_music_minister || false,
     passport_number: initialData?.passport_number || '',
     passport_country: initialData?.passport_country || '',
     passport_expiry: initialData?.passport_expiry || '',
@@ -259,6 +261,26 @@ export default function PapaFormTabs({
                   onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                 />
               </div>
+
+              <label
+                htmlFor="is_music_minister"
+                className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+              >
+                <input
+                  type="checkbox"
+                  id="is_music_minister"
+                  checked={formData.is_music_minister}
+                  onChange={(e) => setFormData({ ...formData, is_music_minister: e.target.checked })}
+                  aria-describedby="is_music_minister_hint"
+                  className="mt-0.5 h-5 w-5 shrink-0"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">Music minister</span>
+                  <span id="is_music_minister_hint" className="block text-sm text-muted-foreground">
+                    All the music ministers of a program share one chat, named Music Ministers. He gets no chat of his own.
+                  </span>
+                </span>
+              </label>
 
               <div className="space-y-2">
                 <Label htmlFor="nationality">Nationality</Label>

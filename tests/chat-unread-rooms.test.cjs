@@ -27,6 +27,8 @@ test('a message is filed under the same room id the room list uses', () => {
   assert.equal(rooms.roomIdOfMessage({ team: 'oscar:tango' }), 'oscar:tango')
   assert.equal(rooms.roomIdOfMessage({ program_id: PROGRAM, papa_id: null, team: null }), `program:${PROGRAM}`)
   assert.equal(rooms.roomIdOfMessage({ program_id: PROGRAM, papa_id: PAPA }), `papa:${PAPA}`)
+  assert.equal(rooms.roomIdOfMessage({ program_id: PROGRAM, papa_id: null, team: 'music_ministers' }), `music:${PROGRAM}`)
+  assert.equal(rooms.roomIdOfMessage({ program_id: null, team: 'music_ministers' }), null)
   assert.equal(rooms.roomIdOfMessage({ team: 'everyone' }), null)
   assert.equal(rooms.roomIdOfMessage({ program_id: 'nope' }), null)
   for (const scope of [{ programId: null, papaId: null, team: 'wisdom' }, { programId: PROGRAM, papaId: PAPA, team: null }]) {

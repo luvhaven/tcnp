@@ -5308,6 +5308,7 @@ export type Database = {
           has_slides: boolean | null
           id: string
           is_deleted: boolean
+          is_music_minister: boolean
           is_first_time: boolean | null
           mic_preference: string | null
           nationality: string | null
@@ -5362,6 +5363,7 @@ export type Database = {
           has_slides?: boolean | null
           id?: string
           is_deleted?: boolean
+          is_music_minister?: boolean
           is_first_time?: boolean | null
           mic_preference?: string | null
           nationality?: string | null
@@ -5416,6 +5418,7 @@ export type Database = {
           has_slides?: boolean | null
           id?: string
           is_deleted?: boolean
+          is_music_minister?: boolean
           is_first_time?: boolean | null
           mic_preference?: string | null
           nationality?: string | null

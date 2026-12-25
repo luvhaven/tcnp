@@ -200,7 +200,7 @@ test('Papas page: the one rule, explicit columns, no Oscar strings', () => {
   assert.match(client, /const canManage = alpha\.isCommand/)
   assert.doesNotMatch(client + page, /select\('\*'\)/)
   assert.doesNotMatch(client, /\.select\(\)/, 'writes return explicit columns, not RETURNING *')
-  assert.match(page, /select\(PAPA_DIRECTORY_COLUMNS\)/)
+  assert.match(page, /select\(papaColumns\(hasMark\)\)/)
   const sync = fs.readFileSync('lib/sync-service.ts', 'utf8')
   assert.match(sync, /upsert\(\[stripPapaPrivateFields\(submission\.data\)\]/)
 })
@@ -243,7 +243,7 @@ test('programme export: admin/Command only, formula-safe CSV', () => {
 let JSDOM
 try { ({ JSDOM } = require(process.env.FORM_DOM_RUNTIME || path.resolve('.next/form-ui-qa/node_modules/jsdom'))) } catch {}
 
-async function renderPapas(t, { role, memberships, hasAdminAccess = false, others = [], programs = [] }) {
+async function renderPapas(t, { role, memberships, hasAdminAccess = false, others = [], programs = [], markMissing = false }) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://tcnp.example/papas', pretendToBeVisual: true })
   const previous = new Map()
   for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Event', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver', 'Node', 'CustomEvent', 'IS_REACT_ACT_ENVIRONMENT']) {
@@ -261,7 +261,12 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
       const call = { table, ops: [] }
       requests.push(call)
       const result = () => {
-        if (table === 'papas') return { data: call.saved ?? [papa, ...others], error: null }
+        if (table === 'papas') {
+          // A database that has not had the music minister migration refuses the whole request.
+          if (markMissing && (call.write && 'is_music_minister' in call.write || call.ops.some(([op, cols]) => op === 'select' && cols.includes('is_music_minister')))) return { data: null, error: { code: call.write ? 'PGRST204' : '42703', message: 'is_music_minister does not exist' } }
+          if (call.write) writes.push({ table, kind: call.kind, [call.kind === 'insert' ? 'rows' : 'patch']: call.kind === 'insert' ? [call.write] : call.write })
+          return { data: call.saved ?? [papa, ...others], error: null }
+        }
         if (table === 'programs') return { data: programs, error: null }
         return { data: [], error: null }
       }
@@ -270,8 +275,8 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
         order: () => q, range: () => q,
         eq: (k, v) => { call.ops.push(['eq', k, v]); return q },
         in: () => q,
-        update: patch => { writes.push({ table, kind: 'update', patch }); if (others.length) call.saved = [{ ...others[0], ...patch }]; return q },
-        insert: rows => { writes.push({ table, kind: 'insert', rows }); if (programs.length) { call.saved = [{ id: 'made', created_at: '2026-12-25', ...rows[0] }]; others.push(...call.saved) } return q },
+        update: patch => { if (table === 'papas') Object.assign(call, { kind: 'update', write: patch }); else writes.push({ table, kind: 'update', patch }); if (others.length) call.saved = [{ ...others[0], ...patch }]; return q },
+        insert: rows => { if (table === 'papas') Object.assign(call, { kind: 'insert', write: rows[0] }); else writes.push({ table, kind: 'insert', rows }); if (programs.length) { call.saved = [{ id: 'made', created_at: '2026-12-25', ...rows[0] }]; others.push(...call.saved) } return q },
         upsert: rows => { writes.push({ table, kind: 'upsert', rows }); return q },
         maybeSingle: async () => (table === 'papa_private_details' && control.failPrivate
           ? { data: null, error: { message: 'network down', code: '503' } }
@@ -300,7 +305,7 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
     if (name === '@/lib/notify') return { notifyError: (_, message) => messages.push(message), UserFacingError: Error }
     if (name === 'sonner') return { toast: { success: m => messages.push(m), error: m => messages.push(m) } }
     if (name === '@/components/providers/ConfirmProvider') return { useConfirm: () => async () => false }
-    if (name === '@/components/papas/PapaPhotoStep') return { default: () => null }
+    if (name === '@/components/papas/PapaPhotoStep') return { __esModule: true, default: () => null }
     if (name === '@/components/ui/select') return selectAPI
     if (name === 'framer-motion') return { motion, AnimatePresence: ({ children }) => children }
     if (name === '@/hooks/useUnitAccess') return { useUnitAccess: () => ({ currentUser: { id: 'me', role, has_admin_access: hasAdminAccess }, ...unitAccess, loadFailed: false, isLoading: false }) }
@@ -430,33 +435,46 @@ const send = async ui => {
   await ui.settle()
 }
 
-test('Papas page: Add Papa asks who, and Music Ministers is one short form for the programme', { skip: !JSDOM }, async t => {
+test('Papas page: a music minister is added like any other Papa, with one box ticked', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }] })
   await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
-  assert.ok(ui.doc.getElementById('full_name'), 'a Papa is still the first choice, one tap away as before')
-  const choice = [...ui.doc.querySelectorAll('[role=radio]')].find(node => node.textContent.includes('Music Ministers'))
-  await ui.act(async () => choice.click())
-  assert.equal(ui.doc.getElementById('full_name'), null, 'no title, flight or passport to fill in')
-  await enter(ui, ui.doc.getElementById('music-program'), 'p1')
-  await enter(ui, ui.doc.querySelector('[aria-label="Name of music minister 1"]'), 'Tolu')
+  assert.equal(ui.doc.querySelectorAll('[role=radio]').length, 0, 'nothing to choose first')
+  const box = ui.doc.getElementById('is_music_minister')
+  assert.equal(box.checked, false, 'a Papa is not one unless marked')
+  assert.match(ui.doc.getElementById(box.getAttribute('aria-describedby')).textContent, /share one chat, named Music Ministers/)
+  await enter(ui, ui.doc.getElementById('full_name'), 'Tolu Bello')
+  await ui.act(async () => box.click())
   await send(ui)
-  const insert = ui.writes.find(w => w.kind === 'insert')
-  assert.deepEqual(plain(insert.rows), [{ personal_assistants: [{ name: 'Tolu', role: '', phone: '' }], additional_notes: null, full_name: 'Music Ministers', title: '', program_id: 'p1' }])
-  assert.ok(ui.doc.body.textContent.includes('Who is in the group') && ui.doc.body.textContent.includes('Tolu'), 'the saved group opens')
-  assert.ok(!ui.doc.body.textContent.includes('Presentation'), 'without one man’s dossier')
+  const inserts = ui.writes.filter(w => w.table === 'papas')
+  assert.equal(inserts.length, 1)
+  assert.equal(inserts[0].rows[0].full_name, 'Tolu Bello'); assert.equal(inserts[0].rows[0].is_music_minister, true)
+  assert.ok('flight_number' in inserts[0].rows[0], 'with the same details as any Papa')
 })
 
-test('Papas page: editing the group writes only the group’s own fields', { skip: !JSDOM }, async t => {
-  const group = { id: 'g1', full_name: 'Music Ministers', title: '', program_id: 'p1', phone: '', created_at: '2026-12-01', flight_number: 'QI 0310', personal_assistants: [{ name: 'Tolu', role: '', phone: '' }] }
-  const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }], others: [group] })
-  assert.ok(ui.doc.body.textContent.includes('Group · 1 person'))
-  await ui.act(async () => ui.button('Edit Music Ministers').click()); await ui.settle()
-  assert.equal(ui.doc.querySelectorAll('[role=radio]').length, 0)
-  assert.equal(ui.doc.getElementById('music-program').disabled, true)
-  await enter(ui, ui.doc.querySelector('[aria-label="Name of music minister 1"]'), 'Tolu Bello')
+test('Papas page: a music minister is labelled, found by it, and can be changed back', { skip: !JSDOM }, async t => {
+  const tolu = { id: 'm1', full_name: 'Tolu Bello', title: '', program_id: 'p1', phone: '', created_at: '2026-12-01', is_music_minister: true }
+  const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }], others: [tolu] })
+  assert.equal(ui.doc.body.textContent.split('Music minister').length - 1, 1, 'only on him')
+  await enter(ui, ui.doc.querySelector('input[placeholder*="Search"]'), 'music minister'); await ui.settle()
+  assert.ok(ui.button('Edit Tolu Bello')); assert.equal(ui.button('Edit Grace Okafor'), undefined)
+  await ui.act(async () => ui.button('Edit Tolu Bello').click()); await ui.settle()
+  const box = ui.doc.getElementById('is_music_minister')
+  assert.equal(box.checked, true)
+  await ui.act(async () => box.click())
   await send(ui)
-  const update = ui.writes.find(w => w.kind === 'update')
-  assert.deepEqual(Object.keys(update.patch).sort(), ['additional_notes', 'personal_assistants', 'program_id'])
-  assert.equal(update.patch.personal_assistants[0].name, 'Tolu Bello')
-  assert.ok(!ui.writes.some(w => w.table === 'papa_private_details'))
+  assert.equal(ui.writes.find(w => w.table === 'papas' && w.kind === 'update').patch.is_music_minister, false)
+})
+
+test('Papas page: before the database update every Papa still saves, and a mark is refused in words', { skip: !JSDOM }, async t => {
+  const ui = await renderPapas(t, { role: 'command', memberships: [], markMissing: true })
+  await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
+  await enter(ui, ui.doc.getElementById('full_name'), 'Tolu Bello')
+  await ui.act(async () => ui.doc.getElementById('is_music_minister').click())
+  await send(ui)
+  assert.equal(ui.writes.filter(w => w.table === 'papas').length, 0, 'never saved without the mark in silence')
+  assert.ok(ui.doc.getElementById('full_name'), 'the form stays open')
+  await ui.act(async () => ui.doc.getElementById('is_music_minister').click())
+  await send(ui)
+  const [insert] = ui.writes.filter(w => w.table === 'papas')
+  assert.equal(insert.rows[0].full_name, 'Tolu Bello'); assert.equal('is_music_minister' in insert.rows[0], false)
 })

@@ -53,13 +53,14 @@ async function dutyRowsFor(db: Db, journeyIds: string[]) {
   return data ?? []
 }
 
-/** DOs on live journeys for this Papa (primary papa_id or journey_papas). */
-export async function getPapaDutyOfficerIds(db: Db, papaId: string) {
-  const linked = await db.from('journey_papas').select('journey_id').eq('papa_id', papaId)
+/** DOs on live journeys for this Papa, or for any of these Papas (primary papa_id or journey_papas). */
+export async function getPapaDutyOfficerIds(db: Db, papa: string | string[]) {
+  const papaIds = Array.isArray(papa) ? papa : [papa]
+  const linked = await db.from('journey_papas').select('journey_id').in('papa_id', papaIds)
   if (linked.error) throw linked.error
-  const linkedIds = (linked.data ?? []).map((row: any) => row.journey_id)
+  const linkedIds = [...new Set((linked.data ?? []).map((row: any) => row.journey_id))]
   let query = LIVE_JOURNEY(db.from('journeys').select('id, assigned_duty_officer_id, assigned_do_id'))
-  query = linkedIds.length ? query.or(`papa_id.eq.${papaId},id.in.(${linkedIds.join(',')})`) : query.eq('papa_id', papaId)
+  query = linkedIds.length ? query.or(`papa_id.in.(${papaIds.join(',')}),id.in.(${linkedIds.join(',')})`) : query.in('papa_id', papaIds)
   const { data: journeys, error } = await query
   if (error) throw error
   return doIdsFromJourneys(journeys ?? [], await dutyRowsFor(db, (journeys ?? []).map((j: any) => j.id)))

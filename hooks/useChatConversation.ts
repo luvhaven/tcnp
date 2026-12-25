@@ -119,6 +119,8 @@ export function useChatConversation(scope: ConversationScope) {
   useEffect(() => { membersRef.current = membersQuery.data?.members ?? [] }, [membersQuery.data])
 
   const scopeQuery = useCallback((query: any) => {
+    // A program with a team value is its Music Ministers room.
+    if (team && programId) return query.eq('team', team).eq('program_id', programId).is('papa_id', null)
     if (team) return query.eq('team', team).is('program_id', null).is('papa_id', null)
     query = query.eq('program_id', programId).is('team', null)
     return papaId ? query.eq('papa_id', papaId) : query.is('papa_id', null)
@@ -596,7 +598,7 @@ export function useChatConversation(scope: ConversationScope) {
       try {
         // One call marks the whole room; access is checked once for the room.
         const { error: unreadError } = await (supabase as any).rpc('mark_chat_room_read', team
-          ? { target_program_id: null, target_papa_id: null, target_team: team }
+          ? { target_program_id: programId || null, target_papa_id: null, target_team: team }
           : { target_program_id: programId, target_papa_id: papaId || null, target_team: null })
         if (unreadError) throw unreadError
         markReadLocally(null, meId)

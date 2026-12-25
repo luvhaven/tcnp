@@ -1,9 +1,10 @@
 import { NextResponse } from 'next/server'
 import { CHAT_PRIVATE_HEADERS, chatError, getChatCaller } from '@/lib/chat-server'
 import { getAccessibleTeamChats } from '@/lib/utils'
-import { getChatRoomId, isChatProgramOpen, type ChatRoomSummary } from '@/lib/chat-access'
+import { getChatRoomId, isChatProgramOpen, MUSIC_CHAT_LABEL, MUSIC_CHAT_TEAM, type ChatRoomSummary } from '@/lib/chat-access'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
 import { getAutomaticRoomsForUser, getChatRemovals } from '@/lib/chat-auto-membership'
+import { getMusicMinisters, getMusicRoomChoices, musicRoomSupported } from '@/lib/chat-music-room'
 import { getOscarChatUnits, oscarChatSupported } from '@/lib/chat-oscar-rooms'
 import { fetchActiveUnitMemberships } from '@/lib/unit-access'
 
@@ -40,6 +41,9 @@ export async function GET() {
     let dutyPapaIds = new Set<string>()
     const dutyProgramIds = new Set<string>()
     let removed: { program_id: string; papa_id: string | null }[] = []
+    // The Music Ministers rooms an administrator added this officer to, or removed them from.
+    const musicRooms = await musicRoomSupported(db)
+    let musicChoices = new Map<string, boolean>()
     if (!canManageMembers) {
       const result = await db.from('chat_room_memberships').select('program_id, papa_id').eq('user_id', profile.id)
       if (result.error) return chatError('Chat access is being updated. Please retry shortly.', 503)
@@ -47,6 +51,7 @@ export async function GET() {
       const assignments = await getProgramChatAssignments(db, { userId: profile.id })
       if (assignments.error) return chatError('Could not load program chat assignments. Please retry.', 503)
       for (const assignment of assignments.data ?? []) if (assignment.program_id) assignedProgramIds.add(assignment.program_id)
+      if (musicRooms) musicChoices = await getMusicRoomChoices(db, profile.id)
       const removals = await getChatRemovals(db, { userId: profile.id })
       if (removals.supported) {
         removed = removals.rows
@@ -60,6 +65,7 @@ export async function GET() {
           for (const papa of dutyPapas ?? []) if (papa.program_id) dutyProgramIds.add(papa.program_id)
         }
       }
+      for (const [programId, allowed] of musicChoices) if (allowed) dutyProgramIds.add(programId)
       if (memberships.length === 0 && assignedProgramIds.size === 0 && dutyProgramIds.size === 0) return NextResponse.json({ rooms, canManageMembers }, { headers: CHAT_PRIVATE_HEADERS })
     }
 
@@ -81,6 +87,12 @@ export async function GET() {
       if (result.error) return chatError('Could not load Papa chats. Please retry.', 500)
       papas = (result.data ?? []).filter((papa: { is_deleted?: boolean | null }) => papa.is_deleted !== true)
     }
+    // A music minister has no room of his own: his programme has one Music
+    // Ministers room for them all, joined by the duty officers of any of them.
+    const musicMinisters = musicRooms ? await getMusicMinisters(db, programIds) : []
+    const musicMinisterIds = new Set(musicMinisters.map(papa => papa.id))
+    const inMusicRoom = (programId: string) => musicMinisters.some(papa => papa.program_id === programId
+      && (canManageMembers || (musicChoices.get(programId) ?? dutyPapaIds.has(papa.id))))
     for (const program of programs) {
       const programMember = assignedProgramIds.has(program.id)
         || memberships.some(row => row.program_id === program.id && row.papa_id === null)
@@ -88,7 +100,11 @@ export async function GET() {
         const scope = { programId: program.id, papaId: null, team: null }
         rooms.push({ ...scope, id: getChatRoomId(scope), kind: 'program', label: program.name, programName: program.name })
       }
-      for (const papa of papas.filter(row => row.program_id === program.id)) {
+      if (inMusicRoom(program.id)) {
+        const scope = { programId: program.id, papaId: null, team: MUSIC_CHAT_TEAM }
+        rooms.push({ ...scope, id: getChatRoomId(scope), kind: 'music', label: MUSIC_CHAT_LABEL, programName: program.name })
+      }
+      for (const papa of papas.filter(row => row.program_id === program.id && !musicMinisterIds.has(row.id))) {
         if (!canManageMembers && (isRemoved(program.id, papa.id)
           || (!dutyPapaIds.has(papa.id) && !memberships.some(row => row.program_id === program.id && row.papa_id === papa.id)))) continue
         const scope = { programId: program.id, papaId: papa.id, team: null }

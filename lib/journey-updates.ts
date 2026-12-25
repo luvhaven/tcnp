@@ -173,8 +173,6 @@ export function journeyUpdateMessage(input: {
   journey: JourneyForUpdate
   papaName: string
   actorName: string
-  /** The journey carries the Music Ministers: some may leave while others stay. */
-  isGroup?: boolean
   /** What was sent with the report: for Arrived, the place. */
   note?: string | null
 }) {
@@ -222,7 +220,6 @@ export function journeyUpdateMessage(input: {
     const settledAway = outOfStation(journey) && journey.do_completion_reason === 'nest_settled'
     const reason = settledAway
       ? `the Papa is settled at his accommodation in ${journey.do_travel_city || 'the city'}`
-      : input.isGroup && journey.do_completion_reason === 'flight_onward' ? 'these music ministers have boarded, and the group still has sessions with us'
       : COMPLETION_TEXT[journey.do_completion_reason ?? ''] ?? 'the duty is complete'
     return {
       type: 'call_sign', kind: 'journey_completed',

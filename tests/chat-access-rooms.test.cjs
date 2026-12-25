@@ -48,7 +48,9 @@ function app(options = {}) {
       if (config.failTable === table) return { data: null, error: { message: 'Unavailable' } }
       // Before migration 20261031121000 the removals table does not exist.
       if (table === 'chat_room_removals' && !config.removals) return { data: null, error: { code: '42P01', message: 'relation "public.chat_room_removals" does not exist' } }
-      const extraTables = { chat_room_removals: config.removals, mission_requests: config.missionRequests, mission_responses: config.missionResponses, journeys: config.journeys, journey_duty_officers: config.journeyDutyOfficers, journey_papas: config.journeyPapas, units: config.units, unit_memberships: config.unitMemberships }
+      // Before migration 20261225180000 the Music Ministers members table does not exist.
+      if (table === 'chat_music_room_members' && !config.musicMembers) return { data: null, error: { code: '42P01', message: 'missing' } }
+      const extraTables = { chat_music_room_members: config.musicMembers, chat_room_removals: config.removals, mission_requests: config.missionRequests, mission_responses: config.missionResponses, journeys: config.journeys, journey_duty_officers: config.journeyDutyOfficers, journey_papas: config.journeyPapas, units: config.units, unit_memberships: config.unitMemberships }
       let data = table in extraTables ? extraTables[table] ?? [] : table === 'programs' ? config.programs : table === 'papas' ? config.papas : table === 'users' ? config.users : table === 'current_title_assignments' ? config.assignments : config.memberships
       for (const [op, field, value] of query.filters) {
         data = data.filter(row => op === 'in' ? value.includes(row[field]) : op === 'neq' ? row[field] !== value : op === 'is' ? (row[field] ?? null) === value : op === 'or' ? field(row) : row[field] === value)
@@ -81,6 +83,7 @@ function app(options = {}) {
       },
       range(start, end) { query.range = [start, end]; return this },
       insert(value) { query.action = 'insert'; query.value = value; return this },
+      upsert(value) { query.action = 'upsert'; query.value = value; return this },
       delete() { query.action = 'delete'; return this },
       maybeSingle: async () => result(true),
       then(resolve, reject) { return Promise.resolve(result()).then(resolve, reject) },
@@ -115,6 +118,7 @@ function app(options = {}) {
     '@/lib/unit-access': unitAccess,
   }
   imports['@/lib/chat-oscar-rooms'] = load('lib/chat-oscar-rooms.ts', imports)
+  imports['@/lib/chat-music-room'] = load('lib/chat-music-room.ts', imports)
   const rooms = load('app/api/chat/rooms/route.ts', imports)
   const members = load('app/api/chat/room-members/route.ts', imports)
   const request = (body, query = `?programId=${PROGRAM}`) => ({ url: `https://app.test/api/chat/room-members${query}`, json: async () => body })
@@ -128,6 +132,10 @@ test('scope parsing requires exactly one valid room and rejects orphan Papa or m
   assert.equal(access.getChatRoomId(access.parseChatRoomScope({ programId: PROGRAM })), `program:${PROGRAM}`)
   assert.equal(access.getChatRoomId(access.parseChatRoomScope({ programId: PROGRAM, papaId: PAPA })), `papa:${PAPA}`)
   assert.equal(access.getChatRoomId(access.parseChatRoomScope({ team: 'strength' })), 'team:strength')
+  // Music Ministers is the one room named by a program and a team value together.
+  assert.equal(access.getChatRoomId(access.parseChatRoomScope({ programId: PROGRAM, team: 'music_ministers' })), `music:${PROGRAM}`)
+  for (const scope of [{ team: 'music_ministers' }, { programId: 'malformed', team: 'music_ministers' }, { programId: PROGRAM, papaId: PAPA, team: 'music_ministers' }]) assert.equal(access.parseChatRoomScope(scope), null)
+  assert.equal(access.isChatTeamValue('music_ministers'), false)
   for (const scope of [{ status: 'archived' }, { status: ' ARCHIVED ' }, { status: 'active', is_archived: true }, { status: 'active', is_deleted: true }]) assert.equal(access.isChatProgramOpen(scope), false)
 })
 
@@ -409,4 +417,80 @@ test('Oscar members: its members and heads plus every executive; admins only in 
     assert.equal(result.body.candidates, undefined)
     assert.deepEqual(plain(system.rpcCalls[0]), { name: 'can_access_chat_room', args: { target_program_id: null, target_papa_id: null, target_team: 'oscar:alpha' } })
   }
+})
+
+// ── Music Ministers: one room for all the music ministers of a program ──
+const TOLU = id(40), BOLA = id(41)
+const musicPapas = () => [
+  { id: PAPA, full_name: 'First Papa', program_id: PROGRAM, is_deleted: false, is_music_minister: false },
+  { id: TOLU, full_name: 'Tolu', program_id: PROGRAM, is_deleted: false, is_music_minister: true },
+  { id: BOLA, full_name: 'Bola', program_id: PROGRAM, is_deleted: false, is_music_minister: true },
+  { id: OTHER_PAPA, full_name: 'Other Papa', program_id: OTHER_PROGRAM, is_deleted: false, is_music_minister: false },
+]
+const duty = (papaId, officer, extra = {}) => ({ id: id(60), papa_id: papaId, program_id: PROGRAM, assigned_duty_officer_id: officer, assigned_do_id: null, is_deleted: false, status: 'planned', ...extra })
+const roomIds = async system => (await system.rooms.GET()).body.rooms.map(room => room.id).filter(room => !room.startsWith('team:'))
+const MUSIC = `music:${PROGRAM}`, MUSIC_QUERY = `?programId=${PROGRAM}&team=music_ministers`
+
+test('the music ministers of a program share one room under it, and have no rooms of their own', async () => {
+  const captain = app({ role: 'captain', papas: musicPapas(), musicMembers: [], removals: [] })
+  assert.deepEqual(plain(await roomIds(captain)), [`program:${PROGRAM}`, MUSIC, `papa:${PAPA}`, `program:${OTHER_PROGRAM}`, `papa:${OTHER_PAPA}`])
+  const room = (await captain.rooms.GET()).body.rooms.find(room => room.kind === 'music')
+  assert.deepEqual(plain(room), { programId: PROGRAM, papaId: null, team: 'music_ministers', id: MUSIC, kind: 'music', label: 'Music Ministers', programName: 'Current' })
+  // The last music minister removed: so is the room.
+  const none = app({ role: 'captain', papas: musicPapas().map(papa => ({ ...papa, is_deleted: papa.is_music_minister })), musicMembers: [], removals: [] })
+  assert.equal((await roomIds(none)).includes(MUSIC), false)
+  // Before the migration nothing changes: everyone still has his own room.
+  const before = app({ role: 'captain', papas: musicPapas(), removals: [] })
+  assert.deepEqual(plain((await roomIds(before)).slice(0, 4)), [`program:${PROGRAM}`, `papa:${PAPA}`, `papa:${TOLU}`, `papa:${BOLA}`])
+})
+
+test('the Music Ministers room is joined by the duty officers of any of them, whoever else is in the program', async () => {
+  const see = (journeys, extra = {}) => roomIds(app({ papas: musicPapas(), musicMembers: [], removals: [], journeys, ...extra }))
+  assert.deepEqual(plain(await see([duty(BOLA, CALLER)])), [MUSIC])
+  assert.deepEqual(plain(await see([duty(PAPA, CALLER)], { journeyPapas: [{ journey_id: id(60), papa_id: TOLU }] })), [MUSIC, `papa:${PAPA}`], 'riding with another Papa counts')
+  assert.deepEqual(plain(await see([duty(PAPA, CALLER)])), [`papa:${PAPA}`])
+  assert.deepEqual(plain(await see([duty(BOLA, CALLER, { status: 'cancelled' })])), [])
+  assert.deepEqual(plain(await see([], { assignments: [{ program_id: PROGRAM, user_id: CALLER, is_active: true }] })), [`program:${PROGRAM}`])
+  // An administrator's choice wins, either way, for that program only.
+  const choice = allowed => [{ program_id: PROGRAM, user_id: CALLER, allowed }]
+  assert.deepEqual(plain(await see([duty(BOLA, CALLER)], { musicMembers: choice(false) })), [])
+  assert.deepEqual(plain(await see([], { musicMembers: choice(true) })), [MUSIC])
+  assert.deepEqual(plain(await see([], { musicMembers: [{ program_id: OTHER_PROGRAM, user_id: CALLER, allowed: true }] })), [], 'no music ministers there, no room')
+})
+
+test('Music Ministers members: duty officers, those added, the executives, and nobody removed', async () => {
+  const options = { role: 'captain', papas: musicPapas(), removals: [], journeys: [duty(TOLU, MEMBER), { ...duty(BOLA, INACTIVE), id: id(61) }], musicMembers: [{ program_id: PROGRAM, user_id: CANDIDATE, allowed: true }] }
+  const list = async extra => { const system = app({ ...options, ...extra }); const { status, body } = await system.members.GET(system.request(null, MUSIC_QUERY)); assert.equal(status, 200); return { system, body, levels: Object.fromEntries(body.members.map(member => [member.id, member.accessType])) } }
+  const { system, body, levels } = await list({})
+  assert.deepEqual(plain(system.rpcCalls[0].args), { target_program_id: PROGRAM, target_papa_id: null, target_team: 'music_ministers' })
+  assert.deepEqual(Object.keys(levels).sort(), [MEMBER, EXECUTIVE, CANDIDATE].sort(), 'not the whole of Team Strength')
+  assert.equal(levels[MEMBER], 'duty'); assert.equal(levels[EXECUTIVE], 'executive')
+  assert.equal(body.canManageMembers, true); assert.equal(body.canRemoveAutomatic, true)
+  const removed = await list({ musicMembers: [{ program_id: PROGRAM, user_id: MEMBER, allowed: false }] })
+  assert.deepEqual(Object.keys(removed.levels), [EXECUTIVE])
+  assert.ok(removed.body.candidates.some(officer => officer.id === MEMBER), 'who can be added back')
+  const officer = await list({ role: 'tango_oscar' })
+  assert.equal(officer.body.canManageMembers, false); assert.equal(officer.body.candidates, undefined)
+  assert.deepEqual(Object.keys(officer.levels).sort(), [MEMBER, EXECUTIVE, CANDIDATE].sort())
+})
+
+test('adding and removing Music Ministers members writes that room only', async () => {
+  const act = async (method, userId, extra = {}) => {
+    const system = app({ role: 'captain', papas: musicPapas(), removals: [], musicMembers: [], journeys: [duty(TOLU, MEMBER)], ...extra })
+    const response = await system.members[method](system.request({ programId: PROGRAM, team: 'music_ministers', userId }))
+    return { status: response.status, writes: system.writes }
+  }
+  for (const [method, allowed] of [['POST', true], ['DELETE', false]]) {
+    const { status, writes } = await act(method, CANDIDATE)
+    assert.equal(status, 200); assert.equal(writes.length, 1)
+    assert.deepEqual([writes[0].table, writes[0].action, writes[0].value.program_id, writes[0].value.user_id, writes[0].value.allowed, writes[0].value.changed_by], ['chat_music_room_members', 'upsert', PROGRAM, CANDIDATE, allowed, CALLER])
+  }
+  // A duty officer added back is in because of the duty, not for good.
+  const back = await act('POST', MEMBER)
+  assert.deepEqual([back.writes.length, back.writes[0].action], [1, 'delete'])
+  assert.deepEqual(plain(back.writes[0].filters), [['eq', 'program_id', PROGRAM], ['eq', 'user_id', MEMBER]])
+  const refused = await act('POST', CANDIDATE, { role: 'tango_oscar' })
+  assert.equal(refused.status, 403); assert.equal(refused.writes.length, 0)
+  const empty = await act('POST', CANDIDATE, { papas: musicPapas().filter(papa => !papa.is_music_minister) })
+  assert.equal(empty.status, 404); assert.equal(empty.writes.length, 0)
 })

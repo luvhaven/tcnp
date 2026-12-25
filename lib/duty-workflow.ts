@@ -76,15 +76,8 @@ export function canStartTravel(input: {
   return !input.returnDestination && /eagle|airport/i.test(input.journey.destination || '')
 }
 
-/** For the Music Ministers, some may leave while others stay, so the choice is about the whole group. */
-const GROUP_BOARDED_LABELS: Partial<Record<DOCompletionReason, string>> = {
-  flight_departed: 'The music ministers have boarded and all the group’s sessions are over',
-  flight_onward: 'These music ministers have boarded, but the group still has sessions with us',
-}
-
 /** The final-checkpoint wording, which names the city once the DO has travelled. */
-export function completionLabel(reason: DOCompletionReason, travel?: DOTravel | null, isGroup = false): string {
-  if (isGroup && GROUP_BOARDED_LABELS[reason]) return GROUP_BOARDED_LABELS[reason]!
+export function completionLabel(reason: DOCompletionReason, travel?: DOTravel | null): string {
   if (travel && reason === 'nest_settled') return `Papa is settled at his accommodation in ${travel.city}`
   return DO_COMPLETION_LABELS[reason]
 }

@@ -1,6 +1,6 @@
 import { isPlatformAdministrator, OFFICER_TEAMS } from '@/lib/utils'
 
-export type ChatRoomKind = 'team' | 'oscar' | 'program' | 'papa'
+export type ChatRoomKind = 'team' | 'oscar' | 'program' | 'papa' | 'music'
 
 export type ChatRoomScope = {
   programId: string | null
@@ -62,7 +62,15 @@ export function oscarSlugFromChatTeam(team: string | null | undefined): string |
   return /^[a-z_]+$/.test(slug) && slug !== 'echo' ? slug : null
 }
 
-/** A team value that names a room: an officer team or an Oscar. */
+/**
+ * All the music ministers of a programme share one room, named by the programme
+ * and this team value together (migration 20261225180000). It is the only room
+ * that has both, so neither alone may be read as it.
+ */
+export const MUSIC_CHAT_TEAM = 'music_ministers'
+export const MUSIC_CHAT_LABEL = 'Music Ministers'
+
+/** A team value that names a room by itself: an officer team or an Oscar. */
 export function isChatTeamValue(team: unknown): team is string {
   return typeof team === 'string' && (OFFICER_TEAMS.some(item => item.value === team) || oscarSlugFromChatTeam(team) !== null)
 }
@@ -87,7 +95,7 @@ export function isChatProgramOpen(program: {
     && program.is_test !== true
 }
 
-/** Exactly one room scope is required; a program invitation never implies a Papa invitation. */
+/** Exactly one room scope is required; a program invitation never implies a Papa or Music Ministers invitation. */
 export function parseChatRoomScope(value: {
   programId?: unknown
   papaId?: unknown
@@ -96,6 +104,10 @@ export function parseChatRoomScope(value: {
   const programId = value.programId == null || value.programId === '' ? null : value.programId
   const papaId = value.papaId == null || value.papaId === '' ? null : value.papaId
   const team = value.team == null || value.team === '' ? null : value.team
+  if (team === MUSIC_CHAT_TEAM) {
+    if (typeof programId !== 'string' || !CHAT_UUID_PATTERN.test(programId) || papaId !== null) return null
+    return { programId, papaId: null, team: MUSIC_CHAT_TEAM }
+  }
   if (team !== null) {
     if (programId !== null || papaId !== null || !isChatTeamValue(team)) return null
     return { programId: null, papaId: null, team: team as string }
@@ -106,6 +118,7 @@ export function parseChatRoomScope(value: {
 }
 
 export function getChatRoomId(scope: ChatRoomScope): string {
+  if (scope.team === MUSIC_CHAT_TEAM) return `music:${scope.programId}`
   if (scope.team) return oscarSlugFromChatTeam(scope.team) ? scope.team : `team:${scope.team}`
   if (scope.papaId) return `papa:${scope.papaId}`
   return `program:${scope.programId}`

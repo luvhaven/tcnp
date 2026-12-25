@@ -62,8 +62,8 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
 }
 
 // ── Journeys ─────────────────────────────────────────────────────────────────
-async function openJourneys(t, { papas, journeys = [], groupAnswer }) {
-  const writes = [], asked = [], errors = []
+async function openJourneys(t, { papas, journeys = [] }) {
+  const writes = [], errors = []
   const db = {
     auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) }, removeChannel() {},
     channel: () => { const channel = { on: () => channel, subscribe: () => channel }; return channel },
@@ -84,46 +84,26 @@ async function openJourneys(t, { papas, journeys = [], groupAnswer }) {
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: 'me', role: 'admin', has_admin_access: false } }) },
     '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} },
     '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/journeys/DutyOfficerPicker': nothing, '@/components/operations/DutyJourneyActions': nothing,
-  }), { fetch: async (url, init) => {
-    if (String(url).includes('music-ministers')) { asked.push([init.method, url]); return groupAnswer }
-    return { ok: true, json: async () => ({ officers: [], duty_officers: [] }) }
-  } })
-  return { page, writes, asked, errors, journeyWrites: () => writes.filter(([table]) => table === 'journeys') }
+  }), { fetch: async () => ({ ok: true, json: async () => ({ officers: [], duty_officers: [] }) }) })
+  return { page, writes, errors, journeyWrites: () => writes.filter(([table]) => table === 'journeys') }
 }
 const PROGRAMMES = [{ id: 'p1', name: 'Retreat', status: 'active', theatre_id: null }, { id: 'p2', name: 'Crusade', status: 'planning', theatre_id: null }]
 const CHEETAHS = [{ id: 'car', call_sign: 'C1', registration_number: 'ABC' }]
-const PAPAS = [{ id: 'grace', full_name: 'Grace Adeyemi', title: 'Pastor', program_id: 'p1' }, { id: 'g2', full_name: 'Music Ministers', title: '', program_id: 'p2' }]
-const OPTION = '__music_ministers__'
+const PAPAS = [{ id: 'grace', full_name: 'Grace Adeyemi', title: 'Pastor', program_id: 'p1' }, { id: 'tolu', full_name: 'Tolu Bello', title: '', program_id: 'p1' }]
 const fill = async (page, programme, papa) => {
   await page.click('Create Journey')
   for (const [id, value] of [['program_id', programme], ['origin', 'Eagle Square'], ['destination', 'Nest'], ['papa_id', papa], ['assigned_cheetah_id', 'car']]) await page.set(id, value)
 }
 
-test('a journey for the Music Ministers: the group is made the first time and used after that', { skip: !JSDOM }, async t => {
-  const made = { ok: true, json: async () => ({ papa: { id: 'g1', full_name: 'Music Ministers', title: '', program_id: 'p1' }, created: true }) }
-  const { page, asked, errors, journeyWrites } = await openJourneys(t, { papas: PAPAS, groupAnswer: made })
-  await fill(page, 'p1', OPTION)
-  assert.equal(page.doc.getElementById('notes').placeholder, 'Which music ministers are on this journey?')
-  await page.set('notes', 'Tolu and Bola'); await page.submit()
-  assert.deepEqual(asked, [['POST', '/api/programs/p1/music-ministers']])
-  const [, , [row]] = journeyWrites()[0]
-  assert.equal(row.papa_id, 'g1'); assert.equal(row.program_id, 'p1'); assert.equal(row.notes, 'Tolu and Bola'); assert.equal(row.status, 'planned')
+test('a Papa, music minister or not, is chosen by name and can have journey after journey', { skip: !JSDOM }, async t => {
+  const { page, errors, journeyWrites } = await openJourneys(t, { papas: PAPAS })
+  await page.click('Create Journey')
+  await page.set('program_id', 'p1')
+  assert.deepEqual([...page.doc.getElementById('papa_id').options].map(option => option.value).filter(Boolean).sort(), ['grace', 'tolu'], 'only Papas, no group to choose')
+  await page.click('Cancel')
+  for (const papa of ['tolu', 'tolu', 'grace']) { await fill(page, 'p1', papa); await page.submit() }
+  assert.deepEqual(journeyWrites().map(([, action, rows]) => [action, rows[0].papa_id, rows[0].status]), [['insert', 'tolu', 'planned'], ['insert', 'tolu', 'planned'], ['insert', 'grace', 'planned']])
   assert.deepEqual(errors, [])
-
-  await fill(page, 'p2', OPTION); await page.submit()
-  assert.equal(asked.length, 1, 'a programme that has its group needs no request')
-  assert.equal(journeyWrites()[1][2][0].papa_id, 'g2')
-  // A Papa is chosen exactly as before.
-  await fill(page, 'p1', 'grace'); await page.submit()
-  assert.equal(journeyWrites()[2][2][0].papa_id, 'grace'); assert.equal(asked.length, 1)
-})
-
-test('when the group cannot be set up, the officer is told and no journey is written', { skip: !JSDOM }, async t => {
-  const { page, errors, journeyWrites } = await openJourneys(t, { papas: PAPAS, groupAnswer: { ok: false, json: async () => ({ error: 'Only Command or the Head of Operations.' }) } })
-  await fill(page, 'p1', OPTION); await page.submit()
-  assert.deepEqual(errors, ['Only Command or the Head of Operations.'])
-  assert.equal(journeyWrites().length, 0)
-  assert.equal(page.doc.getElementById('papa_id').value, OPTION, 'what was filled in is still there')
 })
 
 // ── My Operations ────────────────────────────────────────────────────────────

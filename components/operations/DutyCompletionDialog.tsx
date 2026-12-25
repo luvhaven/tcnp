@@ -2,7 +2,6 @@
 
 import { useRef, useState } from 'react'
 import { completionLabel, completionOutcome, type DOCompletionReason, type DOTravel } from '@/lib/duty-workflow'
-import { guestText, isMusicMinisters } from '@/lib/music-ministers'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
@@ -27,7 +26,6 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
   const [verified, setVerified] = useState(false)
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
-  const isGroup = isMusicMinisters(papaName)
   // One possible checkpoint needs no choosing.
   const chosen = reasons.length === 1 ? reasons[0] : reasons.includes(reason as DOCompletionReason) ? reason as DOCompletionReason : null
   const ready = verified && (!hasPapa || Boolean(chosen))
@@ -84,17 +82,17 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
                     onChange={() => { setReason(value); setVerified(false) }}
                     className="h-4 w-4 shrink-0 accent-primary"
                   />
-                  <span>{guestText(completionLabel(value, travel, isGroup), isGroup)}</span>
+                  <span>{completionLabel(value, travel)}</span>
                 </label>
               )
             })}
             {reasons.length === 0 && (
               <p className="rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
-                {guestText('After Papa finishes speaking, record the escort to the Nest or Eagle Square first.', isGroup)}
+                After Papa finishes speaking, record the escort to the Nest or Eagle Square first.
               </p>
             )}
             {chosen && (
-              <p className="text-sm text-muted-foreground" role="status">{guestText(completionOutcome(chosen), isGroup)}</p>
+              <p className="text-sm text-muted-foreground" role="status">{completionOutcome(chosen)}</p>
             )}
           </fieldset>
         )}
