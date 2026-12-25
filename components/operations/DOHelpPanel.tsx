@@ -118,6 +118,10 @@ export default function DOHelpPanel() {
                     Send a SITREP to Command every 3 minutes while in transit: tap All normal on your mission card, or send a call sign. The timer starts by itself and pauses at the Theatre.
                 </p>
                 <p className="flex items-start gap-2 rounded-lg border border-border/40 bg-muted/30 p-3 text-sm text-muted-foreground">
+                    <ClipboardList className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
+                    One Papa can have several journeys. Finish each one and rate its driver. At Eagle Square, finish as soon as Papa has boarded: choose “his sessions are over” to open the post-op report, or “for another city” if he is still with us.
+                </p>
+                <p className="flex items-start gap-2 rounded-lg border border-border/40 bg-muted/30 p-3 text-sm text-muted-foreground">
                     <Plane className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
                     Going with Papa to another city? At Eagle Square tap “I am travelling with Papa” and choose the city. Your duty stays open: report when you arrive, and finish it there once he is settled or has boarded his flight after the event.
                 </p>

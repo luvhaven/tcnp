@@ -305,7 +305,15 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onMutate: async () => {
       await queryClient.cancelQueries({ queryKey: ['journeyStatus', journeyId] })
     },
-    onError: (err) => {
+    onError: (err: any, reason) => {
+      // "Boarded for another city" is not on this database yet (20261225120000):
+      // say what to do, and never let it be recorded as the end of his operation.
+      if (reason === 'flight_onward' && err?.code === '22023') {
+        toast.error('Duty not completed yet', {
+          description: '“Boarded for another city” is not switched on yet. Keep the duty open and tell Command.',
+        })
+        return
+      }
       toast.error(isNetworkFailure(err)
         ? 'No connection — journey not completed. Retry when back online.'
         : 'Duty could not be completed. Confirm the return escort and final checkpoint.')

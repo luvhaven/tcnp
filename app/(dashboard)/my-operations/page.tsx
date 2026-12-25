@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
 import MyDenWork from '@/components/den/MyDenWork'
 import MyUnitTasksCard from '@/components/units/MyUnitTasksCard'
 import Link from 'next/link'
@@ -34,6 +34,7 @@ import { markMyOpsWorkRead } from '@/hooks/useUnreadAssignments'
 import { createClient } from '@/lib/supabase/client'
 import { canViewLiveTracking, cn } from '@/lib/utils'
 import { postOpReports } from '@/lib/duty-workflow'
+import { guestName, guestText, isMusicMinisters } from '@/lib/music-ministers'
 
 const TERMINAL = ['completed', 'cancelled']
 
@@ -62,10 +63,10 @@ export default function MyOperationsPage() {
   const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort((a, b) =>
     new Date(a.etd ?? a.scheduled_departure ?? 0).getTime() - new Date(b.etd ?? b.scheduled_departure ?? 0).getTime()
   ), [journeys])
-  // One post-op report per Papa, due only once his sessions are over and he has
-  // gone back to Eagle Square (or, for a Papa who does not fly, once the
-  // programme has ended). A day's trip back to the Nest does not open it.
-  // Until then it waits.
+  // A Papa has a journey per trip. The driver is rated after every one; the
+  // post-op report is one per Papa, due only once his whole operation is over:
+  // his sessions have ended and he has boarded his flight (or, for a Papa who
+  // does not fly, once the programme has ended). Until then it waits.
   const { due: pendingReports, submitted: submittedReports, waiting: waitingReports } = useMemo(
     () => postOpReports(completedAssignments, submittedReportIds, finishedPapaKeys),
     [completedAssignments, submittedReportIds, finishedPapaKeys]
@@ -99,7 +100,7 @@ export default function MyOperationsPage() {
       const now = Date.now()
       for (const j of myAssigned) {
         if (TERMINAL.includes(j.status)) continue
-        const papa = j.papas ? `${j.papas.title} ${j.papas.full_name}` : 'Papa'
+        const papa = guestName(j.papas)
         const route = `${j.origin} → ${j.destination}`
         const fire = (key: string, title: string) => {
           if (firedReminders.current.has(key)) return
@@ -175,6 +176,9 @@ export default function MyOperationsPage() {
   const currentTab = activeTab && tabs.includes(activeTab) ? activeTab : defaultTab
   const selectedIsLive = !!selected && !TERMINAL.includes(selected.status)
   const canUpdateSelected = !!selected // only own assignments are ever selected
+  // A trip that has just ended is rated before the next one starts, so its form
+  // comes first until the officer is under way (or still has to accept).
+  const ratingsFirst = !selected || (isPreDeparture(selected.status) && selected.id !== awaitingAnswer?.id)
 
   // Work from the officer's units. Below the mission while one is running, so
   // the journey is the first thing on the screen; first when there is none.
@@ -212,7 +216,11 @@ export default function MyOperationsPage() {
         <MissionStrip journeys={myAssigned} selectedId={selected?.id ?? null} onSelect={setSelectedJourneyId} currentUserId={userId} />
       )}
 
-      {selected ? (
+      {/* Keyed, so a half-written rating survives when the mission starts and the two swap places. */}
+      {(ratingsFirst ? ['ratings', 'mission'] : ['mission', 'ratings']).map(block => <Fragment key={block}>{block === 'ratings' ? (
+        // Rate the driver after every trip, straight away, not only with the post-op report.
+        <DriverRatings journeys={completedAssignments} userId={userId} pendingOnly />
+      ) : selected ? (
         <CurrentMissionCard
           key={selected.id}
           journey={selected}
@@ -238,10 +246,7 @@ export default function MyOperationsPage() {
             )}
           </CardContent>
         </Card>
-      )}
-
-      {/* Rate the driver after every trip, straight away, not only with the post-op report. */}
-      <DriverRatings journeys={completedAssignments} userId={userId} pendingOnly />
+      )}</Fragment>)}
 
       {/* A report that is due must not sit unseen below a live mission. */}
       {selected && pendingReports.length > 0 && (
@@ -338,7 +343,7 @@ export default function MyOperationsPage() {
           </TabsContent>
 
           <TabsContent value="postop" className="space-y-4">
-            <p className="text-sm text-muted-foreground">Submit your post-operation report once your duty with the Papa has fully ended: he has flown out from Eagle Square, left in his own transport, been settled at the Nest and you were discharged, or been settled or seen off in the city you travelled to with him. Required per SOP TCNP.01.08.</p>
+            <p className="text-sm text-muted-foreground">One report for each Papa, when his whole operation is over: his sessions have ended and he has boarded his flight. The plane does not have to take off first. For a Papa who does not fly, it opens when the programme ends. You rate the driver after every journey, separately. Required per SOP TCNP.01.08.</p>
             {pendingReports.map(j => (
               <DOFeedbackForm
                 key={j.id}
@@ -350,8 +355,8 @@ export default function MyOperationsPage() {
             {waitingReports.length > 0 && (
               <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
                 {waitingReports.length === 1
-                  ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has returned to Eagle Square.`
-                  : `${waitingReports.length} post-op reports open once each Papa's sessions are over and he has returned to Eagle Square.`}
+                  ? guestText(`The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has boarded his flight.`, isMusicMinisters(waitingReports[0].papas?.full_name))
+                  : `${waitingReports.length} post-op reports open once each Papa's sessions are over and he has boarded his flight.`}
               </p>
             )}
             {pendingReports.length === 0 && waitingReports.length === 0 && (

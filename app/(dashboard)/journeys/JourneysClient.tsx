@@ -43,7 +43,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { format, formatDistanceToNow, isValid } from "date-fns"
 import { toast } from "sonner"
-import { notifyError } from '@/lib/notify'
+import { notifyError, UserFacingError } from '@/lib/notify'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
@@ -53,6 +53,8 @@ import { usePagination } from "@/hooks/usePagination"
 import OperationalReadiness from "@/components/journeys/OperationalReadiness"
 import { DutyOfficerPicker } from "@/components/journeys/DutyOfficerPicker"
 import type { PickerOfficer } from "@/lib/duty-officer-picker"
+import { PapaPicker } from "@/components/journeys/PapaPicker"
+import { MUSIC_MINISTERS_OPTION, ensureMusicMinisters, isMusicMinisters, musicMinistersOf } from "@/lib/music-ministers"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
 import { journeyTypeForEditedRoute, journeyTypeForRoute } from '@/lib/journey-type'
 import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
@@ -579,6 +581,18 @@ export default function JourneysClient({
     void loadJourneys(false, false, loadedCountRef.current)
   })
 
+  // "Music Ministers" in the Papa list means this programme's group. It is
+  // looked up, and made the first time, when the journey is saved.
+  const resolvePapaId = async (): Promise<string | null> => {
+    if (formData.papa_id !== MUSIC_MINISTERS_OPTION) return formData.papa_id || null
+    if (!formData.program_id) throw new UserFacingError('Choose the program first, then Music Ministers.')
+    const known = musicMinistersOf(papas, formData.program_id)
+    if (known) return known.id
+    const group = await ensureMusicMinisters(formData.program_id)
+    setPapas(current => current.some(papa => papa.id === group.id) ? current : [...current, group])
+    return group.id
+  }
+
   const handleCreateJourney = async (e: React.FormEvent) => {
     e.preventDefault()
 
@@ -595,6 +609,7 @@ export default function JourneysClient({
 
     try {
       const lead = teamLeadId || selectedDOs[0] || null
+      const papaId = await resolvePapaId()
       // secondary_papa_ids is client-only form state for the journey_papas
       // junction table below — it has no matching column on `journeys`
       // itself, so it must never be spread into this insert payload.
@@ -602,7 +617,7 @@ export default function JourneysClient({
       // Convert empty-string UUID fields to null to avoid Postgres uuid parse errors
       const sanitized = {
         ...formDataForJourneysTable,
-        papa_id: formData.papa_id || null,
+        papa_id: papaId,
         assigned_cheetah_id: formData.assigned_cheetah_id || null,
         program_id: formData.program_id || null,
         assigned_nest_id: formData.assigned_nest_id || null,
@@ -742,7 +757,7 @@ export default function JourneysClient({
     }
 
     setFormData({
-      papa_id: journey.papa_id || '',
+      papa_id: journey.program_id && isMusicMinisters(journey.papas?.full_name) ? MUSIC_MINISTERS_OPTION : journey.papa_id || '',
       secondary_papa_ids: initialSecondaryPapas,
       assigned_cheetah_id: journey.assigned_cheetah_id || '',
       program_id: journey.program_id || '',
@@ -779,12 +794,16 @@ export default function JourneysClient({
       const lead = doListTouched
         ? (teamLeadId || selectedDOs[0] || null)
         : (teamLeadId || selectedDOs[0] || formData.assigned_duty_officer_id || null)
+      // The group already on this journey stays on it unless the program changes.
+      const papaId = formData.papa_id === MUSIC_MINISTERS_OPTION && formData.program_id === selectedJourney.program_id && isMusicMinisters(selectedJourney.papas?.full_name)
+        ? selectedJourney.papa_id
+        : await resolvePapaId()
       // secondary_papa_ids is client-only form state for the journey_papas
       // junction table below — no matching column on `journeys` itself.
       const { secondary_papa_ids: _secondaryPapaIds, ...formDataForJourneysTable } = formData
       const sanitized = {
         ...formDataForJourneysTable,
-        papa_id: formData.papa_id || null,
+        papa_id: papaId,
         assigned_cheetah_id: formData.assigned_cheetah_id || null,
         program_id: formData.program_id || null,
         assigned_nest_id: formData.assigned_nest_id || null,
@@ -1504,7 +1523,7 @@ export default function JourneysClient({
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Create New Journey</DialogTitle>
-            <DialogDescription>Plan a new journey for a Papa</DialogDescription>
+            <DialogDescription>One journey is one trip, for a Papa or the Music Ministers. Create another for each trip that follows.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateJourney} className="space-y-4 mt-4">
             <div className="grid gap-4 md:grid-cols-2">
@@ -1585,20 +1604,15 @@ export default function JourneysClient({
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
                 <Label htmlFor="papa_id">Papa (Guest) *</Label>
-                <select
+                <PapaPicker
                   id="papa_id"
-                  required
+                  papas={papas}
+                  programId={formData.program_id}
+                  placeholder="Select Papa"
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   value={formData.papa_id}
-                  onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
-                >
-                  <option value="">Select Papa</option>
-                  {papas.map((papa) => (
-                    <option key={papa.id} value={papa.id}>
-                      {papa.title} {papa.full_name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(papa_id) => setFormData({ ...formData, papa_id })}
+                />
               </div>
             </div>
 
@@ -1657,10 +1671,13 @@ export default function JourneysClient({
               <Label htmlFor="notes">Notes</Label>
               <Textarea
                 id="notes"
-                placeholder="Additional journey details..."
+                placeholder={formData.papa_id === MUSIC_MINISTERS_OPTION ? 'Which music ministers are on this journey?' : 'Additional journey details...'}
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
               />
+              {formData.papa_id === MUSIC_MINISTERS_OPTION && (
+                <p className="text-xs text-muted-foreground">Name who travels in this car. The duty officer sees it on the mission card.</p>
+              )}
             </div>
 
             <div className="flex justify-end space-x-2">
@@ -1744,20 +1761,15 @@ export default function JourneysClient({
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
                 <Label htmlFor="edit_papa_id">Principal (Papa) *</Label>
-                <select
+                <PapaPicker
                   id="edit_papa_id"
+                  papas={papas}
+                  programId={formData.program_id}
+                  placeholder="Select Principal"
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                   value={formData.papa_id}
-                  onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
-                  required
-                >
-                  <option value="">Select Principal</option>
-                  {papas.map((papa) => (
-                    <option key={papa.id} value={papa.id}>
-                      {papa.title} {papa.full_name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(papa_id) => setFormData({ ...formData, papa_id })}
+                />
               </div>
 
               <div className="space-y-2">
@@ -1845,7 +1857,7 @@ export default function JourneysClient({
               <Label htmlFor="edit_notes">Operational Notes</Label>
               <Textarea
                 id="edit_notes"
-                placeholder="Any special requirements or instructions..."
+                placeholder={formData.papa_id === MUSIC_MINISTERS_OPTION ? 'Which music ministers are on this journey?' : 'Any special requirements or instructions...'}
                 value={formData.notes}
                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                 rows={3}

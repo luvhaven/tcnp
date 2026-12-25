@@ -22,6 +22,7 @@ import {
   upsertPapaPrivateDetails,
   type PapaPrivateDetails,
 } from '@/lib/papa-privacy'
+import { groupMembers, guestName, isMusicMinisters } from '@/lib/music-ministers'
 
 type PapaDetails = {
   id: string
@@ -272,7 +273,9 @@ export default function PapaDetailsView({
 }: PapaDetailsViewProps) {
   const initials = papa.full_name.split(' ').map((n) => n[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()
   const schedule = Array.isArray(papa.speaking_schedule) ? papa.speaking_schedule : []
-  const assistants = Array.isArray(papa.personal_assistants) ? papa.personal_assistants : []
+  // The Music Ministers are a group: their list of people, not one man's dossier.
+  const isGroup = isMusicMinisters(papa.full_name)
+  const assistants = isGroup ? groupMembers(papa.personal_assistants) : Array.isArray(papa.personal_assistants) ? papa.personal_assistants : []
   const stageNeeds = [
     papa.needs_water_on_stage && `Water on stage (${papa.water_temperature || 'Room temperature'})`,
     papa.has_slides && 'Slides',
@@ -295,7 +298,7 @@ export default function PapaDetailsView({
           )}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
-          <h3 className="text-xl font-bold">{papa.title ? `${papa.title} ` : ''}{papa.full_name}</h3>
+          <h3 className="text-xl font-bold">{guestName(papa)}</h3>
           <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
             {programName && <Badge variant="outline" className="bg-primary/5 text-primary">{programName}</Badge>}
             {papa.nationality && (
@@ -341,7 +344,7 @@ export default function PapaDetailsView({
       )}
 
       {/* Passport sits outside Travel: a Papa without a flight still has one. */}
-      {canViewPassport && passport && (
+      {canViewPassport && passport && !isGroup && (
         <PapaPassportPanel
           papaId={papa.id}
           papaName={papa.full_name}
@@ -360,16 +363,16 @@ export default function PapaDetailsView({
         </Section>
       )}
 
-      <Section title="Presentation">
+      {!isGroup && <Section title="Presentation">
         <Field label="Mic preference" value={papa.mic_preference || 'Not set'} />
         <Field label="Presentation style" value={papa.presentation_style} />
         <Field label="Stage needs" value={stageNeeds.length ? stageNeeds.join(', ') : 'None recorded'} wide />
         <Field label="Stage props" value={papa.uses_stage_props ? papa.stage_props_details : null} wide />
         <Field label="Special requirements" value={papa.special_requirements} wide />
-      </Section>
+      </Section>}
 
       {(papa.food_preferences || papa.dietary_restrictions || papa.accommodation_preferences || papa.additional_notes) && (
-        <Section title="Preferences">
+        <Section title={isGroup ? 'Notes' : 'Preferences'}>
           <Field label="Food" value={papa.food_preferences} />
           <Field label="Dietary restrictions" value={papa.dietary_restrictions} />
           <Field label="Accommodation" value={papa.accommodation_preferences} wide />
@@ -391,9 +394,13 @@ export default function PapaDetailsView({
         </section>
       )}
 
+      {isGroup && assistants.length === 0 && (
+        <p className="rounded-xl border bg-card p-4 text-sm text-muted-foreground">No names added yet. Edit the group to list who is in it.</p>
+      )}
+
       {assistants.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Personal assistants</h4>
+          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isGroup ? 'Who is in the group' : 'Personal assistants'}</h4>
           <ul className="space-y-2">
             {assistants.map((pa: any, i: number) => (
               <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-sm">

@@ -33,6 +33,9 @@ test('during the programme only his flight out of Eagle Square ends a Papa\'s pa
   const ends = fields => endsPapaParticipation(leg('x', fields), DAY_3)
   assert.equal(ends({ origin: 'Theatre', destination: 'Eagle Square', do_completion_reason: 'flight_departed' }), true)
   assert.equal(ends({ origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'flight_landed' }), true)
+  // Boarded for Abuja or Kaduna: still with us, more sessions to come.
+  assert.equal(ends({ origin: 'Theatre', destination: 'Eagle Square', do_completion_reason: 'flight_onward' }), false)
+  assert.equal(ends({ origin: 'Nest', destination: 'Theatre', do_return_destination: 'eagle_square', do_completion_reason: 'flight_onward' }), false)
   // A day's session: back at the Nest tonight, at the Theatre again tomorrow.
   assert.equal(ends({ origin: 'Nest', destination: 'Theatre', do_return_destination: 'nest', do_completion_reason: 'nest_settled' }), false)
   assert.equal(ends({ origin: 'Nest', destination: 'Theatre', do_completion_reason: 'nest_settled' }), false)
@@ -45,9 +48,41 @@ test('during the programme only his flight out of Eagle Square ends a Papa\'s pa
   assert.equal(ends({ origin: 'Nest', destination: 'Theatre', do_completion_reason: null }), false)
 })
 
-test('the DO who travelled with him to another city is done where that duty ended', () => {
-  assert.equal(endsPapaParticipation(leg('a', { origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'nest_settled' }), DAY_3), true)
-  assert.equal(endsPapaParticipation(leg('b', { origin: 'Nest', destination: 'Theatre', do_return_destination: 'eagle_square', do_completion_reason: 'nest_settled' }), DAY_3), true)
+test('settled in another city is not the end either: he is there for a session', () => {
+  for (const fields of [
+    { origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'nest_settled' },
+    { origin: 'Nest', destination: 'Theatre', do_return_destination: 'eagle_square', do_completion_reason: 'nest_settled' },
+  ]) {
+    assert.equal(endsPapaParticipation(leg('a', fields), DAY_3), false)
+    assert.equal(endsPapaParticipation(leg('a', fields), DAY_AFTER), true)
+  }
+})
+
+test('home, then Abuja, then home for good: one report, after the last boarding', () => {
+  const at = (id, fields, created, completed) => leg(id, { created_at: created, completed_at: completed, ...fields })
+  const day1 = at('day1', { origin: 'Eagle Square', destination: 'Theatre', do_return_destination: 'eagle_square', do_completion_reason: 'flight_onward' }, '2027-01-01T08:00:00Z', '2027-01-01T20:00:00Z')
+  const abuja = at('abuja', { origin: 'Eagle Square', destination: 'Theatre', do_return_destination: 'eagle_square', do_completion_reason: 'flight_departed' }, '2027-01-02T08:00:00Z', '2027-01-02T20:00:00Z')
+  // Boarded for Abuja, and nobody has created the next journey yet.
+  assert.equal(finishedPapaParticipations([day1], DAY_3).size, 0)
+  assert.equal(finishedPapaParticipations([day1, { ...abuja, status: 'planned', do_completion_reason: null, completed_at: null }], DAY_3).size, 0)
+  const over = finishedPapaParticipations([day1, abuja], DAY_3)
+  assert.equal(over.size, 1)
+  assert.deepEqual(ids(postOpReports([day1, abuja], new Set(), over).due), ['abuja'])
+})
+
+test('a trip created after he was seen off means he came back; an old one closed late does not', () => {
+  const out = leg('out', { origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'flight_departed', created_at: '2027-01-02T08:00:00Z', completed_at: '2027-01-02T10:00:00Z' })
+  const back = leg('back', { origin: 'Eagle Square', destination: 'Nest', do_completion_reason: 'nest_settled', created_at: '2027-01-03T08:00:00Z', completed_at: '2027-01-03T10:00:00Z' })
+  assert.equal(finishedPapaParticipations([out, back], DAY_3).size, 0)
+  assert.equal(finishedPapaParticipations([back, out], DAY_3).size, 0, 'in any order')
+  const outAgain = { ...out, id: 'again', created_at: '2027-01-04T08:00:00Z', completed_at: '2027-01-04T10:00:00Z' }
+  assert.equal(finishedPapaParticipations([out, back, outAgain], DAY_3).size, 1)
+  // Command tidies up yesterday's forgotten leg after the flight out.
+  const forgotten = { ...back, id: 'late', created_at: '2027-01-01T08:00:00Z', completed_at: '2027-01-03T18:00:00Z' }
+  assert.equal(finishedPapaParticipations([out, forgotten], DAY_3).size, 1)
+  // Another Papa's trip changes nothing, and rows without times are not held against him.
+  assert.equal(finishedPapaParticipations([out, { ...back, papa_id: 'other' }], DAY_3).size, 1)
+  assert.equal(finishedPapaParticipations([out, { ...back, created_at: null }], DAY_3).size, 1)
 })
 
 test('once the programme is over, a Papa who never flew out is finished too', () => {
@@ -78,7 +113,7 @@ test('a ten-day programme: the report waits through every day and opens on his f
   const out = leg('out', { origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'flight_departed' })
   // His departure is planned or under way: not yet.
   assert.equal(finishedPapaParticipations([arrival, day1, day2, { ...out, status: 'cocktail', do_completion_reason: null }], DAY_3).size, 0)
-  // The flight has left.
+  // He has boarded and his sessions are over.
   assert.deepEqual(Array.from(finishedPapaParticipations([arrival, day1, day2, out], DAY_3)), [papaDutyKey(arrival)])
   // Flown out, but another journey for him is still open: wait.
   assert.equal(finishedPapaParticipations([out, leg('late', { status: 'planned' })], DAY_3).size, 0)
@@ -121,8 +156,13 @@ test('the DO page: rate the driver after every finished trip, and the report by 
   // Every completed trip is offered for rating straight away, unrated ones only.
   assert.match(page, /<DriverRatings journeys=\{completedAssignments\} userId=\{userId\} pendingOnly \/>/)
   assert.match(page, /postOpReports\(completedAssignments, submittedReportIds, finishedPapaKeys\)/)
-  assert.match(page, /opens once his sessions are over and he has returned to Eagle Square/)
-  // The programme is read with the Papa's journeys, in the same request.
+  assert.match(page, /opens once his sessions are over and he has boarded his flight/)
+  assert.match(page, /The plane does not have to take off first/)
+  // The rating comes before the next mission until that mission is under way, and keeps what was typed.
+  assert.match(page, /ratingsFirst = !selected \|\| \(isPreDeparture\(selected\.status\) && selected\.id !== awaitingAnswer\?\.id\)/)
+  assert.match(page, /ratingsFirst \? \['ratings', 'mission'\] : \['mission', 'ratings'\]\)\.map\(block => <Fragment key=\{block\}>/)
+  // The programme and the times of each trip are read with the Papa's journeys, in the same request.
+  assert.match(read('hooks/useMyOperations.ts'), /\.select\('id, papa_id, program_id, status, created_at, completed_at, status_updated_at,/)
   assert.match(read('hooks/useMyOperations.ts'), /do_completion_reason, do_return_destination, programs:programs!program_id\(status, end_date\)'\)/)
   // A trip with a vehicle booking has a driver to rate; the booking follows the journey's Cheetah.
   const ratings = read('components/operations/DriverRatings.tsx')

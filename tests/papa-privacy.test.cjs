@@ -243,7 +243,7 @@ test('programme export: admin/Command only, formula-safe CSV', () => {
 let JSDOM
 try { ({ JSDOM } = require(process.env.FORM_DOM_RUNTIME || path.resolve('.next/form-ui-qa/node_modules/jsdom'))) } catch {}
 
-async function renderPapas(t, { role, memberships, hasAdminAccess = false }) {
+async function renderPapas(t, { role, memberships, hasAdminAccess = false, others = [], programs = [] }) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://tcnp.example/papas', pretendToBeVisual: true })
   const previous = new Map()
   for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Event', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'MutationObserver', 'Node', 'CustomEvent', 'IS_REACT_ACT_ENVIRONMENT']) {
@@ -261,8 +261,8 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false }) {
       const call = { table, ops: [] }
       requests.push(call)
       const result = () => {
-        if (table === 'papas') return { data: [papa], error: null }
-        if (table === 'programs') return { data: [], error: null }
+        if (table === 'papas') return { data: call.saved ?? [papa, ...others], error: null }
+        if (table === 'programs') return { data: programs, error: null }
         return { data: [], error: null }
       }
       const q = {
@@ -270,8 +270,8 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false }) {
         order: () => q, range: () => q,
         eq: (k, v) => { call.ops.push(['eq', k, v]); return q },
         in: () => q,
-        update: patch => { writes.push({ table, kind: 'update', patch }); return q },
-        insert: rows => { writes.push({ table, kind: 'insert', rows }); return q },
+        update: patch => { writes.push({ table, kind: 'update', patch }); if (others.length) call.saved = [{ ...others[0], ...patch }]; return q },
+        insert: rows => { writes.push({ table, kind: 'insert', rows }); if (programs.length) { call.saved = [{ id: 'made', created_at: '2026-12-25', ...rows[0] }]; others.push(...call.saved) } return q },
         upsert: rows => { writes.push({ table, kind: 'upsert', rows }); return q },
         maybeSingle: async () => (table === 'papa_private_details' && control.failPrivate
           ? { data: null, error: { message: 'network down', code: '503' } }
@@ -314,7 +314,7 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false }) {
     await act(async () => root.unmount()); queryClient.clear(); dom.window.close()
     for (const [name, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name] }
   })
-  await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page, { initialPapas: [papa] }))))
+  await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page, { initialPapas: [papa, ...others] }))))
   const doc = dom.window.document
   const button = label => [...doc.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === label || node.textContent.trim() === label)
   const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
@@ -418,4 +418,45 @@ test('Papas page: a failed passport refetch never resets the open edit form', { 
   assert.equal(after.value, 'C0003', 'unsaved passport edit kept')
   if (fullName) assert.equal(ui.doc.getElementById('full_name').value, 'Grace O. Okafor')
   assert.ok(!ui.doc.body.textContent.includes("couldn't load"), 'no load-failure notice while data is cached')
+})
+
+const enter = (ui, node, value) => ui.act(async () => {
+  const type = node.tagName === 'SELECT' ? 'HTMLSelectElement' : 'HTMLInputElement'
+  Object.getOwnPropertyDescriptor(ui.window[type].prototype, 'value').set.call(node, value)
+  node.dispatchEvent(new ui.window.Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
+})
+const send = async ui => {
+  await ui.act(async () => ui.doc.querySelector('form').dispatchEvent(new ui.window.Event('submit', { bubbles: true, cancelable: true })))
+  await ui.settle()
+}
+
+test('Papas page: Add Papa asks who, and Music Ministers is one short form for the programme', { skip: !JSDOM }, async t => {
+  const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }] })
+  await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
+  assert.ok(ui.doc.getElementById('full_name'), 'a Papa is still the first choice, one tap away as before')
+  const choice = [...ui.doc.querySelectorAll('[role=radio]')].find(node => node.textContent.includes('Music Ministers'))
+  await ui.act(async () => choice.click())
+  assert.equal(ui.doc.getElementById('full_name'), null, 'no title, flight or passport to fill in')
+  await enter(ui, ui.doc.getElementById('music-program'), 'p1')
+  await enter(ui, ui.doc.querySelector('[aria-label="Name of music minister 1"]'), 'Tolu')
+  await send(ui)
+  const insert = ui.writes.find(w => w.kind === 'insert')
+  assert.deepEqual(plain(insert.rows), [{ personal_assistants: [{ name: 'Tolu', role: '', phone: '' }], additional_notes: null, full_name: 'Music Ministers', title: '', program_id: 'p1' }])
+  assert.ok(ui.doc.body.textContent.includes('Who is in the group') && ui.doc.body.textContent.includes('Tolu'), 'the saved group opens')
+  assert.ok(!ui.doc.body.textContent.includes('Presentation'), 'without one man’s dossier')
+})
+
+test('Papas page: editing the group writes only the group’s own fields', { skip: !JSDOM }, async t => {
+  const group = { id: 'g1', full_name: 'Music Ministers', title: '', program_id: 'p1', phone: '', created_at: '2026-12-01', flight_number: 'QI 0310', personal_assistants: [{ name: 'Tolu', role: '', phone: '' }] }
+  const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }], others: [group] })
+  assert.ok(ui.doc.body.textContent.includes('Group · 1 person'))
+  await ui.act(async () => ui.button('Edit Music Ministers').click()); await ui.settle()
+  assert.equal(ui.doc.querySelectorAll('[role=radio]').length, 0)
+  assert.equal(ui.doc.getElementById('music-program').disabled, true)
+  await enter(ui, ui.doc.querySelector('[aria-label="Name of music minister 1"]'), 'Tolu Bello')
+  await send(ui)
+  const update = ui.writes.find(w => w.kind === 'update')
+  assert.deepEqual(Object.keys(update.patch).sort(), ['additional_notes', 'personal_assistants', 'program_id'])
+  assert.equal(update.patch.personal_assistants[0].name, 'Tolu Bello')
+  assert.ok(!ui.writes.some(w => w.table === 'papa_private_details'))
 })

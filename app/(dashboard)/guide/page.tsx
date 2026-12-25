@@ -59,7 +59,15 @@ const sections = [
       },
       {
         heading: 'DO responsibility through completion',
-        body: 'The DO remains with their Papa at the theatre, throughout the speaking engagement, and during the return escort. After Papa finishes speaking, record the return to the Nest or Eagle Square in **My Operations**. Complete duty only after personally confirming that Papa is settled at the Nest, or that Papa’s flight has taken off or landed. Theatre arrival is a checkpoint, not the end of the DO assignment.',
+        body: 'The DO remains with their Papa at the theatre, throughout the speaking engagement, and during the return escort. After Papa finishes speaking, record the return to the Nest or Eagle Square in **My Operations**. Complete duty only after personally confirming that Papa is settled at the Nest, or has boarded his flight. The plane does not have to take off first. Theatre arrival is a checkpoint, not the end of the DO assignment.',
+      },
+      {
+        heading: 'Several journeys for one Papa',
+        body: 'Create one journey for each trip: Eagle Square to the Nest, the Nest to the Theatre and back, and so on. The DO finishes each journey and rates its driver.\n\nWhen Papa boards at Eagle Square, the DO says which it is:\n• **His sessions are over** — his operation has ended, and the DO’s post-op report opens\n• **For another city, still with us** — the report waits, and you create his next journey\n\nThe post-op report also waits while any other journey for the same Papa is planned or under way. For a Papa who does not fly, it opens when the programme ends.',
+      },
+      {
+        heading: 'Music Ministers',
+        body: 'Music ministers are not added one by one. Each programme has a single **Music Ministers** group.\n\nTo move them, create a journey and choose **Music Ministers** under Papa. The group is made for you the first time. Use **Notes** to say which of them are on that journey; the DO sees it on the mission card.\n\nTo keep the list of names and phone numbers, open **Papas** and choose **Add Papa**, then **Music Ministers**.',
       },
       {
         heading: 'Setting ETA / ETD',

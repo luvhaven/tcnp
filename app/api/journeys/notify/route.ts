@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
 import { callerHeadsProgramme } from '@/lib/programme-head'
 import { checkRateLimit } from '@/lib/security/rate-limit'
+import { guestName, guestText, isMusicMinisters } from '@/lib/music-ministers'
 import {
   journeyUpdateAudience,
   journeyUpdateMessage,
@@ -175,8 +176,10 @@ export async function POST(request: Request) {
     .filter((row: { email: string | null }) => !rehearsal || isTestAccount(row.email))
     .map((row: { id: string }) => row.id))
 
-  const papaName = papa ? [papa.title, papa.full_name].filter(Boolean).join(' ') : 'the Papa'
-  const { title, message, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer', note: reportNote })
+  const papaName = guestName(papa, 'the Papa')
+  const isGroup = isMusicMinisters(papa?.full_name)
+  const { title, message: written, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, isGroup, actorName: caller.full_name || 'A duty officer', note: reportNote })
+  const message = guestText(written, isGroup)
   const rows = audience.filter((entry) => active.has(entry.userId)).map((entry) => ({
     user_id: entry.userId,
     title,

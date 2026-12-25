@@ -1,9 +1,19 @@
 export type DOReturnDestination = 'nest' | 'eagle_square'
-export type DOCompletionReason = 'nest_settled' | 'flight_departed' | 'flight_landed' | 'papa_departed'
+/**
+ * How a duty ended. A Papa has one journey per trip, so ending a journey is not
+ * always the end of his time with us:
+ *   flight_departed  he boarded and his sessions are over (the plane need not
+ *                    have taken off)
+ *   flight_onward    he boarded for another city and is still with us
+ *   flight_landed    no longer offered, since boarding is enough; kept because
+ *                    earlier journeys ended with it
+ */
+export type DOCompletionReason = 'nest_settled' | 'flight_departed' | 'flight_onward' | 'flight_landed' | 'papa_departed'
 
 export const DO_COMPLETION_LABELS: Record<DOCompletionReason, string> = {
   nest_settled: 'Papa is settled at the Nest',
-  flight_departed: 'Papa has boarded and the flight has taken off',
+  flight_departed: 'Papa has boarded his flight and his sessions are over',
+  flight_onward: 'Papa has boarded for another city and is still with us',
   flight_landed: 'Papa’s flight has landed',
   papa_departed: 'Papa has left in his own transport',
 }
@@ -66,8 +76,15 @@ export function canStartTravel(input: {
   return !input.returnDestination && /eagle|airport/i.test(input.journey.destination || '')
 }
 
+/** For the Music Ministers, some may leave while others stay, so the choice is about the whole group. */
+const GROUP_BOARDED_LABELS: Partial<Record<DOCompletionReason, string>> = {
+  flight_departed: 'The music ministers have boarded and all the group’s sessions are over',
+  flight_onward: 'These music ministers have boarded, but the group still has sessions with us',
+}
+
 /** The final-checkpoint wording, which names the city once the DO has travelled. */
-export function completionLabel(reason: DOCompletionReason, travel?: DOTravel | null): string {
+export function completionLabel(reason: DOCompletionReason, travel?: DOTravel | null, isGroup = false): string {
+  if (isGroup && GROUP_BOARDED_LABELS[reason]) return GROUP_BOARDED_LABELS[reason]!
   if (travel && reason === 'nest_settled') return `Papa is settled at his accommodation in ${travel.city}`
   return DO_COMPLETION_LABELS[reason]
 }
@@ -88,19 +105,33 @@ export function needsReturnEscort(journey: DutyJourney): boolean {
   return isTheatreDuty(journey) && !isSelfArrival(journey)
 }
 
+/**
+ * Eagle Square means one of two things: his sessions are over, or he is off to
+ * another city for the next one. The DO says which, because only the first
+ * opens the post-op report.
+ */
+const BOARDED: readonly DOCompletionReason[] = ['flight_departed', 'flight_onward']
+
+/** What closing the journey this way leads to, told before the DO confirms. */
+export function completionOutcome(reason: DOCompletionReason): string {
+  if (reason === 'flight_departed' || reason === 'flight_landed') return 'The plane does not have to take off first. This ends his operation: you rate the driver, then write the post-op report. If another journey for him is still open, the report waits for it.'
+  if (reason === 'papa_departed') return 'You rate the driver now. The post-op report opens when all his sessions are over.'
+  return 'You rate the driver now. He is still with us, so the post-op report waits until his sessions are over and he has boarded his last flight.'
+}
+
 export function dutyCompletionReasons(journey: DutyJourney, returnDestination?: DOReturnDestination | null, travel?: DOTravel | null): DOCompletionReason[] {
   // Out of station the duty ends where Papa's stay ends.
-  if (travel) return ['nest_settled', 'flight_departed']
+  if (travel) return ['nest_settled', ...BOARDED]
   if (returnDestination === 'nest') return ['nest_settled']
-  if (returnDestination === 'eagle_square') return ['flight_departed', 'flight_landed']
+  if (returnDestination === 'eagle_square') return [...BOARDED]
   // A Papa who arrived by himself but is being taken on to the Nest or Eagle
   // Square ends like any other escort there: the database asks for that
   // checkpoint, not "left in his own transport".
   if (isSelfArrival(journey) && !/nest|hotel|eagle|airport/i.test(journey.destination || '')) return ['papa_departed']
   if (isTheatreDuty(journey)) return []
   if (/nest|hotel/i.test(journey.destination || '')) return ['nest_settled']
-  if (/eagle|airport/i.test(journey.destination || '')) return ['flight_departed', 'flight_landed']
-  return ['nest_settled', 'flight_departed', 'flight_landed']
+  if (/eagle|airport/i.test(journey.destination || '')) return [...BOARDED]
+  return ['nest_settled', ...BOARDED]
 }
 
 // ── Where the duty stands ────────────────────────────────────────────────────
@@ -148,12 +179,14 @@ export function dutyStages(input: {
 }
 
 // ── Post-op report timing ────────────────────────────────────────────────────
-// A DO writes the post-op report once, after the Papa's sessions for the
-// programme are over and he has gone back to Eagle Square: his flight has left.
-// A day's trip that ends with him settled at the Nest, or leaving the Theatre
-// in his own transport, does not open it, because he may be back for the next
-// session. Neither does a finished leg while another journey for the same Papa
-// is still planned or under way.
+// A Papa has as many journeys as he has trips. The driver is rated after every
+// one of them; the post-op report is written once, when the whole operation for
+// that Papa is over: his sessions are done and he has boarded his flight (the
+// plane need not have taken off). A trip that ends with him settled at the Nest
+// or in another city, leaving the Theatre in his own transport, or boarding for
+// another city's session does not open it, because he is still with us. Neither
+// does a finished leg while another journey for the same Papa is still planned
+// or under way.
 //
 // A Papa who never leaves through Eagle Square (he lives in the city) would
 // otherwise never be reported on, so for him the report opens once the
@@ -167,6 +200,9 @@ type PapaDutyRow = DutyJourney & {
   do_completion_reason?: string | null
   /** Where the DO escorted him after the Theatre: 'nest' or 'eagle_square'. */
   do_return_destination?: string | null
+  created_at?: string | null
+  completed_at?: string | null
+  status_updated_at?: string | null
   /** The journey's programme, when the row was read with it. */
   programs?: { status?: string | null; end_date?: string | null } | null
 }
@@ -193,37 +229,53 @@ const THEATRE_WORDS = /theatre|theater|venue|church/i
  */
 export function endsPapaParticipation(journey: PapaDutyRow, today: string = lagosToday()): boolean {
   const reason = journey.do_completion_reason
-  // He went back to Eagle Square and his flight has left.
+  // His sessions are over and he has boarded.
   if (reason === 'flight_departed' || reason === 'flight_landed') return true
-  // The DO travelled with him to another city and the duty ended there: a
-  // journey that went to Eagle Square can only end "settled" in that case.
-  if (reason === 'nest_settled' && (journey.do_return_destination === 'eagle_square' || /eagle|airport/i.test(journey.destination || ''))) return true
-  // Anything else (settled at the Nest, left in his own transport, closed
-  // without a checkpoint) is the end only once the programme's sessions are
-  // over. Until then he may be back tomorrow.
+  // Anything else (settled at the Nest or in another city, boarded for another
+  // city's session, left in his own transport, closed without a checkpoint) is
+  // the end only once the programme's sessions are over. Until then he is still
+  // with us and another journey may follow.
   if (journey.program_id) return programmeSessionsOver(journey.programs, today)
   // A journey that belongs to no programme has no sessions to wait for.
   if (!reason || reason === 'papa_departed') return true
-  if (reason === 'nest_settled') return isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '')
+  // Settled in the city the DO travelled to with him: a journey that went to
+  // Eagle Square can only end "settled" in that case.
+  if (reason === 'nest_settled') return journey.do_return_destination === 'eagle_square' || /eagle|airport/i.test(journey.destination || '') || isTheatreDuty(journey) || THEATRE_WORDS.test(journey.origin || '')
   return false
 }
 
-/** Keys (papaDutyKey) of the Papas whose participation is over: ended, and nothing left open. */
+const timeOf = (value: string | null | undefined) => {
+  const at = Date.parse(value ?? '')
+  return Number.isFinite(at) ? at : 0
+}
+const finishedAt = (journey: { completed_at?: string | null; status_updated_at?: string | null }) => timeOf(journey.completed_at ?? journey.status_updated_at)
+
+/**
+ * Keys (papaDutyKey) of the Papas whose whole operation is over: ended, nothing
+ * left open, and no later trip that says he came back.
+ *
+ * A trip counts as later when it was *created* after he was seen off. Going by
+ * the time it was closed instead would let an old leg that Command tidies up a
+ * day late withhold a report that is due.
+ */
 export function finishedPapaParticipations(journeys: PapaDutyRow[], today: string = lagosToday()): Set<string> {
   const open = new Set<string>()
-  const ended = new Set<string>()
+  const endedAt = new Map<string, number>()
+  const stillWithUs: PapaDutyRow[] = []
   for (const journey of journeys) {
     if (!journey.papa_id) continue
     const key = papaDutyKey(journey)
-    if (journey.status === 'completed') { if (endsPapaParticipation(journey, today)) ended.add(key) }
-    else if (journey.status !== 'cancelled') open.add(key)
+    if (journey.status === 'completed') {
+      if (endsPapaParticipation(journey, today)) endedAt.set(key, Math.max(endedAt.get(key) ?? 0, finishedAt(journey)))
+      else stillWithUs.push(journey)
+    } else if (journey.status !== 'cancelled') open.add(key)
   }
-  return new Set(Array.from(ended).filter(key => !open.has(key)))
-}
-
-const finishedAt = (journey: { completed_at?: string | null; status_updated_at?: string | null }) => {
-  const at = Date.parse(journey.completed_at ?? journey.status_updated_at ?? '')
-  return Number.isFinite(at) ? at : 0
+  for (const journey of stillWithUs) {
+    const key = papaDutyKey(journey)
+    const ended = endedAt.get(key)
+    if (ended && timeOf(journey.created_at) > ended) endedAt.delete(key)
+  }
+  return new Set(Array.from(endedAt.keys()).filter(key => !open.has(key)))
 }
 
 /**
