@@ -532,7 +532,7 @@ async function main() {
     if (!r.error) throw new Error('wrong checkpoint accepted'); return `refused: "${r.error.message}"`
   })
   since = new Date().toISOString()
-  await step('DO', 'Confirms "Papa has boarded and the flight has taken off": duty complete', async () => {
+  await step('DO', 'Confirms "Papa has boarded his flight and his sessions are over": duty complete', async () => {
     const r = await delta.c.rpc('complete_do_journey', { target_journey_id: ids.j2, completion_reason: 'flight_departed' })
     if (r.error) throw new Error(r.error.message)
     const n = await delta.api('/api/journeys/notify', { method: 'POST', body: JSON.stringify({ journey_id: ids.j2, event: 'completed' }) })

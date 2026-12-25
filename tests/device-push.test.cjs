@@ -20,7 +20,7 @@ test('DO reason choices respect theatre and return destination', () => {
   const { dutyCompletionReasons: reasons } = load('lib/duty-workflow.ts')
   assert.equal(reasons({ destination: 'Theatre' }).length, 0)
   assert.deepEqual(Array.from(reasons({ destination: 'Theatre' }, 'nest')), ['nest_settled'])
-  assert.deepEqual(Array.from(reasons({ destination: 'Theatre' }, 'eagle_square')), ['flight_departed','flight_landed'])
+  assert.deepEqual(Array.from(reasons({ destination: 'Theatre' }, 'eagle_square')), ['flight_departed','flight_onward'])
   assert.deepEqual(Array.from(reasons({ destination: 'Nest', assigned_theatre_id: 'previous-theatre' })), ['nest_settled'])
   assert.deepEqual(Array.from(reasons({ destination: 'Theatre', origin: 'Self-Driven' })), ['papa_departed'])
   assert.deepEqual(Array.from(reasons({ destination: 'Theatre', journey_type: 'self_arrival' })), ['papa_departed'])

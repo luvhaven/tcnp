@@ -307,3 +307,82 @@ test('the migration is additive and waits for locks only briefly', () => {
   assert.doesNotMatch(sql.replace(/--.*$/gm, ''), /DROP (TABLE|COLUMN|FUNCTION|TRIGGER)|cron\.(schedule|unschedule)/)
   assert.match(sql, /REVOKE ALL ON FUNCTION public\.record_do_travel\(uuid,text,text\) FROM PUBLIC,anon/)
 })
+
+const ONWARD = 'supabase/migrations/20261225120000_papa_boarded_for_another_city.sql'
+
+test('boarding for another city is its own checkpoint, and every older rule still holds', { skip: !PGlite }, async t => {
+  const db = await world()
+  t.after(() => db.close())
+  await db.exec(fs.readFileSync(MIGRATION, 'utf8'))
+  await db.exec(`ALTER TABLE papas ADD COLUMN program_id uuid;
+    CREATE FUNCTION is_programme_head(target uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;`)
+  const reject = (sql, code = '23514') => assert.rejects(db.exec(sql), error => error.code === code, sql)
+  const row = async n => (await db.query('SELECT * FROM journeys WHERE id=$1', [id(n)])).rows[0]
+  // Before it, the database refuses the new checkpoint the way the app expects (useJourneyStatus).
+  await reject(`SELECT complete_do_journey('${id(11)}','flight_onward')`, '22023')
+  await db.exec(fs.readFileSync(ONWARD, 'utf8'))
+  await db.exec(fs.readFileSync(ONWARD, 'utf8'))
+
+  await t.test('from Eagle Square, by the report or by a direct write', async () => {
+    await db.exec(`SELECT complete_do_journey('${id(11)}','flight_onward')`)
+    const done = await row(11)
+    assert.equal(done.status, 'completed'); assert.equal(done.do_completion_reason, 'flight_onward')
+    assert.equal(done.do_return_destination, 'eagle_square'); assert.equal(done.completed_by, id(1)); assert.ok(done.completed_at)
+    await db.exec(`SELECT start_do_return('${id(14)}','eagle_square')`)
+    await db.exec(`UPDATE journeys SET status='completed',do_completion_reason='flight_onward' WHERE id='${id(14)}'`)
+    assert.equal((await row(14)).do_return_destination, 'eagle_square')
+  })
+  await t.test('after travelling with him, on to the next city', async () => {
+    await db.exec(`SELECT start_do_return('${id(10)}','eagle_square'); SELECT record_do_travel('${id(10)}','start','Abuja'); SELECT record_do_travel('${id(10)}','arrive')`)
+    await reject(`SELECT complete_do_journey('${id(10)}','flight_landed')`)
+    await db.exec(`SELECT complete_do_journey('${id(10)}','flight_onward')`)
+    assert.equal((await row(10)).do_completion_reason, 'flight_onward')
+  })
+  await t.test('not from the Theatre, a Nest escort or a self-arrival, and not by an outsider', async () => {
+    await reject(`SELECT complete_do_journey('${id(12)}','flight_onward')`)
+    await db.exec(`SELECT start_do_return('${id(12)}','nest')`)
+    await reject(`SELECT complete_do_journey('${id(12)}','flight_onward')`)
+    await reject(`UPDATE journeys SET status='completed',do_completion_reason='flight_onward' WHERE id='${id(12)}'`)
+    await db.exec(`SELECT complete_do_journey('${id(12)}','nest_settled')`)
+    await db.exec(`SELECT set_config('test.user','${id(2)}',false)`)
+    await reject(`SELECT complete_do_journey('${id(15)}','flight_onward')`, '42501')
+    await db.exec(`SELECT set_config('test.user','${id(1)}',false)`)
+    await db.exec(`SELECT complete_do_journey('${id(16)}','papa_departed')`)
+    await reject(`UPDATE journeys SET do_completion_reason='boarded' WHERE id='${id(15)}'`)
+  })
+  await t.test('a landing is still accepted, for a phone that has not updated yet', async () => {
+    await db.exec(`SELECT complete_do_journey('${id(15)}','flight_landed')`)
+    assert.equal((await row(15)).do_completion_reason, 'flight_landed')
+  })
+  await t.test('one Music Ministers group per programme; other names, programmes and removed groups are free', async () => {
+    const add = (n, name, programme, deleted = false) => `INSERT INTO papas(id,full_name,program_id,is_deleted) VALUES('${id(n)}','${name}','${id(programme)}',${deleted})`
+    await db.exec(add(70, 'Music Ministers', 80, true))
+    await db.exec(add(71, 'Music Ministers', 80))
+    await reject(add(72, ' music ministers', 80), '23505')
+    await db.exec(add(73, 'Music Ministers', 81))
+    await db.exec(add(74, 'Grace Adeyemi', 80)); await db.exec(add(75, 'Grace Adeyemi', 80))
+  })
+})
+
+test('two groups already in one programme do not stop the duty change', { skip: !PGlite }, async t => {
+  const db = await world()
+  t.after(() => db.close())
+  await db.exec(fs.readFileSync(MIGRATION, 'utf8'))
+  await db.exec(`ALTER TABLE papas ADD COLUMN program_id uuid;
+    CREATE FUNCTION is_programme_head(target uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+    INSERT INTO papas(id,full_name,program_id) VALUES('${id(71)}','Music Ministers','${id(80)}'),('${id(72)}','Music Ministers','${id(80)}');`)
+  await db.exec(fs.readFileSync(ONWARD, 'utf8'))
+  await db.exec(`SELECT complete_do_journey('${id(11)}','flight_onward')`)
+  assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_indexes WHERE indexname='papas_one_music_ministers_group'")).rows[0].n, 0)
+})
+
+test('the restated duty functions differ from the deployed ones only in the new checkpoint and its wording', () => {
+  const text = file => fs.readFileSync(`supabase/migrations/${file}`, 'utf8').replace(/\r\n/g, '\n')
+  const body = (source, name) => { const start = source.indexOf(`CREATE OR REPLACE FUNCTION public.${name}(`); return start < 0 ? null : source.slice(start, source.indexOf('\n$$;\n', start)) }
+  const own = path.basename(ONWARD), earlier = fs.readdirSync('supabase/migrations').filter(file => file < own).sort()
+  const plain = sql => sql.replace(/,'flight_onward'/g, '').replace(/RAISE EXCEPTION '[^']*'/g, 'RAISE EXCEPTION')
+  for (const name of ['guard_do_duty_completion', 'complete_do_journey']) {
+    const latest = earlier.map(file => body(text(file), name)).filter(Boolean).at(-1)
+    assert.equal(plain(body(text(own), name)), plain(latest), name)
+  }
+})

@@ -57,24 +57,32 @@ test('travel is offered only on the way out through Eagle Square', () => {
 
 test('a travelled duty ends where the stay ends; every other duty ends as before', () => {
   const reasons = (...args) => plain(duty.dutyCompletionReasons(...args))
-  assert.deepEqual(reasons(theatre, 'eagle_square', there), ['nest_settled', 'flight_departed'])
-  assert.deepEqual(reasons(toAirport, null, onTheWay), ['nest_settled', 'flight_departed'])
+  assert.deepEqual(reasons(theatre, 'eagle_square', there), ['nest_settled', 'flight_departed', 'flight_onward'])
+  assert.deepEqual(reasons(toAirport, null, onTheWay), ['nest_settled', 'flight_departed', 'flight_onward'])
   // Unchanged without travel.
   assert.deepEqual(reasons(theatre), [])
   assert.deepEqual(reasons(theatre, 'nest'), ['nest_settled'])
-  assert.deepEqual(reasons(theatre, 'eagle_square'), ['flight_departed', 'flight_landed'])
-  assert.deepEqual(reasons(theatre, 'eagle_square', null), ['flight_departed', 'flight_landed'])
+  // At Eagle Square: his sessions are over, or he is off to another city's session.
+  assert.deepEqual(reasons(theatre, 'eagle_square'), ['flight_departed', 'flight_onward'])
+  assert.deepEqual(reasons(theatre, 'eagle_square', null), ['flight_departed', 'flight_onward'])
+  assert.deepEqual(reasons(toAirport), ['flight_departed', 'flight_onward'])
   assert.deepEqual(reasons(selfArrival), ['papa_departed'])
   assert.equal(duty.completionLabel('nest_settled', there), 'Papa is settled at his accommodation in Abuja')
   assert.equal(duty.completionLabel('nest_settled', null), 'Papa is settled at the Nest')
-  assert.equal(duty.completionLabel('flight_departed', there), 'Papa has boarded and the flight has taken off')
+  assert.equal(duty.completionLabel('flight_departed', there), 'Papa has boarded his flight and his sessions are over')
+  assert.equal(duty.completionLabel('flight_onward'), 'Papa has boarded for another city and is still with us')
+  assert.equal(duty.completionLabel('flight_landed'), 'Papa’s flight has landed', 'an earlier journey still reads as it was closed')
 })
 
-test('the post-op report opens after a duty that ended out of station', () => {
+test('a duty that ends in another city is the end only when he has boarded his last flight', () => {
   const done = fields => ({ id: 'j', papa_id: 'p', status: 'completed', ...fields })
   assert.equal(duty.endsPapaParticipation(done({ ...theatre, do_completion_reason: 'nest_settled' })), true)
-  // In a programme, a duty that ended in the other city is the end; a day's return to the Nest at home is not.
-  assert.equal(duty.endsPapaParticipation(done({ ...theatre, program_id: 'p1', do_return_destination: 'eagle_square', do_completion_reason: 'nest_settled' })), true)
+  // In a programme, settled in the other city is not the end: he is there for another session.
+  const settledAway = done({ ...theatre, program_id: 'p1', do_return_destination: 'eagle_square', do_completion_reason: 'nest_settled' })
+  assert.equal(duty.endsPapaParticipation(settledAway), false)
+  assert.equal(duty.endsPapaParticipation({ ...settledAway, programs: { status: 'completed' } }), true, 'until the programme itself is over')
+  assert.equal(duty.endsPapaParticipation(done({ ...theatre, program_id: 'p1', do_return_destination: 'eagle_square', do_completion_reason: 'flight_onward' })), false)
+  assert.equal(duty.endsPapaParticipation(done({ ...theatre, program_id: 'p1', do_return_destination: 'eagle_square', do_completion_reason: 'flight_departed' })), true)
   assert.equal(duty.endsPapaParticipation(done({ ...theatre, program_id: 'p1', do_completion_reason: 'nest_settled' })), false)
   assert.equal(duty.endsPapaParticipation(done({ ...toAirport, do_completion_reason: 'nest_settled' })), true, 'settled in the city he travelled to')
   assert.equal(duty.endsPapaParticipation(done({ ...toAirport, do_completion_reason: 'flight_departed' })), true)
@@ -148,7 +156,7 @@ test('the alerts say where the officer and the Papa are', () => {
   assert.equal(say('travel_arrived').title, 'Arrived in Abuja: Pastor Grace')
   assert.match(say('travel_cancelled', { do_travel_city: null, do_travel_started_at: null }).message, /not travelling with Pastor Grace after all/)
   assert.match(say('completed', { do_completion_reason: 'nest_settled' }).message, /the Papa is settled at his accommodation in Abuja/)
-  assert.match(say('completed', { do_completion_reason: 'flight_departed' }).message, /boarded and the flight has departed/)
+  assert.match(say('completed', { do_completion_reason: 'flight_departed' }).message, /boarded his flight and his sessions are over/)
   assert.match(say('call_sign', {}, 'chapman').message, /arrived at the venue in Abuja/)
   // At home the wording is as before.
   const home = updates.journeyUpdateMessage({ event: 'call_sign', callSign: 'chapman', journey: { ...theatre, do_return_destination: null, do_completion_reason: null }, papaName: 'Pastor Grace', actorName: 'Ada' })

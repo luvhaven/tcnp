@@ -34,6 +34,7 @@ import {
   canStartTravel, dutyCompletionReasons, dutyStages, isSelfArrival, needsReturnEscort, travelStage,
   type DOCompletionReason, type DOReturnDestination, type DOTravel, type DOTravelAction,
 } from '@/lib/duty-workflow'
+import { guestName, guestText, isMusicMinisters } from '@/lib/music-ministers'
 import { sitrepReturning } from '@/lib/sitrep'
 import { SitrepTimer, type SitrepTransport } from '@/components/operations/SitrepTimer'
 
@@ -168,8 +169,9 @@ export default function CurrentMissionCard({
     if (lastReportAt) setSentUnder(previous => (previous?.at === lastReportAt ? previous : { at: lastReportAt, status: statusRef.current }))
   }, [lastReportAt])
 
+  const say = (text: string) => guestText(text, isMusicMinisters(journey.papas?.full_name))
   const escortReturn = async (destination: DOReturnDestination) => {
-    if (!await confirm({ title: 'Start Papa’s return escort?', message: `Confirm Papa has finished speaking and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`, confirmText: 'Record return escort' })) return
+    if (!await confirm({ title: say('Start Papa’s return escort?'), message: say(`Confirm Papa has finished speaking and you are staying with him on the return to ${destination === 'nest' ? 'the Nest' : 'Eagle Square'}.`), confirmText: 'Record return escort' })) return
     await startReturn(destination)
   }
 
@@ -184,12 +186,12 @@ export default function CurrentMissionCard({
   const reportTravel = async (action: DOTravelAction, city?: string): Promise<boolean> => {
     if (action === 'arrive' && !await confirm({
       title: `Arrived in ${travel?.city ?? 'the city'}?`,
-      message: 'Confirm you and Papa have arrived. SITREPs start again and Command is told.',
+      message: say('Confirm you and Papa have arrived. SITREPs start again and Command is told.'),
       confirmText: 'Report arrival',
     })) return false
     if (action === 'cancel' && !await confirm({
       title: 'Not travelling after all?',
-      message: `This removes the report that you are travelling with Papa to ${travel?.city ?? 'another city'}. Your duty continues at Eagle Square.`,
+      message: say(`This removes the report that you are travelling with Papa to ${travel?.city ?? 'another city'}. Your duty continues at Eagle Square.`),
       confirmText: 'Cancel travel',
       variant: 'destructive',
     })) return false
@@ -218,7 +220,7 @@ export default function CurrentMissionCard({
       onAcknowledged({ status: 'acknowledged', acknowledged_at })
       // Closes the assignment notice on other pages.
       void queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
-      celebrate('Assignment accepted — remain with Papa until duty is complete')
+      celebrate(say('Assignment accepted — remain with Papa until duty is complete'))
       onChanged()
     } catch (err) {
       console.error('Acknowledgment error:', err)
@@ -349,7 +351,10 @@ export function MissionCardView({
   const isTerminal = TERMINAL.includes(status)
   const isBrokenArrow = status === 'broken_arrow'
 
-  const papaName = journey.papas ? `${journey.papas.title ?? ''} ${journey.papas.full_name}`.trim() : 'Unassigned Papa'
+  const papaName = guestName(journey.papas, 'Unassigned Papa')
+  // The Music Ministers travel as one group: the same steps, in the plural.
+  const isGroup = isMusicMinisters(journey.papas?.full_name)
+  const say = (text: string) => guestText(text, isGroup)
   const cheetahName = journey.cheetahs?.call_sign ?? journey.cheetahs?.registration_number ?? null
   const etd = timeWithCountdown(journey.etd ?? journey.scheduled_departure, now)
   const eta = timeWithCountdown(journey.eta ?? journey.scheduled_arrival, now)
@@ -385,7 +390,8 @@ export function MissionCardView({
   const canReportPosition = !isPendingAcknowledge && !isTerminal && !isBrokenArrow
   const vanguardReady = canReportPosition && !waiting && vanguardOffered({ journey, status })
   const arrivalAt = canReportPosition && !arrived ? arrivalPlace({ journey, status, returnDestination, travelStage: stage }) : null
-  const arrivalName = arrivalAt ? arrivalPlaceName(arrivalAt, journey, awayCity) : null
+  const placeName = arrivalAt ? arrivalPlaceName(arrivalAt, journey, awayCity) : null
+  const arrivalName = isGroup && placeName ? placeName.replace('Papa’s', 'their') : placeName
   const arrivedName = arrived ? (position?.note?.trim() || 'your destination') : null
   // A wrong tap on Arrived would leave the SITREP clock waiting: sending the
   // journey's own call sign again says the Cheetah is moving and ends it.
@@ -400,7 +406,7 @@ export function MissionCardView({
   if (travelling && !isBrokenArrow) next = null
 
   // The SOP wording first, so the large button and the list read the same.
-  const meaningOf = (key: CallSignKey) => (awayCity ? AWAY_MEANING[key] : undefined) ?? SITREP_CODES.find(s => s.key === key)?.meaning ?? CALL_SIGNS.find(s => s.key === key)?.description ?? ''
+  const meaningOf = (key: CallSignKey) => say((awayCity ? AWAY_MEANING[key] : undefined) ?? SITREP_CODES.find(s => s.key === key)?.meaning ?? CALL_SIGNS.find(s => s.key === key)?.description ?? '')
   const mapsHref = journey.destination && !travel
     ? `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(journey.destination)}`
     : null
@@ -410,15 +416,16 @@ export function MissionCardView({
   const canFinishEarly = next !== 'complete' && !isPlanned && !travelling && (!hasPapa || completionReasons.length > 0)
 
   // One short line: what this stage asks of the officer.
-  const guidance = !hasPapa || isPendingAcknowledge || isBrokenArrow ? null
+  const guidanceText = !hasPapa || isPendingAcknowledge || isBrokenArrow ? null
     : travelling ? `You are on the way to ${travel!.city} with Papa. Report as soon as you arrive.`
     : awayCity ? `On duty with Papa in ${awayCity}. Finish when he is settled at his accommodation, or has boarded his flight after the event.`
     : returnDestination === 'nest' ? 'Stay with Papa until he is settled at the Nest.'
-    : returnDestination === 'eagle_square' ? 'Stay with Papa at Eagle Square until his flight is confirmed. Going with him? Report it below.'
+    : returnDestination === 'eagle_square' ? 'Stay with Papa at Eagle Square until he has boarded. The plane does not have to take off first. Going with him? Report it below.'
     : selfArrival ? (isPlanned ? 'Papa is coming in his own transport. Your duty starts when he reaches the Theatre gate.' : 'Stay with Papa through the engagement. Finish after he has left in his own transport.')
     : needsReturnChoice && (status === 'chapman' || status === 'dessert') ? 'Stay with Papa until he finishes speaking. Then record where you are escorting him.'
-    : travelOffered ? 'Finish when Papa’s flight is confirmed. Going with him? Report it below.'
+    : travelOffered ? 'Finish when Papa has boarded. The plane does not have to take off first. Going with him? Report it below.'
     : null
+  const guidance = guidanceText && say(guidanceText)
 
   // Every call sign by its proper name, in the order the SOP lists them.
   // Broken Arrow is the press-and-hold bar under the card, so it is not a row.
@@ -429,7 +436,7 @@ export function MissionCardView({
       key: code.key,
       name: code.code,
       // The SOP wording; in another city the movements mean something else.
-      meaning: (awayCity ? AWAY_MEANING[code.key] : undefined) ?? code.meaning,
+      meaning: say((awayCity ? AWAY_MEANING[code.key] : undefined) ?? code.meaning),
       report,
       // At the Theatre with the escort not yet recorded, a bare Cocktail is
       // not offered. Dessert is: it is the call sign for leaving the Theatre,
@@ -514,6 +521,14 @@ export function MissionCardView({
               </dl>
             )}
           </div>
+
+          {/* One group, many journeys: the notes say which of them this one carries. */}
+          {isGroup && journey.notes?.trim() && (
+            <div className="rounded-lg border border-primary/25 bg-primary/5 p-3 text-sm">
+              <p className="font-semibold text-foreground">On this journey</p>
+              <p className="mt-0.5 whitespace-pre-wrap break-words text-muted-foreground">{journey.notes.trim()}</p>
+            </div>
+          )}
 
           {/* Where the duty stands */}
           {hasPapa && !isTerminal && stages.length > 1 && (
@@ -625,7 +640,7 @@ export function MissionCardView({
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
               <p className="flex min-w-0 flex-1 items-start gap-2 text-foreground">
                 <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-                Location is off. Command cannot follow you and Papa.
+                {say('Location is off. Command cannot follow you and Papa.')}
               </p>
               <button
                 type="button"
@@ -711,9 +726,9 @@ export function MissionCardView({
                         {waiting ? 'Vanguard' : `Arrived at ${arrivedName}`}
                       </strong>
                       {` · reported ${receiptTime(position.at)}. `}
-                      {waiting
+                      {say(waiting
                         ? 'Command knows you are at Eagle Square waiting for Papa’s flight. Start the journey when Papa is with you.'
-                        : 'Command knows you are there. It stands until your next call sign.'}
+                        : 'Command knows you are there. It stands until your next call sign.')}
                     </span>
                   </p>
                   {canResume && (
@@ -734,13 +749,13 @@ export function MissionCardView({
                 <button
                   type="button"
                   disabled={sending}
-                  onClick={() => onSend('vanguard', 'At Eagle Square, waiting for Papa’s flight to land')}
+                  onClick={() => onSend('vanguard', say('At Eagle Square, waiting for Papa’s flight to land'))}
                   className="flex min-h-14 w-full items-center gap-3 rounded-xl border border-primary/40 bg-primary/5 px-4 py-2 text-left hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                 >
                   <PlaneLanding className="h-5 w-5 shrink-0 text-primary" aria-hidden />
                   <span className="flex flex-col leading-tight">
                     <span className="text-base font-semibold text-foreground">Vanguard: I am at Eagle Square</span>
-                    <span className="text-sm text-muted-foreground">Waiting for Papa’s flight to land. The journey has not started yet.</span>
+                    <span className="text-sm text-muted-foreground">{say('Waiting for Papa’s flight to land. The journey has not started yet.')}</span>
                   </span>
                 </button>
               )}
@@ -756,7 +771,7 @@ export function MissionCardView({
                   <MapPinCheck className="h-5 w-5 shrink-0 text-success" aria-hidden />
                   <span className="flex flex-col leading-tight">
                     <span className="text-base font-semibold text-foreground">Arrived at {arrivalName}</span>
-                    <span className="text-sm text-muted-foreground">Tell Command you and Papa are there. SITREPs wait until you move again.</span>
+                    <span className="text-sm text-muted-foreground">{say('Tell Command you and Papa are there. SITREPs wait until you move again.')}</span>
                   </span>
                 </button>
               )}
@@ -838,7 +853,7 @@ export function MissionCardView({
                 >
                   <Plane className="h-5 w-5 shrink-0 text-primary" aria-hidden />
                   <span className="flex flex-col leading-tight">
-                    <span className="text-base font-semibold text-foreground">I am travelling with Papa</span>
+                    <span className="text-base font-semibold text-foreground">{say('I am travelling with Papa')}</span>
                     <span className="text-sm text-muted-foreground">To Abuja, Kaduna or another city. Your duty stays open.</span>
                   </span>
                 </button>
@@ -935,7 +950,7 @@ export function MissionCardView({
                           className="flex min-h-12 w-full items-center justify-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                         >
                           {otherReturn === 'nest' ? <Home className="h-4 w-4" aria-hidden /> : <Plane className="h-4 w-4" aria-hidden />}
-                          Papa is going to {otherReturn === 'nest' ? 'the Nest' : 'Eagle Square'} instead
+                          {say('Papa is going to')} {otherReturn === 'nest' ? 'the Nest' : 'Eagle Square'} instead
                         </button>
                       )}
                       {travelling && (

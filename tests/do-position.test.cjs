@@ -115,7 +115,7 @@ test('the DO card offers each where it applies, shows it, and pauses the clock o
   assert.match(card, /const arrivalAt = canReportPosition && !arrived \? arrivalPlace\(\{ journey, status, returnDestination, travelStage: stage \}\) : null/)
   // Never while the assignment is unanswered, the journey is closed, or an emergency is active.
   assert.match(card, /const canReportPosition = !isPendingAcknowledge && !isTerminal && !isBrokenArrow/)
-  assert.match(card, /onSend\('vanguard', 'At Eagle Square, waiting for Papa’s flight to land'\)/)
+  assert.match(card, /onSend\('vanguard', say\('At Eagle Square, waiting for Papa’s flight to land'\)\)/)
   // The place travels with the report, so Command and the unit read where.
   assert.match(card, /onSend\('arrived', arrivalName\)/)
   assert.match(card, /\{position && <CallSignChip callSign=\{position\.key\} variant="soft"/)

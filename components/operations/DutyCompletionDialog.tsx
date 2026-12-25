@@ -1,14 +1,17 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { completionLabel, type DOCompletionReason, type DOTravel } from '@/lib/duty-workflow'
+import { completionLabel, completionOutcome, type DOCompletionReason, type DOTravel } from '@/lib/duty-workflow'
+import { guestText, isMusicMinisters } from '@/lib/music-ministers'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 
 /**
  * The final checkpoint. A duty with a Papa ends only on one of the verified
- * checkpoints the journey allows, confirmed by the officer in person.
+ * checkpoints the journey allows, confirmed by the officer in person. It closes
+ * this journey; whether it also ends the Papa's whole operation depends on the
+ * checkpoint, so each choice says what follows.
  */
 export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, reasons, travel, onConfirm }: {
   open: boolean
@@ -24,6 +27,7 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
   const [verified, setVerified] = useState(false)
   const [pending, setPending] = useState(false)
   const submitting = useRef(false)
+  const isGroup = isMusicMinisters(papaName)
   // One possible checkpoint needs no choosing.
   const chosen = reasons.length === 1 ? reasons[0] : reasons.includes(reason as DOCompletionReason) ? reason as DOCompletionReason : null
   const ready = verified && (!hasPapa || Boolean(chosen))
@@ -53,7 +57,7 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
           <DialogTitle>Finish this duty?</DialogTitle>
           <DialogDescription>
             {hasPapa
-              ? `Your responsibility for ${papaName} ends here. Confirm the final checkpoint you have seen yourself.`
+              ? `This closes this journey with ${papaName}. Confirm the final checkpoint you have seen yourself.`
               : 'Confirm that this journey and its assigned work are finished.'}
           </DialogDescription>
         </DialogHeader>
@@ -80,14 +84,17 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
                     onChange={() => { setReason(value); setVerified(false) }}
                     className="h-4 w-4 shrink-0 accent-primary"
                   />
-                  <span>{completionLabel(value, travel)}</span>
+                  <span>{guestText(completionLabel(value, travel, isGroup), isGroup)}</span>
                 </label>
               )
             })}
             {reasons.length === 0 && (
               <p className="rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
-                After Papa finishes speaking, record the escort to the Nest or Eagle Square first.
+                {guestText('After Papa finishes speaking, record the escort to the Nest or Eagle Square first.', isGroup)}
               </p>
+            )}
+            {chosen && (
+              <p className="text-sm text-muted-foreground" role="status">{guestText(completionOutcome(chosen), isGroup)}</p>
             )}
           </fieldset>
         )}
@@ -102,7 +109,7 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
           />
           <span>
             {hasPapa
-              ? 'I have confirmed this in person and my responsibility for Papa is complete.'
+              ? 'I have confirmed this in person and my duty on this journey is complete.'
               : 'I confirm that this journey is complete.'}
           </span>
         </label>
