@@ -177,6 +177,6 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     console.error('[reset-password/request] Unexpected error:', err)
     reportServerError(err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Your request could not be sent. Please try again.' }, { status: 500 })
   }
 }

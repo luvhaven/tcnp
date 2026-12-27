@@ -3,6 +3,7 @@
 import { useId, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Check, Search } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { officerRoleLabel } from '@/lib/officer-directory'
@@ -56,23 +57,28 @@ export function OfficerPicker({
 }) {
   const searchId = useId()
   const [search, setSearch] = useState('')
-  const { data: officers = [], isLoading, isError } = useQuery({
+  const { data: officers = [], isPending, isError, isFetching, fetchStatus, refetch } = useQuery({
     // The two lists are kept apart so one never serves the other from cache.
     queryKey: everyone ? ['officers-for-picker', 'everyone'] : ['active-officers-for-picker'],
     queryFn: () => loadOfficers(everyone),
     staleTime: 5 * 60_000,
     retry: false,
   })
-  const matches = useMemo(() => {
+  // Officers ticked when the list opened come first. The order then stays put:
+  // moving each new tick to the top slid someone else under the next tap.
+  const [tickedAtOpen] = useState(() => new Set(selected))
+  const { matches, total } = useMemo(() => {
     const term = search.trim().toLowerCase()
     const hidden = new Set(exclude)
-    return officers
+    const found = officers
       .filter(officer => !hidden.has(officer.id))
       .filter(officer => !term || `${officer.full_name ?? ''} ${officer.oscar ?? ''}`.toLowerCase().includes(term))
-      // Ticked officers stay in view while the search narrows the rest.
-      .sort((a, b) => Number(selected.includes(b.id)) - Number(selected.includes(a.id)))
-      .slice(0, showAll ? undefined : 30)
-  }, [officers, search, exclude, selected, showAll])
+      .sort((a, b) => Number(tickedAtOpen.has(b.id)) - Number(tickedAtOpen.has(a.id)))
+    const shown = found.slice(0, showAll ? undefined : 30)
+    // Someone found by a search and ticked stays in view, below the first 30.
+    const tickedBelow = found.slice(shown.length).filter(officer => selected.includes(officer.id))
+    return { matches: [...shown, ...tickedBelow], total: found.length }
+  }, [officers, search, exclude, selected, showAll, tickedAtOpen])
 
   return (
     <div className="space-y-2">
@@ -81,15 +87,28 @@ export function OfficerPicker({
         <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
         <Input id={searchId} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" className="pl-9" disabled={disabled} autoComplete="off" />
       </div>
-      {showAll && !isLoading && !isError && (
+      {!isPending && !(isError && officers.length === 0) && (showAll || total > matches.length) && (
         <p className="text-xs text-muted-foreground" role="status">
-          {matches.length} officer{matches.length === 1 ? '' : 's'}{search.trim() ? ' match' + (matches.length === 1 ? 'es' : '') : ''}
+          {total > matches.length
+            ? `Showing ${matches.length} of ${total}. Search by name to find the rest.`
+            : `${matches.length} officer${matches.length === 1 ? '' : 's'}${search.trim() ? ' match' + (matches.length === 1 ? 'es' : '') : ''}`}
         </p>
       )}
       <div className={cn('overflow-y-auto rounded-md border', showAll ? 'max-h-[45vh]' : 'max-h-52')} role="group" aria-label={label}>
-        {isLoading && <p className="p-3 text-sm text-muted-foreground">Loading officers…</p>}
-        {isError && <p className="p-3 text-sm text-destructive">Officers could not be loaded. Close this and try again.</p>}
-        {!isLoading && !isError && matches.length === 0 && <p className="p-3 text-sm text-muted-foreground">No officer matches that name.</p>}
+        {isPending && (
+          <p role="status" className="p-3 text-sm text-muted-foreground">
+            {fetchStatus === 'paused' ? 'You are offline. Officers will load when you have a connection.' : 'Loading officers…'}
+          </p>
+        )}
+        {isError && officers.length === 0 && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-3">
+            <p className="text-sm text-destructive">Officers could not be loaded.</p>
+            <Button type="button" variant="outline" size="sm" onClick={() => void refetch()} pending={isFetching}>Try again</Button>
+          </div>
+        )}
+        {!isPending && !isError && matches.length === 0 && (
+          <p className="p-3 text-sm text-muted-foreground">{search.trim() ? 'No officer matches that name.' : 'No officers to show.'}</p>
+        )}
         {matches.map(officer => {
           const ticked = selected.includes(officer.id)
           const badge = marked?.get(officer.id) ?? (officer.status === 'inactive' ? 'Deactivated' : null)
@@ -105,7 +124,7 @@ export function OfficerPicker({
                 <span className={cn(
                   'shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold',
                   marked?.has(officer.id)
-                    ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                    ? 'border-success/30 bg-success/10 text-success'
                     : 'border-border bg-muted text-muted-foreground',
                 )}>
                   {badge}

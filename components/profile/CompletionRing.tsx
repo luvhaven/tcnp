@@ -1,12 +1,12 @@
 "use client"
 
 import { useEffect } from "react"
-import { motion, useMotionValue, useSpring, useTransform } from "framer-motion"
+import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion"
 
 /**
  * Animated circular progress ring for profile completion.
  * The stroke springs to `percent` and the number counts up in sync.
- * Colour shifts red → amber → emerald as completeness rises.
+ * Colour shifts from red to gold to green as completeness rises.
  */
 export function CompletionRing({
   percent,
@@ -24,16 +24,19 @@ export function CompletionRing({
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
 
+  const reduceMotion = useReducedMotion()
   const progress = useMotionValue(0)
   const spring = useSpring(progress, { stiffness: 90, damping: 20 })
   const dashOffset = useTransform(spring, (v) => circumference - (v / 100) * circumference)
 
   useEffect(() => {
-    progress.set(Math.max(0, Math.min(100, percent)))
-  }, [percent, progress])
+    const value = Math.max(0, Math.min(100, percent))
+    progress.set(value)
+    if (reduceMotion) spring.jump(value)
+  }, [percent, progress, spring, reduceMotion])
 
   // Colour by completion band
-  const color = percent >= 100 ? "#10b981" : percent >= 60 ? "#f59e0b" : "#ef4444"
+  const color = `hsl(var(--${percent >= 100 ? "success" : percent >= 60 ? "warning" : "destructive"}-text))`
 
   const fontSizeClass =
     size >= 110

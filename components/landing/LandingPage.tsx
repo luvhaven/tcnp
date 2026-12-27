@@ -107,9 +107,17 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
 
   const native: Record<Device, string | null> = { android: androidUrl || null, ios: iosUrl || null, windows: windowsUrl || null, mac: macUrl || null }
 
+  // On Android a phone that already has TCNP opens it: the download would swap an
+  // app that alerts while closed for one that does not yet.
+  const openHere = hasApp && (device === 'android' || !(device && native[device]))
+
   /** Install for the device the visitor is on; otherwise show that device's steps. */
   const get = async (target: Device, from: Device | 'hero') => {
+    if (from === 'hero' && openHere) { router.push('/login'); return }
     const link = native[target]
+    // The Android file does not alert while the app is closed. The card says so,
+    // beside the web app that does, so the first tap leads there.
+    if (from === 'hero' && target === 'android' && link) { document.getElementById('download')?.scrollIntoView(); return }
     if (link) { window.location.assign(link); return }
     if (target !== device) { setSteps(STEPS_FOR[target]); return }
     if (hasApp) { router.push('/login'); return }
@@ -131,8 +139,8 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
     } finally { setBusy(null) }
   }
 
-  const heroLabel = hasApp && !(device && native[device]) ? 'Open TCNP'
-    : device === 'android' ? (native.android ? 'Download for Android' : 'Install on Android')
+  const heroLabel = openHere ? 'Open TCNP'
+    : device === 'android' ? (native.android ? 'Get it for Android' : 'Install on Android')
     : device === 'ios' ? (native.ios ? 'Get it for iPhone' : 'Install on iPhone')
     : device === 'windows' ? (native.windows ? 'Download for Windows' : 'Install on Windows')
     : device === 'mac' ? (native.mac ? 'Download for Mac' : 'Install on Mac')
@@ -215,14 +223,18 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
               </p>
               <div className="landing-rise landing-rise-4 mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <button type="button" onClick={() => void get(device ?? 'windows', 'hero')} disabled={busy === 'hero'} className="landing-cta inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full px-8 text-base font-bold text-white disabled:opacity-70">
-                  {hasApp && !(device && native[device]) ? <ArrowRight className="h-5 w-5" aria-hidden="true" /> : <Download className="h-5 w-5" aria-hidden="true" />}
+                  {openHere ? <ArrowRight className="h-5 w-5" aria-hidden="true" /> : <Download className="h-5 w-5" aria-hidden="true" />}
                   {busy === 'hero' ? 'Opening…' : heroLabel}
                 </button>
                 <Link href="/login" className="landing-ghost inline-flex min-h-14 items-center justify-center gap-2 rounded-full px-7 text-base font-semibold">
                   Sign in <ArrowRight className="h-4 w-4" aria-hidden="true" />
                 </Link>
               </div>
-              <p className="landing-rise landing-rise-4 mt-5 flex items-center gap-2 text-sm text-white/55">
+              <p className="landing-rise landing-rise-4 mt-4 text-sm text-white/75">
+                New to the team?{' '}
+                <Link href="/login?mode=signup" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-4">Request access</Link>
+              </p>
+              <p className="landing-rise landing-rise-4 mt-2 flex items-center gap-2 text-sm text-white/70">
                 <ShieldCheck className="h-4 w-4 shrink-0 text-[#ffb347]" aria-hidden="true" />
                 {hasApp ? 'TCNP is already installed on this device. You can also open it from your apps.' : 'Members only. Every account is approved by leadership.'}
               </p>
@@ -452,7 +464,7 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
                   </div>
                   <h3 className="mt-5 text-xl font-bold">{item.name}</h3>
                   <p className="mt-2 flex-1 text-sm leading-relaxed text-white/60">{item.line}</p>
-                  {item.note && <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs leading-relaxed text-white/55">{item.note}</p>}
+                  {item.note && <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs leading-relaxed text-white/80">{item.note}</p>}
                   <button type="button" onClick={() => void get(item.id, item.id)} disabled={busy === item.id} className={`mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 text-sm font-bold disabled:opacity-70 ${mine ? 'landing-cta text-white' : 'landing-ghost'}`}>
                     {installed ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
                     {busy === item.id ? 'Opening…' : installed ? 'Open TCNP' : item.action}
