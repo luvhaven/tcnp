@@ -324,6 +324,9 @@ export default function JourneysClient({
   const canEditJourney = (journey: Pick<Journey, 'program_id'>) =>
     isJourneyLeadership || headedProgrammes.has(journey.program_id ?? '')
   const plannablePrograms = isJourneyLeadership ? programs : programs.filter((program: any) => headedProgrammes.has(program.id))
+  // A finished programme takes no new journeys. The edit form keeps the full
+  // list, so a journey already on one still shows its programme.
+  const openPrograms = plannablePrograms.filter((program: any) => !['completed', 'archived'].includes(program.status))
 
   // Fetch officers eligible for the SELECTED program only — eligible means
   // formally title-assigned to it, or having responded "available" to a
@@ -432,6 +435,14 @@ export default function JourneysClient({
     setSelectedJourney(null)
     resetJourneyForm()
     setCreateDialogOpen(true)
+    void refreshPrograms()
+  }
+
+  // The list is read once per visit; a programme may have been completed since.
+  // On failure the list already on screen stays.
+  const refreshPrograms = async () => {
+    const { data } = await supabase.from('programs').select('*').order('name')
+    if (data) setPrograms(data)
   }
 
   useEffect(() => {
@@ -1518,7 +1529,7 @@ export default function JourneysClient({
                   onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
                 >
                   <option value="">Select Program</option>
-                  {plannablePrograms.map((program) => (
+                  {openPrograms.map((program) => (
                     <option key={program.id} value={program.id}>
                       {program.name}
                     </option>
