@@ -4,11 +4,14 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>TCNP Journey Management – Offline</title>
-  <meta name="description"
-    content="You are currently offline. TCNP Journey Management will resume full functionality once your connection is restored." />
+  <title>TCNP: no connection</title>
+  <meta name="description" content="This phone cannot reach TCNP. The app opens again by itself when the connection is back." />
   <meta name="theme-color" content="#F26522" />
   <style>
+    * {
+      box-sizing: border-box;
+    }
+
     body {
       margin: 0;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -50,22 +53,6 @@
       color: #fff;
     }
 
-    .badge {
-      display: inline-flex;
-      align-items: center;
-      gap: 0.5rem;
-      padding: 0.35rem 1rem;
-      border-radius: 999px;
-      background: rgba(242, 101, 34, 0.1);
-      border: 1px solid rgba(242, 101, 34, 0.2);
-      font-size: 0.75rem;
-      font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-bottom: 1.5rem;
-      color: #FDBA74;
-    }
-
     .icon {
       width: 48px;
       height: 48px;
@@ -77,7 +64,20 @@
       font-size: 1rem;
       line-height: 1.6;
       color: #94a3b8;
+      margin: 0 0 1rem;
+    }
+
+    .urgent {
+      color: #fff;
+      font-weight: 600;
       margin-bottom: 2rem;
+    }
+
+    .status {
+      margin: 1rem 0 0;
+      font-size: 0.875rem;
+      line-height: 1.5;
+      color: #94a3b8;
     }
 
     .btn {
@@ -86,7 +86,8 @@
       justify-content: center;
       padding: 0.75rem 1.5rem;
       border-radius: 0.5rem;
-      background: #F26522;
+      background: #a5400d;
+      min-height: 48px;
       color: white;
       font-weight: 600;
       text-decoration: none;
@@ -98,23 +99,20 @@
     }
 
     .btn:hover {
-      background: #ea580c;
-      transform: translateY(-1px);
+      background: #8f370b;
     }
 
-    .btn:active {
-      transform: translateY(0);
+    .btn:focus-visible {
+      outline: 3px solid #fff;
+      outline-offset: 3px;
     }
   </style>
 </head>
 
 <body>
+  <!-- Anyone can open this page, so it names no unit, person or call sign. -->
   <main class="card">
-    <div class="badge">
-      <span>Offline Mode</span>
-    </div>
-
-    <svg class="icon" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
+    <svg class="icon" aria-hidden="true" xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none"
       stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M1 1l22 22" />
       <path d="M16.72 11.06A10.94 10.94 0 0 1 19 12.55" />
@@ -125,28 +123,77 @@
       <line x1="12" y1="20" x2="12.01" y2="20" />
     </svg>
 
-    <h1 class="title">No Internet Connection</h1>
+    <h1 class="title">TCNP cannot connect</h1>
     <p class="body">
-      You are currently offline. Check your connection and try again. The app will automatically reconnect when you're
-      back online.
+      Reports saved on this phone are safe and will be sent when you are connected.
     </p>
+    <p class="body urgent">In an emergency, phone Command.</p>
 
-    <button class="btn" onclick="window.location.reload()">
-      Retry Connection
-    </button>
+    <button class="btn" type="button" id="retry">Try again</button>
+    <p class="status" id="status" role="status">The app opens by itself when the connection is back.</p>
   </main>
 
   <script>
-    window.addEventListener('online', () => {
-      window.location.reload();
-    });
+    // Reload only once the server has really answered. "Online" on a phone means
+    // no more than that it has Wi-Fi or a signal: reloading on that alone went
+    // round and round behind a Wi-Fi sign-in page or on one bar of signal,
+    // spending battery and data.
+    (function () {
+      var WAITS = [5, 15, 30, 60];
+      var KEY = 'tcnp-offline-tries';
+      var FORGET_AFTER = 5 * 60 * 1000;
+      var timer = null, busy = false;
 
-    // Check periodically just in case event doesn't fire
-    setInterval(() => {
-      if (navigator.onLine) {
+      // Kept across reloads: a server that answers the question but not the page
+      // must not bring back the quick loop.
+      var tries = 0;
+      try {
+        var saved = JSON.parse(sessionStorage.getItem(KEY) || 'null');
+        if (saved && Date.now() - saved.at < FORGET_AFTER) tries = saved.tries;
+      } catch (e) { }
+
+      function reload() {
+        try { sessionStorage.setItem(KEY, JSON.stringify({ tries: tries, at: Date.now() })); } catch (e) { }
         window.location.reload();
       }
-    }, 3000);
+
+      function later() {
+        clearTimeout(timer);
+        timer = setTimeout(check, WAITS[Math.min(tries, WAITS.length - 1)] * 1000);
+        tries += 1;
+      }
+
+      function check() {
+        clearTimeout(timer);
+        if (busy) return;
+        // Nobody is looking: coming back to the page asks again.
+        if (document.visibilityState === 'hidden') return;
+        // Nothing to ask while the phone itself has no connection.
+        if (navigator.onLine === false) return later();
+        busy = true;
+        var controller = typeof AbortController === 'function' ? new AbortController() : null;
+        var limit = setTimeout(function () { if (controller) controller.abort(); }, 8000);
+        fetch('/manifest.json?probe=' + Date.now(), { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: controller ? controller.signal : undefined })
+          .then(function (answer) {
+            // A Wi-Fi sign-in page answers too, but with a page of its own.
+            return answer.ok && !answer.redirected && /json/.test(answer.headers.get('content-type') || '');
+          })
+          .catch(function () { return false; })
+          .then(function (reached) {
+            clearTimeout(limit);
+            busy = false;
+            if (reached) reload(); else later();
+          });
+      }
+
+      window.addEventListener('online', check);
+      document.addEventListener('visibilitychange', check);
+      document.getElementById('retry').addEventListener('click', function () {
+        document.getElementById('status').textContent = 'Trying…';
+        reload();
+      });
+      later();
+    })();
   </script>
 </body>
 

@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
  */
 export default function Loading() {
   return (
-    <div className="space-y-6 animate-in fade-in duration-300" aria-busy="true" aria-label="Loading page">
+    <div className="space-y-6 animate-in fade-in duration-300" role="status" aria-label="Loading page">
       <div className="space-y-2">
         <Skeleton className="h-8 w-48" />
         <Skeleton className="h-4 w-full max-w-72" />

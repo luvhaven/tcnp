@@ -32,6 +32,8 @@ import { cn } from "@/lib/utils"
 import { officerRoleLabel } from "@/lib/officer-directory"
 import { useLocationSharing } from '@/hooks/useLocationSharing'
 import { signOutOfTcnp } from '@/lib/sign-out'
+import { mayLogOut } from '@/components/layout/may-log-out'
+import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Switch } from '@/components/ui/switch'
 
 function HamburgerIcon({ isOpen }: { isOpen: boolean }) {
@@ -91,7 +93,7 @@ function ThemeSegmented() {
               title={value === "auto" ? "Follow device theme" : `${label} mode`}
               onClick={() => setTheme(value)}
               className={cn(
-                "flex flex-1 min-w-0 items-center justify-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium transition-[background-color,color,box-shadow] duration-fast ease-out",
+                "flex flex-1 min-w-0 min-h-11 items-center justify-center gap-1.5 px-2 py-1 rounded-md sm:min-h-7 text-xs font-medium transition-[background-color,color,box-shadow] duration-fast ease-out",
                 isSelected
                   ? "bg-background text-foreground shadow-xs font-semibold"
                   : "text-muted-foreground hover:text-foreground hover:bg-background/40"
@@ -209,10 +211,23 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
   const displayName = profile?.full_name || user?.email?.split("@")[0] || "User"
   const firstName = profile?.full_name ? profile.full_name.split(" ")[0] : displayName
 
+  const confirm = useConfirm()
+  const [leaving, setLeaving] = useState(false)
+  // The menu stays open while reports are being sent, so the officer can see
+  // that Log out is working.
   const handleLogout = async () => {
-    setMenuOpen(false)
-    await signOutOfTcnp(currentUser?.id)
-    router.push("/login")
+    setLeaving(true)
+    try {
+      // The question must not open under the menu.
+      const leave = await mayLogOut(options => { setMenuOpen(false); return confirm(options) })
+      setMenuOpen(false)
+      if (!leave) {
+        router.push("/outbox")
+        return
+      }
+      await signOutOfTcnp(currentUser?.id)
+      router.push("/login")
+    } finally { setLeaving(false) }
   }
 
   return (
@@ -240,7 +255,9 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
           {profile?.role && (
             <span
               title={formatRole(profile.role)}
-              className="inline-flex w-fit max-w-[10.5rem] items-center truncate rounded-lg bg-primary/10 px-2 py-0.5 text-overline uppercase text-primary"
+              // A block, not inline-flex: only then is a long role cut with "…"
+              // instead of running on under the icons.
+              className="block w-fit max-w-[min(100%,10.5rem)] truncate rounded-lg bg-primary/10 px-2 py-0.5 text-overline uppercase text-primary"
             >
               {formatRole(profile.role)}
             </span>
@@ -328,7 +345,7 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
                 {profile?.role && (
                   <span
                     title={formatRole(profile.role)}
-                    className="mt-1 inline-flex w-fit max-w-full items-center truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-overline uppercase text-primary-text"
+                    className="mt-1 block w-fit max-w-full truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-overline uppercase text-primary-text"
                   >
                     {formatRole(profile.role)}
                   </span>
@@ -368,7 +385,6 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
 
             <hr className="my-1.5 border-border/60" />
 
-            {/* Theme switcher: Light & Dark only */}
             <MenuLocationSwitch />
             <hr className="my-1.5 border-border/60" />
             <ThemeSegmented />
@@ -378,11 +394,12 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
             {/* Logout button */}
             <button
               type="button"
-              onClick={handleLogout}
-              className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-foreground transition-colors duration-fast ease-out hover:bg-muted"
+              onClick={() => void handleLogout()}
+              disabled={leaving}
+              className="flex min-h-11 w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-foreground transition-colors duration-fast ease-out hover:bg-muted disabled:opacity-60 sm:min-h-9"
             >
               <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-              Log out
+              {leaving ? "Logging out…" : "Log out"}
             </button>
           </PopoverContent>
         </Popover>

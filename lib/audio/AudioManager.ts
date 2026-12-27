@@ -3,14 +3,15 @@
  *
  * All audio in the app routes through this class so that:
  * - There is only ONE AudioContext across the entire tab
- * - Global mute is honoured by every sound source
+ * - The App sounds setting is honoured by every sound except the Broken Arrow
+ *   alarm, which has its own mute on the alarm itself
  * - Mute state persists across page navigations (localStorage)
  *
  * Usage:
  *   import { audioManager } from '@/lib/audio/AudioManager'
  *   audioManager.playChime('info')
  *   audioManager.startAlarm()
- *   audioManager.setMuted(true)
+ *   audioManager.setMuted(true)      // App sounds off (Settings); not the alarm
  */
 
 import { haptic } from '@/lib/haptics'
@@ -31,7 +32,7 @@ class AudioManager {
   }
   getMuted = () => this._muted
   private _alarmIntervalId: ReturnType<typeof setInterval> | null = null
-  /** Used to signal the alarm cycle to stop if mute fires mid-burst */
+  /** Counts alarm starts and stops */
   private _alarmGeneration = 0
   /** Live oscillator/gain nodes for the current alarm burst, so stopAlarm() can
    *  silence tones that were already scheduled into the future (Web Audio can't
@@ -117,11 +118,11 @@ class AudioManager {
       try { localStorage.setItem(STORAGE_KEY, String(value)) } catch { /* Keep mute working for this session. */ }
     }
     if (value) {
-      this.stopAlarm()
       // Suspend AudioContext to immediately silence any in-flight oscillators.
       // Without this, already-scheduled osc.start(t) tones continue playing
-      // for up to 1.4 s after the mute button is clicked.
-      if (this._ctx && this._ctx.state === 'running') {
+      // for up to 1.4 s after the mute button is clicked. Not while an
+      // emergency is sounding: App sounds is not the alarm's switch.
+      if (this._ctx && this._ctx.state === 'running' && !this.isAlarmActive) {
         this._ctx.suspend().catch(() => {})
       }
     } else {
@@ -246,7 +247,7 @@ class AudioManager {
     const c = this.ctx
     if (!this._alarmMasterGain) {
       const master = c.createGain()
-      master.gain.setValueAtTime(this._muted ? 0 : 1, c.currentTime)
+      master.gain.setValueAtTime(1, c.currentTime)
       master.connect(c.destination)
       this._alarmMasterGain = master
     }
@@ -258,7 +259,6 @@ class AudioManager {
   /** Schedule one alarm tone AND keep a handle to it so stopAlarm() can kill it
    *  even after it has been scheduled but before it has finished sounding. */
   private scheduleAlarmTone(frequency: number, startOffset: number, duration: number): void {
-    if (this._muted) return
     try {
       const c = this.ctx
       const master = this.alarmMasterGain
@@ -288,7 +288,6 @@ class AudioManager {
   }
 
   private _playAlarmBurst(): void {
-    if (this._muted) return
     // Sawtooth pattern identical to the previous BrokenArrowAlert.tsx
     this.scheduleAlarmTone(880, 0.00, 0.28)
     this.scheduleAlarmTone(660, 0.35, 0.28)
@@ -296,20 +295,17 @@ class AudioManager {
     this.scheduleAlarmTone(660, 1.05, 0.28)
   }
 
-  /** Start repeating alarm loop. Call stopAlarm() to halt. */
+  /**
+   * Start repeating alarm loop. Call stopAlarm() to halt. It sounds whatever the
+   * App sounds setting says and never changes it: sharing one switch meant that
+   * muting a single siren silenced chat, mentions and missions for good.
+   */
   startAlarm(): void {
-    if (this._muted) return
     if (this._alarmIntervalId !== null) return // already running
 
     this._alarmGeneration++
     this._playAlarmBurst()
-    this._alarmIntervalId = setInterval(() => {
-      if (!this._muted) {
-        this._playAlarmBurst()
-      } else {
-        this.stopAlarm()
-      }
-    }, 5000)
+    this._alarmIntervalId = setInterval(() => this._playAlarmBurst(), 5000)
   }
 
   stopAlarm(): void {

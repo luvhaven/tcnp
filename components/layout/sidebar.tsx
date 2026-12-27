@@ -26,6 +26,8 @@ import {
   X,
 } from "lucide-react"
 import { MenuLocationSwitch } from "@/components/layout/header"
+import { mayLogOut } from "@/components/layout/may-log-out"
+import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { OPEN_NOTIFICATIONS_EVENT, UNREAD_NOTIFICATIONS_EVENT, signOutOfTcnp } from "@/lib/sign-out"
 import { NAV_SECTIONS, getVisibleNav } from "@/components/layout/nav-config"
 
@@ -46,7 +48,21 @@ function useUnreadNotifications() {
 function MobileAccountActions({ userId, onClose }: { userId?: string | null; onClose?: () => void }) {
   const router = useRouter()
   const unread = useUnreadNotifications()
+  const confirm = useConfirm()
   const [leaving, setLeaving] = useState(false)
+  const logOut = async () => {
+    setLeaving(true)
+    try {
+      if (!await mayLogOut(confirm)) {
+        onClose?.()
+        router.push("/outbox")
+        return
+      }
+      await signOutOfTcnp(userId)
+      onClose?.()
+      router.push("/login")
+    } finally { setLeaving(false) }
+  }
   const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors active:bg-muted"
   return (
     <div className="space-y-1 border-t border-border/50 p-2">
@@ -60,7 +76,7 @@ function MobileAccountActions({ userId, onClose }: { userId?: string | null; onC
         type="button"
         disabled={leaving}
         className={cn(row, "text-destructive disabled:opacity-60")}
-        onClick={async () => { setLeaving(true); try { await signOutOfTcnp(userId) } finally { onClose?.(); router.push("/login") } }}
+        onClick={() => void logOut()}
       >
         <LogOut className="h-4 w-4" aria-hidden="true" />
         <span>{leaving ? "Logging out…" : "Log out"}</span>
@@ -243,11 +259,11 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
                         )}
                       </div>
                       <span className={cn(
-                        "relative z-10 flex items-center justify-between w-full transition-[width,opacity] duration-slow ease-out overflow-hidden whitespace-nowrap",
-                        collapsed && !isMobile ? "w-0 opacity-0" : "w-auto opacity-100"
+                        "relative z-10 flex items-center justify-between gap-2 transition-[width,opacity] duration-slow ease-out overflow-hidden whitespace-nowrap",
+                        collapsed && !isMobile ? "w-0 opacity-0" : "w-full min-w-0 opacity-100"
                       )}>
-                        <span>{item.name}</span>
-                        <span className="flex gap-1 ml-auto">
+                        <span className="truncate">{item.name}</span>
+                        <span className="flex shrink-0 gap-1">
                           {isChat && unreadChat > 0 && !(collapsed && !isMobile) && (
                             <Badge variant="destructive" className="font-semibold shadow-elevation">
                               {chatMention && <span aria-label="You were mentioned" className="mr-1">@</span>}

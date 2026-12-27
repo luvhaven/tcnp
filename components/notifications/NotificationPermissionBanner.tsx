@@ -67,8 +67,8 @@ export default function NotificationPermissionBanner() {
   }
   if (!visible) return null
   return <div className="notification-reminder pointer-events-auto relative w-full rounded-xl border bg-card p-4 pr-12 shadow-elevation-lg" role="dialog" aria-label="Turn on notifications">
-    <button type="button" aria-label="Close" onClick={() => hide(true)} className="absolute right-2 top-2 grid h-10 w-10 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"><X className="h-4 w-4" aria-hidden /></button>
+    <button type="button" aria-label="Close" onClick={() => hide(true)} className="absolute right-1 top-1 grid h-11 w-11 place-items-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"><X className="h-4 w-4" aria-hidden /></button>
     <DeviceNotificationControl compact onEnabled={() => { enabled.current = true; hide(false) }} />
-    <button type="button" className="mt-1 min-h-10 rounded text-left text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => hide(true)}>Not now — remind me next time I sign in</button>
+    <button type="button" className="mt-1 min-h-11 rounded text-left text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => hide(true)}>Not now. Remind me next time I sign in</button>
   </div>
 }
