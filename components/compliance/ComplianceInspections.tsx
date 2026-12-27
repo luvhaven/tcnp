@@ -21,7 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { InspectionDialog } from "@/components/compliance/InspectionDialog"
-import { complianceKeys } from "@/components/compliance/compliance-queries"
+import { INSPECTION_SELECT, complianceKeys, useMyInspections } from "@/components/compliance/compliance-queries"
+import { runningProgrammeId } from "@/components/compliance/post-logic"
 import {
   DEFAULT_INSPECTION_FILTERS,
   OUTCOME_META,
@@ -37,10 +38,7 @@ import {
 
 const supabase = createClient()
 
-const INSPECTION_SELECT =
-  "*, officer:users!compliance_inspections_officer_id_fkey(full_name), inspector:users!compliance_inspections_inspector_id_fkey(full_name), programs(name)"
-
-type Programme = { id: string; name: string }
+type Programme = { id: string; name: string; status?: string | null }
 
 function formatDay(value: string | null) {
   if (!value) return ""
@@ -110,20 +108,7 @@ export default function ComplianceInspections({
   const [acknowledging, setAcknowledging] = useState<InspectionRow | null>(null)
   const [ackNote, setAckNote] = useState("")
 
-  const mineQuery = useQuery({
-    queryKey: complianceKeys.myInspections(currentUserId),
-    enabled: Boolean(currentUserId),
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("compliance_inspections")
-        .select(INSPECTION_SELECT)
-        .eq("officer_id", currentUserId)
-        .order("inspected_on", { ascending: false })
-        .limit(50)
-      if (error) throw error
-      return (data ?? []) as InspectionRow[]
-    },
-  })
+  const mineQuery = useMyInspections(currentUserId)
 
   const allQuery = useQuery({
     queryKey: [...complianceKeys.inspections, "all"],
@@ -182,6 +167,7 @@ export default function ComplianceInspections({
       title: "Delete inspection?",
       message: `${row.officer?.full_name || "This officer"}'s inspection on ${formatDay(row.inspected_on)} will be removed.`,
       confirmText: "Delete",
+      variant: "destructive",
     })
     if (ok) deleteMutation.mutate(row)
   }
@@ -350,7 +336,7 @@ export default function ComplianceInspections({
           programs={programs}
           editing={editing}
           currentUserId={currentUserId}
-          defaultProgramme={filters.programId !== "all" && filters.programId !== "none" ? filters.programId : ""}
+          defaultProgramme={filters.programId !== "all" && filters.programId !== "none" ? filters.programId : runningProgrammeId(programs)}
         />
       )}
 

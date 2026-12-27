@@ -1,10 +1,11 @@
 "use client"
 
 import { Suspense, useState } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
-import { createClient } from "@/lib/supabase/client"
+import { useProgrammes } from "@/lib/use-programmes"
+import { alarmAudience, alarmProgrammeId, defaultAlarmTarget, type AlarmTarget } from "@/components/welfare/welfare-logic"
 import { useCanWorkUnitProgramme, useUnitAccess } from "@/hooks/useUnitAccess"
 import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
 import {
@@ -13,6 +14,7 @@ import {
 import { ErrorState } from "@/components/ui/error-state"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
+import { Field } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
@@ -30,10 +32,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
-import { UtensilsCrossed, BellRing, Loader2, HeartHandshake, Users, ClipboardList, UsersRound } from "lucide-react"
-
-// ─── Singleton client ───
-const supabase = createClient()
+import { UtensilsCrossed, BellRing, HeartHandshake, Users, ClipboardList, UsersRound } from "lucide-react"
 
 export default function WelfarePage() {
   // useSearchParams (?tab=) needs a Suspense boundary so the page can still prerender.
@@ -65,20 +64,12 @@ function WelfareContent() {
 
   const [alarmOpen, setAlarmOpen] = useState(false)
   const [sending, setSending] = useState(false)
-  const [alarmProgram, setAlarmProgram] = useState("")
+  const [alarmProgram, setAlarmProgram] = useState<AlarmTarget>("")
   const [alarmNote, setAlarmNote] = useState("")
   const [filterProgram, setFilterProgram] = useState("all")
 
-  const { data: programs = [], isError: programsFailed, isLoading: programsLoading } = useQuery({
-    queryKey: ["programs-lite"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("programs").select("id, name, status").order("created_at", { ascending: false })
-      if (error) throw error
-      return data ?? []
-    },
-  })
-
-  const activeProgram = programs.find((p: any) => p.status === "active")
+  const programmesQuery = useProgrammes()
+  const { programmes } = programmesQuery
 
   // Menus: program_menus insert/update for the programme in the filter.
   const menuProgramme = filterProgram === "all" ? null : filterProgram
@@ -97,8 +88,10 @@ function WelfareContent() {
   // or Den members who may work the programme the alarm is sent for.
   const alarmUnits = { den, welfare }
   const alarmCoordinator = canSoundFoodAlarm(alarmUnits, {})
-  // The same programme sendFoodAlarm posts (the chosen one, else the active one).
-  const alarmTarget: string = alarmProgram || activeProgram?.id || ""
+  // Exactly what the dialog shows and what is sent. "All active officers" used
+  // to fall back to the running programme here, so it reached only that team.
+  const alarmTarget = alarmProgrammeId(alarmProgram) ?? ""
+  const audience = alarmAudience(alarmProgram, programmes)
   const welfareAlarmWork = useCanWorkUnitProgramme("welfare", !alarmCoordinator && welfare.isMember ? alarmTarget || null : null)
   const denAlarmWork = useCanWorkUnitProgramme("november_den", !alarmCoordinator && den.isMember ? alarmTarget || null : null)
   const canSendAlarm = canSoundFoodAlarm(alarmUnits, { welfare: welfareAlarmWork.canWork, den: denAlarmWork.canWork })
@@ -119,6 +112,7 @@ function WelfareContent() {
   })
 
   const sendFoodAlarm = async () => {
+    if (!alarmProgram) return
     setSending(true)
     try {
       const res = await fetch("/api/welfare/food-ready", {
@@ -126,9 +120,9 @@ function WelfareContent() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ program_id: alarmTarget || null, note: alarmNote.trim() || null }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new UserFacingError(data.error || "Failed to send alarm")
-      toast.success(`Food alarm sent to ${data.recipients} officer${data.recipients === 1 ? "" : "s"} 🍽️`)
+      toast.success(`Food alarm sent to ${data.recipients} officer${data.recipients === 1 ? "" : "s"}`)
       setAlarmOpen(false)
       setAlarmNote("")
     } catch (err: any) {
@@ -142,15 +136,18 @@ function WelfareContent() {
   const menusSection = (
     <>
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <Label htmlFor="welfare-menu-program" className="text-sm text-muted-foreground">Menus for program:</Label>
+        <Label htmlFor="welfare-menu-program" className="text-sm text-muted-foreground">Menus for programme:</Label>
         <Select value={filterProgram} onValueChange={setFilterProgram}>
-          <SelectTrigger id="welfare-menu-program" className="h-9 w-full sm:w-[220px]"><SelectValue placeholder="All Programs" /></SelectTrigger>
+          <SelectTrigger id="welfare-menu-program" className="h-9 w-full sm:w-[220px]"><SelectValue placeholder="All programmes" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Programs</SelectItem>
-            {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            <SelectItem value="all">All programmes</SelectItem>
+            {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
+      {programmesQuery.isError && !programmesQuery.data && (
+        <ErrorState className="rounded-xl border py-6" title="Could not load programmes" onRetry={() => { void programmesQuery.refetch() }} retrying={programmesQuery.isFetching} />
+      )}
       {/* Menus (shared with November (Den)) */}
       <DenMenus canEdit={canEdit} canDelete={canDelete} selectedProgram={filterProgram} currentUserId={currentUser?.id ?? null} />
     </>
@@ -166,9 +163,9 @@ function WelfareContent() {
         icon={HeartHandshake}
         title="Welfare"
         badge="Meals & Officer Care"
-        description="Menu of the day, program meal plans — and the famous Food-is-Ready alarm."
+        description="Menu of the day, programme meal plans — and the famous Food-is-Ready alarm."
         actions={showAlarmButton && (
-          <Button className="min-h-11 sm:min-h-9" onClick={() => { setAlarmProgram(activeProgram?.id ?? ""); setAlarmOpen(true) }} disabled={programsLoading || programsFailed} title={programsFailed ? "Programs couldn't load, so the alarm can't be targeted. Refresh and try again." : undefined}>
+          <Button className="min-h-11 sm:min-h-9" onClick={() => { setAlarmProgram(defaultAlarmTarget(programmesQuery.data)); setAlarmOpen(true) }} disabled={programmesQuery.isLoading}>
             <BellRing aria-hidden="true" /> Food is Ready
           </Button>
         )}
@@ -185,15 +182,15 @@ function WelfareContent() {
 
       {pageTabs.length > 1 ? (
         <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-4">
-          <TabsList className="h-auto w-full justify-start overflow-x-auto p-1 sm:w-auto">
-            <TabsTrigger value="menus" className="min-h-10"><UtensilsCrossed className="mr-2 h-4 w-4" aria-hidden="true" />Menus</TabsTrigger>
+          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:inline-flex sm:w-auto">
+            <TabsTrigger value="menus" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><UtensilsCrossed className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Menus</TabsTrigger>
             {canSeeDirectory && (
-              <TabsTrigger value="directory" className="min-h-10"><Users className="mr-2 h-4 w-4" aria-hidden="true" />Officer Directory</TabsTrigger>
+              <TabsTrigger value="directory" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><Users className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Officer Directory</TabsTrigger>
             )}
             {canSeeWork && (
               <>
-                <TabsTrigger value="tasks" className="min-h-10"><ClipboardList className="mr-2 h-4 w-4" aria-hidden="true" />Tasks</TabsTrigger>
-                <TabsTrigger value="team" className="min-h-10"><UsersRound className="mr-2 h-4 w-4" aria-hidden="true" />Programme team</TabsTrigger>
+                <TabsTrigger value="tasks" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><ClipboardList className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+                <TabsTrigger value="team" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><UsersRound className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
               </>
             )}
           </TabsList>
@@ -232,38 +229,43 @@ function WelfareContent() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <UtensilsCrossed className="h-5 w-5 text-amber-500" /> Sound the Food Alarm
+              <UtensilsCrossed className="h-5 w-5 text-warning" aria-hidden="true" /> Sound the Food Alarm
             </DialogTitle>
             <DialogDescription>
-              Sends a high-priority notification to every officer participating in the selected program today.
+              Sends a loud alert to the phones of everyone you choose below.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-4">
-            <div className="space-y-2">
-              <Label>Program</Label>
-              <Select value={alarmProgram || "none"} onValueChange={(v) => setAlarmProgram(v === "none" ? "" : v)}>
-                <SelectTrigger><SelectValue placeholder="All active officers" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">All active officers</SelectItem>
-                  {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
+            {programmesQuery.isError && !programmesQuery.data && (
+              <ErrorState className="rounded-xl border py-4" title="Could not load programmes" onRetry={() => { void programmesQuery.refetch() }} retrying={programmesQuery.isFetching} />
+            )}
+            <Field label="Who to alert" required>
+              {(control) => (
+                <Select value={alarmProgram} onValueChange={setAlarmProgram}>
+                  <SelectTrigger {...control}><SelectValue placeholder="Choose who to alert" /></SelectTrigger>
+                  <SelectContent>
+                    {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                    {/* Every active officer: only the units' leaders and Command may (the API refuses anyone else). */}
+                    {alarmCoordinator && <SelectItem value="all">All active officers</SelectItem>}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
             <div className="space-y-2">
               <Label htmlFor="food-alarm-note">Note (optional)</Label>
               <Textarea id="food-alarm-note" rows={2} value={alarmNote} onChange={(e) => setAlarmNote(e.target.value)} placeholder="e.g. Serving at the Den, west wing" />
             </div>
             {alarmNotice && (
-              <p role="status" className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-amber-800 dark:text-amber-300">
+              <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
                 {alarmNotice}
               </p>
             )}
-            <div className="flex gap-2">
-              <Button variant="outline" className="min-h-11 flex-1 sm:min-h-9" onClick={() => setAlarmOpen(false)}>Cancel</Button>
-              <Button className="min-h-11 flex-1 gap-2 bg-amber-600 hover:bg-amber-500 sm:min-h-9" onClick={sendFoodAlarm} disabled={sending || !canSendAlarm}>
-                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <BellRing className="h-4 w-4" />}
-                {sending ? "Sending…" : "Send Alarm"}
+            <div className="flex flex-col gap-2">
+              <Button className="h-auto min-h-11 whitespace-normal" onClick={sendFoodAlarm} disabled={!audience || !canSendAlarm} pending={sending}>
+                {!sending && <BellRing aria-hidden="true" />}
+                {sending ? "Sending…" : audience ? `Alert ${audience}` : "Choose who to alert"}
               </Button>
+              <Button variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setAlarmOpen(false)}>Cancel</Button>
             </div>
           </div>
         </DialogContent>

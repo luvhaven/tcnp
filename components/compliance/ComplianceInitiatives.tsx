@@ -26,6 +26,8 @@ import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { cn } from "@/lib/utils"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
+import { mustSave } from "@/lib/save-check"
+import { isNotProvisioned } from "@/components/compliance/inspection-logic"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -94,6 +96,10 @@ const PROJECT_TYPES = {
   },
 } as const
 
+const INITIATIVE_TYPES = Object.keys(PROJECT_TYPES)
+/** A type added later (or by another screen) still gets a card instead of ending the page. */
+const OTHER_TYPE = { label: "Initiative", icon: Target, accent: "text-muted-foreground", surface: "bg-muted" }
+
 function formatDate(value: string | null) {
   if (!value) return "Not scheduled"
   return new Intl.DateTimeFormat("en-NG", {
@@ -103,13 +109,6 @@ function formatDate(value: string | null) {
     hour: "numeric",
     minute: "2-digit",
   }).format(new Date(value))
-}
-
-/** Missing table/relation (not yet migrated) rather than a network or permission failure. */
-function isNotProvisioned(error: unknown) {
-  const code = (error as { code?: string } | null)?.code
-  // PGRST202 / 42883: an RPC that is not deployed yet.
-  return code === "42P01" || code === "PGRST205" || code === "PGRST200" || code === "PGRST202" || code === "42883"
 }
 
 /**
@@ -180,10 +179,10 @@ export default function ComplianceInitiatives() {
     },
   })
 
-  // Initiatives and their tasks are written by the unit head (and platform
-  // admins): RLS on unit_projects / unit_tasks is can_manage_unit('compliance').
+  // Initiatives and their tasks are written by the unit head, its sub-leads and
+  // platform admins (RLS on unit_projects / unit_tasks, can_coordinate_unit).
   const compliance = useUnitAccess("compliance")
-  const canManage = compliance.canManage
+  const canManage = compliance.canCoordinate
 
   const projectsQuery = useQuery({
     queryKey: ["compliance-unit-projects", unitQuery.data?.id],
@@ -193,6 +192,9 @@ export default function ComplianceInitiatives() {
         .from("unit_projects")
         .select("*")
         .eq("unit_id", unitQuery.data!.id)
+        // The same table holds each programme's task list (programme_operation),
+        // which has its own Tasks tab and once crashed this one.
+        .in("project_type", INITIATIVE_TYPES)
         .order("starts_at", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: false })
       if (error) throw error
@@ -279,14 +281,12 @@ export default function ComplianceInitiatives() {
         ends_at: projectForm.ends_at ? new Date(projectForm.ends_at).toISOString() : null,
         status: projectForm.status,
         priority: projectForm.priority,
-        metadata: {},
         updated_at: new Date().toISOString(),
       }
       if (editingProject) {
-        const { error } = await (supabase as any).from("unit_projects").update(payload).eq("id", editingProject.id)
-        if (error) throw error
+        await mustSave((supabase as any).from("unit_projects").update(payload).eq("id", editingProject.id).select("id"))
       } else {
-        const { error } = await (supabase as any).from("unit_projects").insert({ ...payload, created_by: currentUser.id })
+        const { error } = await (supabase as any).from("unit_projects").insert({ ...payload, metadata: {}, created_by: currentUser.id })
         if (error) throw error
       }
     },
@@ -326,11 +326,11 @@ export default function ComplianceInitiatives() {
     mutationFn: async (task: UnitTask) => {
       const complete = task.status !== "done"
       if (canManage) {
-        const { error } = await (supabase as any)
+        await mustSave((supabase as any)
           .from("unit_tasks")
           .update({ status: complete ? "done" : "todo", completed_at: complete ? new Date().toISOString() : null })
           .eq("id", task.id)
-        if (error) throw error
+          .select("id"))
         return
       }
       // A member moves only their own task, through the shared status RPC
@@ -378,12 +378,13 @@ export default function ComplianceInitiatives() {
       variant: "default",
     })
     if (!approved) return
-    const { error } = await (supabase as any).from("unit_projects").update({ status: "cancelled" }).eq("id", project.id)
-    if (error) notifyError(error, "Could not archive initiative")
-    else {
+    try {
+      await mustSave((supabase as any).from("unit_projects").update({ status: "cancelled" }).eq("id", project.id).select("id"))
       if (selectedProjectId === project.id) setSelectedProjectId(null)
       toast.success("Initiative archived")
       invalidateOperations()
+    } catch (error) {
+      notifyError(error, "Could not archive initiative")
     }
   }
 
@@ -453,7 +454,7 @@ export default function ComplianceInitiatives() {
             {[
               [projects.length, "Initiatives"],
               [activeProjectCount, "In motion"],
-              [completedTaskCount, "Tasks done"],
+              [tasksQuery.data || projects.length === 0 ? completedTaskCount : "–", "Tasks done"],
             ].map(([value, label]) => (
               <div key={label} className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3 backdrop-blur">
                 <p className="text-xl font-semibold tracking-tight">{value}</p>
@@ -464,9 +465,13 @@ export default function ComplianceInitiatives() {
         </div>
       </div>
 
+      {tasksQuery.isError && (
+        <ErrorState className="rounded-xl border py-6" title="Could not load the task lists" description="The task counts below are not known until this loads." onRetry={() => { void tasksQuery.refetch() }} retrying={tasksQuery.isRefetching} />
+      )}
+
       <Tabs value={activeType} onValueChange={setActiveType} className="space-y-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <TabsList className="h-auto w-full justify-start overflow-x-auto rounded-xl p-1 sm:w-auto">
+          <TabsList className="grid h-auto w-full grid-cols-4 rounded-xl p-1 sm:inline-flex sm:w-auto">
             <TabsTrigger value="all">All</TabsTrigger>
             <TabsTrigger value="year_end_party">Year-end</TabsTrigger>
             <TabsTrigger value="team_bonding">Bonding</TabsTrigger>
@@ -491,7 +496,7 @@ export default function ComplianceInitiatives() {
             ) : (
               <div className="grid gap-4 xl:grid-cols-2">
                 {filteredProjects.map((project) => {
-                  const config = PROJECT_TYPES[project.project_type]
+                  const config = PROJECT_TYPES[project.project_type] ?? OTHER_TYPE
                   const Icon = config.icon
                   const projectTasks = tasks.filter((task) => task.project_id === project.id)
                   const done = projectTasks.filter((task) => task.status === "done").length
@@ -515,7 +520,7 @@ export default function ComplianceInitiatives() {
                         </div>
                         <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
                           <div>
-                            <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground"><span>{done} of {projectTasks.length} tasks complete</span><span>{progress}%</span></div>
+                            <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground"><span>{tasksQuery.data ? `${done} of ${projectTasks.length} tasks complete` : tasksQuery.isError ? "Tasks not loaded" : "Loading tasks"}</span>{tasksQuery.data && <span>{progress}%</span>}</div>
                             <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div>
                           </div>
                           <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarRange className="h-3.5 w-3.5" />{formatDate(project.starts_at)}</div>
@@ -529,7 +534,7 @@ export default function ComplianceInitiatives() {
                             {canManage && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setTaskForm({ title: "", description: "", assigned_to: "", due_at: "" }); setTaskDialogOpen(true) }}><Plus className="h-3.5 w-3.5" /> Task</Button>}
                           </div>
                           <div className="space-y-2">
-                            {projectTasks.length === 0 ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">No tasks have been added.</p> : projectTasks.map((task) => {
+                            {!tasksQuery.data ? <p className="text-sm text-muted-foreground">{tasksQuery.isError ? "The task list could not be loaded." : "Loading tasks"}</p> : projectTasks.length === 0 ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">No tasks have been added.</p> : projectTasks.map((task) => {
                               const assigneeName = ownerName(task.assigned_to)
                               const completed = task.status === "done"
                               const isMine = Boolean(currentUser?.id) && task.assigned_to === currentUser?.id

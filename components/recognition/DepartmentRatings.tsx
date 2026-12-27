@@ -12,7 +12,7 @@ import { Textarea } from "@/components/ui/textarea"
 import StarInput from "@/components/recognition/StarInput"
 import { Stars } from "@/components/tango/DriverProfileDialog"
 import { notifyError } from "@/lib/notify"
-import { NOT_READY } from "@/components/recognition/AwardsPanel"
+import { RecognitionLoadError } from "@/components/recognition/RecognitionLoadError"
 
 type Unit = { id: string; slug: string; name: string; description: string | null }
 type Rating = { unit_id: string; rater_id: string; rating: number; comment: string | null }
@@ -30,8 +30,8 @@ export default function DepartmentRatings({ year, userId }: { year: number; user
         (supabase as any).from("unit_ratings").select("unit_id, rater_id, rating, comment").eq("year", year),
         (supabase as any).rpc("unit_rating_summary", { target_year: year }),
       ])
-      if (units.error) throw units.error
-      if (visible.error || summary.error) throw new Error("not-ready")
+      // The error itself, not a stand-in: only a dropped connection is tried again by itself.
+      for (const read of [units, mine, visible, summary]) if (read.error) throw read.error
       return {
         units: (units.data ?? []) as Unit[],
         myUnits: new Set<string>((mine.data ?? []).map((m: any) => m.unit_id)),
@@ -42,7 +42,7 @@ export default function DepartmentRatings({ year, userId }: { year: number; user
   })
 
   if (data.isPending) return <Skeleton className="h-48 w-full" />
-  if (data.isError) return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{NOT_READY}</p>
+  if (data.isError) return <RecognitionLoadError query={data} title="Could not load the departments" />
 
   return (
     <div className="space-y-3">
