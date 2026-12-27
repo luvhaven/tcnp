@@ -10,7 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -18,7 +18,7 @@ import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
 import { Switch } from "@/components/ui/switch"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Hotel, Plus, Edit, Trash2, Building, Users, UserPlus, UserCheck, ChevronDown, ClipboardList, UsersRound } from "lucide-react"
+import { Hotel, Plus, Edit, Trash2, Building, Users, UserPlus, UserCheck, ChevronDown, ClipboardList, UsersRound, Phone } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { isPlatformAdministrator } from "@/lib/utils"
@@ -28,6 +28,12 @@ import {
 } from "@/lib/site-unit-permissions"
 import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
 import { ErrorState } from "@/components/ui/error-state"
+import { ListState } from "@/components/ui/list-state"
+import { mustSave } from "@/lib/save-check"
+import { useProgrammes } from "@/lib/use-programmes"
+import { resolveDenProgramme } from "@/lib/den"
+import { showsOnProgramme } from "@/components/nests/room-state"
+import { useAddressParam } from "@/components/nests/use-address-param"
 import { motion, AnimatePresence } from "framer-motion"
 import PapaAccommodations from "@/components/nests/PapaAccommodations"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
@@ -41,12 +47,6 @@ import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { todayInLagos } from "@/lib/lagos-date"
-
-type Program = {
-  id: string
-  name: string
-  status: string
-}
 
 type Officer = {
   id: string
@@ -79,6 +79,11 @@ const POSTING_EXTRA_ROLES = [
   'november_oscar', 'noscar_nest', 'head_noscar_nest',
 ]
 
+const SECTIONS = ['rooms', 'stays', 'experiences', 'locations'] as const
+const EMPTY_HOTEL = {
+  name: '', address: '', city: '', phone: '', email: '', rating: 5, amenities: '', type: 'nest', program_id: '',
+}
+
 export default function NestsClient({ initialNests, initialNestsError = false }: { initialNests: any[]; initialNestsError?: boolean }) {
   // useSearchParams (?tab=) needs a Suspense boundary so the page can still prerender.
   return (
@@ -108,19 +113,12 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   const [selectedOfficer, setSelectedOfficer] = useState<OfficerProfileData | null>(null)
   const [editing, setEditing] = useState<any>(null)
   const [selectedNest, setSelectedNest] = useState<any>(null)
-  const [selectedProgram, setSelectedProgram] = useState<string>('all')
+  // null = nobody has chosen: the only open programme is then picked, as in the Den.
+  const [chosenProgram, setSelectedProgram] = useState<string | null>(null)
   const [expandedComfort, setExpandedComfort] = useState<string | null>(null)
-  const [formData, setFormData] = useState({
-    name: '',
-    address: '',
-    city: '',
-    phone: '',
-    email: '',
-    rating: 5,
-    amenities: '',
-    type: 'nest',
-    program_id: ''
-  })
+  const [formData, setFormData] = useState(EMPTY_HOTEL)
+  // What the form opened with, to tell whether closing it would lose anything.
+  const [openedForm, setOpenedForm] = useState(EMPTY_HOTEL)
   const [officerFormData, setOfficerFormData] = useState({
     user_id: '',
     assignment_type: 'nest' as 'theatre' | 'nest'
@@ -130,33 +128,11 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   // Tasks and Programme team: Nest members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(nestAccess)
   const [pageTab, selectPageTab] = useAddressTab(canSeeWork ? ['nests', 'tasks', 'team'] as const : ['nests'] as const)
-
-  // Fetch this NO's assigned nest so the ETA reminder knows which nest to watch
-  const { data: myNestId } = useQuery({
-    queryKey: ['myNestId'],
-    queryFn: async () => {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) return null
-      const { data } = await (supabase as any)
-        .from('noscar_assignments')
-        .select('nest_id')
-        .eq('user_id', user.id)
-        .eq('assignment_type', 'nest')
-        .eq('is_active', true)
-        .limit(1)
-        // maybeSingle: most officers have no Nest posting, and .single()
-        // turned that normal case into a 406 error on every visit.
-        .maybeSingle()
-      return data?.nest_id || null
-    }
-  })
-
-  // 30-min ETA reminder for this NO's assigned nest
-  useNestETAReminder(myNestId ?? null)
+  const [section, selectSection] = useAddressParam('section', SECTIONS)
 
   // A failed server read is not a fresh empty list: it seeds nothing, so
   // the client fetches and an error shows instead of "No nests".
-  const { data: nests = [], isError: nestsFailed, refetch: refetchNests } = useQuery({
+  const nestsQuery = useQuery({
     queryKey: ['nests'],
     queryFn: async () => {
       const { data, error } = await supabase.from('nests').select(`*, programs(name)`).order('name')
@@ -165,23 +141,18 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     },
     initialData: initialNestsError ? undefined : initialNests,
   })
+  const nests = nestsQuery.data ?? []
 
-  const { data: programs = [] } = useQuery({
-    // Same shape (id, name, status) as OfficersClient's programs query, so
-    // it's safe to share this key — see ProgramsClient.tsx for why pages
-    // with DIFFERENT select() shapes must not share the bare ['programs'] key.
-    queryKey: ['programs', 'lite-status'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('programs').select('id, name, status').order('name')
-      if (error) throw error
-      return data as Program[]
-    }
-  })
+  const programmes = useProgrammes()
+  const programs = programmes.programmes
+  // Settled one way or another: loaded, failed, or waiting for a connection.
+  const programmeReady = programmes.data !== undefined || programmes.isError || programmes.fetchStatus === 'paused'
+  const selectedProgram = resolveDenProgramme(chosenProgram, programs, programmes.data !== undefined)
 
   // Officers who can be posted to a hotel: active November (Nest) members
   // (membership, not role: most members keep a legacy 'viewer' role) plus
   // Command and admin. Under 'unit-access' so membership changes refresh it.
-  const { data: officers = [] } = useQuery({
+  const { data: officers = [], isPending: officersPending, isError: officersFailed, refetch: refetchOfficers } = useQuery({
     queryKey: ['unit-access', 'nest', 'posting-officers'],
     queryFn: async () => {
       const { data: memberRows, error: memberError } = await (supabase as any)
@@ -204,7 +175,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     }
   })
 
-  const { data: assignments = [] } = useQuery({
+  const { data: assignments = [], isSuccess: assignmentsRead, isError: assignmentsFailed, refetch: refetchAssignments } = useQuery({
     queryKey: ['noscar_assignments'],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -218,6 +189,14 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   })
 
   const { data: currentUser } = useCurrentUser()
+
+  // The 30-minute reminder watches every hotel this officer is posted to. The
+  // postings are already on the page, so no extra request.
+  const myNestIds = assignments
+    .filter(posting => posting.user_id === currentUser?.id && posting.is_active && posting.nest_id)
+    .map(posting => posting.nest_id as string)
+  const { failed: reminderFailed } = useNestETAReminder(myNestIds)
+
   // One rule: unit access comes from membership only, and each flag mirrors
   // the RLS policy that judges the write. Admin and Command keep everything
   // those policies give them.
@@ -250,8 +229,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   const saveNestMutation = useMutation({
     mutationFn: async (payload: { isEdit: boolean, data: any }) => {
       if (payload.isEdit) {
-        const { error } = await supabase.from('nests').update(payload.data).eq('id', editing.id)
-        if (error) throw error
+        await mustSave(supabase.from('nests').update(payload.data).eq('id', editing.id).select('id'))
       } else {
         const { error } = await supabase.from('nests').insert([payload.data])
         if (error) throw error
@@ -271,8 +249,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
 
   const deleteNestMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('nests').delete().eq('id', id)
-      if (error) throw error
+      await mustSave(supabase.from('nests').delete().eq('id', id).select('id'))
       return id
     },
     onMutate: async (deletedId) => {
@@ -313,8 +290,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
 
   const toggleOfficerMutation = useMutation({
     mutationFn: async (assignment: NoscarAssignment) => {
-      const { error } = await supabase.from('noscar_assignments').update({ is_active: !assignment.is_active }).eq('id', assignment.id)
-      if (error) throw error
+      await mustSave(supabase.from('noscar_assignments').update({ is_active: !assignment.is_active }).eq('id', assignment.id).select('id'))
       return !assignment.is_active
     },
     onSuccess: (isActive) => {
@@ -328,8 +304,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
 
   const removeAssignmentMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('noscar_assignments').delete().eq('id', id)
-      if (error) throw error
+      await mustSave(supabase.from('noscar_assignments').delete().eq('id', id).select('id'))
       return id
     },
     onSuccess: () => {
@@ -358,7 +333,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
 
   const handleEdit = (item: any) => {
     setEditing(item)
-    setFormData({
+    const values = {
       name: item.name,
       address: item.address,
       city: item.city,
@@ -368,31 +343,29 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
       amenities: item.amenities || '',
       type: 'nest',
       program_id: item.program_id || ''
-    })
+    }
+    setFormData(values)
+    setOpenedForm(values)
     setDialogOpen(true)
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (nest: any) => {
     if (!canManage) {
       toast.error('You are not authorized to manage locations')
       return
     }
-    if (!await confirm({ message: 'Delete this location?', variant: 'destructive' })) return
-    deleteNestMutation.mutate(id)
+    if (!await confirm({
+      title: `Delete ${nest.name}?`,
+      message: 'Its rooms, inspections, room issues, room contents and comfort checks are deleted with it. This cannot be undone. A hotel with a guest stay on record cannot be deleted.',
+      confirmText: 'Delete hotel',
+      variant: 'destructive',
+    })) return
+    deleteNestMutation.mutate(nest.id)
   }
 
   const resetForm = () => {
-    setFormData({
-      name: '',
-      address: '',
-      city: '',
-      phone: '',
-      email: '',
-      rating: 5,
-      amenities: '',
-      type: 'nest',
-      program_id: ''
-    })
+    setFormData(EMPTY_HOTEL)
+    setOpenedForm(EMPTY_HOTEL)
   }
 
   const handleAssignOfficer = async (e: React.FormEvent) => {
@@ -420,9 +393,9 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     toggleOfficerMutation.mutate(assignment)
   }
 
-  const removeAssignment = async (assignmentId: string) => {
-    if (!await confirm({ message: 'Remove this officer from the location?', variant: 'destructive' })) return
-    removeAssignmentMutation.mutate(assignmentId)
+  const removeAssignment = async (assignment: NoscarAssignment, hotel: string) => {
+    if (!await confirm({ title: 'Remove officer?', message: `${assignment.user?.full_name || 'This officer'} will no longer be posted to ${hotel}.`, confirmText: 'Remove', variant: 'destructive' })) return
+    removeAssignmentMutation.mutate(assignment.id)
   }
 
   const getOfficersForNest = (nestId: string) => {
@@ -435,9 +408,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   }
 
   const nestLocations = nests.filter((n: any) => n.type === 'nest' || !n.type)
-  const filteredNests = selectedProgram === 'all'
-    ? nestLocations
-    : nestLocations.filter((n: any) => n.program_id === selectedProgram)
+  const filteredNests = nestLocations.filter((n: any) => showsOnProgramme(n, selectedProgram))
 
   return (
     <div className="space-y-6 page-enter">
@@ -468,15 +439,15 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
         )}
 
         <TabsContent value="nests" className="space-y-6">
-      {/* Program Filter */}
+      {/* Programme filter */}
       <motion.div layout className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-        <Label htmlFor="nests-program-filter">Filter by Program:</Label>
+        <Label htmlFor="nests-program-filter">Programme</Label>
         <Select value={selectedProgram} onValueChange={setSelectedProgram}>
           <SelectTrigger id="nests-program-filter" className="w-full sm:w-[250px]">
-            <SelectValue placeholder="All Programs" />
+            <SelectValue placeholder="All programmes" />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Programs</SelectItem>
+            <SelectItem value="all">All programmes</SelectItem>
             {programs.map(program => (
               <SelectItem key={program.id} value={program.id}>
                 {program.name}
@@ -484,15 +455,20 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
             ))}
           </SelectContent>
         </Select>
+        {programmes.isError && programmes.data === undefined && (
+          <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
+            The programmes could not be loaded.
+            <Button type="button" variant="outline" size="sm" onClick={() => { void programmes.refetch() }}>Retry</Button>
+          </p>
+        )}
       </motion.div>
 
-      {nestsFailed && (
-        <ErrorState
-          title="Could not load Nests"
-          description="Check your connection and try again."
-          onRetry={() => { void refetchNests() }}
-          className="rounded-2xl border"
-        />
+      {myNestIds.length > 0 && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {reminderFailed
+            ? 'Arrival times could not be checked just now, so a reminder may be late. The next check is in two minutes.'
+            : 'Keep this page open to be reminded 30 minutes before a Papa reaches your hotel.'}
+        </p>
       )}
 
       {nestAccess.loadFailed && (
@@ -505,7 +481,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
       )}
 
       {programmeNotice && (
-        <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-300">
+        <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
           {programmeNotice}
         </p>
       )}
@@ -519,7 +495,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
 
       {/* Four long sections used to be stacked on one page, which put the
           Nest locations many screens down on a phone. One at a time now. */}
-      <Tabs defaultValue="rooms" className="space-y-4">
+      <Tabs value={section} onValueChange={selectSection} className="space-y-4">
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:inline-flex sm:w-auto">
           <TabsTrigger value="rooms" className="min-h-11 sm:min-h-0">Rooms</TabsTrigger>
           <TabsTrigger value="stays" className="min-h-11 sm:min-h-0">Papa stays</TabsTrigger>
@@ -527,11 +503,14 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
           <TabsTrigger value="locations" className="min-h-11 sm:min-h-0">Locations</TabsTrigger>
         </TabsList>
         <TabsContent value="rooms">
-      <RoomOperations
-        nests={filteredNests}
-        selectedProgram={selectedProgram}
-        legacyCanManage={nestAccess.canManage}
-      />
+      {/* Without the hotels every room would read as "no rooms". */}
+      <ListState query={nestsQuery} isEmpty={false} empty={null} errorTitle="Could not load the hotels" skeleton={<Skeleton className="h-64 w-full" />}>
+        <RoomOperations
+          nests={filteredNests}
+          selectedProgram={selectedProgram}
+          programmeReady={programmeReady}
+        />
+      </ListState>
         </TabsContent>
         <TabsContent value="stays">
       <PapaAccommodations
@@ -554,12 +533,17 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
           <CardDescription>Hotels and public accommodation</CardDescription>
         </CardHeader>
         <CardContent>
-          {filteredNests.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <Hotel className="h-12 w-12 text-muted-foreground/50" />
-              <p className="mt-4 text-sm font-medium">No Nests found</p>
-            </div>
-          ) : (
+          <ListState
+            query={nestsQuery}
+            isEmpty={filteredNests.length === 0}
+            errorTitle="Could not load the hotels"
+            empty={
+              <div className="flex flex-col items-center justify-center py-12 text-center">
+                <Hotel className="h-12 w-12 text-muted-foreground/50" aria-hidden="true" />
+                <p className="mt-4 text-sm font-medium">No hotels for this view</p>
+              </div>
+            }
+          >
             <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               <AnimatePresence>
                 {filteredNests.map((nest: any) => {
@@ -600,7 +584,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                                     <Button aria-label={`Edit ${nest.name}`} variant="ghost" size="icon" className="h-11 w-11 hover:bg-primary/10 sm:h-8 sm:w-8" onClick={() => handleEdit(nest)}>
                                       <Edit className="h-4 w-4" />
                                     </Button>
-                                    <Button aria-label={`Delete ${nest.name}`} variant="ghost" size="icon" className="h-11 w-11 text-destructive hover:bg-destructive/10 sm:h-8 sm:w-8" onClick={() => handleDelete(nest.id)}>
+                                    <Button aria-label={`Delete ${nest.name}`} variant="ghost" size="icon" className="h-11 w-11 text-destructive hover:bg-destructive/10 sm:h-8 sm:w-8" onClick={() => handleDelete(nest)}>
                                       <Trash2 className="h-4 w-4" />
                                     </Button>
                                   </>
@@ -613,15 +597,22 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                         <CardContent className="flex-1 flex flex-col">
                           <div className="space-y-3 text-sm flex-1">
                             <p className="text-muted-foreground">{nest.address}</p>
-                            {nest.phone && <p>📞 {nest.phone}</p>}
+                            {nest.phone && <p><a href={`tel:${nest.phone.replace(/[^\d+]/g, '')}`} aria-label={`Call ${nest.name} on ${nest.phone}`} className="inline-flex min-h-11 items-center gap-2 text-primary hover:underline sm:min-h-0"><Phone className="h-4 w-4" aria-hidden="true" />{nest.phone}</a></p>}
 
                             {/* Officers Section */}
                             <div className="border-t pt-3 mt-3">
                               <div className="flex items-center gap-2 mb-2">
                                 <Users className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium text-xs">Assigned Officers ({nestOfficers.length})</span>
+                                <span className="font-medium text-xs">Assigned officers{assignmentsRead ? ` (${nestOfficers.length})` : ''}</span>
                               </div>
-                              {nestOfficers.length === 0 ? (
+                              {assignmentsFailed && !assignmentsRead && nestOfficers.length === 0 ? (
+                                <p className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                                  Could not check who is posted here.
+                                  <Button type="button" variant="outline" size="sm" onClick={() => { void refetchAssignments() }}>Retry</Button>
+                                </p>
+                              ) : !assignmentsRead && nestOfficers.length === 0 ? (
+                                <p className="text-xs text-muted-foreground">Checking who is posted here</p>
+                              ) : nestOfficers.length === 0 ? (
                                 <p className="text-xs text-muted-foreground">No officers assigned</p>
                               ) : (
                                 <div className="space-y-2">
@@ -670,7 +661,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                                             variant="ghost"
                                             size="icon"
                                             className="h-8 w-8"
-                                            onClick={() => removeAssignment(assignment.id)}
+                                            onClick={() => removeAssignment(assignment, nest.name)}
                                           >
                                             <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
                                           </Button>
@@ -688,13 +679,14 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                           <button
                             type="button"
                             onClick={() => setExpandedComfort(expandedComfort === nest.id ? null : nest.id)}
-                            className="w-full flex items-center justify-between text-xs text-muted-foreground hover:text-foreground transition-colors"
+                            aria-expanded={expandedComfort === nest.id}
+                            className="w-full min-h-11 flex items-center justify-between text-xs text-muted-foreground hover:text-foreground transition-colors"
                           >
                             <span className="flex items-center gap-1.5">
                               <ChevronDown className={`h-3 w-3 transition-transform ${expandedComfort === nest.id ? 'rotate-180' : ''}`} />
                               Comfort Checklist
                             </span>
-                            <span className="text-xs font-mono text-pink-500">TCNP.01.07</span>
+                            <span className="text-xs font-mono text-muted-foreground">TCNP.01.07</span>
                           </button>
                           {expandedComfort === nest.id && (
                             <div className="mt-2">
@@ -708,7 +700,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                 })}
               </AnimatePresence>
             </motion.div>
-          )}
+          </ListState>
         </CardContent>
       </Card>
         </TabsContent>
@@ -728,7 +720,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
       </Tabs>
 
       {/* Add/Edit Location Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Nest Location' : 'Add Nest Location'}</DialogTitle>
@@ -749,16 +741,16 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                 />
               </div>
               <div className="space-y-2">
-                <Label htmlFor="program_id">Program</Label>
+                <Label htmlFor="program_id">Programme</Label>
                 <Select
                   value={formData.program_id || 'unassigned'}
                   onValueChange={(value) => setFormData({ ...formData, program_id: value === 'unassigned' ? '' : value })}
                 >
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select a program (optional)" />
+                  <SelectTrigger id="program_id">
+                    <SelectValue placeholder="Choose a programme (optional)" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="unassigned">No Program</SelectItem>
+                    <SelectItem value="unassigned">No programme</SelectItem>
                     {programs.map(program => (
                       <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
                     ))}
@@ -835,9 +827,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
             </div>
 
             <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveNestMutation.isPending}>
                 {editing ? 'Update' : 'Add'} Nest
               </Button>
@@ -857,10 +847,10 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
           </DialogHeader>
           <form onSubmit={handleAssignOfficer} className="space-y-4 mt-4">
             <div className="space-y-2">
-              <Label>Select Officer</Label>
+              <Label htmlFor="nest-officer">Officer</Label>
               <Select value={officerFormData.user_id} onValueChange={(value) => setOfficerFormData({ ...officerFormData, user_id: value })}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Choose an officer" />
+                <SelectTrigger id="nest-officer">
+                  <SelectValue placeholder={officersPending ? "Loading officers" : "Choose an officer"} />
                 </SelectTrigger>
                 <SelectContent>
                   {officers.map(officer => (
@@ -873,6 +863,12 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                   ))}
                 </SelectContent>
               </Select>
+              {officersFailed && officers.length === 0 && (
+                <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+                  The officers could not be loaded.
+                  <Button type="button" variant="outline" size="sm" onClick={() => { void refetchOfficers() }}>Retry</Button>
+                </p>
+              )}
             </div>
 
             <div className="flex justify-end space-x-2">

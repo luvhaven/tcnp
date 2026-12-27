@@ -9,12 +9,12 @@ import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -36,7 +36,7 @@ import {
   type DenTask,
   type DenTaskStatus,
 } from "@/lib/den-work"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -56,6 +56,7 @@ type Checklist = { id: string; title: string; template_id: string | null; create
 
 const UNASSIGNED = "unassigned"
 const EMPTY_TASK = { title: "", description: "", assigned_to: UNASSIGNED, due: "" }
+const EMPTY_TEMPLATE = { title: "", description: "", items: "" }
 
 /**
  * A programme's work: tasks with an owner and a deadline, and checklists run
@@ -73,10 +74,13 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
 
   const [taskDialog, setTaskDialog] = useState<{ editing: DenTask | null } | null>(null)
   const [taskForm, setTaskForm] = useState(EMPTY_TASK)
+  // What each form opened with, to tell whether closing it would lose anything.
+  const [openedTask, setOpenedTask] = useState(EMPTY_TASK)
   const [startOpen, setStartOpen] = useState(false)
   const [startForm, setStartForm] = useState({ template: "blank", title: "" })
   const [templateDialog, setTemplateDialog] = useState<{ editing: Template | null } | null>(null)
-  const [templateForm, setTemplateForm] = useState({ title: "", description: "", items: "" })
+  const [templateForm, setTemplateForm] = useState(EMPTY_TEMPLATE)
+  const [openedTemplate, setOpenedTemplate] = useState(EMPTY_TEMPLATE)
   const [newItem, setNewItem] = useState<Record<string, string>>({})
 
   const refresh = () => {
@@ -142,7 +146,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
       if (taskDialog?.editing) {
         const { data, error } = await db.from("unit_tasks").update(values).eq("id", taskDialog.editing.id).select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this task.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this task.")
         return true
       }
       const { data: projectId, error: projectError } = await db.rpc("den_ensure_programme_project", { target_program: programId })
@@ -166,7 +170,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
           .update({ status, completed_at: status === "done" ? new Date().toISOString() : null })
           .eq("id", task.id).select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this task.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this task.")
       } else {
         const { error } = await db.rpc("den_set_my_task_status", { target_task: task.id, new_status: status })
         if (error) throw error
@@ -225,13 +229,37 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
   })
 
   const removeRow = useMutation({
-    mutationFn: async ({ table, id }: { table: "den_checklists" | "den_checklist_items" | "den_checklist_templates"; id: string }) => {
+    mutationFn: async ({ table, id }: { table: "den_checklists" | "den_checklist_templates"; id: string }) => {
       const { data, error } = await db.from(table).delete().eq("id", id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to remove this.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to remove this.")
     },
     onSuccess: () => { refresh(); toast.success("Removed") },
     onError: (error) => notifyError(error, "Could not remove this"),
+  })
+
+  // One tap removes an item, so the message offers it back where it was, tick included.
+  const removeItem = useMutation({
+    mutationFn: async ({ item }: { item: ChecklistItem; checklistId: string }) => {
+      const { data, error } = await db.from("den_checklist_items").delete().eq("id", item.id).select("id")
+      if (error) throw error
+      if (!data?.length) throw new UserFacingError("You are not allowed to remove this.")
+    },
+    onSuccess: (_result, { item, checklistId }) => {
+      refresh()
+      toast.success(`"${item.label}" removed`, { action: { label: "Undo", onClick: () => restoreItem.mutate({ item, checklistId }) } })
+    },
+    onError: (error) => notifyError(error, "Could not remove this"),
+  })
+  const restoreItem = useMutation({
+    mutationFn: async ({ item, checklistId }: { item: ChecklistItem; checklistId: string }) => {
+      const { error } = await db.from("den_checklist_items").insert([{
+        checklist_id: checklistId, label: item.label, position: item.position, done_at: item.done_at, done_by: item.done_by,
+      }])
+      if (error) throw error
+    },
+    onSuccess: () => { refresh(); toast.success("Item put back") },
+    onError: (error) => notifyError(error, "Could not put this item back"),
   })
 
   const saveTemplate = useMutation({
@@ -241,11 +269,11 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
         description: templateForm.description.trim() || null,
         items: parseChecklistItems(templateForm.items),
       }
-      if (values.items.length === 0) throw new Error("Add at least one item, one per line.")
+      if (values.items.length === 0) throw new UserFacingError("Add at least one item, one per line.")
       if (templateDialog?.editing) {
         const { data, error } = await db.from("den_checklist_templates").update(values).eq("id", templateDialog.editing.id).select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this template.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this template.")
       } else {
         const { error } = await db.from("den_checklist_templates").insert([{ ...values, created_by: currentUserId }])
         if (error) throw error
@@ -256,15 +284,19 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
   })
 
   const openTask = (task: DenTask | null) => {
-    setTaskForm(task
+    const values = task
       ? { title: task.title, description: task.description ?? "", assigned_to: task.assigned_to ?? UNASSIGNED, due: toLocalInputValue(task.due_at) }
-      : EMPTY_TASK)
+      : EMPTY_TASK
+    setTaskForm(values)
+    setOpenedTask(values)
     setTaskDialog({ editing: task })
   }
   const openTemplate = (template: Template | null) => {
-    setTemplateForm(template
+    const values = template
       ? { title: template.title, description: template.description ?? "", items: template.items.join("\n") }
-      : { title: "", description: "", items: "" })
+      : EMPTY_TEMPLATE
+    setTemplateForm(values)
+    setOpenedTemplate(values)
     setTemplateDialog({ editing: template })
   }
 
@@ -310,13 +342,12 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
           )}
         </CardHeader>
         <CardContent>
-          {tasks.isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-14 rounded-xl" />)}</div>
-          ) : tasks.isError ? (
-            <ErrorState title="Could not load tasks" onRetry={() => tasks.refetch()} />
-          ) : taskList.length === 0 ? (
-            <EmptyState icon={ClipboardList} title="No tasks for this programme yet" description={canCoordinate ? "Add the first task and give it an owner and a deadline." : undefined} className="py-8" />
-          ) : (
+          <ListState
+            query={tasks}
+            isEmpty={taskList.length === 0}
+            errorTitle="Could not load tasks"
+            empty={<EmptyState icon={ClipboardList} title="No tasks for this programme yet" description={canCoordinate ? "Add the first task and give it an owner and a deadline." : undefined} className="py-8" />}
+          >
             <ul className="divide-y rounded-xl border">
               {taskList.map(task => {
                 const late = isTaskOverdue(task)
@@ -370,7 +401,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                 )
               })}
             </ul>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
@@ -391,13 +422,13 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
           )}
         </CardHeader>
         <CardContent>
-          {checklists.isLoading ? (
-            <Skeleton className="h-32 rounded-xl" />
-          ) : checklists.isError ? (
-            <ErrorState title="Could not load checklists" onRetry={() => checklists.refetch()} />
-          ) : (checklists.data ?? []).length === 0 ? (
-            <EmptyState icon={ListChecks} title="No checklists running for this programme" description={canCoordinate ? "Start one from a template, or blank." : undefined} className="py-8" />
-          ) : (
+          <ListState
+            query={checklists}
+            isEmpty={(checklists.data ?? []).length === 0}
+            errorTitle="Could not load checklists"
+            skeleton={<Skeleton className="h-32 rounded-xl" />}
+            empty={<EmptyState icon={ListChecks} title="No checklists running for this programme" description={canCoordinate ? "Start one from a template, or blank." : undefined} className="py-8" />}
+          >
             <div className="grid gap-4 lg:grid-cols-2">
               {(checklists.data ?? []).map(list => {
                 const progress = checklistProgress(list.items)
@@ -437,7 +468,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                             <span className={cn("min-w-0", item.done_at && "text-muted-foreground line-through")}>{item.label}</span>
                           </label>
                           {canCoordinate && (
-                            <Button aria-label={`Remove item ${item.label}`} variant="ghost" size="icon" className="h-6 w-6 shrink-0" onClick={() => removeRow.mutate({ table: "den_checklist_items", id: item.id })}>
+                            <Button aria-label={`Remove item ${item.label}`} variant="ghost" size="icon" className="h-6 w-6 shrink-0" disabled={removeItem.isPending} onClick={() => removeItem.mutate({ item, checklistId: list.id })}>
                               <Trash2 className="h-3 w-3 text-muted-foreground" />
                             </Button>
                           )}
@@ -467,13 +498,13 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                 )
               })}
             </div>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
       {templateSection()}
 
-      <Dialog open={Boolean(taskDialog)} onOpenChange={(open) => { if (!open) setTaskDialog(null) }}>
+      <Dialog open={Boolean(taskDialog)} dirty={JSON.stringify(taskForm) !== JSON.stringify(openedTask)} onOpenChange={(open) => { if (!open) setTaskDialog(null) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{taskDialog?.editing ? "Edit task" : "Add a task"}</DialogTitle>
@@ -506,7 +537,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
               <Textarea id="den-task-notes" rows={3} maxLength={2000} value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setTaskDialog(null)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveTask.isPending} disabled={!taskForm.title.trim()}>{taskDialog?.editing ? "Save task" : "Add task"}</Button>
             </div>
           </form>
@@ -564,11 +595,12 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
           )}
         </CardHeader>
         <CardContent>
-          {templates.isError ? (
-            <ErrorState title="Could not load templates" onRetry={() => templates.refetch()} className="py-6" />
-          ) : list.length === 0 ? (
-            <EmptyState icon={ListChecks} title="No templates yet" description="Write down a routine once, such as Den set-up or close-down, and reuse it." className="py-6" />
-          ) : (
+          <ListState
+            query={templates}
+            isEmpty={list.length === 0}
+            errorTitle="Could not load templates"
+            empty={<EmptyState icon={ListChecks} title="No templates yet" description="Write down a routine once, such as Den set-up or close-down, and reuse it." className="py-6" />}
+          >
             <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {list.map(template => (
                 <li key={template.id} className="flex items-start justify-between gap-2 rounded-xl border p-3">
@@ -592,7 +624,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                 </li>
               ))}
             </ul>
-          )}
+          </ListState>
         </CardContent>
       </Card>
     )
@@ -600,7 +632,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
 
   function templateDialogNode() {
     return (
-      <Dialog open={Boolean(templateDialog)} onOpenChange={(open) => { if (!open) setTemplateDialog(null) }}>
+      <Dialog open={Boolean(templateDialog)} dirty={JSON.stringify(templateForm) !== JSON.stringify(openedTemplate)} onOpenChange={(open) => { if (!open) setTemplateDialog(null) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{templateDialog?.editing ? "Edit template" : "New checklist template"}</DialogTitle>
@@ -620,7 +652,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
               <Textarea id="den-template-items" required rows={8} placeholder={"Water and glasses set out\nFace towels folded\nMenu cards on the table"} value={templateForm.items} onChange={(event) => setTemplateForm({ ...templateForm, items: event.target.value })} />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setTemplateDialog(null)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveTemplate.isPending} disabled={!templateForm.title.trim() || parseChecklistItems(templateForm.items).length === 0}>Save template</Button>
             </div>
           </form>

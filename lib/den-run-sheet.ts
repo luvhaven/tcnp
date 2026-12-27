@@ -1,5 +1,6 @@
 import { format } from 'date-fns'
 import type { DenGuest } from '@/lib/den-plan'
+import { saveFile } from '@/lib/save-file'
 
 type Db = any
 
@@ -81,7 +82,8 @@ export async function downloadRunSheet(db: Db, programId: string, programName: s
 
   for (const list of checklists.data ?? []) {
     const items = [...(list.items ?? [])].sort((a: any, b: any) => a.position - b.position)
-    table(`Checklist: ${list.title}`, ['', 'Item'], items.map((item: any) => [item.done_at ? '✓' : '☐', item.label]), 'No items')
+    // In words: the PDF's font has no tick or empty box, and prints the wrong character.
+    table(`Checklist: ${list.title}`, ['Status', 'Item'], items.map((item: any) => [item.done_at ? 'Done' : 'To do', item.label]), 'No items')
   }
 
   const pages = doc.getNumberOfPages()
@@ -92,5 +94,6 @@ export async function downloadRunSheet(db: Db, programId: string, programName: s
   }
 
   const slug = programName.normalize('NFKD').replace(/[^a-zA-Z0-9]+/g, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'programme'
-  doc.save(`den-run-sheet-${slug}.pdf`)
+  // Not doc.save(): an ordinary download goes nowhere inside the phone app.
+  await saveFile(doc.output('blob'), `den-run-sheet-${slug}.pdf`)
 }

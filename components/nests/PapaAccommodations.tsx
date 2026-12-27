@@ -11,9 +11,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
+import { formatLagosDate } from "@/lib/lagos-date"
+import { mustSave } from "@/lib/save-check"
+import { useProgrammes } from "@/lib/use-programmes"
+import { showsOnProgramme } from "@/components/nests/room-state"
+import { nestPapaName, useNestPapas } from "@/components/nests/use-nest-papas"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -51,51 +57,38 @@ type Props = {
   currentUserId?: string | null
 }
 
+const EMPTY_STAY = {
+  papa_id: "", program_id: "", nest_id: "", hotel_name: "", location: "", room_info: "",
+  check_in: "", check_out: "", distance_km: "", travel_duration_mins: "", notes: "",
+}
+
 export default function PapaAccommodations({ canEdit, canDelete = canEdit, selectedProgram, currentUserId }: Props) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Accommodation | null>(null)
-  const [form, setForm] = useState({
-    papa_id: "",
-    program_id: "",
-    nest_id: "",
-    hotel_name: "",
-    location: "",
-    room_info: "",
-    check_in: "",
-    check_out: "",
-    distance_km: "",
-    travel_duration_mins: "",
-    notes: "",
-  })
+  const [form, setForm] = useState(EMPTY_STAY)
+  // What the form opened with, to tell whether closing it would lose anything.
+  const [opened, setOpened] = useState(EMPTY_STAY)
 
-  const { data: papas = [] } = useQuery({
-    queryKey: ["papas-lite"],
-    queryFn: async () => {
-      const { data } = await supabase.from("papas_basic").select("id, full_name, title, program_id").order("full_name")
-      return data ?? []
-    },
-  })
-
-  const { data: programs = [] } = useQuery({
-    queryKey: ["programs-lite"],
-    queryFn: async () => {
-      const { data } = await supabase.from("programs").select("id, name, status").order("created_at", { ascending: false })
-      return data ?? []
-    },
-  })
-
-  const { data: nests = [] } = useQuery({
+  const papasQuery = useNestPapas(canEdit)
+  const papas = papasQuery.data ?? []
+  const programmes = useProgrammes()
+  const nestsQuery = useQuery({
     queryKey: ["nests-lite"],
+    enabled: canEdit,
     queryFn: async () => {
-      const { data } = await supabase.from("nests").select("id, name").order("name")
+      const { data, error } = await supabase.from("nests").select("id, name").order("name")
+      if (error) throw error
       return data ?? []
     },
   })
+  const nests = nestsQuery.data ?? []
+  const choices = [papasQuery, programmes, nestsQuery]
+  const choicesFailed = choices.some(query => query.isError && query.data === undefined)
 
   // RLS scopes what each viewer may see (managers see all; a DO sees only their Papa's)
-  const { data: accommodations = [], isLoading } = useQuery({
+  const accommodationsQuery = useQuery({
     queryKey: ["papa-accommodations"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -107,8 +100,9 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
     },
   })
 
+  const accommodations = accommodationsQuery.data
   const filtered = useMemo(
-    () => accommodations.filter(a => selectedProgram === "all" || a.program_id === selectedProgram),
+    () => (accommodations ?? []).filter(a => showsOnProgramme(a, selectedProgram)),
     [accommodations, selectedProgram]
   )
 
@@ -130,8 +124,7 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
         updated_at: new Date().toISOString(),
       }
       if (editing) {
-        const { error } = await supabase.from("papa_accommodations").update(payload).eq("id", editing.id)
-        if (error) throw error
+        await mustSave(supabase.from("papa_accommodations").update(payload).eq("id", editing.id).select("id"))
       } else {
         const { error } = await supabase.from("papa_accommodations").insert({ ...payload, created_by: currentUserId ?? null })
         if (error) throw error
@@ -142,35 +135,35 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
       setDialogOpen(false)
       setEditing(null)
       queryClient.invalidateQueries({ queryKey: ["papa-accommodations"] })
+      // A first stay opens the Papa's full record to the Nest, so he joins Arrivals.
+      queryClient.invalidateQueries({ queryKey: ["nest-papa-arrivals"] })
     },
     onError: (err: any) => notifyError(err, "Failed to save"),
   })
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("papa_accommodations").delete().eq("id", id)
-      if (error) throw error
+      await mustSave(supabase.from("papa_accommodations").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Accommodation removed")
       queryClient.invalidateQueries({ queryKey: ["papa-accommodations"] })
+      queryClient.invalidateQueries({ queryKey: ["nest-papa-arrivals"] })
     },
     onError: (err: any) => notifyError(err, "Failed to delete"),
   })
 
   const openCreate = () => {
     setEditing(null)
-    setForm({
-      papa_id: "", program_id: selectedProgram !== "all" ? selectedProgram : "", nest_id: "",
-      hotel_name: "", location: "", room_info: "", check_in: "", check_out: "",
-      distance_km: "", travel_duration_mins: "", notes: "",
-    })
+    const values = { ...EMPTY_STAY, program_id: selectedProgram !== "all" ? selectedProgram : "" }
+    setForm(values)
+    setOpened(values)
     setDialogOpen(true)
   }
 
   const openEdit = (acc: Accommodation) => {
     setEditing(acc)
-    setForm({
+    const values = {
       papa_id: acc.papa_id,
       program_id: acc.program_id ?? "",
       nest_id: acc.nest_id ?? "",
@@ -182,7 +175,9 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
       distance_km: acc.distance_km?.toString() ?? "",
       travel_duration_mins: acc.travel_duration_mins?.toString() ?? "",
       notes: acc.notes ?? "",
-    })
+    }
+    setForm(values)
+    setOpened(values)
     setDialogOpen(true)
   }
 
@@ -204,19 +199,21 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
         )}
       </div>
 
-      {isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2">
+      <ListState
+        query={accommodationsQuery}
+        isEmpty={filtered.length === 0}
+        errorTitle="We couldn't load the Papa accommodations"
+        skeleton={<div className="grid gap-4 md:grid-cols-2" aria-hidden="true">
           {Array.from({ length: 2 }).map((_, i) => <div key={i} className="skeleton h-40 rounded-xl" />)}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="empty-state rounded-xl border">
+        </div>}
+        empty={<div className="empty-state rounded-xl border">
           <BedDouble className="h-10 w-10" />
           <p className="font-medium">No accommodations recorded</p>
           <p className="text-sm text-muted-foreground">
             {canEdit ? "Add the first Papa hotel assignment." : "Accommodations you are cleared to view will appear here."}
           </p>
-        </div>
-      ) : (
+        </div>}
+      >
         <div className="grid gap-4 md:grid-cols-2">
           <AnimatePresence>
             {filtered.map(acc => (
@@ -241,7 +238,7 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                           )}
                           {canDelete && (
                             <Button aria-label={`Remove accommodation at ${acc.hotel_name}`}
-                              variant="ghost" size="icon" className="h-11 w-11 text-red-500 sm:h-8 sm:w-8"
+                              variant="ghost" size="icon" className="h-11 w-11 text-destructive sm:h-8 sm:w-8"
                               onClick={async () => {
                                 const ok = await confirm({ title: "Remove accommodation?", message: `${acc.hotel_name} for ${acc.papas?.full_name ?? "this Papa"}.` })
                                 if (ok) deleteMutation.mutate(acc.id)
@@ -273,9 +270,9 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                     </div>
                     {(acc.check_in || acc.check_out) && (
                       <p className="text-xs text-muted-foreground">
-                        {acc.check_in && <>Check-in <span className="font-medium text-foreground">{acc.check_in}</span></>}
+                        {acc.check_in && <>Check-in <span className="font-medium text-foreground">{formatLagosDate(acc.check_in, acc.check_in)}</span></>}
                         {acc.check_in && acc.check_out && " · "}
-                        {acc.check_out && <>Check-out <span className="font-medium text-foreground">{acc.check_out}</span></>}
+                        {acc.check_out && <>Check-out <span className="font-medium text-foreground">{formatLagosDate(acc.check_out, acc.check_out)}</span></>}
                       </p>
                     )}
                     {acc.notes && <p className="border-t pt-2 text-xs text-muted-foreground">{acc.notes}</p>}
@@ -285,50 +282,56 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
             ))}
           </AnimatePresence>
         </div>
-      )}
+      </ListState>
 
       {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(opened)}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit Accommodation" : "Add Accommodation"}</DialogTitle>
             <DialogDescription>Duty officers only see accommodations for their own Papa.</DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }} className="mt-2 space-y-4">
+            {choicesFailed && (
+              <p role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
+                Some of the choices below could not be loaded.
+                <Button type="button" variant="outline" size="sm" onClick={() => { for (const query of choices) if (query.isError) void query.refetch() }}>Retry</Button>
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Papa *</Label>
+                <Label htmlFor="stay-form-papa">Papa *</Label>
                 <Select value={form.papa_id} onValueChange={(v) => setForm({ ...form, papa_id: v })}>
-                  <SelectTrigger><SelectValue placeholder="Select Papa…" /></SelectTrigger>
+                  <SelectTrigger id="stay-form-papa"><SelectValue placeholder="Select Papa…" /></SelectTrigger>
                   <SelectContent>
-                    {papas.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.full_name}</SelectItem>)}
+                    {papas.map(p => <SelectItem key={p.id} value={p.id}>{nestPapaName(p)}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Program</Label>
+                <Label htmlFor="stay-form-programme">Programme</Label>
                 <Select value={form.program_id || "none"} onValueChange={(v) => setForm({ ...form, program_id: v === "none" ? "" : v })}>
-                  <SelectTrigger><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectTrigger id="stay-form-programme"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
-                    {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                    {programmes.programmes.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Hotel name *</Label>
-              <Input value={form.hotel_name} onChange={(e) => setForm({ ...form, hotel_name: e.target.value })} placeholder="e.g. Eko Hotel & Suites" required />
+              <Label htmlFor="stay-form-hotel">Hotel name *</Label>
+              <Input id="stay-form-hotel" value={form.hotel_name} onChange={(e) => setForm({ ...form, hotel_name: e.target.value })} placeholder="e.g. Eko Hotel & Suites" required />
             </div>
             <div className="space-y-2">
-              <Label>Location / address</Label>
-              <Input value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Adetokunbo Ademola St, Victoria Island" />
+              <Label htmlFor="stay-form-location">Location / address</Label>
+              <Input id="stay-form-location" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="Adetokunbo Ademola St, Victoria Island" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Linked Nest</Label>
+                <Label htmlFor="stay-form-nest">Linked Nest</Label>
                 <Select value={form.nest_id || "none"} onValueChange={(v) => setForm({ ...form, nest_id: v === "none" ? "" : v })}>
-                  <SelectTrigger><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectTrigger id="stay-form-nest"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
                     {nests.map((n: any) => <SelectItem key={n.id} value={n.id}>{n.name}</SelectItem>)}
@@ -336,36 +339,36 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Room info</Label>
-                <Input value={form.room_info} onChange={(e) => setForm({ ...form, room_info: e.target.value })} placeholder="Suite 1204 (Cave)" />
+                <Label htmlFor="stay-form-room">Room info</Label>
+                <Input id="stay-form-room" value={form.room_info} onChange={(e) => setForm({ ...form, room_info: e.target.value })} placeholder="Suite 1204 (Cave)" />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Check-in</Label>
-                <Input type="date" value={form.check_in} onChange={(e) => setForm({ ...form, check_in: e.target.value })} />
+                <Label htmlFor="stay-form-check-in">Check-in</Label>
+                <Input id="stay-form-check-in" type="date" value={form.check_in} onChange={(e) => setForm({ ...form, check_in: e.target.value })} />
               </div>
               <div className="space-y-2">
-                <Label>Check-out</Label>
-                <Input type="date" value={form.check_out} onChange={(e) => setForm({ ...form, check_out: e.target.value })} />
+                <Label htmlFor="stay-form-check-out">Check-out</Label>
+                <Input id="stay-form-check-out" type="date" value={form.check_out} onChange={(e) => setForm({ ...form, check_out: e.target.value })} />
               </div>
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Distance to Theatre (km)</Label>
-                <Input type="number" step="0.1" min="0" value={form.distance_km} onChange={(e) => setForm({ ...form, distance_km: e.target.value })} placeholder="4.5" />
+                <Label htmlFor="stay-form-distance">Distance to Theatre (km)</Label>
+                <Input id="stay-form-distance" type="number" step="0.1" min="0" value={form.distance_km} onChange={(e) => setForm({ ...form, distance_km: e.target.value })} placeholder="4.5" />
               </div>
               <div className="space-y-2">
-                <Label>Drive time (mins)</Label>
-                <Input type="number" min="0" value={form.travel_duration_mins} onChange={(e) => setForm({ ...form, travel_duration_mins: e.target.value })} placeholder="15" />
+                <Label htmlFor="stay-form-drive">Drive time (mins)</Label>
+                <Input id="stay-form-drive" type="number" min="0" value={form.travel_duration_mins} onChange={(e) => setForm({ ...form, travel_duration_mins: e.target.value })} placeholder="15" />
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Notes</Label>
-              <Textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Security notes, preferences honoured…" />
+              <Label htmlFor="stay-form-notes">Notes</Label>
+              <Textarea id="stay-form-notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Security notes, preferences honoured…" />
             </div>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <DialogClose className="flex-1">Cancel</DialogClose>
               <Button type="submit" className="flex-1" disabled={saveMutation.isPending}>
                 {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Add"}
               </Button>

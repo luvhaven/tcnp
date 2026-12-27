@@ -11,15 +11,17 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Store, Plus, Pencil, Trash2, Phone, Mail, User, AlertCircle } from "lucide-react"
 import VendorDetails, { Stars } from "@/components/den/VendorDetails"
 import { VENDOR_SERVICE_CATEGORIES, ratingLabel, timesUsed, type VendorSummary } from "@/lib/den-inventory"
+import { mustSave } from "@/lib/save-check"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -68,9 +70,11 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
   const [editing, setEditing] = useState<Vendor | null>(null)
   const [showRetired, setShowRetired] = useState(false)
   const [form, setForm] = useState(emptyForm)
+  // What the form opened with, to tell whether closing it would lose anything.
+  const [openedForm, setOpenedForm] = useState(emptyForm)
   const [detailsOf, setDetailsOf] = useState<Vendor | null>(null)
 
-  const { data: vendors = [], isLoading, isError, error } = useQuery({
+  const vendorsQuery = useQuery({
     queryKey: ["vendors"],
     queryFn: async () => {
       // `vendors` is newer than types/supabase.ts, which is missing ~25 tables
@@ -83,6 +87,9 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
       return (data ?? []) as Vendor[]
     },
   })
+
+  const vendors = useMemo(() => vendorsQuery.data ?? [], [vendorsQuery.data])
+  const notInstalled = ["PGRST205", "42P01"].includes((vendorsQuery.error as { code?: string } | null)?.code ?? "")
 
   // Ratings and usage per vendor. A failure here (or the function not existing
   // yet) must never take the directory down with it, so it resolves to empty.
@@ -118,8 +125,7 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
         ...(hasExtendedColumns ? { service_categories: form.service_categories, sla_notes: form.sla_notes.trim() || null } : {}),
       }
       if (editing) {
-        const { error } = await (supabase as any).from("vendors").update(payload).eq("id", editing.id)
-        if (error) throw error
+        await mustSave((supabase as any).from("vendors").update(payload).eq("id", editing.id).select("id"))
       } else {
         const { error } = await (supabase as any)
           .from("vendors")
@@ -148,8 +154,7 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("vendors").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("vendors").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Vendor removed")
@@ -162,12 +167,13 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
   const openCreate = () => {
     setEditing(null)
     setForm(emptyForm)
+    setOpenedForm(emptyForm)
     setDialogOpen(true)
   }
 
   const openEdit = (vendor: Vendor) => {
     setEditing(vendor)
-    setForm({
+    const values = {
       name: vendor.name,
       contact_name: vendor.contact_name ?? "",
       phone: vendor.phone ?? "",
@@ -176,7 +182,9 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
       is_active: vendor.is_active,
       service_categories: vendor.service_categories ?? [],
       sla_notes: vendor.sla_notes ?? "",
-    })
+    }
+    setForm(values)
+    setOpenedForm(values)
     setDialogOpen(true)
   }
 
@@ -208,31 +216,36 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
         </div>
       </div>
 
-      {isLoading ? (
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-32 rounded-xl" />)}
-        </div>
-      ) : isError ? (
+      {notInstalled && !vendorsQuery.data ? (
         <div role="alert" className="flex items-start gap-3 rounded-xl border border-destructive/30 p-4 text-sm">
           <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
           <div>
             <p className="font-medium">Vendor directory is unavailable</p>
             <p className="text-muted-foreground">
-              {(error as any)?.code === "PGRST205" || (error as any)?.code === "42P01"
-                ? "The vendor database migration has not been applied yet. Existing menu data remains available."
-                : (error as any)?.message || "Check your connection and try again."}
+              The vendor database migration has not been applied yet. Existing menu data remains available.
             </p>
           </div>
         </div>
-      ) : visible.length === 0 ? (
-        <div className="empty-state rounded-xl border">
-          <Store className="h-10 w-10" />
-          <p className="font-medium">No vendors yet</p>
-          <p className="text-sm text-muted-foreground">
-            Add the caterers November orders from, then pick one when publishing a menu.
-          </p>
-        </div>
       ) : (
+        <ListState
+          query={vendorsQuery}
+          isEmpty={visible.length === 0}
+          errorTitle="We couldn't load the vendors"
+          skeleton={
+            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+              {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-32 rounded-xl" />)}
+            </div>
+          }
+          empty={
+            <div className="empty-state rounded-xl border">
+              <Store className="h-10 w-10" aria-hidden="true" />
+              <p className="font-medium">{retiredCount > 0 ? "Every vendor is retired" : "No vendors yet"}</p>
+              <p className="text-sm text-muted-foreground">
+                Add the caterers November orders from, then pick one when publishing a menu.
+              </p>
+            </div>
+          }
+        >
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence>
             {visible.map(vendor => (
@@ -258,11 +271,13 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
                           )}
                           {canDelete && (
                             <Button
-                              variant="ghost" size="icon" className="h-11 w-11 text-red-500 sm:h-8 sm:w-8" aria-label={`Delete ${vendor.name}`}
+                              variant="ghost" size="icon" className="h-11 w-11 text-destructive sm:h-8 sm:w-8" aria-label={`Delete ${vendor.name}`}
                               onClick={async () => {
                                 const ok = await confirm({
                                   title: "Delete vendor?",
                                   message: `"${vendor.name}" will be removed. Menus that used it stay, with no vendor set. Retire it instead if you may order from them again.`,
+                                  confirmText: "Delete vendor",
+                                  variant: "destructive",
                                 })
                                 if (ok) deleteMutation.mutate(vendor.id)
                               }}
@@ -318,10 +333,11 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
             ))}
           </AnimatePresence>
         </div>
+        </ListState>
       )}
 
       {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit Vendor" : "Add Vendor"}</DialogTitle>
@@ -399,13 +415,13 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
             </div>
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div>
-                <p className="text-sm font-medium">Active</p>
+                <Label htmlFor="vendor-active">Active</Label>
                 <p className="text-xs text-muted-foreground">Retired vendors stay on past menus but cannot be picked.</p>
               </div>
-              <Switch checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
+              <Switch id="vendor-active" checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
             </div>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <DialogClose className="flex-1">Cancel</DialogClose>
               <Button type="submit" className="flex-1" disabled={saveMutation.isPending}>
                 {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Add Vendor"}
               </Button>
