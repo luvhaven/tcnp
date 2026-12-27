@@ -7,6 +7,8 @@ import { cn } from '@/lib/utils'
 import { hapticSuccess, hapticWarning } from '@/lib/haptics'
 import { fetchReportHealth, onJourneyReceipt, onSitrepReceipt, receiptTime, sendSitrep } from '@/lib/journey-report'
 import { getCallSignLabel } from '@/lib/constants/call-signs'
+import { notificationService } from '@/lib/services/notificationService'
+import { friendlyErrorMessage } from '@/lib/notify'
 import { SITREP_INTERVAL_MS, sitrepPaused, sitrepTravelling } from '@/lib/sitrep'
 
 export { SITREP_INTERVAL_MS }
@@ -35,11 +37,11 @@ function alertSitrepDue(missed: number) {
     description: 'Tap All normal, or send a call sign.', duration: 15000, id: 'sitrep-due',
   })
   hapticWarning()
-  if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-    try {
-      new Notification('SITREP due', { body: 'Tap All normal, or send a call sign.', icon: '/icon-192.png', tag: 'sitrep-due' })
-    } catch { /* Some browsers only allow notifications from the service worker. */ }
-  }
+  // Through the service worker: a page-made notification does not appear on
+  // Android or iPhone. Silent while the officer is looking at the clock.
+  void notificationService.showNotification({
+    title: 'SITREP due', body: 'Tap All normal, or send a call sign.', tag: 'sitrep-due', silent: !document.hidden,
+  }).catch(() => { /* The toast has already said it. */ })
 }
 
 /**
@@ -170,9 +172,9 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
         setLocal({ journeyId, at: Date.now(), label: 'All normal', queued: true })
         toast.warning('SITREP saved on this phone · sends when connected', { id: 'sitrep-due' })
       }
-    } catch (error: any) {
+    } catch (error) {
       hapticWarning()
-      toast.error('SITREP not sent', { description: error?.message ? String(error.message).slice(0, 160) : 'Try again, or send it by radio.' })
+      toast.error('SITREP not sent', { description: friendlyErrorMessage(error, 'Try again, or send it by radio.') })
     } finally {
       inFlight.current = false
       setSending(false)

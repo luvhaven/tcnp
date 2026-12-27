@@ -241,6 +241,8 @@ export async function sendJourneyReport(input: {
   /** The journey's status_updated_at as this device last saw it (server time). */
   seenStatusAt?: string | null
   allowQueue?: boolean
+  /** Papa and route, kept with a saved report so the Outbox can name it. */
+  about?: string
 }): Promise<ReportOutcome> {
   if (!isReportableCallSign(input.callSign)) throw new Error('Unknown call sign')
   const report: QueuedJourneyReport = {
@@ -259,7 +261,7 @@ export async function sendJourneyReport(input: {
     return { state: 'received', receipt }
   } catch (error) {
     if (!input.allowQueue || !(isNetworkFailure(error) || isServerBusy(error))) throw error
-    await offlineQueue.addToQueue('journey_report', { ...report, isEmergency: report.call_sign === 'broken_arrow' })
+    await offlineQueue.addToQueue('journey_report', { ...report, isEmergency: report.call_sign === 'broken_arrow' }, input.about)
     return { state: 'queued', reportId: report.report_id, journeyId: report.journey_id, callSign: report.call_sign, queuedAt: report.client_at }
   }
 }
@@ -350,8 +352,9 @@ async function callSitrepFunction(sitrep: QueuedSitrep, replayed: boolean): Prom
       p_client_at: sitrep.client_at,
     })
     if (controller) request = request.abortSignal(controller.signal)
-    const { data, error } = await request
-    if (error) throw error
+    const { data, error, status } = await request
+    // The HTTP status tells a busy server from a refusal (isServerBusy).
+    if (error) throw Object.assign(error, { status })
     const receipt: SitrepReceipt = {
       reportId: data?.report_id ?? sitrep.report_id,
       journeyId: data?.journey_id ?? sitrep.journey_id,
@@ -370,10 +373,10 @@ async function callSitrepFunction(sitrep: QueuedSitrep, replayed: boolean): Prom
 
 /**
  * Sends an "All normal" SITREP. Resolves with the receipt, or with the
- * check-in saved in the outbox when the connection is down. Throws when the
- * server refuses it.
+ * check-in saved in the outbox when the connection is down or the server is too
+ * busy. Throws when the server refuses it.
  */
-export async function sendSitrep(input: { journeyId: string; note?: string | null; allowQueue?: boolean }): Promise<SitrepOutcome> {
+export async function sendSitrep(input: { journeyId: string; note?: string | null; allowQueue?: boolean; about?: string }): Promise<SitrepOutcome> {
   const sitrep: QueuedSitrep = {
     report_id: newReportId(),
     journey_id: input.journeyId,
@@ -384,22 +387,25 @@ export async function sendSitrep(input: { journeyId: string; note?: string | nul
     return { state: 'received', receipt: await callSitrepFunction(sitrep, false) }
   } catch (error) {
     if (isMissingRpc(error)) throw new Error('SITREP check-ins are not switched on yet. Send your SITREP to Command by radio.')
-    if (!input.allowQueue || !isNetworkFailure(error)) throw error
-    await offlineQueue.addToQueue('journey_sitrep', sitrep)
+    if (!input.allowQueue || !(isNetworkFailure(error) || isServerBusy(error))) throw error
+    await offlineQueue.addToQueue('journey_sitrep', sitrep, input.about)
     return { state: 'queued', reportId: sitrep.report_id, journeyId: sitrep.journey_id, queuedAt: sitrep.client_at }
   }
 }
 
+/** The database answered with a rule or a permission, not with trouble of its own. */
+const isRefusal = (err: unknown) => /^(P0001|P0002|22...|23...|42501)$/.test(String((err as { code?: unknown })?.code ?? ''))
+
 /**
- * Replays a check-in from the outbox. A lost connection throws, so it stays
- * queued. A refusal (the officer left the team, the journey was removed) is
- * final, so the check-in is dropped rather than retried for ever.
+ * Replays a check-in from the outbox. No answer or a busy server throws, so it
+ * stays queued. A refusal (the officer left the team, the journey was removed)
+ * is final: resolves null, and the outbox drops it and tells the officer.
  */
 export async function replaySitrep(sitrep: QueuedSitrep): Promise<SitrepReceipt | null> {
   try {
     return await callSitrepFunction(sitrep, true)
   } catch (error) {
-    if (isNetworkFailure(error)) throw error
+    if (isNetworkFailure(error) || isServerBusy(error) || !isRefusal(error)) throw error
     console.warn('Queued SITREP was refused and dropped:', error)
     return null
   }
@@ -489,6 +495,30 @@ export async function fetchReportHealth(journeyIds: string[]): Promise<ReportHea
     broadcastNote: row.broadcast_note ?? null,
     broadcastAt: row.broadcast_at ?? null,
   }))
+}
+
+/** A report as the outbox keeps it (lib/offline-queue.ts), as far as the mission card needs it. */
+type SavedReport = { type: string; timestamp: number; data?: any; refused?: { reason: string } }
+
+/**
+ * The last call sign for this journey still waiting on this phone, or null. A
+ * Broken Arrow that has not gone out comes before any traffic report saved
+ * after it: "Command does not know" stays true until the Cheetah moves again.
+ */
+export function lastSavedReport(entries: readonly SavedReport[], journeyId: string) {
+  const saved = entries
+    .filter(entry => entry.type === 'journey_report' && entry.data?.journey_id === journeyId && entry.data?.call_sign)
+    .sort((a, b) => a.timestamp - b.timestamp)
+  const newest = saved.filter(entry => !EVENT_CALL_SIGNS.includes(entry.data.call_sign)).at(-1)?.data.call_sign === 'broken_arrow'
+    ? saved.filter(entry => entry.data.call_sign === 'broken_arrow').at(-1)
+    : saved.at(-1)
+  if (!newest) return null
+  return {
+    callSign: newest.data.call_sign as CallSignKey,
+    at: (newest.data.client_at as string | undefined) ?? new Date(newest.timestamp).toISOString(),
+    note: (newest.data.notes as string | null | undefined) ?? null,
+    refusedReason: newest.refused?.reason ?? null,
+  }
 }
 
 /** Replays a report from the outbox (lib/sync-service.ts); throws to keep it queued. */

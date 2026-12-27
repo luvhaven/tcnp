@@ -17,10 +17,11 @@ const STATE_COPY: Record<LiveState, { label: string; className: string; Icon: Re
 
 /**
  * Tells a field officer whether what they see is current and whether anything
- * they sent is still waiting on the device. "N queued" links to the Outbox,
- * where queued submissions can be reviewed and retried.
+ * they sent is still waiting on the device. "N not sent" links to the Outbox,
+ * where queued submissions can be reviewed and retried. A page without live
+ * updates passes null when all is well, so it never claims to be "Live".
  */
-export default function ConnectionStatusPill({ state, className }: { state: LiveState; className?: string }) {
+export default function ConnectionStatusPill({ state, className }: { state: LiveState | null; className?: string }) {
   const [queued, setQueued] = useState(0)
 
   useEffect(() => {
@@ -42,21 +43,23 @@ export default function ConnectionStatusPill({ state, className }: { state: Live
     }
   }, [])
 
-  const { label, className: tone, Icon } = STATE_COPY[state]
+  const copy = state && STATE_COPY[state]
 
   return (
     <div role="status" aria-live="polite" className={cn('flex items-center gap-1.5', className)}>
-      <span className={cn('inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium', tone)}>
-        <Icon className="h-3.5 w-3.5" aria-hidden />
-        {label}
-      </span>
+      {copy && (
+        <span className={cn('inline-flex min-h-8 items-center gap-1.5 rounded-full border px-3 text-sm font-medium', copy.className)}>
+          <copy.Icon className="h-3.5 w-3.5" aria-hidden />
+          {copy.label}
+        </span>
+      )}
       {queued > 0 && (
         <Link
           href="/outbox"
-          className="inline-flex min-h-8 items-center rounded-full border border-warning/30 bg-warning/10 px-3 text-sm font-medium text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          aria-label={`${queued} update${queued === 1 ? '' : 's'} queued on this device — open Outbox`}
+          className="inline-flex min-h-11 items-center rounded-full border border-warning/30 bg-warning/10 px-3 text-sm font-medium text-warning focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          aria-label={`${queued} report${queued === 1 ? '' : 's'} saved on this phone and not sent. Open the Outbox`}
         >
-          {queued} queued
+          {queued} not sent
         </Link>
       )}
     </div>

@@ -23,7 +23,7 @@ export default function MissionStrip({
   for (const j of journeys) if (j.papa_id) perPapa.set(j.papa_id, (perPapa.get(j.papa_id) ?? 0) + 1)
   return (
     <div
-      role="tablist"
+      role="group"
       aria-label="Your missions"
       className="-mx-4 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
     >
@@ -34,8 +34,7 @@ export default function MissionStrip({
           <button
             key={j.id}
             type="button"
-            role="tab"
-            aria-selected={selected}
+            aria-pressed={selected}
             onClick={() => onSelect(j.id)}
             className={cn(
               'flex min-h-12 shrink-0 snap-start items-center gap-2 rounded-full border px-4 text-sm font-semibold',
@@ -54,7 +53,7 @@ export default function MissionStrip({
               {getCallSignLabel(j.status).replace(/_/g, ' ')}
             </span>
             {currentUserId && j.duty_officers?.find(d => d.user_id === currentUserId)?.status === 'pending' && (
-              <span className="rounded-full border border-amber-500/50 bg-amber-400 px-2 py-0.5 text-xs font-semibold text-amber-950">Answer needed</span>
+              <span className="rounded-full border border-warning/50 bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning">Answer needed</span>
             )}
           </button>
         )

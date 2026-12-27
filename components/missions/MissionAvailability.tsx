@@ -9,6 +9,10 @@ import { bulkAssignToasts } from "@/lib/chat-room-restore"
 import { createClient } from "@/lib/supabase/client"
 import { isMissionAudience, MISSION_AUDIENCES, type MissionAudience } from "@/lib/mission-audiences"
 import { usePlatformState } from "@/hooks/usePlatformState"
+import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { ListState } from "@/components/ui/list-state"
+import { ErrorState } from "@/components/ui/error-state"
+import { formatLagosDateTime } from "@/lib/lagos-date"
 import { OfficerPicker } from "@/components/platform/OfficerPicker"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -18,7 +22,7 @@ import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -107,6 +111,47 @@ export function parseAudienceGapCount(data: unknown): number {
   return typeof count === "number" && Number.isFinite(count) && count > 0 ? Math.floor(count) : 0
 }
 
+/** "Males only", "Team Swift only"; a request from before audiences were recorded went to everyone. */
+export function audienceLabel(audience: string | null): string {
+  return MISSION_AUDIENCES.find(option => option.value === audience)?.label ?? "All"
+}
+
+type RequestState = Pick<MissionRequest, "id" | "status" | "deadline">
+const isOpenRequest = (request: RequestState, now: number) => request.status === "open" && new Date(request.deadline).getTime() > now
+
+/**
+ * The requests whose answers the roster shows. By default every one still open:
+ * Command asks the males, then the females, and both are the roster. With none
+ * open, the last one sent. Or the one request picked. Newest first, as given.
+ */
+export function rosterRequests<T extends RequestState>(requests: readonly T[], picked: string, now = Date.now()): T[] {
+  const chosen = requests.filter(request => request.id === picked)
+  if (chosen.length > 0) return chosen
+  const open = requests.filter(request => isOpenRequest(request, now))
+  return open.length > 0 ? open : requests.slice(0, 1)
+}
+
+/** One line per officer: an officer asked twice counts by the last answer given. */
+export function newestAnswers<T extends { user_id: string; responded_at: string }>(responses: readonly T[]): T[] {
+  const byOfficer = new Map<string, T>()
+  for (const response of responses) {
+    const known = byOfficer.get(response.user_id)
+    if (!known || Date.parse(response.responded_at) >= Date.parse(known.responded_at)) byOfficer.set(response.user_id, response)
+  }
+  return [...byOfficer.values()].sort((a, b) => Date.parse(a.responded_at) - Date.parse(b.responded_at))
+}
+
+/** How many officers a request would reach (the rule of send_mission_availability_request), or null when it cannot be counted. */
+async function countAudience(audience: MissionAudience, includeUnsetGender: boolean): Promise<number | null> {
+  let query = (supabase as any).from("users").select("id", { count: "exact", head: true })
+    .eq("is_active", true).eq("activation_status", "active").eq("is_directory_hidden", false)
+  if (isGenderAudience(audience)) query = includeUnsetGender ? query.or(`gender.eq.${audience},gender.is.null`) : query.eq("gender", audience)
+  else if (audience !== "all") query = query.eq("team", audience)
+  const { count, error } = await query
+  // Nobody found may only mean this account cannot read them: the server decides.
+  return error || !count ? null : count
+}
+
 // A datetime-local input takes local wall-clock time. Building this from
 // toISOString() gave a UTC time, so the default was off by the officer's
 // UTC offset (an hour in Lagos).
@@ -130,6 +175,9 @@ export function RequestAvailabilityButton({
   const [includeUnsetGender, setIncludeUnsetGender] = useState(false)
   const audienceId = useId()
   const includeUnsetId = useId()
+  const messageId = useId()
+  const deadlineId = useId()
+  const confirm = useConfirm()
   const queryClient = useQueryClient()
   const [form, setForm] = useState(() => ({ message: "", deadline: defaultDeadline() }))
 
@@ -156,6 +204,17 @@ export function RequestAvailabilityButton({
   const send = async () => {
     setSending(true)
     try {
+      const includeUnset = !testMode && showUnsetGender && includeUnsetGender
+      // It alerts every one of them at once and cannot be called back.
+      if (!testMode) {
+        const count = await countAudience(audience, includeUnset)
+        const agreed = await confirm({
+          title: count === null ? "Send this request?" : `Ask ${count} ${count === 1 ? "officer" : "officers"}?`,
+          message: `${audienceLabel(audience)}${includeUnset ? ", and officers with no gender set" : ""}. Each one gets an alert now, asking if they are available for ${programName}. It cannot be called back.`,
+          confirmText: "Send request",
+        })
+        if (!agreed) return
+      }
       const res = await fetch("/api/missions/request-availability", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -164,23 +223,24 @@ export function RequestAvailabilityButton({
           message: form.message || null,
           deadline: new Date(form.deadline).toISOString(),
           audience: testMode ? "all" : audience,
-          include_unset_gender: !testMode && showUnsetGender && includeUnsetGender,
+          include_unset_gender: includeUnset,
           ...(testMode ? { officer_ids: testOfficers } : {}),
         }),
       })
       const data = await res.json()
-      if (!res.ok) throw new UserFacingError(data.error || "Failed to send")
+      if (!res.ok) throw new UserFacingError(data.error || "The request was not sent. Try again.")
       toast.success(data.test
         ? `Test request sent to ${data.recipients} ${data.recipients === 1 ? "officer" : "officers"}. Nobody else was asked.`
-        : `Mission request broadcast to ${data.recipients} officers 🎖️`)
+        : `Request sent to ${data.recipients} ${data.recipients === 1 ? "officer" : "officers"}`)
       setOpen(false)
       setAudience("all")
       setTestOfficers([])
       setIncludeUnsetGender(false)
+      setForm({ message: "", deadline: defaultDeadline() })
       queryClient.invalidateQueries({ queryKey: ["mission-requests"] })
       queryClient.invalidateQueries({ queryKey: ["my-mission-requests"] })
     } catch (err: any) {
-      notifyError(err, "Failed to send mission request")
+      notifyError(err, "The request was not sent. Try again.")
     } finally {
       setSending(false)
     }
@@ -191,17 +251,17 @@ export function RequestAvailabilityButton({
       <Button
         variant="outline"
         size="sm"
-        className={cn("h-9 gap-1 border-orange-300 text-orange-600 hover:bg-orange-50 dark:border-orange-900 dark:text-orange-400 dark:hover:bg-orange-950", triggerClassName)}
+        className={cn("h-9 gap-1 border-primary/40 text-primary hover:bg-primary/10", triggerClassName)}
         onClick={() => setOpen(true)}
         aria-label={`Request availability for ${programName}`}
       >
         <Megaphone className="h-4 w-4" aria-hidden="true" /> <span className="hidden lg:inline">Request Availability</span>
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={setOpen} dirty={Boolean(form.message.trim())}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Megaphone className="h-5 w-5 text-orange-500" /> Mission Request
+              <Megaphone className="h-5 w-5 text-primary" aria-hidden="true" /> Mission Request
             </DialogTitle>
             <DialogDescription>
               Ask the selected officers to confirm their availability for <strong>{programName}</strong>.
@@ -232,7 +292,7 @@ export function RequestAvailabilityButton({
                 </SelectContent>
               </Select>
               {showUnsetGender && (
-                <div className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
                   <p>
                     {unsetGenderCount === 1 ? "1 active officer has" : `${unsetGenderCount} active officers have`} no gender
                     on their profile and will not be asked unless you include them.
@@ -253,19 +313,19 @@ export function RequestAvailabilityButton({
             </div>
             )}
             <div className="space-y-2">
-              <Label>Message (optional)</Label>
-              <Textarea rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}
+              <Label htmlFor={messageId}>Message (optional)</Label>
+              <Textarea id={messageId} rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}
                 placeholder="Brief the team on dates, dress code, reporting time…" />
             </div>
             <div className="space-y-2">
-              <Label>Response deadline *</Label>
-              <Input type="datetime-local" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} required />
+              <Label htmlFor={deadlineId}>Response deadline *</Label>
+              <Input id={deadlineId} type="datetime-local" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} required />
             </div>
             <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setOpen(false)}>Cancel</Button>
+              <DialogClose className="flex-1">Cancel</DialogClose>
               <Button className="flex-1 gap-2" onClick={send} disabled={sending || !form.deadline || (testMode && testOfficers.length === 0)}>
                 {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
-                {sending ? "Broadcasting…" : testMode ? "Send test request" : "Broadcast"}
+                {sending ? "Sending…" : testMode ? "Send test request" : "Send request"}
               </Button>
             </div>
           </div>
@@ -287,7 +347,7 @@ export function AvailabilityRosterButton({
   const [assigning, setAssigning] = useState(false)
   const queryClient = useQueryClient()
 
-  const { data: requests = [] } = useQuery({
+  const requestsQuery = useQuery({
     queryKey: ["mission-requests", programId],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -301,16 +361,21 @@ export function AvailabilityRosterButton({
     enabled: open,
   })
 
-  const latestRequest = requests[0] ?? null
+  const requests = useMemo(() => requestsQuery.data ?? [], [requestsQuery.data])
+  const [picked, setPicked] = useState("open")
+  const pickerId = useId()
+  const shownRequests = rosterRequests(requests, picked)
+  const shownIds = shownRequests.map(request => request.id)
+  // The one "Ask officers who were missed" acts on: the newest of those shown.
+  const latestRequest = shownRequests[0] ?? null
 
-  const { data: responses = [], isLoading } = useQuery({
-    queryKey: ["mission-responses", latestRequest?.id],
+  const responsesQuery = useQuery({
+    queryKey: ["mission-responses", ...shownIds],
     queryFn: async () => {
-      if (!latestRequest) return []
       const { data, error } = await supabase
         .from("mission_responses")
         .select("*, users:user_id(full_name, email, role, oscar, team, photo_url)")
-        .eq("request_id", latestRequest.id)
+        .in("request_id", shownIds)
         .order("responded_at", { ascending: true })
       if (error) throw error
       return (data ?? []) as RosterResponse[]
@@ -318,6 +383,7 @@ export function AvailabilityRosterButton({
     enabled: open && !!latestRequest,
     refetchInterval: open ? 15000 : false,
   })
+  const responses = useMemo(() => newestAnswers(responsesQuery.data ?? []), [responsesQuery.data])
 
   const {
     data: assignedUserIds = [],
@@ -412,7 +478,7 @@ export function AvailabilityRosterButton({
       setSelected(Array.isArray(data.failed_ids) ? data.failed_ids : [])
       queryClient.invalidateQueries({ queryKey: ["officers"] })
       queryClient.invalidateQueries({ queryKey: ["program-assignments", programId] })
-      queryClient.invalidateQueries({ queryKey: ["mission-responses", latestRequest?.id] })
+      queryClient.invalidateQueries({ queryKey: ["mission-responses"] })
     } catch (err: any) {
       notifyError(err, "Assignment failed")
     } finally {
@@ -432,31 +498,59 @@ export function AvailabilityRosterButton({
         <Users className="h-4 w-4" aria-hidden="true" /> <span className="hidden lg:inline">Roster</span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-primary" /> Availability Roster — {programName}
+              <Users className="h-5 w-5 text-primary" /> Availability: {programName}
             </DialogTitle>
             <DialogDescription>
-              {latestRequest ? (
+              {shownRequests.length > 1 ? (
+                `Answers to ${shownRequests.length} open requests: ${shownRequests.map(request => audienceLabel(request.audience)).join(", ")}`
+              ) : latestRequest ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span>{latestRequest.title}</span>
                   <Badge variant="outline" className="gap-1 text-xs">
-                    <Clock className="h-3 w-3" /> closes {new Date(latestRequest.deadline).toLocaleString()}
+                    <Clock className="h-3 w-3" /> {isOpenRequest(latestRequest, Date.now()) ? "closes" : "closed"} {formatLagosDateTime(latestRequest.deadline)}
                   </Badge>
                 </span>
+              ) : requestsQuery.data ? (
+                "Nobody has been asked yet."
               ) : (
-                "No mission request has been broadcast for this program yet."
+                "Who has said they are available."
               )}
             </DialogDescription>
           </DialogHeader>
+
+          {/* "Nobody was asked" is said only when that is known: it invites a second request. */}
+          {!requestsQuery.data && (
+            requestsQuery.isError
+              ? <ErrorState title="Could not load the requests for this programme" onRetry={() => void requestsQuery.refetch()} retrying={requestsQuery.isFetching} />
+              : <div role="status" className="skeleton h-24 rounded-lg"><span className="sr-only">Loading</span></div>
+          )}
+          {requestsQuery.data && requests.length === 0 && (
+            <p className="py-6 text-center text-sm text-muted-foreground">No availability request has been sent for this programme yet.</p>
+          )}
+          {requests.length > 1 && (
+            <div className="space-y-1.5">
+              <Label htmlFor={pickerId}>Requests shown</Label>
+              <Select value={picked} onValueChange={value => { setPicked(value); setSelected([]) }}>
+                <SelectTrigger id={pickerId}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="open">{requests.some(request => isOpenRequest(request, Date.now())) ? "All open requests" : "The last request"}</SelectItem>
+                  {requests.map(request => (
+                    <SelectItem key={request.id} value={request.id}>{audienceLabel(request.audience)}, sent {formatLagosDateTime(request.created_at)}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+          )}
 
           {/* A test request reaches only the officers the Super Admin picked; asking
               "officers who were missed" would address it to everyone. */}
           {latestRequest && requestStillOpen && latestRequest.is_test !== true && (
             <div className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
               <div className="space-y-1">
-                <p className="text-muted-foreground">Officers who joined or updated their profile since this was sent can be asked too.</p>
+                <p className="text-muted-foreground">Officers who joined or updated their profile since the {shownRequests.length > 1 ? `last request (${audienceLabel(latestRequest.audience)})` : "request"} was sent can be asked too.</p>
                 {isGenderAudience(latestRequest.audience ?? "") && (
                   <label htmlFor={addUnsetId} className="flex min-h-[44px] cursor-pointer items-center gap-2 sm:min-h-0">
                     <input
@@ -482,29 +576,30 @@ export function AvailabilityRosterButton({
             <div className="space-y-4">
               {/* Stats + filters */}
               <div className="flex flex-wrap items-center gap-2">
-                <button onClick={() => setFilter("yes")} className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "yes" ? "border-emerald-500 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" : "hover:bg-muted")}>
+                <button type="button" aria-pressed={filter === "yes"} onClick={() => setFilter("yes")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "yes" ? "border-success bg-success/10 text-success" : "hover:bg-muted")}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Available ({yesCount})
                 </button>
-                <button onClick={() => setFilter("no")} className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "no" ? "border-red-500 bg-red-500/10 text-red-600 dark:text-red-400" : "hover:bg-muted")}>
+                <button type="button" aria-pressed={filter === "no"} onClick={() => setFilter("no")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "no" ? "border-destructive bg-destructive/10 text-destructive" : "hover:bg-muted")}>
                   <XCircle className="h-3.5 w-3.5" /> Unavailable ({noCount})
                 </button>
-                <button onClick={() => setFilter("all")} className={cn("inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "all" ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
+                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "all" ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
                   <CircleDashed className="h-3.5 w-3.5" /> All ({responses.length})
                 </button>
-                <div className="relative ml-auto">
-                  <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
-                  <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, unit, team…" className="h-8 w-52 pl-8 text-xs" />
+                <div className="relative w-full sm:ml-auto sm:w-auto">
+                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, unit, team…" aria-label="Search the answers" className="w-full pl-8 sm:h-9 sm:w-52" />
                 </div>
               </div>
 
               {/* Roster list */}
-              {isLoading ? (
-                <div className="space-y-2">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-14 rounded-lg" />)}</div>
-              ) : filtered.length === 0 ? (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  {responses.length === 0 ? "No responses yet — the roster fills in live as officers respond." : "No responses match this filter."}
-                </p>
-              ) : (
+              <ListState
+                query={responsesQuery}
+                errorTitle="Could not load the answers"
+                isEmpty={filtered.length === 0}
+                empty={<p className="py-8 text-center text-sm text-muted-foreground">
+                  {responses.length === 0 ? "No answers yet. They appear here as officers respond." : "No answer matches this filter."}
+                </p>}
+              >
                 <div className="max-h-[320px] space-y-1.5 overflow-y-auto pr-1">
                   {filtered.map(r => {
                     const alreadyAssigned = assignedUserIdSet.has(r.user_id)
@@ -516,19 +611,19 @@ export function AvailabilityRosterButton({
                         "flex items-center gap-3 rounded-lg border p-2.5 transition-colors",
                         canSelect && "cursor-pointer",
                         selected.includes(r.user_id) ? "border-primary bg-primary/5" : "hover:bg-muted/50",
-                        r.response === "no" && "opacity-60"
+                        r.response === "no" && "bg-muted/30"
                       )}
                     >
                       {canSelect && (
                         <input
                           type="checkbox"
-                          className="h-4 w-4 accent-orange-500"
+                          className="h-4 w-4 accent-primary"
                           checked={selected.includes(r.user_id)}
                           onChange={(e) => setSelected(prev => e.target.checked ? [...prev, r.user_id] : prev.filter(id => id !== r.user_id))}
                         />
                       )}
                       {r.response === "yes" && alreadyAssigned && (
-                        <Badge variant="outline" className="shrink-0 border-emerald-500/40 text-emerald-700 dark:text-emerald-400">Already assigned</Badge>
+                        <Badge variant="outline" className="shrink-0 border-success/40 text-success">Already assigned</Badge>
                       )}
                       {r.response === "yes" && !alreadyAssigned && isLoadingAssignments && (
                         <span className="shrink-0 text-xs text-muted-foreground">Checking assignment…</span>
@@ -547,14 +642,14 @@ export function AvailabilityRosterButton({
                         </div>
                         {r.note && <p className="mt-0.5 truncate text-xs text-muted-foreground">“{r.note}”</p>}
                       </div>
-                      <Badge className={cn("border-0 text-xs", r.response === "yes" ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" : "bg-red-500/15 text-red-600 dark:text-red-400")}>
+                      <Badge className={cn("border-0 text-xs", r.response === "yes" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
                         {r.response === "yes" ? "Available" : "Unavailable"}
                       </Badge>
                       </label>
                     )
                   })}
                 </div>
-              )}
+              </ListState>
 
               {/* Bulk assign action */}
               {canAssign && selected.length > 0 && (
@@ -580,13 +675,16 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
   const [noteFor, setNoteFor] = useState<MissionRequest | null>(null)
   const [note, setNote] = useState("")
   const [pendingResponse, setPendingResponse] = useState<"yes" | "no">("yes")
+  const noteId = useId()
+  // A note belongs to one answer: kept after Cancel, it went out with the next one.
+  const answer = (request: MissionRequest, response: "yes" | "no") => { setPendingResponse(response); setNote(""); setNoteFor(request) }
 
   const { data: openRequests = [] } = useQuery({
     queryKey: ["my-mission-requests", currentUserId],
     queryFn: async () => {
       if (!currentUserId) return []
       const nowIso = new Date().toISOString()
-      const [{ data: requests, error }, { data: myResponses }] = await Promise.all([
+      const [{ data: requests, error }, { data: myResponses, error: responsesError }] = await Promise.all([
         supabase
           .from("mission_requests")
           .select("*, mission_request_recipients(user_id)")
@@ -596,6 +694,8 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
         supabase.from("mission_responses").select("request_id").eq("user_id", currentUserId),
       ])
       if (error) throw error
+      // Without them an answered request would be asked again.
+      if (responsesError) throw responsesError
       const answered = new Set((myResponses ?? []).map((r: any) => r.request_id))
       return (requests ?? []).filter(r =>
         !answered.has(r.id) && (r.audience === null || r.mission_request_recipients.length > 0)
@@ -614,15 +714,20 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
         response,
         note: note?.trim() || null,
       })
+      // One answer per officer (UNIQUE request_id, user_id): this one was
+      // already recorded, from another phone or a tap whose answer was lost.
+      if (error?.code === "23505") return "already-answered" as const
       if (error) throw error
+      return "recorded" as const
     },
-    onSuccess: (_, vars) => {
-      toast.success(vars.response === "yes" ? "You're on the roster — thank you for serving! 🎖️" : "Response recorded. Thank you for the heads-up.")
+    onSuccess: (result, vars) => {
+      if (result === "already-answered") toast.info("You had already answered this request. Your first answer stands.")
+      else toast.success(vars.response === "yes" ? "You are on the roster. Thank you for serving." : "Your answer is recorded. Thank you for telling us.")
       setNoteFor(null)
       setNote("")
       queryClient.invalidateQueries({ queryKey: ["my-mission-requests"] })
     },
-    onError: (err: any) => notifyError(err, "Failed to record response"),
+    onError: (err: any) => notifyError(err, "Your answer was not recorded. Try again."),
   })
 
   if (!currentUserId || openRequests.length === 0) return null
@@ -631,33 +736,31 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
     <>
       <div className="space-y-3">
         {openRequests.map(req => (
-          <div key={req.id} className="relative overflow-hidden rounded-2xl border border-orange-500/40 bg-gradient-to-r from-orange-500/10 via-transparent to-transparent p-4 shadow-sm">
+          <div key={req.id} className="relative overflow-hidden rounded-2xl border border-primary/40 bg-primary/5 p-4 shadow-sm">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <p className="flex items-center gap-2 font-semibold">
-                  <Megaphone className="h-4 w-4 shrink-0 text-orange-500" />
+                  <Megaphone className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                   {req.title}
                 </p>
                 {req.message && <p className="mt-1 text-sm text-muted-foreground">{req.message}</p>}
                 <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock className="h-3 w-3" /> Respond before {new Date(req.deadline).toLocaleString()}
+                  <Clock className="h-3 w-3" /> Respond before {formatLagosDateTime(req.deadline)}
                 </p>
               </div>
               <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0">
                 <Button
-                  size="sm"
-                  className="gap-1 bg-emerald-600 hover:bg-emerald-500"
-                  onClick={() => { setPendingResponse("yes"); setNoteFor(req) }}
+                  className="gap-1 bg-success px-3 text-success-foreground hover:bg-success/90"
+                  onClick={() => answer(req, "yes")}
                 >
-                  <CheckCircle2 className="h-4 w-4" /> Yes, I&apos;ll be available to serve
+                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Yes, available
                 </Button>
                 <Button
-                  size="sm"
                   variant="outline"
-                  className="gap-1 text-red-600 dark:text-red-400"
-                  onClick={() => { setPendingResponse("no"); setNoteFor(req) }}
+                  className="gap-1 px-3 text-destructive"
+                  onClick={() => answer(req, "no")}
                 >
-                  <XCircle className="h-4 w-4" /> Not available
+                  <XCircle className="h-4 w-4" aria-hidden="true" /> Not available
                 </Button>
               </div>
             </div>
@@ -674,14 +777,14 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-2">
-              <Label>Note (optional)</Label>
-              <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)}
-                placeholder={pendingResponse === "yes" ? "e.g. Available all days except Friday evening" : "e.g. Traveling for work that week"} />
+              <Label htmlFor={noteId}>Note (optional)</Label>
+              <Textarea id={noteId} rows={2} value={note} onChange={(e) => setNote(e.target.value)}
+                placeholder={pendingResponse === "yes" ? "e.g. Available all days except Friday evening" : "e.g. Travelling for work that week"} />
             </div>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={() => setNoteFor(null)}>Cancel</Button>
               <Button
-                className={cn("flex-1", pendingResponse === "yes" ? "bg-emerald-600 hover:bg-emerald-500" : "bg-red-600 hover:bg-red-500")}
+                className={cn("flex-1", pendingResponse === "yes" ? "bg-success text-success-foreground hover:bg-success/90" : "bg-destructive text-destructive-foreground hover:bg-destructive/90")}
                 disabled={respondMutation.isPending}
                 onClick={() => noteFor && respondMutation.mutate({ request: noteFor, response: pendingResponse, note })}
               >

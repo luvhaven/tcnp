@@ -68,10 +68,10 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
       <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
         <div>
           <h2 id="online-now-heading" className="flex items-center gap-2 text-sm font-semibold">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-500" aria-hidden="true" />
+            <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
             Online now
             {officers && (
-              <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+              <span className="rounded-full bg-success/10 px-2 py-0.5 text-xs font-semibold text-success">
                 {list.length}
               </span>
             )}
@@ -79,7 +79,7 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
           <p className="mt-0.5 text-xs text-muted-foreground">Officers with the app open in the last few minutes</p>
         </div>
         {(hidden > 0 || expanded) && list.length > COLLAPSED_COUNT && (
-          <Button variant="ghost" size="sm" className="h-9 shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
+          <Button variant="ghost" size="sm" className="min-h-11 shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
             {expanded ? "Show fewer" : `Show all ${list.length}`}
           </Button>
         )}
@@ -106,7 +106,7 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
                       {officer.photo_url && <AvatarImage src={officer.photo_url} alt="" />}
                       <AvatarFallback className="text-[11px]">{initials(officer.full_name)}</AvatarFallback>
                     </Avatar>
-                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-emerald-500" aria-hidden="true" />
+                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-success" aria-hidden="true" />
                   </span>
                   <span className="min-w-0">
                     <span className="block truncate text-xs font-medium leading-tight">
@@ -119,7 +119,7 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
             })}
             {hidden > 0 && (
               <li>
-                <button type="button" onClick={() => setExpanded(true)} className="flex h-[42px] items-center rounded-full border border-dashed px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+                <button type="button" onClick={() => setExpanded(true)} className="flex min-h-11 items-center rounded-full border border-dashed px-3 text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
                   +{hidden} more
                 </button>
               </li>
