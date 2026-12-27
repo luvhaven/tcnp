@@ -7,13 +7,14 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { uniqueTopic } from '@/lib/realtime/topic'
 import { listenForChatFeed } from '@/lib/realtime/chat-feed'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
-import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
+import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, refreshedHistory, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
 import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
 import { announceChatRoomRead, chatUnreadRoomsSettled, restoreChatUnread } from '@/hooks/useChatUnreadRooms'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
 type WireMessage = Message & { program_id: string | null; papa_id: string | null; team: string | null }
 type ReactionRow = { message_id: string; user_id: string; emoji: string }
+type RoomReactions = Record<string, Reaction[]>
 export type OutgoingChatMessage = {
   id: string; content: string; mentions: string[]; isPrivate: boolean; replyId: string | null
   /** Already uploaded; team chats only (lib/chat-photos). */
@@ -65,6 +66,7 @@ function onlyReadReceiptChanged(current: Record<string, any>, next: Record<strin
   }
   return !sameIds(current.read_by, next.read_by)
 }
+const NO_REACTIONS: RoomReactions = {}
 const PAGE_SIZE = 50
 // Read receipts live in chat_message_reads (not sent live to the room); the
 // ticks on screen are refreshed this often while the room is open.
@@ -72,6 +74,12 @@ const READS_REFRESH_MS = 20_000
 const READS_BATCH = 200
 // Hints that arrive together are read in one request.
 const HINT_BATCH_MS = 50
+// The most messages read again in one go when the signal comes back.
+const REFRESH_LIMIT = 200
+// Back online but the live connection has not returned: read without it after this long.
+const RECOVER_FALLBACK_MS = 4_000
+// How far back a linked message is looked for before the officer is asked.
+const LINK_PAGES = 4
 
 /** Union of two id lists; returns the first list unchanged when nothing is new. */
 function mergeIds(current: string[], extra: string[]): string[] {
@@ -100,6 +108,17 @@ export function useChatConversation(scope: ConversationScope) {
   const reactionLocks = useRef(new Set<string>())
   const cursorRef = useRef<{ created_at: string; id: string } | null>(null)
   const historyGeneration = useRef(0)
+  const meId = me?.id
+  // Whose conversation is held in `messages`, once it has been read.
+  const heldFor = useRef<string | null>(null)
+  // Reading the newest messages again while the ones held stay on screen.
+  const [updating, setUpdating] = useState(false)
+  // That read failed: what is on screen may be out of date.
+  const [behind, setBehind] = useState(false)
+  const behindRef = useRef(false)
+  useEffect(() => { behindRef.current = behind }, [behind])
+  // Goes up each time the history was read again under the officer's eyes.
+  const [refreshes, setRefreshes] = useState(0)
   useEffect(() => { messagesRef.current = messages }, [messages])
   useEffect(() => { mountedRef.current = true; return () => { mountedRef.current = false } }, [])
 
@@ -170,112 +189,11 @@ export function useChatConversation(scope: ConversationScope) {
     })
   }, [])
 
-  const loadMessages = useCallback(async () => {
-    if (!allowedRef.current) return
-    const generation = ++historyGeneration.current
-    // Reconnecting must replace history: edits, deletions and access changes
-    // may have happened while this client could not receive room events.
-    setMessages([])
-    messagesRef.current = []
-    cursorRef.current = null
-    setHasMore(false)
-    setLoading(true)
-    setError(null)
-    try {
-      const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE))
-        .or('is_archived.is.null,is_archived.eq.false')
-        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE)
-      if (readError) throw readError
-      if (!mountedRef.current || !allowedRef.current || generation !== historyGeneration.current) return
-      const rows = (data || []).map(normalizeMessage).sort(compareChatMessages)
-      cursorRef.current = rows[0] ?? null
-      setHasMore(rows.length === PAGE_SIZE)
-      setMessages(rows)
-      void refreshReads(rows.map((message: WireMessage) => message.id))
-    } catch {
-      if (mountedRef.current && generation === historyGeneration.current) setError('Messages could not load. Check your connection and retry.')
-    } finally {
-      if (mountedRef.current && generation === historyGeneration.current) setLoading(false)
-    }
-  }, [supabase, scopeQuery, refreshReads])
-
-  useEffect(() => {
-    if (allowed) { allowedRef.current = true; void loadMessages() }
-    else if (denied) { historyGeneration.current += 1; setMessages([]); setLoading(false) }
-  }, [allowed, denied, loadMessages])
-
-  const loadEarlier = useCallback(async () => {
-    if (!cursorRef.current || !allowedRef.current || pageLock.current) return
-    pageLock.current = true
-    const generation = historyGeneration.current
-    setLoadingEarlier(true)
-    try {
-      const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE))
-        .or('is_archived.is.null,is_archived.eq.false').or(chatCursorFilter(cursorRef.current))
-        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE)
-      if (readError) throw readError
-      if (!mountedRef.current || !allowedRef.current || generation !== historyGeneration.current) return
-      const rows = (data || []).map(normalizeMessage).sort(compareChatMessages)
-      if (rows.length) cursorRef.current = rows[0]
-      setHasMore(rows.length === PAGE_SIZE)
-      setMessages(previous => {
-        const map = new Map(previous.map(message => [message.id, message]))
-        rows.forEach((message: WireMessage) => map.set(message.id, message))
-        return [...map.values()].sort(compareChatMessages)
-      })
-      void refreshReads(rows.map((message: WireMessage) => message.id))
-    } catch { throw new Error('Earlier messages could not load. Please retry.') }
-    finally { pageLock.current = false; if (mountedRef.current) setLoadingEarlier(false) }
-  }, [supabase, scopeQuery, refreshReads])
-
-  const reactionIds = useMemo(() => messages.map(message => message.id).join(','), [messages])
-  const reactionKey = useMemo(() => ['chat-reactions', me?.id, roomKey], [me?.id, roomKey])
-  const reactionsQuery = useQuery({
-    queryKey: [...reactionKey, reactionIds],
-    queryFn: async () => {
-      const ids = reactionIds.split(',').filter(Boolean)
-      const result: Record<string, Reaction[]> = {}
-      for (let start = 0; start < ids.length; start += 100) {
-        for (let offset = 0; ; offset += 500) {
-          const { data, error: reactionError } = await (supabase as any).from('message_reactions')
-            .select('message_id,user_id,emoji').in('message_id', ids.slice(start, start + 100))
-            .order('id').range(offset, offset + 499)
-          if (reactionError) throw reactionError
-          const rows = (data ?? []) as ReactionRow[]
-          for (const row of rows) {
-            const list = result[row.message_id] ??= []
-            const entry = list.find(item => item.emoji === row.emoji)
-            if (entry) { entry.userIds.push(row.user_id); entry.count += 1 }
-            else list.push({ emoji: row.emoji, count: 1, userIds: [row.user_id] })
-          }
-          if (rows.length < 500) break
-        }
-      }
-      return result
-    },
-    enabled: allowed && Boolean(reactionIds), staleTime: 10_000, refetchInterval: 30_000,
-  })
-
-  const reconcileMessage = useCallback(async (id: string) => {
-    const generation = historyGeneration.current
-    const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE)).eq('id', id).maybeSingle()
-    if (!mountedRef.current || !allowedRef.current || generation !== historyGeneration.current || readError) return
-    setMessages(previous => {
-      if (!data || data.is_archived) return previous.filter(message => message.id !== id)
-      const message = normalizeMessage(data)
-      const map = new Map(previous.map(item => [item.id, item]))
-      // Receipts come from chat_message_reads, not this row; keep the ones held.
-      const held = map.get(id)
-      map.set(id, held ? { ...message, read_by: mergeIds(message.read_by, held.read_by) } : message)
-      return [...map.values()].sort(compareChatMessages)
-    })
-  }, [supabase, scopeQuery])
-
-  const reconcileVisibleHistory = useCallback(async () => {
+  const reconcileVisibleHistory = useCallback(async (only?: string[]) => {
     if (!allowedRef.current || document.visibilityState !== 'visible') return
     const generation = historyGeneration.current
     // A message still on its way to the server is not there to be checked yet.
-    const ids = messagesRef.current.filter(message => !message.pending).map(message => message.id)
+    const ids = messagesRef.current.filter(message => !message.pending).map(message => message.id).filter(id => !only || only.includes(id))
     if (!ids.length) return
     const visible = new Set<string>()
     try {
@@ -296,11 +214,189 @@ export function useChatConversation(scope: ConversationScope) {
     } catch { /* A temporary consistency-check failure keeps the current view. */ }
   }, [supabase, scopeQuery])
 
+  const reactionKey = useMemo(() => ['chat-reactions', meId, roomKey], [meId, roomKey])
+  const readReactions = useCallback(async (ids: string[]) => {
+    const result: RoomReactions = {}
+    for (let start = 0; start < ids.length; start += 100) {
+      for (let offset = 0; ; offset += 500) {
+        const { data, error: reactionError } = await (supabase as any).from('message_reactions')
+          .select('message_id,user_id,emoji').in('message_id', ids.slice(start, start + 100))
+          .order('id').range(offset, offset + 499)
+        if (reactionError) throw reactionError
+        const rows = (data ?? []) as ReactionRow[]
+        for (const row of rows) {
+          const list = result[row.message_id] ??= []
+          const entry = list.find(item => item.emoji === row.emoji)
+          if (entry) { entry.userIds.push(row.user_id); entry.count += 1 }
+          else list.push({ emoji: row.emoji, count: 1, userIds: [row.user_id] })
+        }
+        if (rows.length < 500) break
+      }
+    }
+    return result
+  }, [supabase])
+
+  const loadMessages = useCallback(async () => {
+    if (!allowedRef.current) return
+    const generation = ++historyGeneration.current
+    const owner = `${meId}:${roomKey}`
+    // Reading again after a lost connection: edits and deletions may have been
+    // missed, so the page replaces what is held, but only once it is here. A
+    // blank screen, or an error over readable messages, helps nobody. Lost
+    // access still clears the room at once, through the members check.
+    const again = heldFor.current === owner
+    if (again) setUpdating(true)
+    else {
+      heldFor.current = null
+      setMessages([])
+      messagesRef.current = []
+      cursorRef.current = null
+      setHasMore(false)
+      setLoading(true)
+    }
+    setError(null)
+    // A message still being sent is not counted as held: it may be saved after
+    // this read was answered, and would then look like one that was deleted.
+    const heldBefore = new Set(messagesRef.current.filter(message => !message.pending).map(message => message.id))
+    const limit = again ? Math.min(REFRESH_LIMIT, Math.max(PAGE_SIZE, heldBefore.size)) : PAGE_SIZE
+    try {
+      const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE))
+        .or('is_archived.is.null,is_archived.eq.false')
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit)
+      if (readError) throw readError
+      if (!mountedRef.current || !allowedRef.current || generation !== historyGeneration.current) return
+      const rows: WireMessage[] = (data || []).map(normalizeMessage).sort(compareChatMessages)
+      const full = rows.length === limit
+      const { keptEarlier } = refreshedHistory(messagesRef.current, heldBefore, rows, full)
+      cursorRef.current = keptEarlier[0] ?? rows[0] ?? null
+      if (!keptEarlier.length) setHasMore(full)
+      setMessages(previous => refreshedHistory(previous, heldBefore, rows, full).messages)
+      heldFor.current = owner
+      setBehind(false)
+      void refreshReads(rows.map(message => message.id))
+      if (again) {
+        setRefreshes(count => count + 1)
+        if (keptEarlier.length) void reconcileVisibleHistory(keptEarlier.map(message => message.id))
+      }
+    } catch {
+      if (!mountedRef.current || generation !== historyGeneration.current) return
+      if (again) setBehind(true)
+      else setError('Messages could not load. Check your connection and retry.')
+    } finally {
+      if (mountedRef.current && generation === historyGeneration.current) { setLoading(false); setUpdating(false) }
+    }
+  }, [supabase, scopeQuery, refreshReads, reconcileVisibleHistory, meId, roomKey])
+
+  useEffect(() => {
+    if (allowed) { allowedRef.current = true; void loadMessages() }
+    else if (denied) {
+      historyGeneration.current += 1
+      heldFor.current = null
+      setMessages([]); setLoading(false); setUpdating(false); setBehind(false)
+    }
+  }, [allowed, denied, loadMessages])
+
+  /** Answers with the ids it brought and whether older ones remain; null when there was nothing to do. */
+  const loadEarlier = useCallback(async (): Promise<{ ids: string[]; more: boolean } | null> => {
+    if (!cursorRef.current || !allowedRef.current || pageLock.current) return null
+    pageLock.current = true
+    const generation = historyGeneration.current
+    setLoadingEarlier(true)
+    try {
+      const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE))
+        .or('is_archived.is.null,is_archived.eq.false').or(chatCursorFilter(cursorRef.current))
+        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(PAGE_SIZE)
+      if (readError) throw readError
+      if (!mountedRef.current || !allowedRef.current || generation !== historyGeneration.current) return null
+      const rows: WireMessage[] = (data || []).map(normalizeMessage).sort(compareChatMessages)
+      if (rows.length) cursorRef.current = rows[0]
+      setHasMore(rows.length === PAGE_SIZE)
+      setMessages(previous => {
+        const map = new Map(previous.map(message => [message.id, message]))
+        rows.forEach(message => map.set(message.id, message))
+        return [...map.values()].sort(compareChatMessages)
+      })
+      const ids = rows.map(message => message.id)
+      void refreshReads(ids)
+      // Only this page's reactions: the ones held stay as they are.
+      if (ids.length) void readReactions(ids).then(found => {
+        if (!mountedRef.current || generation !== historyGeneration.current) return
+        queryClient.setQueryData<RoomReactions>(reactionKey, held => ({ ...held, ...found }))
+      }, () => { /* The slow refresh reads them. */ })
+      return { ids, more: rows.length === PAGE_SIZE }
+    } catch { throw new Error('Earlier messages could not load. Please retry.') }
+    finally { pageLock.current = false; if (mountedRef.current) setLoadingEarlier(false) }
+  }, [supabase, scopeQuery, refreshReads, readReactions, queryClient, reactionKey])
+
+  /**
+   * Pages back to a message a notification linked to. 'further' when it is
+   * older than a few pages, 'gone' when it is no longer in this room.
+   */
+  const loadBackTo = useCallback(async (id: string): Promise<'shown' | 'further' | 'gone'> => {
+    const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select('id'))
+      .eq('id', id).or('is_archived.is.null,is_archived.eq.false').maybeSingle()
+    if (readError) throw readError
+    if (!data) return 'gone'
+    for (let page = 0; page < LINK_PAGES; page += 1) {
+      if (messagesRef.current.some(message => message.id === id)) return 'shown'
+      const loaded = await loadEarlier()
+      if (!loaded) return 'further'
+      if (loaded.ids.includes(id)) return 'shown'
+      if (!loaded.more) return 'gone'
+    }
+    return 'further'
+  }, [supabase, scopeQuery, loadEarlier])
+
+  // One entry per room: a new message used to make a new entry, which blanked
+  // every reaction and read them all again on every open phone. A message that
+  // has just arrived has none yet; the live event or the slow refresh brings them.
+  const reactionsQuery = useQuery({
+    queryKey: reactionKey,
+    queryFn: async () => {
+      const ids = messagesRef.current.filter(message => !message.pending).map(message => message.id)
+      const result = await readReactions(ids)
+      // An earlier page that came in meanwhile keeps the reactions read with it.
+      const asked = new Set(ids), shown = new Set(messagesRef.current.map(message => message.id))
+      for (const [id, list] of Object.entries(queryClient.getQueryData<RoomReactions>(reactionKey) ?? {})) {
+        if (!asked.has(id) && shown.has(id)) result[id] = list
+      }
+      return result
+    },
+    enabled: allowed && messages.length > 0, staleTime: 10_000, refetchInterval: 30_000,
+  })
+  // The history was read again: its reactions too. After the render, so the
+  // messages missed during the outage are among the ones asked about.
+  useEffect(() => {
+    if (refreshes) void queryClient.invalidateQueries({ queryKey: reactionKey })
+  }, [refreshes, queryClient, reactionKey])
+
+  const reconcileMessage = useCallback(async (id: string) => {
+    const generation = historyGeneration.current
+    const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE)).eq('id', id).maybeSingle()
+    if (!mountedRef.current || !allowedRef.current || generation !== historyGeneration.current || readError) return
+    setMessages(previous => {
+      if (!data || data.is_archived) return previous.filter(message => message.id !== id)
+      const message = normalizeMessage(data)
+      const map = new Map(previous.map(item => [item.id, item]))
+      // Receipts come from chat_message_reads, not this row; keep the ones held.
+      const held = map.get(id)
+      map.set(id, held ? { ...message, read_by: mergeIds(message.read_by, held.read_by) } : message)
+      return [...map.values()].sort(compareChatMessages)
+    })
+  }, [supabase, scopeQuery])
+
   useEffect(() => {
     if (!allowed || !me?.id) return
     let cancelled = false
     let subscribed = false
     let interrupted = false
+    // Back online, waiting for the live connection to say so too.
+    let recoverTimer: ReturnType<typeof setTimeout> | null = null
+    const readAgain = () => {
+      if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null }
+      void queryClient.invalidateQueries({ queryKey: memberKey })
+      void loadMessages()
+    }
     const scope = { programId, papaId, team }
     const removeMessages = (ids: string[]) => {
       if (!ids.length) return
@@ -410,25 +506,36 @@ export function useChatConversation(scope: ConversationScope) {
       .subscribe(status => {
         if (cancelled) return
         if (status === 'SUBSCRIBED') {
-          if (subscribed && interrupted) {
-            void queryClient.invalidateQueries({ queryKey: memberKey })
-            void loadMessages()
-          }
+          if ((subscribed && interrupted) || recoverTimer) readAgain()
           subscribed = true
           interrupted = false
         } else if (subscribed) interrupted = true
         setConnection(status === 'SUBSCRIBED' ? 'connected' : status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' ? 'reconnecting' : 'connecting')
       })
+    // One outage is one read. When the live connection survived a short blip
+    // nothing more will be announced, so read now. When it dropped, reading as
+    // it returns also covers what was sent in between; if it stays away, read
+    // without it after a moment.
     const onOnline = () => {
+      if (channel.state === 'joined') {
+        interrupted = false
+        setConnection('connected')
+        readAgain()
+        return
+      }
       setConnection('reconnecting')
-      void queryClient.invalidateQueries({ queryKey: memberKey })
-      void loadMessages()
+      recoverTimer ??= setTimeout(() => { recoverTimer = null; readAgain() }, RECOVER_FALLBACK_MS)
     }
-    const onOffline = () => { interrupted = true; setConnection('offline') }
+    const onOffline = () => {
+      interrupted = true
+      if (recoverTimer) { clearTimeout(recoverTimer); recoverTimer = null }
+      setConnection('offline')
+    }
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return
       void queryClient.invalidateQueries({ queryKey: memberKey })
-      void reconcileVisibleHistory()
+      if (behindRef.current) void loadMessages()
+      else void reconcileVisibleHistory()
     }
     // Realtime carries changes; this re-check only catches rows that became unreadable.
     const consistencyTimer = window.setInterval(() => { void reconcileVisibleHistory() }, 60_000)
@@ -448,6 +555,7 @@ export function useChatConversation(scope: ConversationScope) {
       window.clearInterval(consistencyTimer)
       window.clearInterval(readsTimer)
       if (hintTimer) clearTimeout(hintTimer)
+      if (recoverTimer) clearTimeout(recoverTimer)
       stopFeed()
       stopInserts()
       void supabase.removeChannel(channel)
@@ -553,7 +661,6 @@ export function useChatConversation(scope: ConversationScope) {
   }, [me, reactionsQuery.data, supabase, queryClient, reactionKey])
 
   const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
-  const meId = me?.id
 
   const markRead = useCallback(async (ids: string[]) => {
     if (!meId || !allowedRef.current || document.visibilityState !== 'visible') return
@@ -623,9 +730,9 @@ export function useChatConversation(scope: ConversationScope) {
     // A failed background re-check keeps the conversation on screen: only a room
     // whose members were never read shows the access error.
     error: membersQuery.error && !denied && !membersQuery.data ? 'Conversation access could not be checked. Please retry.' : error,
-    denied, allowed, hasMore, loadingEarlier, connection,
-    reactions: reactionsQuery.data ?? {},
+    denied, allowed, hasMore, loadingEarlier, connection, updating, behind, refreshes,
+    reactions: reactionsQuery.data ?? NO_REACTIONS,
     retry: () => { void membersQuery.refetch(); if (allowed) void loadMessages() },
-    loadEarlier, sendMessage, editMessage, deleteMessage, toggleReaction, markRead,
+    loadEarlier, loadBackTo, sendMessage, editMessage, deleteMessage, toggleReaction, markRead,
   }
 }

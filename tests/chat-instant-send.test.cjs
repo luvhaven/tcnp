@@ -40,11 +40,12 @@ test('a message still on its way is not checked, acted on, or shown as sent', ()
   assert.match(bubble, /\{!msg\.pending && \(!msg\.deleted_at \|\| isPlatformAdministrator\(currentUserRole\)\) && \(/)
 })
 
-test('Enter while a message is going sends the next one as soon as it has gone', () => {
-  assert.match(composer, /if \(sendingRef\.current && draft\.trim\(\) && !editingMessage && !failedMessageRef\.current\) \{ sendNextRef\.current = true; return \}/)
+test('Enter or Send while a message is going sends the next one as soon as it has gone', () => {
+  assert.match(composer, /if \(sendingRef\.current && \(draft\.trim\(\) \|\| photo\) && !editingMessage && !failedMessageRef\.current\) \{ sendNextRef\.current = true; setQueued\(true\); return \}/)
   assert.match(composer, /if \(sending \|\| !sendNextRef\.current\) return\n\s+sendNextRef\.current = false\n\s+void send\(\)/)
   // A failure keeps what was typed next in the box instead of sending it out of order.
-  assert.match(composer, /sendNextRef\.current = false\n\s+toast\.error\('Message not sent\./)
+  const failure = composer.slice(composer.indexOf('failedMessageRef.current = outgoing'), composer.indexOf("toast.error('Message not sent."))
+  assert.match(failure, /sendNextRef\.current = false/)
 })
 
 test('nothing extra is asked of the server', () => {
