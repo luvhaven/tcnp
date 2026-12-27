@@ -154,7 +154,10 @@ test('dialogs escape clipped page containers and respect the dynamic viewport', 
 
 test('Victor access directory reserves card space for actions and supports keyboard activation', () => {
   const source = fs.readFileSync('components/theatre/VIPManagementPanel.tsx', 'utf8')
-  assert.match(source, /pr-20 sm:pr-24/)
+  // The buttons sit under the name now. Beside it, they left room for only a few letters on a phone.
+  assert.doesNotMatch(source, /pr-20/)
+  assert.doesNotMatch(source, /group-hover:opacity-100/, 'the buttons show on touch screens too')
+  assert.match(source, /line-clamp-2 break-words font-semibold">\{vip\.full_name\}/)
   assert.match(source, /aria-label=\{`Edit access for \$\{vip\.full_name\}`\}/)
   assert.match(source, /aria-label=\{`Remove access for \$\{vip\.full_name\}`\}/)
   assert.match(source, /<button[\s\S]*?aria-label=\{`View access details for \$\{vip\.full_name\}`\}/)

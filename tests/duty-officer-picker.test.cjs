@@ -158,8 +158,8 @@ test('in a real page: a search with no match keeps the search box, and clearing 
   assert.equal(search().value, 'Somebody Else')
   assert.equal(rows().length, 0)
   assert.match(text(), /No officer matches “Somebody Else”/)
-  assert.match(text(), /Only officers working or available for this program can be assigned/)
-  assert.doesNotMatch(text(), /No officers are working or available for this program yet/)
+  assert.match(text(), /Only officers working or available for this Programme can be assigned/)
+  assert.doesNotMatch(text(), /No officers are working or available for this Programme yet/)
 
   // Typing a new name works straight away.
   await type('charles')
@@ -194,7 +194,7 @@ test('in a real page: a search with no match keeps the search box, and clearing 
   // A programme with nobody on it has nothing to search, and says so.
   await act(async () => root.render(jsx(Form, { list: [] })))
   assert.equal(search(), null)
-  assert.match(text(), /No officers are working or available for this program yet/)
+  assert.match(text(), /No officers are working or available for this Programme yet/)
 
   // A failed load offers a retry instead of claiming the programme is empty.
   await act(async () => root.render(jsx(Form, { list: [], failed: true })))

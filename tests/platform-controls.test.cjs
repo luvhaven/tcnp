@@ -85,11 +85,12 @@ test('alerts that never become an inbox row check the app-wide switch', () => {
 
   const brokenArrow = read('components/operations/BrokenArrowAlert.tsx')
   const asksFirst = brokenArrow.indexOf('if (await withinTime(alertsMutedForMe(), DECIDE_WITHIN_MS, false)) return')
-  assert.ok(asksFirst > 0 && asksFirst < brokenArrow.indexOf('audioManager.setMuted(false)'))
+  assert.ok(asksFirst > 0 && asksFirst < brokenArrow.indexOf('const event: BrokenArrowEvent = {'))
 
-  // The accept / decline prompt still shows; only the alarm is silenced.
+  // The accept / decline prompt still shows and makes no sound of its own: the
+  // inbox row chimes, and the database holds that back while alerts are off.
   const assignment = read('components/missions/MissionNotificationHandler.tsx')
-  assert.match(assignment, /async function playAlarm\(\) \{\s*if \(await alertsMutedForMe\(\)\) return/)
+  assert.doesNotMatch(assignment, /new Audio\(|new Notification\(|requestPermission|audioManager/)
 })
 
 test('a test availability request goes only to the officers the Super Admin picks', () => {

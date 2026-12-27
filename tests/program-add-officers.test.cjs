@@ -45,7 +45,7 @@ test('the Programmes page offers Add officers to platform administrators and the
   assert.match(page, /const showAddOfficers = \(canAddOfficers \|\| heads\) && \['planning', 'active'\]\.includes\(program\.status\)/)
   // One button on wide screens and the same action in the phone menu.
   assert.equal((page.match(/setAddOfficersTo\(\{ id: program\.id, name: program\.name \}\)/g) || []).length, 2)
-  assert.match(page, /hasOverflowActions = hasLifecycleStep \|\| showAvailability \|\| showAddOfficers \|\| canEditProgram/)
+  assert.match(page, /hasOverflowActions = canExport \|\| showAvailability \|\| showAddOfficers \|\| canEditProgram/)
   // The routes behind it apply the same rule, so nobody is offered a button that refuses them.
   const assign = read('app/api/admin/bulk-assign-program/route.ts')
   assert.match(assign, /const platformAdministrator = isPlatformAdministrator\(role, currentUser\?\.has_admin_access\)/)

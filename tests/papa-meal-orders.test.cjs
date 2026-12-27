@@ -59,9 +59,9 @@ test('re-ordering the same Papa, date and meal finds the existing order', () => 
   assert.equal(orderKey('papa-1', '2026-10-02', 'lunch'), 'papa-1|2026-10-02|lunch')
 })
 
-test('dietary restrictions fall back the same way the Nest arrivals card does', () => {
-  assert.equal(dietaryNotes({ id: 'a', dietary_restrictions: 'No shellfish', food_preferences: 'Rice' }), 'No shellfish')
-  assert.equal(dietaryNotes({ id: 'a', dietary_restrictions: '', food_preferences: 'Rice' }), 'Rice')
+test('a dietary restriction never hides the food preferences, on orders or Nest arrivals', () => {
+  assert.equal(dietaryNotes({ id: 'a', dietary_restrictions: 'No shellfish', food_preferences: 'Rice' }), 'No shellfish\nPreferences: Rice')
+  assert.equal(dietaryNotes({ id: 'a', dietary_restrictions: '', food_preferences: 'Rice' }), 'Preferences: Rice')
   assert.equal(dietaryNotes({ id: 'a' }), 'No dietary restriction recorded')
   assert.equal(dietaryNotes(null), 'No dietary restriction recorded')
   assert.equal(hasDietaryRestriction({ id: 'a', food_preferences: 'Rice' }), true)

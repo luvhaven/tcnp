@@ -102,7 +102,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
    update: value => { patch = value; return query }, eq: (key, value) => { filters[key] = value; return query }, is: (key, value) => { filters[key] = value; return query },
    maybeSingle: async () => ({ data: { title_id: 'remaining-title' } }),
    single: async () => { titleWrites.push({ table, patch, filters }); return { data: patch } },
-   then: resolve => { titleWrites.push({ table, patch, filters }); resolve({ error: clearFailure ? Error('denied') : null }) },
+   then: resolve => { titleWrites.push({ table, patch, filters }); resolve(clearFailure ? { data: null, error: Error('denied') } : { data: [{ id: 'assignment' }], error: null }) },
   }; return query
  }, rpc: async () => ({ error: null }) }
  const motionTags = new Map()
@@ -112,7 +112,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
   SelectTrigger: () => null, SelectValue: () => null, SelectContent: ({ children }) => children, SelectGroup: ({ children }) => children, SelectLabel: () => null,
   SelectItem: ({ children, value, disabled }) => React.createElement('option', { value, disabled }, children),
  }
- const clientUser = { id: 'owner', role: 'super_admin', email: 'owner@example.test' }
+ const clientUser = { id: 'owner', role: 'super_admin', email: 'owner@example.test', has_admin_access: false }
  const params = new URLSearchParams()
  const confirms = []; let confirmAnswer = false
  const globals = { window: dom.window, document, navigator, localStorage: dom.window.localStorage, Event: dom.window.Event, URL, setTimeout, clearTimeout, fetch: async (url, options) => {
@@ -126,7 +126,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
  const imports = new Proxy({}, { get(_, name) {
   if (name === '@/lib/supabase/client') return { createClient: () => supabase }
   if (name === 'next/navigation') return { useSearchParams: () => params }
-  if (name === '@/lib/notify') return { notifyError: (_, message) => messages.push(message), UserFacingError: Error }
+  if (name === '@/lib/notify') return { notifyError: (_, message) => messages.push(message), UserFacingError: Error, databaseRefusal: () => null }
   if (name === 'sonner') return { toast: { success: message => messages.push(message), info: message => messages.push(message), warning: message => messages.push(message), error: message => messages.push(message) } }
   if (name === '@/components/providers/ConfirmProvider') return { useConfirm: () => async options => { confirms.push(options); return confirmAnswer } }
   if (name === '@/components/officers/OfficerProfileDialog') return { OfficerProfileDialog: () => null }
@@ -134,7 +134,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
   if (name === '@/components/ui/select') return selectAPI
   if (name === 'framer-motion') return { motion, AnimatePresence: ({ children }) => children }
   if (name === '@tanstack/react-query') return { useQueryClient: () => queryClient,
-   useQuery: options => ({ data: options.queryKey[0] === 'currentUserProfile' ? clientUser : options.queryKey[0] === 'officers' ? queryResult.officers : options.queryKey[0] === 'titles' ? queryResult.titles : options.queryKey[0] === 'programs' ? queryResult.programs : [], isPending: false, isError: false, isRefetching: false, refetch() {} }),
+   useQuery: options => ({ data: options.queryKey[0] === 'officers' ? queryResult.officers : options.queryKey[0] === 'titles' ? queryResult.titles : options.queryKey[0] === 'programs' ? queryResult.programs : [], isPending: false, isError: false, isRefetching: false, refetch() {} }),
    useMutation: options => { const ref = React.useRef(options); ref.current = options; React.useState(() => { mutationOptions.push(ref); return true }); const mutateAsync = async value => { try { const result = await ref.current.mutationFn(value); ref.current.onSuccess?.(result, value); return result } catch (error) { ref.current.onError?.(error); throw error } }; return { isPending: false, mutateAsync, mutate: value => mutateAsync(value).catch(() => {}) } },
   }
   if (name.startsWith('@/')) return load(`${name.slice(2)}${name.startsWith('@/components/') ? '.tsx' : '.ts'}`)
@@ -143,7 +143,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
  const Page = load('app/(dashboard)/officers/OfficersClient.tsx').default
  const root = createRoot(document.getElementById('root'))
  t.after(async () => { await act(async () => root.unmount()); queryClient.clear(); dom.window.close(); for (const [name, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name] } })
- await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page, { initialOfficers: officers }))))
+ await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page, { viewer: clientUser, initialOfficers: officers }))))
  const select = label => document.querySelector(`select[aria-label="${label}"]`)
  const change = async (node,value) => act(async () => { node.value = value; node.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
  const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text || node.getAttribute('aria-label') === text)
@@ -181,13 +181,13 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
  await t.test('clearing one title scope preserves other assignments and chooses a remaining current title', async () => {
   const mutation = mutationOptions[4].current
   await mutation.mutationFn({ clearTitle: true, rpcData: { p_user_id: 'vice-two', p_program_id: 'program' } })
-  assert.deepEqual(titleWrites[0].filters, { user_id: 'vice-two', program_id: 'program' })
+  assert.deepEqual(titleWrites[0].filters, { user_id: 'vice-two', is_active: true, program_id: 'program' })
   assert.equal(titleWrites[1].patch.current_title_id, 'remaining-title')
   titleWrites.length = 0
   clearFailure = true
   await assert.rejects(() => mutation.mutationFn({ clearTitle: true, rpcData: { p_user_id: 'vice-two', p_program_id: null } }), /denied/)
   assert.equal(titleWrites.length, 1, 'do not clear the pointer after an assignment update fails')
-  assert.deepEqual(titleWrites[0].filters, { user_id: 'vice-two', program_id: null })
+  assert.deepEqual(titleWrites[0].filters, { user_id: 'vice-two', is_active: true, program_id: null })
   clearFailure = false
  })
  await t.test('assigning a program title never reactivates a deactivated officer', async () => {
@@ -198,11 +198,11 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
  await t.test('bulk actions include only selected officers visible under the current filter', async () => {
   await act(async () => document.querySelector('input[aria-label="Select Vice One"]').click())
   await change(select('Filter by role'), 'captain')
-  assert.ok(!button('Assign Selected (1) to Program'))
+  assert.ok(!button('Assign Selected (1) to Programme'))
   await act(async () => document.querySelector('input[aria-label="Select Captain One"]').click())
-  await act(async () => button('Assign Selected (1) to Program').click())
+  await act(async () => button('Assign Selected (1) to Programme').click())
   await change(document.getElementById('assign_program'), 'program')
-  await act(async () => button('Assign to Program').click())
+  await act(async () => button('Assign to Programme').click())
   assert.deepEqual(JSON.parse(network.at(-1).options.body).officer_ids, ['captain'])
  })
  await t.test('declined signups have their own badge and filter, and activating one confirms the decline reason first', async () => {
