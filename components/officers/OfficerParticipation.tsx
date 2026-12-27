@@ -2,7 +2,8 @@
 
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { CalendarRange, ChevronDown, Download, RefreshCw, Search, UserCheck, UserX, Users } from "lucide-react"
+import { toast } from "sonner"
+import { AlertTriangle, CalendarRange, ChevronDown, Download, RefreshCw, Search, UserCheck, UserX, Users } from "lucide-react"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -17,6 +18,7 @@ import { Switch } from "@/components/ui/switch"
 import { cn, normalizeOscarLabel } from "@/lib/utils"
 import { officerRoleLabel } from "@/lib/officer-directory"
 import { UserFacingError } from "@/lib/notify"
+import { saveFile, saveFileError } from "@/lib/save-file"
 import {
   describeParticipation,
   participationCsv,
@@ -29,6 +31,9 @@ import {
   type ParticipationData,
   type ParticipationProgram,
 } from "@/lib/officer-participation"
+
+/** `incomplete` names the records that could not be read, so low counts are never taken as final. */
+type ParticipationAnswer = ParticipationData & { incomplete?: string[] }
 
 const ALL = "all"
 const CUSTOM = "custom"
@@ -67,13 +72,13 @@ export function OfficerParticipation() {
   const [includeUpcoming, setIncludeUpcoming] = useState(false)
   const [openOfficer, setOpenOfficer] = useState<string | null>(null)
 
-  const { data, isPending, isError, isFetching, refetch } = useQuery<ParticipationData>({
+  const { data, isPending, isError, isFetching, refetch } = useQuery<ParticipationAnswer>({
     queryKey: ["officer-participation"],
     queryFn: async () => {
       const response = await fetch("/api/officers/participation")
       const body = await response.json().catch(() => ({}))
       if (!response.ok) throw new UserFacingError(body.error || "Participation could not be loaded")
-      return body as ParticipationData
+      return body as ParticipationAnswer
     },
     staleTime: 60_000,
   })
@@ -126,16 +131,13 @@ export function OfficerParticipation() {
   const upcomingCount = allPrograms.filter(program => !programHasStarted(program, today)).length
   const invalidRange = period === CUSTOM && Boolean(from) && Boolean(to) && from > to
 
+  const incomplete = data?.incomplete ?? []
+
   const exportCsv = () => {
-    const blob = new Blob([`﻿${participationCsv(programs, rows)}`], { type: "text/csv;charset=utf-8" })
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement("a")
-    link.href = url
-    link.download = `officer-participation-${today || "export"}.csv`
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    URL.revokeObjectURL(url)
+    // Said in the file as well: a spreadsheet travels without this screen.
+    const note = incomplete.length > 0 ? `"INCOMPLETE: ${incomplete.join(", ")} could not be read, so some counts are too low"\n` : ""
+    const blob = new Blob([`\uFEFF${note}${participationCsv(programs, rows)}`], { type: "text/csv;charset=utf-8" })
+    saveFile(blob, `officer-participation-${today || "export"}.csv`).catch(error => toast.error(saveFileError(error)))
   }
 
   if (isPending) {
@@ -159,6 +161,14 @@ export function OfficerParticipation() {
       <p className="text-sm text-muted-foreground">
         Programmes each officer has taken part in, counted from WOFBEC 2027 ({sinceLabel}). An officer counts for a programme when they were on its roster, served as a duty officer on one of its journeys, worked it with their unit, or took a Den shift.
       </p>
+
+      {incomplete.length > 0 && (
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+          <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <p className="min-w-0 flex-1">Some records could not be read ({incomplete.join(", ")}), so these counts may be too low.</p>
+          <Button variant="outline" size="sm" onClick={() => { void refetch() }} pending={isFetching}>Try again</Button>
+        </div>
+      )}
 
       {/* Filters */}
       <div className="rounded-xl border bg-card p-3 sm:p-4">

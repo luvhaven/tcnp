@@ -1,6 +1,8 @@
 import { Suspense } from 'react'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { AccessUnconfirmed } from '@/components/officers/AccessUnconfirmed'
+import { authUnanswered } from '@/components/officers/auth-unanswered'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
 import OfficersClient from './OfficersClient'
@@ -9,15 +11,19 @@ import { OfficerParticipationPage } from '@/components/officers/OfficerParticipa
 
 export default async function OfficersPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  // No answer about who this is (a dropped or slow request) is not "signed out".
+  if (authUnanswered(user, authError)) return <AccessUnconfirmed />
   if (!user) redirect('/login?next=%2Fofficers')
 
-  const { data: caller } = await supabase
+  const { data: caller, error: callerError } = await supabase
     .from('users')
     .select('role, has_admin_access, activation_status, is_active')
     .eq('id', user.id)
     .maybeSingle()
 
+  // A failed read says nothing about this officer's access.
+  if (callerError) return <AccessUnconfirmed />
   if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
     redirect('/dashboard')
   }
@@ -47,14 +53,6 @@ export default async function OfficersPage() {
       photo_url,
       team,
       is_team_head,
-      date_of_birth,
-      gender,
-      address,
-      local_government_area,
-      state,
-      nearest_bus_stop_landmark,
-      city,
-      bio,
       profile_completed_at
     `)
     .eq('is_directory_hidden', false)
@@ -75,6 +73,7 @@ export default async function OfficersPage() {
   return (
     <Suspense fallback={<div className="p-8 text-center text-muted-foreground">Loading officers directory…</div>}>
       <OfficersClient
+        viewer={{ id: user.id, email: user.email ?? null, role: caller.role, has_admin_access: caller.has_admin_access === true }}
         initialOfficers={error ? undefined : enrichedInitialOfficers}
       />
     </Suspense>

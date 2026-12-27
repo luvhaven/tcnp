@@ -71,6 +71,7 @@ export async function GET(request: Request) {
           id,
           full_name,
           email,
+          phone,
           role,
           unit,
           oscar,

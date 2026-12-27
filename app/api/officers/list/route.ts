@@ -50,10 +50,11 @@ export async function GET() {
 
     const adminClient = createAdminClient()
 
-    // Fetch all officers via admin client (bypasses RLS)
+    // Fetch all officers via admin client (bypasses RLS). Birthday, address and
+    // bio are left out: only the profile dialog shows them, and it reads its own.
     const { data: officers, error } = await adminClient
       .from('users')
-      .select('id, full_name, email, phone, role, has_admin_access, oscar, activation_status, is_active, is_online, unit, current_title_id, last_seen, created_at, photo_url, team, is_team_head, date_of_birth, gender, address, local_government_area, state, nearest_bus_stop_landmark, city, bio, profile_completed_at, updated_at')
+      .select('id, full_name, email, phone, role, has_admin_access, oscar, activation_status, is_active, is_online, unit, current_title_id, last_seen, created_at, photo_url, team, is_team_head, profile_completed_at, updated_at')
       .eq('is_directory_hidden', false)
       .order('full_name')
 
@@ -75,6 +76,6 @@ export async function GET() {
     })
   } catch (error: any) {
     console.error('Unexpected error in /api/officers/list:', error)
-    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to load officers' }, { status: 500 })
   }
 }

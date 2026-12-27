@@ -2,6 +2,7 @@
 
 import { Suspense, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
+import Link from 'next/link'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -16,16 +17,42 @@ import {
 
 const sections = [
   {
+    id: 'on-duty',
+    icon: Navigation,
+    color: 'text-primary',
+    bg: 'bg-primary/10',
+    title: 'On duty today',
+    badge: 'Start here',
+    content: [
+      {
+        heading: 'Before the trip',
+        body: '1. Open **My Operations**. Your journey, your Papa and your Cheetah are there\n2. Work through the **Pre-op checklists**\n3. Turn on **Location sharing** in your **Profile**, so Command can see where you are\n\nNo journey yet? It appears in My Operations as soon as one is assigned to you.',
+      },
+      {
+        heading: 'During the trip',
+        body: 'Send a call sign from **My Operations** as each part happens, for example **First Course** when you leave the Nest and **Chapman** at the Theatre gate. Command follows the trip from what you send.\n\nFor a major incident, send **Broken Arrow**. It sounds the alarm for everyone.',
+      },
+      {
+        heading: 'After the trip',
+        body: 'Complete duty only when you have seen Papa settled at the Nest, or board his flight. Then rate the driver. When the last trip for your Papa is done, My Operations asks for your **post-op report**.',
+      },
+      {
+        heading: 'No signal',
+        body: 'A report you send without a connection is saved on your phone. It waits in **Submission Outbox** and is sent when you are back online. Open it to check that nothing is still waiting.',
+      },
+    ],
+  },
+  {
     id: 'overview',
     icon: BookOpen,
-    color: 'text-blue-500',
-    bg: 'bg-blue-500/10',
+    color: 'text-info',
+    bg: 'bg-info/10',
     title: 'Platform Overview',
-    badge: 'Start Here',
+    badge: 'Basics',
     content: [
       {
         heading: 'What is TCNP?',
-        body: 'The Covenant Nation Protocol (TCNP) is an enterprise journey management system for coordinating protective operations. It tracks Papas (principals), Cheetahs (vehicles), Duty Officers, and all active journeys in real time.',
+        body: 'The Covenant Nation Protocol (TCNP) is where protocol officers plan and run each Papa’s visit. It keeps the Papas (principals), Cheetahs (vehicles), Duty Officers and every journey in one place, up to date for everyone.',
       },
       {
         heading: 'Core Concepts',
@@ -40,18 +67,18 @@ const sections = [
   {
     id: 'journeys',
     icon: Navigation,
-    color: 'text-green-500',
-    bg: 'bg-green-500/10',
+    color: 'text-success',
+    bg: 'bg-success/10',
     title: 'Journey Management',
     badge: 'Core Feature',
     content: [
       {
         heading: 'Creating a Journey',
-        body: '1. Navigate to **Journeys** in the sidebar\n2. Click **Create New Journey**\n3. Select the Papa (principal) for this journey\n4. Assign a Cheetah (vehicle) and Delta Oscar\n5. Set the origin nest and destination\n6. Set ETA / ETD using the **Set Times** button in the Ops Monitor\n7. Click **Create Journey** to activate',
+        body: '1. Open **Journeys** in the sidebar\n2. Click **Create Journey**\n3. Choose the programme, then where the trip starts and ends\n4. Choose the Papa, the Cheetah and the Duty Officers\n5. Set the ETD (departure) and ETA (arrival). You can change them later\n6. Add notes if needed, then click **Create Journey**',
       },
       {
         heading: 'Call Signs',
-        body: 'Call signs indicate the live phase of a journey:\n• **Vanguard** — Duty Officer is at Eagle Square, waiting for the Principal’s flight to land\n• **First Course** — Departure from Nest to Theatre\n• **Cocktail** — Principal in transit\n• **Blue Cocktail** — In transit, mild traffic\n• **Red Cocktail** — In transit, heavy traffic\n• **Re-order** — Route change\n• **Chapman** — Arrival at Theatre gate\n• **Arrived** — Reached the destination of this trip (the Nest, the Theatre or Eagle Square)\n• **Dessert** — Departure from Theatre to Nest\n• **Broken Arrow** — 🚨 Distress call for a major incident while transporting the Principal — triggers a system-wide alert\n\n**Vanguard** and **Arrived** say where the Duty Officer is. They do not move the journey to a new phase, and the Duty Officer can take them back.\n\nA journey starts as **Planned** and ends as **Completed** or **Cancelled**.',
+        body: 'Call signs indicate the live phase of a journey:\n• **Vanguard** — Duty Officer is at Eagle Square, waiting for the Principal’s flight to land\n• **First Course** — Departure from Nest to Theatre\n• **Cocktail** — Principal in transit\n• **Blue Cocktail** — In transit, mild traffic\n• **Red Cocktail** — In transit, heavy traffic\n• **Re-order** — Route change\n• **Chapman** — Arrival at Theatre gate\n• **Arrived** — Reached the destination of this trip (the Nest, the Theatre or Eagle Square)\n• **Dessert** — Departure from Theatre to Nest\n• **Broken Arrow** — Distress call for a major incident while transporting the Principal — triggers a system-wide alert\n\n**Vanguard** and **Arrived** say where the Duty Officer is. They do not move the journey to a new phase, and the Duty Officer can take them back.\n\nA journey starts as **Planned** and ends as **Completed** or **Cancelled**.',
       },
       {
         heading: 'Updating Call Signs',
@@ -78,34 +105,34 @@ const sections = [
   {
     id: 'ops-monitor',
     icon: BarChart2,
-    color: 'text-orange-500',
-    bg: 'bg-orange-500/10',
+    color: 'text-primary',
+    bg: 'bg-primary/10',
     title: 'Operations Monitor',
     badge: 'Key Screen',
     content: [
       {
         heading: 'What You See',
-        body: 'The Ops Monitor shows all active (non-completed, non-cancelled) journeys in real time. Each row shows: Papa name, vehicle call sign, assigned DO, current call sign status, and action buttons.',
+        body: 'The Ops Monitor shows every journey that is not completed or cancelled. Each row shows: Papa name, vehicle call sign, assigned DO, current call sign status, and action buttons.',
       },
       {
-        heading: 'Real-Time Updates',
-        body: 'The table subscribes to Supabase Realtime. When any journey is updated by any user, the row flashes and updates automatically — no page refresh needed.',
+        heading: 'Live updates',
+        body: 'When anyone updates a journey, its row flashes and changes by itself. You do not need to refresh the page.',
       },
       {
         heading: 'Broken Arrow Response',
-        body: 'If any journey transitions to **Broken Arrow** status, a full-screen red alert immediately appears on ALL active sessions. The alert plays an alarm sound and vibrates mobile devices. Tap **Acknowledge & Dismiss** once you have taken action.',
+        body: 'When a journey reports **Broken Arrow**, a full-screen red alert opens on every phone and computer using TCNP, with an alarm sound and vibration.\n\n• **Acknowledge for Command** — for Command only. It records that Command has the incident and stops the alarm for everyone\n• **Close alarm** — for everyone. It closes the alarm on your own device only. It does not tell anyone that the incident is being handled',
       },
       {
         heading: 'Access Control',
-        body: 'Only Delta Oscars assigned to a specific journey, and admins/captains, can update call signs. Super Admin and Dev Admin have unrestricted access to all journey operations.',
+        body: 'Only Delta Oscars assigned to a specific journey, and admins/captains, can update call signs. Super Admin and Dev Admin can work on every journey.',
       },
     ],
   },
   {
     id: 'live-tracking',
     icon: MapPin,
-    color: 'text-red-500',
-    bg: 'bg-red-500/10',
+    color: 'text-destructive',
+    bg: 'bg-destructive/10',
     title: 'Live Tracking',
     badge: 'GPS',
     content: [
@@ -119,7 +146,7 @@ const sections = [
       },
       {
         heading: 'Filters',
-        body: 'Use the sidebar filters to search by name, Oscar or role, pick a role, and show Active, Stale or Offline officers. Collapse the sidebar for a full-screen map.',
+        body: 'Use the filters to search by name, Oscar or role, pick a role, and show Active, Stale or Offline officers. Close the list for a full-screen map.',
       },
       {
         heading: 'iPhone and iPad',
@@ -137,7 +164,7 @@ const sections = [
     content: [
       {
         heading: 'Choosing a Room',
-        body: 'At the top of the Chat page, choose **Programs** or **Teams**.\n• **Programs** — pick the program, then the room under **Room**: **Program chat** (active officers assigned to the program join automatically) a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the program)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programs are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
+        body: 'At the top of the Chat page, choose **Programmes** or **Teams**.\n• **Programmes** — pick the programme, then the room under **Room**: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programmes are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
       },
       {
         heading: 'Mentions',
@@ -164,14 +191,14 @@ const sections = [
   {
     id: 'notifications',
     icon: Bell,
-    color: 'text-yellow-500',
-    bg: 'bg-yellow-500/10',
+    color: 'text-warning',
+    bg: 'bg-warning/10',
     title: 'Notifications',
     badge: 'Alerts',
     content: [
       {
         heading: 'Notification Types',
-        body: '• **Info** — general updates and system messages\n• **Alert** — journey status changes, location loss\n• **Broken Arrow** — 🚨 emergency — shown in the Emergency filter tab with red highlight',
+        body: '• **Info** — general updates and system messages\n• **Alert** — journey status changes, location loss\n• **Broken Arrow** — emergency, shown in the Emergency filter tab with red highlight',
       },
       {
         heading: 'Notification Bell',
@@ -236,12 +263,12 @@ const sections = [
     icon: Smartphone,
     color: 'text-primary',
     bg: 'bg-primary/10',
-    title: 'Install as App (PWA)',
+    title: 'Install as an app',
     badge: 'Mobile',
     content: [
       {
         heading: 'Android & Desktop',
-        body: 'A banner appears at the bottom of the screen offering to install TCNP as a native app. Tap **Install** and confirm in the browser prompt. Once installed, the app launches in standalone mode without the browser chrome.',
+        body: 'A banner appears at the bottom of the screen offering to install TCNP. Tap **Install** and confirm. TCNP then opens from your home screen like any other app.',
       },
       {
         heading: 'iPhone / iPad (iOS)',
@@ -249,21 +276,21 @@ const sections = [
       },
       {
         heading: 'Home Screen Shortcuts',
-        body: 'Long-pressing the app icon on Android shows quick-access shortcuts to: **Dashboard**, **Journeys**, **Ops Monitor**, and **Chat** — no navigation required.',
+        body: 'Long-pressing the app icon on Android shows quick-access shortcuts to: **Dashboard**, **Journeys**, **Ops Monitor**, and **Chat**.',
       },
     ],
   },
   {
     id: 'security',
     icon: Shield,
-    color: 'text-gray-500',
-    bg: 'bg-gray-500/10',
+    color: 'text-muted-foreground',
+    bg: 'bg-muted',
     title: 'Security & Access',
     badge: 'Admin',
     content: [
       {
         heading: 'Access by Role and Unit',
-        body: 'Admin and Command access comes from your role. Unit pages follow your unit membership: a member works in their own unit, and the head and sub-leads run it. Admins and Command keep full access to every unit. If you do not have permission for a feature, it is hidden rather than showing an error page. The database checks every read and write as well.',
+        body: 'Admin and Command access comes from your role. Unit pages follow your unit membership: a member works in their own unit, and the head and sub-leads run it. Admins and Command keep full access to every unit. If you do not have permission for a feature, it is hidden rather than showing an error page. The same rules are checked again each time something is opened or saved.',
       },
       {
         heading: 'Sign-up Approvals',
@@ -274,17 +301,18 @@ const sections = [
         body: 'A Papa\'s passport details are kept apart from the rest of the Papa record. Only admins, Command and the Alpha head or sub-leads, who handle immigration, can see or edit them. Other officers, Delta Oscars and Alpha members never see a passport.',
       },
       {
-        heading: 'Audit Logs',
-        body: 'Admin and Super Admin roles can access the **Audit Logs** page to review all significant actions: journey creation/updates, call sign changes, user management, and equipment assignments.',
+        heading: 'Audit Log',
+        body: 'Admins and Command can open the **Audit Log** to see who added, changed or deleted a record, and when.',
       },
       {
-        heading: 'Session Security',
-        body: 'Sessions are managed by Supabase Auth with JWT tokens. Signing out immediately invalidates the session. All API calls are authenticated and authorised server-side via Row Level Security policies.',
+        heading: 'Signing out',
+        body: 'Sign out when you finish on a phone or computer that is not yours. You stay signed in on your own device until you sign out.',
       },
     ],
   },
 ]
 
+const DEFAULT_TOPIC = sections[0].id
 const TOPIC_IDS = sections.map((section) => section.id)
 
 function GuideContent() {
@@ -294,7 +322,7 @@ function GuideContent() {
 
   // The open topic lives in ?topic=, so a refresh or a shared link lands on it.
   const requestedTopic = params.get('topic')
-  const active = requestedTopic && TOPIC_IDS.includes(requestedTopic) ? requestedTopic : 'overview'
+  const active = requestedTopic && TOPIC_IDS.includes(requestedTopic) ? requestedTopic : DEFAULT_TOPIC
 
   const query = search.trim().toLowerCase()
   const matches = (text: string) => text.toLowerCase().includes(query)
@@ -314,7 +342,7 @@ function GuideContent() {
   const selectTopic = (id: string) => {
     setSearch('')
     const url = new URL(window.location.href)
-    if (id === 'overview') url.searchParams.delete('topic')
+    if (id === DEFAULT_TOPIC) url.searchParams.delete('topic')
     else url.searchParams.set('topic', id)
     window.history.replaceState(null, '', url)
     // On a phone the topic list sits below the content: bring the newly
@@ -469,6 +497,9 @@ function GuideContent() {
                   </CardContent>
                 </Card>
               ))}
+              {!query && active === 'on-duty' && (
+                <Button asChild className="w-full sm:w-auto"><Link href="/my-operations">Open My Operations</Link></Button>
+              )}
             </div>
           )}
 
