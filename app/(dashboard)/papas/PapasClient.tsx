@@ -428,11 +428,11 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                 <Users className="h-4 w-4 text-primary" />
                 <span>Guest Minister Directory</span>
               </CardTitle>
-              <CardDescription className="text-xs">
+              <CardDescription className="text-caption">
                 Detailed dossiers, logistics preferences, and flight coordination
               </CardDescription>
             </div>
-            <Badge variant="outline" className="self-start sm:self-auto text-xs font-medium bg-background">
+            <Badge variant="outline" className="self-start sm:self-auto text-caption font-medium bg-background">
               {filteredPapas.length} of {papas.length} Papas
             </Badge>
           </div>
@@ -444,13 +444,13 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               <Input
                 placeholder="Search by name, title, nationality, flight number…"
                 aria-label="Search Papas"
-                className="pl-9 bg-background text-base sm:h-9 sm:text-xs"
+                className="pl-9 bg-background text-base sm:h-9 sm:text-caption"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             <Select value={programmeFilter} onValueChange={selectProgramme}>
-              <SelectTrigger className="w-full bg-background sm:h-9 sm:w-56 sm:text-xs" aria-label="Filter by Programme">
+              <SelectTrigger className="w-full bg-background sm:h-9 sm:w-56 sm:text-caption" aria-label="Filter by Programme">
                 <SelectValue placeholder="All Programmes" />
               </SelectTrigger>
               <SelectContent>
@@ -470,13 +470,13 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               size="sm"
               aria-pressed={arrival === '24h'}
               onClick={() => selectArrival('24h')}
-              className="h-11 gap-1.5 text-xs sm:h-9"
+              className="h-11 gap-1.5 text-caption sm:h-9"
             >
               <PlaneLanding className="h-3.5 w-3.5" aria-hidden="true" />
               Arriving in the next 24 hours
             </Button>
             {hasFilters && (
-              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-11 text-xs sm:h-9">
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-11 text-caption sm:h-9">
                 {!search && !arrival ? 'Show all Programmes' : 'Clear'}
               </Button>
             )}
@@ -505,7 +505,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                 <Users className="h-6 w-6" />
               </div>
               <p className="text-sm font-semibold">{hasFilters ? 'No matching Papas found' : 'No Papas registered'}</p>
-              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+              <p className="text-caption text-muted-foreground max-w-sm mt-1">
                 {search
                   ? `No results matched "${search}". Try checking the spelling or search term.`
                   : hasFilters
@@ -513,7 +513,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                     : 'Register guest ministers to track flights, stage preferences, and hotel nests.'}
               </p>
               {canManage && !hasFilters && (
-                <Button className="mt-4 gap-1.5 text-xs font-semibold" size="sm" onClick={openCreateDialog}>
+                <Button className="mt-4 gap-1.5 text-caption font-semibold" size="sm" onClick={openCreateDialog}>
                   <Plus className="h-3.5 w-3.5" />
                   Add First Papa
                 </Button>
@@ -548,7 +548,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                         <button
                           type="button"
                           onClick={() => setViewer({ papaId: papa.id, step: 'details' })}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-gradient-to-br from-amber-500/20 to-amber-500/5 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-bold text-sm shadow-xs"
+                          className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-foreground font-bold text-sm shadow-xs"
                           aria-label={`View ${papa.full_name}`}
                         >
                           {papa.profile_photo_url ? (
@@ -565,12 +565,12 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                               {papa.title} {papa.full_name}
                             </h3>
                             {programName && (
-                              <Badge variant="outline" className="text-xs font-medium bg-primary/5 text-primary border-primary/20">
+                              <Badge variant="outline" className="text-caption font-medium bg-primary/5 text-primary border-primary/20">
                                 {programName}
                               </Badge>
                             )}
                             {papa.is_music_minister && (
-                              <Badge variant="secondary" className="gap-1 text-xs font-medium">
+                              <Badge variant="secondary" className="gap-1 text-caption font-medium">
                                 <Music className="h-3 w-3" aria-hidden="true" />
                                 Music minister
                               </Badge>
@@ -583,7 +583,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                               {arrives}
                             </p>
                           )}
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
                             {papa.nationality && (
                               <span className="inline-flex items-center gap-1">
                                 <Globe className="h-3 w-3 text-muted-foreground/70" />
@@ -614,25 +614,25 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                           {(papa.needs_water_on_stage || (papa.has_slides && !papa.is_music_minister) || papa.mic_preference || (papa.entourage_count || 0) > 0) && (
                             <div className="mt-2 flex flex-wrap items-center gap-1.5">
                               {papa.needs_water_on_stage && (
-                                <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-sky-500/10 text-sky-600 dark:text-sky-400 border-0">
+                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-info-wash text-info-text border-0">
                                   <Droplets className="h-2.5 w-2.5" />
                                   Stage Water ({papa.water_temperature || "Room"})
                                 </Badge>
                               )}
                               {papa.has_slides && !papa.is_music_minister && (
-                                <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-primary/10 text-primary border-0">
+                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-primary/10 text-primary border-0">
                                   <Sliders className="h-2.5 w-2.5" />
                                   Slides Ready
                                 </Badge>
                               )}
                               {papa.mic_preference && (
-                                <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0">
+                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-warning-wash text-warning-text border-0">
                                   <Mic className="h-2.5 w-2.5" />
                                   Mic: {papa.mic_preference}
                                 </Badge>
                               )}
                               {(papa.entourage_count || 0) > 0 && (
-                                <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-0">
+                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-success-wash text-success-text border-0">
                                   <Users className="h-2.5 w-2.5" />
                                   Entourage: {papa.entourage_count}
                                 </Badge>
@@ -644,12 +644,12 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
                       {/* Actions */}
                       <div className="flex w-full shrink-0 items-center justify-end gap-2 self-end border-t border-border/40 pt-2 sm:w-auto sm:gap-1.5 sm:self-center sm:border-t-0 sm:pt-0">
-                        <Button variant="outline" size="sm" onClick={() => setViewer({ papaId: papa.id, step: 'details' })} className="h-11 flex-1 gap-1 text-sm sm:h-9 sm:flex-none sm:text-xs" aria-label={`View ${papa.full_name}`}>
+                        <Button variant="outline" size="sm" onClick={() => setViewer({ papaId: papa.id, step: 'details' })} className="h-11 flex-1 gap-1 text-sm sm:h-9 sm:flex-none" aria-label={`View ${papa.full_name}`}>
                           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>View</span>
                         </Button>
                         {papa.phone && (
-                          <Button asChild variant="outline" size="sm" className="h-11 flex-1 gap-1 text-sm text-emerald-600 hover:bg-emerald-500/10 dark:text-emerald-400 sm:h-9 sm:flex-none sm:text-xs">
+                          <Button asChild variant="outline" size="sm" className="h-11 flex-1 gap-1 text-sm text-success-text hover:bg-success-wash sm:h-9 sm:flex-none">
                             <a href={`tel:${papa.phone}`} aria-label={`Call ${papa.full_name}`}>
                               <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                               <span>Call</span>
@@ -756,7 +756,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
             />
           )}
           {viewerPapa && viewer?.step === 'details' && alpha.loadFailed && !canViewPassport && (
-            <p className="text-xs text-muted-foreground" role="status">
+            <p className="text-caption text-muted-foreground" role="status">
               We couldn&apos;t check your unit access, so any passport details stay hidden. Reload the page to try again.
             </p>
           )}

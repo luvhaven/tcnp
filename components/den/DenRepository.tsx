@@ -224,7 +224,7 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
                       </span>
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 text-sm font-medium">{item.title}</p>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-caption text-muted-foreground">
                           {DEN_REPOSITORY_CATEGORY_LABEL[item.category] ?? item.category}
                           {item.size_bytes ? ` · ${formatBytes(item.size_bytes)}` : ""}
                           {` · ${format(new Date(item.created_at), "d MMM yyyy")}`}
@@ -295,7 +295,7 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
                     setForm({ ...form, file, title: form.title || (file ? file.name.replace(/\.[^.]+$/, "") : "") })
                   }}
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   {form.file ? (fileRejection(form.file) ?? `${form.file.name} · ${formatBytes(form.file.size)}`) : "Documents, photos and videos up to 50 MB each."}
                 </p>
               </div>

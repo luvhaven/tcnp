@@ -293,7 +293,7 @@ export function OfficerParticipation() {
                       )}
                     >
                       <span className="block text-sm font-medium">{program.name}</span>
-                      <span className="block text-xs text-muted-foreground">
+                      <span className="block text-caption text-muted-foreground">
                         {programDates(program)} · {officers} {officers === 1 ? "officer" : "officers"}
                         {!programHasStarted(program, today) ? " · not yet opened" : ""}
                       </span>
@@ -323,21 +323,21 @@ export function OfficerParticipation() {
                     >
                       <Avatar className="h-9 w-9 shrink-0">
                         {row.officer.photo_url && <AvatarImage src={row.officer.photo_url} alt="" />}
-                        <AvatarFallback className="text-xs">{initials(row.officer.full_name)}</AvatarFallback>
+                        <AvatarFallback className="text-caption">{initials(row.officer.full_name)}</AvatarFallback>
                       </Avatar>
                       <span className="min-w-0 flex-1">
                         <span className="flex flex-wrap items-center gap-x-2">
                           <span className="truncate text-sm font-medium">{row.officer.full_name}</span>
-                          {!row.officer.is_active && <Badge variant="outline" className="text-xs">Deactivated</Badge>}
+                          {!row.officer.is_active && <Badge variant="outline" className="text-caption">Deactivated</Badge>}
                         </span>
-                        <span className="block truncate text-xs text-muted-foreground">
+                        <span className="block truncate text-caption text-muted-foreground">
                           {unitOf(row.officer)}
                           {row.count > 0 ? ` · ${row.entries.map(entry => entry.program.name).join(", ")}` : ""}
                         </span>
                       </span>
                       <span className={cn("shrink-0 text-right", row.count === 0 && "text-muted-foreground")}>
                         <span className="block text-lg font-bold tabular-nums leading-none">{row.count}</span>
-                        <span className="block text-xs text-muted-foreground">{row.count === 1 ? "programme" : "programmes"}</span>
+                        <span className="block text-caption text-muted-foreground">{row.count === 1 ? "programme" : "programmes"}</span>
                       </span>
                       <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180", row.count === 0 && "invisible")} aria-hidden="true" />
                     </button>
@@ -347,7 +347,7 @@ export function OfficerParticipation() {
                           <li key={program.id} className="text-sm">
                             <span className="font-medium">{program.name}</span>
                             <span className="text-muted-foreground"> · {programDates(program)}{!programHasStarted(program, today) ? " · not yet opened" : ""}</span>
-                            <span className="block text-xs text-muted-foreground">{describeParticipation(record).join(" · ")}</span>
+                            <span className="block text-caption text-muted-foreground">{describeParticipation(record).join(" · ")}</span>
                           </li>
                         ))}
                       </ul>

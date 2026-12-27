@@ -23,9 +23,12 @@ test('chat composer and actions have an accessible keyboard path', () => {
   assert.doesNotMatch(source, /inputRef\.current/)
 })
 
-test('critical alert animation has a valid keyframe definition', () => {
+test('nothing in the stylesheet loops, and it holds no stray text', () => {
   const source = fs.readFileSync('app/globals.css', 'utf8')
-  assert.match(source, /@keyframes pulse-slow/)
+  assert.doesNotMatch(source, /\binfinite\b/)
+  // Every animation named has its keyframes.
+  const keyframes = new Set([...source.matchAll(/@keyframes ([\w-]+)/g)].map(match => match[1]))
+  for (const [, name] of source.matchAll(/^\s*animation: ([\w-]+)/gm)) if (name !== 'none') assert.ok(keyframes.has(name), name)
   assert.doesNotMatch(source, /^pulse-slow tokens$/m)
   assert.doesNotMatch(source, /^user-select$/m)
 })

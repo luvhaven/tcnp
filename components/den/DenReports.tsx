@@ -363,7 +363,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                   >
                     <span className="min-w-0 flex-1 basis-56">
                       <span className="block truncate text-sm font-medium">{row.title}</span>
-                      <span className="block text-xs text-muted-foreground">
+                      <span className="block text-caption text-muted-foreground">
                         {DEN_REPORT_TYPE_LABEL[row.report_type]}
                         {!scoped && nameOfProgram(row.program_id) ? ` · ${nameOfProgram(row.program_id)}` : ""}
                         {row.author?.full_name ? ` · ${row.author.full_name}` : ""}
@@ -478,12 +478,12 @@ export default function DenReports({ selectedProgram, programName, programs, can
                             )}
                             <div className="flex items-center gap-2">
                               {readOnly ? (
-                                <p className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{item.caption ?? item.file_name}</p>
+                                <p className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{item.caption ?? item.file_name}</p>
                               ) : (
                                 <Input
                                   aria-label={`Caption for ${item.file_name}`}
                                   placeholder="Caption"
-                                  className="h-8 text-base sm:text-xs"
+                                  className="h-8 text-base sm:text-caption"
                                   maxLength={200}
                                   defaultValue={item.caption ?? ""}
                                   onBlur={(event) => { if (event.target.value.trim() !== (item.caption ?? "")) setCaption.mutate({ id: item.id, caption: event.target.value }) }}
@@ -500,7 +500,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                                 </Button>
                               )}
                             </div>
-                            <p className="text-[11px] text-muted-foreground">{formatBytes(item.size_bytes)}</p>
+                            <p className="text-caption text-muted-foreground">{formatBytes(item.size_bytes)}</p>
                           </li>
                         )
                       })}

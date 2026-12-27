@@ -35,7 +35,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'call-signs',
         title: 'Protocol Call Signs',
         icon: Radio,
-        color: 'text-blue-500', bg: 'bg-blue-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.01',
         subsections: [
             {
@@ -188,7 +188,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'responsibilities',
         title: 'Oscar Responsibilities',
         icon: Users,
-        color: 'text-green-500', bg: 'bg-green-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.03',
         subsections: [
             {
@@ -225,7 +225,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'operations-procedures',
         title: 'Operations Procedures',
         icon: ClipboardList,
-        color: 'text-orange-500', bg: 'bg-orange-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.04',
         subsections: [
             {
@@ -274,7 +274,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'journey-management',
         title: 'Journey Management (Tango Oscar)',
         icon: Car,
-        color: 'text-teal-500', bg: 'bg-teal-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.05',
         subsections: [
             {
@@ -351,7 +351,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'airport-operations',
         title: 'Airport Operations (Alpha Oscar)',
         icon: Plane,
-        color: 'text-sky-500', bg: 'bg-sky-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.06',
         subsections: [
             {
@@ -387,7 +387,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'nest-management',
         title: 'Nest Management (November Oscar)',
         icon: Hotel,
-        color: 'text-pink-500', bg: 'bg-pink-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.07',
         subsections: [
             {
@@ -435,7 +435,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'delta-oscar',
         title: 'Principal Management (Delta Oscar)',
         icon: Navigation,
-        color: 'text-red-500', bg: 'bg-red-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.08',
         roleGate: ['delta_oscar'],
         subsections: [
@@ -517,7 +517,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'theatre-management',
         title: 'Theatre Management (Victor Oscar)',
         icon: Landmark,
-        color: 'text-amber-500', bg: 'bg-amber-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.09',
         subsections: [
             {
@@ -611,7 +611,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'command-centre',
         title: 'Command Centre Operations',
         icon: Terminal,
-        color: 'text-emerald-500', bg: 'bg-emerald-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.11',
         subsections: [
             {
@@ -658,7 +658,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'welfare',
         title: 'Welfare',
         icon: Star,
-        color: 'text-rose-500', bg: 'bg-rose-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.12',
         subsections: [
             {
@@ -692,7 +692,7 @@ const SOP_SECTIONS: SOPSection[] = [
         id: 'tcn-vision',
         title: 'TCN Vision & Faith',
         icon: BookOpen,
-        color: 'text-cyan-500', bg: 'bg-cyan-500/10',
+        color: 'text-foreground', bg: 'bg-muted',
         badge: 'TCNP.01.14',
         subsections: [
             {
@@ -811,7 +811,7 @@ function SOPContent() {
                 id: 'unit-sops',
                 title: 'Unit specific SOPs',
                 icon: BookOpen,
-                color: 'text-blue-500', bg: 'bg-blue-500/10',
+                color: 'text-info-text', bg: 'bg-info-wash',
                 badge: 'UNIT.SOP',
                 subsections: sops.map(s => ({
                     heading: s.title,
@@ -824,7 +824,7 @@ function SOPContent() {
                 id: 'unit-codes',
                 title: 'Code of Conduct',
                 icon: Shield,
-                color: 'text-rose-500', bg: 'bg-rose-500/10',
+                color: 'text-destructive-text', bg: 'bg-destructive-wash',
                 badge: 'UNIT.CODE',
                 subsections: codes.map(c => ({
                     heading: c.title,
@@ -900,13 +900,13 @@ function SOPContent() {
     const renderSubsection = (sub: SubSection) => (
         <div className="pb-4 last:pb-0">
             {sub.highlight && (
-                <div className="text-[11px] uppercase font-bold tracking-widest text-primary/70 mb-2 pl-1">{sub.highlight}</div>
+                <div className="text-caption uppercase font-bold tracking-widest text-primary/70 mb-2 pl-1">{sub.highlight}</div>
             )}
             {sub.body && (
                 <p className="whitespace-pre-line break-words text-sm text-muted-foreground leading-relaxed mb-2">{sub.body}</p>
             )}
             {sub.script && (
-                <div className="rounded-xl bg-muted/60 border border-border/50 p-4 font-mono text-xs text-foreground/90 space-y-1">
+                <div className="rounded-xl bg-muted/60 border border-border/50 p-4 font-mono text-caption text-foreground/90 space-y-1">
                     {sub.script.map((line, j) =>
                         line === '' ? <div key={j} className="h-2" /> :
                             line.endsWith(':') ? <div key={j} className="text-primary font-bold mt-1">{line}</div> :
@@ -919,7 +919,7 @@ function SOPContent() {
                     {sub.list.map((item, j) => (
                         <li key={j} className={cn(
                             "text-sm text-muted-foreground leading-snug flex gap-2",
-                            item.startsWith('☐') ? 'font-mono text-[12px]' : ''
+                            item.startsWith('☐') ? 'font-mono text-caption' : ''
                         )}>
                             {!item.startsWith('☐') && <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-primary/50" />}
                             <span>{item}</span>
@@ -937,7 +937,7 @@ function SOPContent() {
             )}
             {sub.table && (
                 <div className="overflow-x-auto rounded-xl border border-border/50">
-                    <table className="min-w-full text-xs">
+                    <table className="min-w-full text-caption">
                         <thead>
                             <tr className="bg-muted/50 border-b border-border/50">
                                 {sub.table.cols.map((col, j) => (
@@ -966,16 +966,16 @@ function SOPContent() {
             onClick={() => navigateTo('delta-oscar')}
             aria-current={!query && active === 'delta-oscar' ? 'page' : undefined}
             className={cn(
-                "flex min-h-11 w-full items-center gap-2 rounded-xl p-3 text-left text-xs border transition-all",
+                "flex min-h-11 w-full items-center gap-2 rounded-xl p-3 text-left text-caption border transition-all",
                 !query && active === 'delta-oscar'
-                    ? 'bg-red-500/20 border-red-500/40 text-red-600 dark:text-red-400'
-                    : 'bg-red-500/5 border-red-500/20 text-red-600/70 hover:bg-red-500/10 dark:text-red-400/80'
+                    ? 'border-transparent bg-primary-wash text-foreground shadow-[inset_4px_0_0_hsl(var(--marker))]'
+                    : 'border-border bg-card text-foreground hover:bg-muted'
             )}
         >
             <Navigation className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
             <div>
                 <div className="font-bold">DO Quick Reference</div>
-                <div className="text-xs opacity-70">Scripts, SITREPs & Checklists</div>
+                <div className="text-caption opacity-70">Scripts, SITREPs & Checklists</div>
             </div>
         </button>
     )
@@ -986,7 +986,7 @@ function SOPContent() {
             <Skeleton className="h-9 rounded-lg" />
         </div>
     ) : docsStatus === 'error' ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-caption">
             <span className="min-w-0 text-muted-foreground">Unit SOPs and codes of conduct could not load.</span>
             <Button variant="outline" size="sm" className="h-9" onClick={retryDocs}>
                 <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Try again
@@ -1037,7 +1037,7 @@ function SOPContent() {
                                     onClick={() => navigateTo(section.id)}
                                     aria-current={isActive ? 'page' : undefined}
                                     className={cn(
-                                        "w-full flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors",
+                                        "w-full flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-caption transition-colors",
                                         isActive ? 'bg-primary/10 text-primary font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                                     )}
                                 >
@@ -1046,7 +1046,7 @@ function SOPContent() {
                                     </div>
                                     <div className="flex-1 min-w-0">
                                         <div className="truncate">{section.title}</div>
-                                        <div className="text-[11px] opacity-60 font-mono">{section.badge}</div>
+                                        <div className="text-caption opacity-60 font-mono">{section.badge}</div>
                                     </div>
                                     {isActive && <ChevronRight className="h-3 w-3 flex-shrink-0" aria-hidden="true" />}
                                 </button>
@@ -1057,7 +1057,7 @@ function SOPContent() {
                     {docsNotice}
 
                     {/* Version footer */}
-                    <div className="rounded-xl border bg-muted/30 p-3 text-xs text-muted-foreground">
+                    <div className="rounded-xl border bg-muted/30 p-3 text-caption text-muted-foreground">
                         <div className="flex items-center gap-1.5 mb-1"><FileText className="h-3 w-3" aria-hidden="true" /><span className="font-medium">TCNP SOP Manual</span></div>
                         <p>Version 1.0 · 2021 Update</p>
                         <p className="mt-1 opacity-60">Strictly Confidential — Protocol Members Only</p>
@@ -1116,12 +1116,12 @@ function SOPContent() {
                                 <div className="min-w-0">
                                     <div className="flex flex-wrap items-center gap-2 mb-0.5">
                                         <h2 className="text-xl font-bold">{query ? 'Search results' : activeSection.title}</h2>
-                                        <Badge variant="secondary" className="text-[11px] font-mono tracking-widest">
+                                        <Badge variant="secondary" className="text-caption font-mono tracking-widest">
                                             {query ? `${results.length} ${results.length === 1 ? 'MATCH' : 'MATCHES'}` : activeSection.badge}
                                         </Badge>
                                     </div>
                                     {!query && activeSection.roleGate && (
-                                        <div className="flex items-center gap-1 text-xs text-muted-foreground font-semibold">
+                                        <div className="flex items-center gap-1 text-caption text-muted-foreground font-semibold">
                                             <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Delta Oscar reference material
                                         </div>
                                     )}
@@ -1142,7 +1142,7 @@ function SOPContent() {
                                             <CardHeader className="pb-3 pt-4 px-5">
                                                 <div className="flex items-center justify-between gap-3">
                                                     <div className="min-w-0">
-                                                        {query && <p className="text-[11px] font-medium text-muted-foreground">{section.title}</p>}
+                                                        {query && <p className="text-caption font-medium text-muted-foreground">{section.title}</p>}
                                                         <CardTitle className="text-sm font-semibold">{sub.heading}</CardTitle>
                                                     </div>
                                                     <ChevronDown
@@ -1166,7 +1166,7 @@ function SOPContent() {
 
                     {/* Phones: every section, including unit documents */}
                     <nav aria-label="All SOP sections" className="mt-6 border-t pt-6 md:hidden">
-                        <p className="text-xs text-muted-foreground font-medium mb-3">All SOP Sections</p>
+                        <p className="text-caption text-muted-foreground font-medium mb-3">All SOP Sections</p>
                         <div className="grid grid-cols-2 gap-2">
                             {dynamicSections.map(s => {
                                 const I = s.icon
@@ -1175,7 +1175,7 @@ function SOPContent() {
                                     <button key={s.id} type="button" onClick={() => navigateTo(s.id)}
                                         aria-current={isActive ? 'page' : undefined}
                                         className={cn(
-                                            "flex min-h-11 min-w-0 items-center gap-2 rounded-xl border p-3 text-left text-xs transition-colors",
+                                            "flex min-h-11 min-w-0 items-center gap-2 rounded-xl border p-3 text-left text-caption transition-colors",
                                             isActive ? 'border-primary/40 bg-primary/10 text-primary' : 'hover:bg-muted'
                                         )}>
                                         <div className={cn('shrink-0 rounded-md p-1', s.bg)}><I className={cn('h-3 w-3', s.color)} aria-hidden="true" /></div>

@@ -293,14 +293,14 @@ export default function FinancePage() {
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="line-clamp-2 break-words font-medium">{doc.title}</p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <Badge variant="secondary" className="text-xs uppercase">{catMeta.label}</Badge>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                          <Badge variant="secondary" className="text-caption uppercase">{catMeta.label}</Badge>
                           {doc.period && <span>{doc.period}</span>}
                           {doc.programs?.name && <span>· {doc.programs.name}</span>}
                           <span className="min-w-0 break-all">· {doc.file_name}{doc.file_size ? ` (${formatBytes(doc.file_size)})` : ""}</span>
                           {doc.users?.full_name && <span>· by {doc.users.full_name}</span>}
                         </div>
-                        {doc.notes && <p className="mt-1 whitespace-pre-line break-words text-xs text-muted-foreground">{doc.notes}</p>}
+                        {doc.notes && <p className="mt-1 whitespace-pre-line break-words text-caption text-muted-foreground">{doc.notes}</p>}
                       </div>
                       <div className="flex shrink-0 gap-1">
                         <Button variant="outline" size="sm" className="gap-1" onClick={() => download(doc)} pending={openingId === doc.id} disabled={openingId !== null} aria-label={`Download ${doc.title}`}>

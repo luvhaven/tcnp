@@ -142,7 +142,7 @@ export default function ComplianceRecognition({
       <section aria-labelledby="recognition-wall-title" className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <h2 id="recognition-wall-title" className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />Recognition wall</h2>
+            <h2 id="recognition-wall-title" className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5 text-muted-foreground" aria-hidden="true" />Recognition wall</h2>
             <p className="text-sm text-muted-foreground">Officers who set the standard.</p>
           </div>
           <div className="flex gap-2">
@@ -171,8 +171,8 @@ export default function ComplianceRecognition({
             {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-36 w-full rounded-xl" />)}
           </div>
         ) : notReady ? (
-          <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-5">
-            <p className="font-medium text-amber-800 dark:text-amber-200">Recognitions are being set up</p>
+          <div className="rounded-xl border border-warning-edge/25 bg-warning-wash p-5">
+            <p className="font-medium text-warning-text">Recognitions are being set up</p>
             <p className="mt-1 text-sm text-muted-foreground">The wall will appear here once the Compliance update is live.</p>
           </div>
         ) : wallQuery.isError ? (
@@ -189,25 +189,25 @@ export default function ComplianceRecognition({
               const Icon = AWARD_ICONS[row.award_type] ?? Star
               const isMine = row.officer_id === currentUserId
               return (
-                <li key={row.id} className="flex flex-col rounded-xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 via-card to-card p-4">
+                <li key={row.id} className="flex flex-col rounded-xl border bg-card p-4">
                   <div className="flex items-start gap-3">
                     {row.officer?.photo_url ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={row.officer.photo_url} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" loading="lazy" />
                     ) : (
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-sm font-semibold text-amber-800 dark:text-amber-200" aria-hidden="true">
+                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-warning-wash text-sm font-semibold text-warning-text" aria-hidden="true">
                         {initials(row.officer?.full_name)}
                       </span>
                     )}
                     <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{row.officer?.full_name || "Officer"}{isMine && <span className="ml-1 text-xs font-normal text-muted-foreground">(you)</span>}</p>
-                      <p className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{awardTypeLabel(row.award_type)}</p>
+                      <p className="truncate font-semibold">{row.officer?.full_name || "Officer"}{isMine && <span className="ml-1 text-caption font-normal text-muted-foreground">(you)</span>}</p>
+                      <p className="inline-flex items-center gap-1 text-caption font-medium text-warning-text"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{awardTypeLabel(row.award_type)}</p>
                     </div>
-                    {row.visibility === "private" && <Badge variant="outline" className="shrink-0 text-[10px]">Private</Badge>}
+                    {row.visibility === "private" && <Badge variant="outline" className="shrink-0 text-caption">Private</Badge>}
                   </div>
                   <p className="mt-3 break-words font-medium">{row.title}</p>
                   {row.citation && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{row.citation}</p>}
-                  <p className="mt-3 text-xs text-muted-foreground">
+                  <p className="mt-3 text-caption text-muted-foreground">
                     <time dateTime={row.awarded_on}>{formatDay(row.awarded_on)}</time>{row.programs?.name ? ` · ${row.programs.name}` : ""}
                   </p>
                   {canRecognise && !isMine && (
@@ -358,7 +358,7 @@ function RecognitionForm({
           aria-invalid={titleProblem ? true : undefined}
           aria-describedby={titleProblem ? "recognition-title-problem" : undefined}
         />
-        {titleProblem && <p id="recognition-title-problem" className="text-xs text-destructive">{titleProblem}</p>}
+        {titleProblem && <p id="recognition-title-problem" className="text-caption text-destructive">{titleProblem}</p>}
       </div>
       <div className="space-y-2">
         <Label htmlFor="recognition-citation">Citation</Label>
@@ -377,7 +377,7 @@ function RecognitionForm({
       <label htmlFor="recognition-public" className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2">
         <span>
           <span className="block text-sm font-medium">Show on the wall</span>
-          <span className="block text-xs text-muted-foreground">Off: only the officer, Compliance leads and Command see it.</span>
+          <span className="block text-caption text-muted-foreground">Off: only the officer, Compliance leads and Command see it.</span>
         </span>
         <Switch id="recognition-public" checked={form.isPublic} onCheckedChange={(checked) => setForm((current) => ({ ...current, isPublic: checked }))} />
       </label>

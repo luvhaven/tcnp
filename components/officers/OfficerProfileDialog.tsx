@@ -201,7 +201,7 @@ export function OfficerProfileDialog({
     switch (role) {
       case 'dev_admin':
       case 'super_admin':
-        return 'bg-primary/8 text-primary border-primary/30'
+        return 'bg-primary-wash text-primary border-primary/30'
       case 'admin':
         return 'bg-info/10 text-info border-info/30'
       case 'captain':
@@ -277,9 +277,7 @@ export function OfficerProfileDialog({
         {/* The banner and actions scroll too: fixed, they filled most of a phone. */}
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {/* Header Cover Banner */}
-        <div className="relative p-6 pr-14 bg-gradient-to-br from-primary/20 via-primary/5 to-background border-b overflow-hidden">
-          <div className="absolute -right-12 -top-12 h-44 w-44 rounded-full bg-primary/8 blur-2xl pointer-events-none" />
-          <div className="absolute left-1/3 -bottom-10 h-32 w-32 rounded-full bg-info/10 blur-xl pointer-events-none" />
+        <div className="relative p-6 pr-14 border-b bg-card overflow-hidden">
 
           <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
@@ -295,7 +293,7 @@ export function OfficerProfileDialog({
                 </Avatar>
                 <span
                   title={mergedOfficer.is_online ? "Online right now" : "Currently offline"}
-                  className={`absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-background ring-1 ring-black/10 ${
+                  className={`absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-background ring-1 ring-border ${
                     mergedOfficer.is_online ? "bg-success" : "bg-muted-foreground"
                   }`}
                 />
@@ -309,29 +307,29 @@ export function OfficerProfileDialog({
                   <StatusBadge status={accountStatus.toLowerCase()} />
                 </div>
 
-                <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <p className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
                   <Mail className="h-3.5 w-3.5 shrink-0" />
                   <span className="min-w-0 break-all">{mergedOfficer.email}</span>
                 </p>
 
                 <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <Badge variant="outline" className={`text-xs uppercase font-semibold tracking-wider ${getRoleColor(mergedOfficer.role)}`}>
+                  <Badge variant="outline" className={`text-caption uppercase font-semibold tracking-wider ${getRoleColor(mergedOfficer.role)}`}>
                     {formatRole(mergedOfficer.role)}
                   </Badge>
 
                   {mergedOfficer.oscar && (
-                    <Badge variant="secondary" className="text-xs font-medium">
+                    <Badge variant="secondary" className="text-caption font-medium">
                       {normalizeOscarLabel(mergedOfficer.oscar)}
                     </Badge>
                   )}
                   {secondOscars.map((second) => (
-                    <Badge key={second.slug} variant="secondary" className="text-xs font-medium">
+                    <Badge key={second.slug} variant="secondary" className="text-caption font-medium">
                       {oscarLabel(second.slug)}
                     </Badge>
                   ))}
 
                   {mergedOfficer.team && (
-                    <Badge variant="outline" className="text-xs uppercase border-primary/40 text-primary bg-primary/5">
+                    <Badge variant="outline" className="text-caption uppercase border-primary/40 text-primary bg-primary/5">
                       {mergedOfficer.is_team_head ? "★ Head of " : ""}{mergedOfficer.team}
                     </Badge>
                   )}
@@ -342,7 +340,7 @@ export function OfficerProfileDialog({
             {/* Completion indicator */}
             {detailsLoaded && <div className="hidden sm:flex flex-col items-center justify-center shrink-0 bg-background/90 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-border/60 shadow-sm min-w-[90px]">
               <CompletionRing percent={completion.percent} size={54} strokeWidth={5} showLabel={false} />
-              <span className={`text-xs font-semibold mt-1 ${completion.isComplete ? "text-success" : "text-muted-foreground"}`}>
+              <span className={`text-caption font-semibold mt-1 ${completion.isComplete ? "text-success" : "text-muted-foreground"}`}>
                 {completion.isComplete ? "Complete" : `${completion.percent}% done`}
               </span>
             </div>}
@@ -350,13 +348,13 @@ export function OfficerProfileDialog({
         </div>
 
         {/* Quick Action Bar for Admins & Communication */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5 bg-muted/40 border-b text-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5 bg-muted/40 border-b text-caption">
           <div className="flex flex-wrap items-center gap-2">
             {mergedOfficer.phone && (
               <Button
                 size="sm"
                 variant="outline"
-                className="h-8 gap-1.5 text-xs text-success hover:text-success"
+                className="h-8 gap-1.5 text-caption text-success hover:text-success"
                 asChild
               >
                 <a href={`tel:${mergedOfficer.phone}`}>
@@ -368,7 +366,7 @@ export function OfficerProfileDialog({
             <Button
               size="sm"
               variant="outline"
-              className="h-8 gap-1.5 text-xs text-info hover:text-info"
+              className="h-8 gap-1.5 text-caption text-info hover:text-info"
               asChild
             >
               <a href={`mailto:${mergedOfficer.email}`}>
@@ -384,7 +382,7 @@ export function OfficerProfileDialog({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-8 gap-1 text-xs"
+                  className="h-8 gap-1 text-caption"
                   onClick={() => {
                     onOpenChange(false)
                     onEdit(mergedOfficer)
@@ -399,7 +397,7 @@ export function OfficerProfileDialog({
                 <Button
                   size="sm"
                   variant="outline"
-                  className="h-8 gap-1 text-xs text-primary hover:text-primary"
+                  className="h-8 gap-1 text-caption text-primary hover:text-primary"
                   onClick={() => {
                     onOpenChange(false)
                     onAssignTitle(mergedOfficer)
@@ -414,7 +412,7 @@ export function OfficerProfileDialog({
                 <Button
                   size="sm"
                   variant="outline"
-                  className={`h-8 gap-1 text-xs ${
+                  className={`h-8 gap-1 text-caption ${
                     accountStatus === "Active" ? "text-warning hover:text-warning" : "text-success hover:text-success"
                   }`}
                   onClick={() => onToggleActivation(mergedOfficer)}
@@ -456,10 +454,10 @@ export function OfficerProfileDialog({
         <div className="space-y-4 p-4 sm:p-6">
           <Tabs defaultValue="overview" className="w-full">
             <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-4">
-              <TabsTrigger value="overview" className="text-xs">Overview</TabsTrigger>
-              <TabsTrigger value="personal" className="text-xs">Personal</TabsTrigger>
-              <TabsTrigger value="titles" className="text-xs">Titles & Roles</TabsTrigger>
-              <TabsTrigger value="duties" className="text-xs">Duty Operations</TabsTrigger>
+              <TabsTrigger value="overview" className="text-caption">Overview</TabsTrigger>
+              <TabsTrigger value="personal" className="text-caption">Personal</TabsTrigger>
+              <TabsTrigger value="titles" className="text-caption">Titles & Roles</TabsTrigger>
+              <TabsTrigger value="duties" className="text-caption">Duty Operations</TabsTrigger>
             </TabsList>
 
             {/* TAB 1: OVERVIEW */}
@@ -471,7 +469,7 @@ export function OfficerProfileDialog({
                       <User className="h-4 w-4 text-primary" /> Identity, Oscar & Team
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-2.5 text-xs">
+                  <CardContent className="space-y-2.5 text-caption">
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
                       <span className="text-muted-foreground">Full name:</span>
                       <span className="font-medium">{mergedOfficer.full_name || "—"}</span>
@@ -480,7 +478,7 @@ export function OfficerProfileDialog({
                       <span className="text-muted-foreground">Oscar:</span>
                       {canManage ? (
                         <Select value={assignmentDraft.oscar} onValueChange={(oscar) => setAssignmentDraft((draft) => ({ ...draft, oscar }))}>
-                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Oscar"><SelectValue placeholder="Select Oscar" /></SelectTrigger>
+                          <SelectTrigger className="h-8 w-44 text-caption" aria-label="Oscar"><SelectValue placeholder="Select Oscar" /></SelectTrigger>
                           <SelectContent>{OSCAR_UNITS.map((unit) => <SelectItem key={unit} value={unit}>{unit}</SelectItem>)}</SelectContent>
                         </Select>
                       ) : <span className="font-medium">{normalizeOscarLabel(mergedOfficer.oscar) || "—"}</span>}
@@ -489,7 +487,7 @@ export function OfficerProfileDialog({
                       <span className="text-muted-foreground">Second Oscar:</span>
                       {canManage ? (
                         <Select value={secondDraft ?? NO_SECOND_OSCAR} onValueChange={setSecondDraft} disabled={secondDraft === null}>
-                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Second Oscar"><SelectValue placeholder="None" /></SelectTrigger>
+                          <SelectTrigger className="h-8 w-44 text-caption" aria-label="Second Oscar"><SelectValue placeholder="None" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value={NO_SECOND_OSCAR}>None</SelectItem>
                             {SECOND_OSCAR_SLUGS.filter((slug) => slug !== firstOscarSlug).map((slug) => <SelectItem key={slug} value={slug}>{oscarLabel(slug)}</SelectItem>)}
@@ -498,13 +496,13 @@ export function OfficerProfileDialog({
                       ) : <span className="font-medium">{secondOscars.length > 0 ? secondOscars.map((second) => oscarLabel(second.slug)).join(", ") : "—"}</span>}
                     </div>
                     {canManage && !loadingDetails && readFailed("secondOscarFailed") && (
-                      <p role="alert" className="text-xs text-destructive">
+                      <p role="alert" className="text-caption text-destructive">
                         We couldn&apos;t load the second Oscar, so it can&apos;t be changed yet.{" "}
                         <button type="button" className="font-medium underline" disabled={fetchingDetails} onClick={() => { void refetchDetails() }}>Try again</button>
                       </p>
                     )}
                     {canManage && secondOscars.length > 1 && (
-                      <p className="text-xs leading-snug text-muted-foreground">
+                      <p className="text-caption leading-snug text-muted-foreground">
                         Also in {secondOscars.slice(1).map((second) => oscarLabel(second.slug)).join(", ")}. Saving a second Oscar here replaces these.
                       </p>
                     )}
@@ -512,7 +510,7 @@ export function OfficerProfileDialog({
                       <span className="text-muted-foreground">Team:</span>
                       {canManage ? (
                         <Select value={assignmentDraft.team || "unassigned"} onValueChange={(team) => setAssignmentDraft((draft) => ({ ...draft, team: team === "unassigned" ? "" : team }))}>
-                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Team"><SelectValue placeholder="Select team" /></SelectTrigger>
+                          <SelectTrigger className="h-8 w-44 text-caption" aria-label="Team"><SelectValue placeholder="Select team" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value="unassigned">Unassigned</SelectItem>
                             {PROTOCOL_TEAMS.map((team) => <SelectItem key={team.value} value={team.value}>{team.label}</SelectItem>)}
@@ -537,7 +535,7 @@ export function OfficerProfileDialog({
                     )}
                     <div className="flex justify-between items-center py-1">
                       <span className="text-muted-foreground">Account role:</span>
-                      <Badge variant="secondary" className="text-xs">
+                      <Badge variant="secondary" className="text-caption">
                         {formatRole(mergedOfficer.role)}
                       </Badge>
                     </div>
@@ -550,7 +548,7 @@ export function OfficerProfileDialog({
                       <Phone className="h-4 w-4 text-primary" /> Contact & Connectivity
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-2.5 text-xs">
+                  <CardContent className="space-y-2.5 text-caption">
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
                       <span className="text-muted-foreground">Email:</span>
                       <div className="flex items-center gap-1.5 font-medium">
@@ -598,7 +596,7 @@ export function OfficerProfileDialog({
 
               {/* Birthday and address come with the details, so nothing is counted before them. */}
               {!detailsLoaded ? (loadingDetails
-                ? <p role="status" className="py-4 text-center text-xs text-muted-foreground">Loading the rest of this profile…</p>
+                ? <p role="status" className="py-4 text-center text-caption text-muted-foreground">Loading the rest of this profile…</p>
                 : retry("We couldn't load the rest of this profile")
               ) : <Card className="border-border/60">
                 <CardHeader className="pb-2">
@@ -608,7 +606,7 @@ export function OfficerProfileDialog({
                     </CardTitle>
                     <Badge
                       variant="outline"
-                      className={`text-xs font-semibold ${
+                      className={`text-caption font-semibold ${
                         completion.isComplete
                           ? "bg-success/10 text-success border-success/30"
                           : "bg-warning/10 text-warning border-warning/30"
@@ -619,7 +617,7 @@ export function OfficerProfileDialog({
                   </div>
                 </CardHeader>
                 <CardContent className="pt-2">
-                  <div className="grid gap-2 sm:grid-cols-2 text-xs">
+                  <div className="grid gap-2 sm:grid-cols-2 text-caption">
                     <div className="flex items-center gap-2">
                       {mergedOfficer.photo_url ? (
                         <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
@@ -668,7 +666,7 @@ export function OfficerProfileDialog({
             {/* TAB 2: PERSONAL */}
             <TabsContent value="personal" className="space-y-4 mt-0">
               {!detailsLoaded ? (loadingDetails
-                ? <p role="status" className="py-8 text-center text-xs text-muted-foreground">Loading personal details…</p>
+                ? <p role="status" className="py-8 text-center text-caption text-muted-foreground">Loading personal details…</p>
                 : retry("We couldn't load this officer's personal details")
               ) : <>
               <div className="grid gap-4">
@@ -679,7 +677,7 @@ export function OfficerProfileDialog({
                       <Cake className="h-4 w-4 text-primary" /> Personal details
                     </CardTitle>
                   </CardHeader>
-                  <CardContent className="space-y-2.5 text-xs">
+                  <CardContent className="space-y-2.5 text-caption">
                     <div className="flex justify-between items-center py-1 border-b border-border/40">
                       <span className="text-muted-foreground">Birthday:</span>
                       <span className="font-medium">{birthdayFormatted || "Not specified"}</span>
@@ -722,7 +720,7 @@ export function OfficerProfileDialog({
                     <User className="h-4 w-4 text-primary" /> About this officer
                   </CardTitle>
                 </CardHeader>
-                <CardContent className="text-xs">
+                <CardContent className="text-caption">
                   <p className="text-muted-foreground leading-relaxed italic">
                     {mergedOfficer.bio ? `"${mergedOfficer.bio}"` : "No biography provided yet."}
                   </p>
@@ -740,7 +738,7 @@ export function OfficerProfileDialog({
                       <CardTitle className="text-sm font-semibold flex items-center gap-2">
                         <Award className="h-4 w-4 text-primary" /> Title & programme assignments
                       </CardTitle>
-                      <CardDescription className="text-xs">
+                      <CardDescription className="text-caption">
                         Official titles and programme roles assigned to this officer.
                       </CardDescription>
                     </div>
@@ -748,7 +746,7 @@ export function OfficerProfileDialog({
                       <Button
                         size="sm"
                         variant="outline"
-                        className="h-8 gap-1 text-xs"
+                        className="h-8 gap-1 text-caption"
                         onClick={() => {
                           onOpenChange(false)
                           onAssignTitle(mergedOfficer)
@@ -760,7 +758,7 @@ export function OfficerProfileDialog({
                     )}
                   </div>
                 </CardHeader>
-                <CardContent className="text-xs">
+                <CardContent className="text-caption">
                   {loadingDetails ? (
                     <div className="py-8 text-center text-muted-foreground">
                       Loading assignments…
@@ -769,7 +767,7 @@ export function OfficerProfileDialog({
                     <div className="py-8 text-center border border-dashed rounded-lg">
                       <Award className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
                       <p className="font-medium text-foreground">No titles held</p>
-                      <p className="text-muted-foreground text-xs mt-0.5">
+                      <p className="text-muted-foreground text-caption mt-0.5">
                         Operating under general call sign: {normalizeOscarLabel(mergedOfficer.oscar) || formatRole(mergedOfficer.role)}
                       </p>
                     </div>
@@ -786,31 +784,31 @@ export function OfficerProfileDialog({
                                 {assignment.official_titles?.name || "Assigned Role"}
                               </span>
                               {assignment.official_titles?.is_team_lead && (
-                                <Badge variant="secondary" className="text-xs bg-warning/10 text-warning">
+                                <Badge variant="secondary" className="text-caption bg-warning/10 text-warning">
                                   Team Lead
                                 </Badge>
                               )}
                               {assignment.is_active ? (
-                                <Badge variant="outline" className="text-xs bg-success/10 text-success border-success/30">
+                                <Badge variant="outline" className="text-caption bg-success/10 text-success border-success/30">
                                   Active
                                 </Badge>
                               ) : (
-                                <Badge variant="outline" className="text-xs text-muted-foreground">
+                                <Badge variant="outline" className="text-caption text-muted-foreground">
                                   Past
                                 </Badge>
                               )}
                             </div>
-                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <div className="flex items-center gap-2 text-caption text-muted-foreground">
                               <span>Programme: {assignment.programs?.name || "None (general title)"}</span>
                               {assignment.programs?.status && (
-                                <Badge variant="outline" className="text-xs capitalize">
+                                <Badge variant="outline" className="text-caption capitalize">
                                   {assignment.programs.status}
                                 </Badge>
                               )}
                             </div>
                           </div>
 
-                          <div className="text-right text-xs text-muted-foreground">
+                          <div className="text-right text-caption text-muted-foreground">
                             <span>
                               {assignment.assigned_at
                                 ? formatLagosDate(assignment.assigned_at)
@@ -837,11 +835,11 @@ export function OfficerProfileDialog({
                   <CardTitle className="text-sm font-semibold flex items-center gap-2">
                     <Compass className="h-4 w-4 text-primary" /> Duty Officer (DO) journeys
                   </CardTitle>
-                  <CardDescription className="text-xs">
+                  <CardDescription className="text-caption">
                     Recent journeys this officer was the duty officer for.
                   </CardDescription>
                 </CardHeader>
-                <CardContent className="text-xs">
+                <CardContent className="text-caption">
                   {loadingDetails ? (
                     <div className="py-8 text-center text-muted-foreground">
                       Loading journeys…
@@ -850,7 +848,7 @@ export function OfficerProfileDialog({
                     <div className="py-8 text-center border border-dashed rounded-lg">
                       <Activity className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
                       <p className="font-medium text-foreground">No recent journeys</p>
-                      <p className="text-muted-foreground text-xs mt-0.5">
+                      <p className="text-muted-foreground text-caption mt-0.5">
                         This officer has not been a duty officer on a journey yet.
                       </p>
                     </div>
@@ -869,14 +867,14 @@ export function OfficerProfileDialog({
                                   {journey?.origin || "Origin"} → {journey?.destination || "Destination"}
                                 </span>
                                 {duty.is_lead && (
-                                  <Badge className="text-xs bg-primary text-primary-foreground">
+                                  <Badge className="text-caption bg-primary text-primary-foreground">
                                     Lead DO
                                   </Badge>
                                 )}
                               </div>
                               <Badge
                                 variant="outline"
-                                className={`text-xs capitalize ${
+                                className={`text-caption capitalize ${
                                   duty.status === 'acknowledged'
                                     ? 'bg-success/10 text-success border-success/30'
                                     : 'bg-warning/10 text-warning border-warning/30'
@@ -886,7 +884,7 @@ export function OfficerProfileDialog({
                               </Badge>
                             </div>
 
-                            <div className="flex flex-wrap items-center justify-between text-xs text-muted-foreground gap-2 pt-1 border-t border-border/30">
+                            <div className="flex flex-wrap items-center justify-between text-caption text-muted-foreground gap-2 pt-1 border-t border-border/30">
                               <div>
                                 {journey?.papas?.full_name ? (
                                   <span>Papa: <strong className="text-foreground">{journey.papas.title ? `${journey.papas.title} ` : ''}{journey.papas.full_name}</strong></span>

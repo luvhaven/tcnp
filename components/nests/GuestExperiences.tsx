@@ -45,14 +45,14 @@ type Place = {
 }
 
 const CATEGORIES = [
-  { value: "restaurant", label: "Dining", icon: UtensilsCrossed, color: "bg-orange-500/15 text-orange-600 dark:text-orange-400" },
-  { value: "sightseeing", label: "Sightseeing", icon: Compass, color: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
-  { value: "culture", label: "Culture & History", icon: Landmark, color: "bg-primary/8 text-primary" },
-  { value: "shopping", label: "Shopping", icon: ShoppingBag, color: "bg-pink-500/15 text-pink-600 dark:text-pink-400" },
-  { value: "nature", label: "Nature", icon: Trees, color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
-  { value: "entertainment", label: "Entertainment", icon: Music, color: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-  { value: "relaxation", label: "Relaxation", icon: Waves, color: "bg-teal-500/15 text-teal-600 dark:text-teal-400" },
-  { value: "other", label: "Other", icon: Sparkles, color: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300" },
+  { value: "restaurant", label: "Dining", icon: UtensilsCrossed, color: "bg-muted text-foreground" },
+  { value: "sightseeing", label: "Sightseeing", icon: Compass, color: "bg-muted text-foreground" },
+  { value: "culture", label: "Culture & History", icon: Landmark, color: "bg-muted text-foreground" },
+  { value: "shopping", label: "Shopping", icon: ShoppingBag, color: "bg-muted text-foreground" },
+  { value: "nature", label: "Nature", icon: Trees, color: "bg-muted text-foreground" },
+  { value: "entertainment", label: "Entertainment", icon: Music, color: "bg-muted text-foreground" },
+  { value: "relaxation", label: "Relaxation", icon: Waves, color: "bg-muted text-foreground" },
+  { value: "other", label: "Other", icon: Sparkles, color: "bg-muted text-foreground" },
 ]
 
 const EMPTY_PLACE = { name: "", category: "sightseeing", description: "", address: "", city: "Lagos", tips: "", files: [] as File[] }
@@ -186,21 +186,20 @@ export default function GuestExperiences() {
   return (
     <div className="space-y-6 page-enter">
       {/* Header */}
-      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-teal-950 via-slate-900 to-slate-900 p-6 text-white">
-        <div className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-teal-500/20 blur-3xl" />
+      <div className="relative overflow-hidden rounded-2xl bg-card p-6">
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
           <div>
             <div className="flex items-center gap-2">
-              <Compass className="h-6 w-6 text-teal-300" />
+              <Compass className="h-6 w-6 text-muted-foreground" />
               <h2 className="text-2xl font-bold tracking-tight">Guest Experiences</h2>
-              <Badge className="border-0 bg-teal-500/20 text-teal-200 uppercase text-xs tracking-wider">November Nest</Badge>
+              <Badge className="border-0 bg-muted text-muted-foreground uppercase text-caption tracking-wider">November Nest</Badge>
             </div>
-            <p className="mt-1 max-w-xl text-sm text-slate-300">
+            <p className="mt-1 max-w-xl text-sm text-muted-foreground">
               Curated experiences for our Papas — the finest places to visit, dine and unwind while they are with us.
             </p>
           </div>
           {canEdit && (
-            <Button onClick={openCreate} className="gap-2 bg-teal-600 hover:bg-teal-500">
+            <Button onClick={openCreate} className="gap-2">
               <Plus className="h-4 w-4" /> Add Place
             </Button>
           )}
@@ -214,7 +213,7 @@ export default function GuestExperiences() {
           aria-pressed={filterCategory === "all"}
           onClick={() => setFilterCategory("all")}
           className={cn(
-            "min-h-11 sm:min-h-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+            "min-h-11 sm:min-h-0 rounded-full border px-3 py-1.5 text-caption font-medium transition-colors",
             filterCategory === "all" ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
           )}
         >
@@ -227,7 +226,7 @@ export default function GuestExperiences() {
             aria-pressed={filterCategory === c.value}
             onClick={() => setFilterCategory(c.value)}
             className={cn(
-              "min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+              "min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-caption font-medium transition-colors",
               filterCategory === c.value ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
             )}
           >
@@ -266,7 +265,7 @@ export default function GuestExperiences() {
                           <meta.icon className="h-12 w-12" />
                         </div>
                       )}
-                      <Badge className={cn("absolute left-2 top-2 border-0 text-xs uppercase tracking-wide", meta.color)}>
+                      <Badge className={cn("absolute left-2 top-2 border-0 text-caption uppercase tracking-wide", meta.color)}>
                         {meta.label}
                       </Badge>
                     </div>
@@ -275,7 +274,7 @@ export default function GuestExperiences() {
                         <div className="min-w-0">
                           <p className="truncate font-semibold">{place.name}</p>
                           {(place.address || place.city) && (
-                            <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
+                            <p className="mt-0.5 flex items-center gap-1 truncate text-caption text-muted-foreground">
                               <MapPin className="h-3 w-3 shrink-0" />
                               {[place.address, place.city].filter(Boolean).join(", ")}
                             </p>
@@ -298,8 +297,8 @@ export default function GuestExperiences() {
                       </div>
                       {place.description && <p className="line-clamp-3 text-sm text-muted-foreground">{place.description}</p>}
                       {place.tips && (
-                        <p className="flex items-start gap-1.5 rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">
-                          <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" /> {place.tips}
+                        <p className="flex items-start gap-1.5 rounded-lg bg-muted/60 p-2 text-caption text-muted-foreground">
+                          <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" /> {place.tips}
                         </p>
                       )}
                     </CardContent>
@@ -353,7 +352,7 @@ export default function GuestExperiences() {
             <div className="space-y-2">
               <Label htmlFor="place-photos">{editing ? "Add more photos" : "Photos"}</Label>
               <Input id="place-photos" type="file" accept="image/*" multiple className="cursor-pointer" onChange={(e) => setForm({ ...form, files: Array.from(e.target.files ?? []) })} />
-              {form.files.length > 0 && <p className="text-xs text-muted-foreground">{form.files.length} photo(s) selected</p>}
+              {form.files.length > 0 && <p className="text-caption text-muted-foreground">{form.files.length} photo(s) selected</p>}
             </div>
             <div className="flex gap-2 pt-1">
               <DialogClose className="flex-1">Cancel</DialogClose>

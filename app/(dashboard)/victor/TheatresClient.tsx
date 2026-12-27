@@ -313,16 +313,16 @@ export default function TheatresClient({
 
       <Tabs value={activeTab} onValueChange={selectTab} className="space-y-4">
         <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 lg:grid-cols-4">
-          <TabsTrigger value="venues" className="min-w-0 whitespace-normal text-xs sm:text-sm">Venues Management</TabsTrigger>
-          <TabsTrigger value="seating" className="min-w-0 whitespace-normal text-xs sm:text-sm">
+          <TabsTrigger value="venues" className="min-w-0 whitespace-normal text-caption">Venues Management</TabsTrigger>
+          <TabsTrigger value="seating" className="min-w-0 whitespace-normal text-caption">
             <Armchair className="mr-2 h-4 w-4" />
             Seat Arrangements
           </TabsTrigger>
-          <TabsTrigger value="vip-access" className="min-w-0 whitespace-normal text-xs sm:text-sm">
+          <TabsTrigger value="vip-access" className="min-w-0 whitespace-normal text-caption">
             <Scan className="mr-2 h-4 w-4" />
             Senior Ministers&apos; Access
           </TabsTrigger>
-          <TabsTrigger value="operations" className="min-w-0 whitespace-normal text-xs sm:text-sm">
+          <TabsTrigger value="operations" className="min-w-0 whitespace-normal text-caption">
             <Waypoints className="mr-2 h-4 w-4" />
             Victor Operations
           </TabsTrigger>
@@ -417,10 +417,10 @@ export default function TheatresClient({
                             {[theatre.address, theatre.city].filter(Boolean).join(', ') || 'Find on the map'}<span className="sr-only"> (opens the map)</span>
                           </a>
                           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-3">
-                            <Badge variant="secondary" className="text-xs">
+                            <Badge variant="secondary" className="text-caption">
                               {theatre.venue_type || 'Venue'}
                             </Badge>
-                            <span className="text-xs text-muted-foreground">
+                            <span className="text-caption text-muted-foreground">
                               Capacity: <span className="font-semibold">{theatre.capacity}</span> people
                             </span>
                           </div>

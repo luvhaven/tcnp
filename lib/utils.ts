@@ -11,10 +11,14 @@ import { extendTailwindMerge } from "tailwind-merge"
 const twMerge = extendTailwindMerge({
   extend: {
     classGroups: {
-      "font-size": [{ text: ["display", "title-lg", "title", "title-sm", "body-lg", "body", "label", "caption", "overline"] }],
+      "font-size": [{ text: ["display", "title-lg", "title", "title-sm", "body-lg", "body", "label", "caption", "overline", "row", "headline", "headline-sm", "clock", "clock-sm", "clock-xs", "action", "action-sm", "papa", "papa-sm", "arrival"] }],
       shadow: [{ shadow: ["xs", "elevation", "elevation-xs", "elevation-sm", "elevation-md", "elevation-lg", "elevation-xl", "glow"] }],
       duration: [{ duration: ["instant", "fast", "base", "slow"] }],
       ease: [{ ease: ["spring"] }],
+      rounded: [{ rounded: ["plate", "sheet", "hood"] }],
+      "rounded-b": [{ "rounded-b": ["hood"] }],
+      "rounded-t": [{ "rounded-t": ["hood"] }],
+      "rounded-tl": [{ "rounded-tl": ["sheet"] }],
     },
   },
 })

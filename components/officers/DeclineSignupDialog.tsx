@@ -95,7 +95,7 @@ function DeclineForm({ applicant, pending, onClose, onDecline }: {
           readOnly={pending}
           required
         />
-        <p id="decline-reason-help" className={showReasonError ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
+        <p id="decline-reason-help" className={showReasonError ? "text-sm text-destructive" : "text-caption text-muted-foreground"}>
           {showReasonError ? reasonError : `Recorded with your name. ${trimmed.length}/${SIGNUP_DECLINE_REASON_MAX}`}
         </p>
       </div>

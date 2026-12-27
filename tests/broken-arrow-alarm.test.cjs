@@ -29,7 +29,7 @@ test('the rules for sounding the alarm on opening the app', async () => {
 test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolated form DOM runtime; CI installs it automatically.' }, async t => {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://tcnp.example', pretendToBeVisual: true })
   const previous = new Map()
-  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'IS_REACT_ACT_ENVIRONMENT']) {
+  for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'MouseEvent', 'MutationObserver', 'IS_REACT_ACT_ENVIRONMENT']) {
     previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name))
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: name === 'IS_REACT_ACT_ENVIRONMENT' ? true : name === 'window' ? dom.window : dom.window[name] })
   }
@@ -86,9 +86,10 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
             fetchEmergencyStatus: async id => { server.statusCalls++; return id in server.emergencies ? server.emergencies[id] : null },
             acknowledgeEmergency: async id => { server.acknowledged.push(id); return { ...server.emergencies[id], acknowledgedAt: minutesAgo(0) } },
           }
-          if (name === '@/components/ui/button') return { Button: ({ children, variant: _variant, ...props }) => React.createElement('button', props, children) }
+          // The band itself is the real one.
+          const route = name.startsWith('./') ? `components/route/${name.slice(2)}` : /^@\/(components\/route|lib\/route|lib\/constants)\//.test(name) ? name.slice(2) : null
+          if (route) return load(fs.existsSync(`${route}.tsx`) ? `${route}.tsx` : `${route}.ts`)
           if (name === 'next/link') return { __esModule: true, default: ({ prefetch: _prefetch, ...props }) => React.createElement('a', props) }
-          if (name === 'framer-motion') return { AnimatePresence: ({ children }) => children, motion: { div: ({ initial: _initial, animate: _animate, exit: _exit, children, ...props }) => React.createElement('div', props, children) } }
           if (name === 'sonner') return { toast: { success() {}, info() {}, warning() {}, error() {} } }
           return require(name)
         },
@@ -117,7 +118,7 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     const p = await phone({ journeys: [journey('a')], emergencies: { a: incident('i1') } })
     await p.connect()
     assert.equal(p.sound.playing, true)
-    assert.match(p.text(), /BROKEN ARROW.*Test Papa.*Ada Officer.*Cheetah 1.*Not acknowledged yet/)
+    assert.match(p.text(), /Broken Arrow.*Test Papa.*Ada Officer.*Cheetah 1.*Command: not yet/)
     await p.close()
     assert.equal(p.sound.playing, false)
   })
@@ -142,7 +143,8 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     const p = await phone({ slowNames: true, emergencies: { a: incident('i1') } })
     await p.update(journey('a'))
     assert.equal(p.sound.playing, true)
-    assert.match(p.text(), /BROKEN ARROW.*Loading/)
+    assert.match(p.text(), /Broken Arrow.*Papa.*Command: not yet/)
+    assert.doesNotMatch(p.text(), /Loading|Unknown/, 'a placeholder is never read out as his name')
     await p.close()
   })
 
@@ -157,7 +159,7 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     // The same moment spelled the way a query spells it.
     await p.update({ ...row, status_updated_at: row.status_updated_at.replace('Z', '000+00:00') })
     assert.equal(p.sound.playing, false)
-    assert.match(p.text(), /Command has this.*Chidi Command/)
+    assert.match(p.text(), /Acknowledged by Chidi Command.*Command has this/)
     await p.close()
   })
 
@@ -210,18 +212,41 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     await p.close()
   })
 
-  await t.test('two emergencies: the second does not replace the first, and is shown next', async () => {
+  await t.test('two emergencies: both are on screen, each answered on its own', async () => {
     const p = await phone({ emergencies: { a: incident('i1'), b: incident('i2') } })
     await p.update(journey('a', 'broken_arrow', minutesAgo(2)))
     await p.update(journey('b', 'broken_arrow', minutesAgo(1)))
-    assert.match(p.text(), /1 more emergency/)
+    const bands = () => [...document.querySelectorAll('section')]
+    assert.equal(bands().length, 2)
+    // The newest is first.
+    await p.press('Acknowledge for Command')
+    assert.deepEqual(p.server.acknowledged, ['b'])
+    assert.equal(bands().length, 1)
+    assert.equal(p.sound.playing, true)
+    await p.press('Acknowledge for Command')
+    assert.deepEqual(p.server.acknowledged, ['b', 'a'])
+    assert.equal(p.sound.playing, false)
+    assert.equal(p.text(), '')
+    await p.close()
+  })
+
+  await t.test('from three on, those not shown are counted, and the one nobody has answered comes first', async () => {
+    const p = await phone({ emergencies: { a: incident('i1'), b: incident('i2', { acknowledgedAt: minutesAgo(0), acknowledgedBy: 'Chidi' }), c: incident('i3', { acknowledgedAt: minutesAgo(0) }) } })
+    await p.update(journey('a', 'broken_arrow', minutesAgo(3)))
+    await p.update(journey('b', 'broken_arrow', minutesAgo(2)))
+    await p.update(journey('c', 'broken_arrow', minutesAgo(1)))
+    assert.equal(document.querySelectorAll('section').length, 1)
+    assert.match(p.text(), /Command: not yet.*2 more in Incidents/)
     await p.press('Acknowledge for Command')
     assert.deepEqual(p.server.acknowledged, ['a'])
-    assert.equal(p.sound.playing, true)
-    assert.doesNotMatch(p.text(), /more emergency/)
-    await p.press('Acknowledge for Command')
-    assert.deepEqual(p.server.acknowledged, ['a', 'b'])
-    assert.equal(p.sound.playing, false)
+    await p.close()
+  })
+
+  await t.test('two quick presses acknowledge once', async () => {
+    const p = await phone({ emergencies: { a: incident('i1') } })
+    await p.update(journey('a'))
+    await act(async () => { const button = [...document.querySelectorAll('button')].find(b => b.textContent.includes('Acknowledge for Command')); button.click(); button.click(); await settle(20) })
+    assert.deepEqual(p.server.acknowledged, ['a'])
     await p.close()
   })
 
@@ -262,23 +287,35 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     await p.close()
   })
 
-  await t.test('the keyboard stays in the alarm, Back does not dismiss it, and it offers a way to act', async () => {
+  await t.test('it is announced, Escape does not dismiss it, the page behind keeps the keyboard, and it offers a way to act', async () => {
+    const field = document.body.appendChild(document.createElement('input'))
+    field.focus()
     const p = await phone({ emergencies: { a: incident('i1') } })
     await p.update(journey('a'))
-    const panel = p.find('[role="alertdialog"]')
-    assert.equal(document.activeElement, panel)
-    assert.ok(panel.closest('.pointer-events-auto'), 'an open list on the page cannot switch its buttons off')
-    assert.equal(p.find('a[href^="tel:"]').getAttribute('href'), 'tel:08030000000')
+    assert.match(p.find('[role="alert"]').textContent, /Broken Arrow\. Test Papa, Cheetah 1/)
+    assert.equal(document.activeElement, field, 'it does not cover the page, so it does not take what is being typed')
+    assert.ok(p.find('section').closest('.pointer-events-auto'), 'an open list on the page cannot switch its buttons off')
+    const call = p.find('a[href^="tel:"]')
+    assert.equal(call.getAttribute('href'), 'tel:08030000000')
+    assert.equal(call.textContent, 'Call Ada')
     assert.ok(p.find('a[href="/tracking/live"]'))
-    // Back in the phone app looks for this mark, then sends Escape.
-    assert.ok(p.find('[data-radix-popper-content-wrapper]').contains(panel))
-    const press = (key, options) => act(async () => { document.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options })) })
-    await press('Escape')
+    // Back in the phone app looks for this mark. The page may move behind the band.
+    assert.equal(p.find('[data-radix-popper-content-wrapper]'), null)
+    await act(async () => { p.find('button').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
     assert.equal(p.sound.playing, true)
-    await press('Tab', { shiftKey: true })
-    assert.equal(document.activeElement.getAttribute('aria-label'), 'Close the alarm on this screen')
-    await press('Tab')
-    assert.match(document.activeElement.textContent, /Acknowledge for Command/)
+    assert.ok(p.find('section'))
+    // The first thing the keyboard meets in it is the answer; closing comes after.
+    const controls = [...document.querySelectorAll('#root a, #root button')].map(el => el.getAttribute('aria-label') || el.textContent)
+    assert.deepEqual(controls, ['Acknowledge for Command', 'Call Ada', 'Close the alarm on this screen', 'Live map', 'Mute alarm'])
+    field.remove()
+    await p.close()
+  })
+
+  await t.test('an officer who is not Command can call and close, not acknowledge', async () => {
+    const p = await phone({ emergencies: { a: incident('i1') }, user: { id: 'do-2', role: 'delta_oscar' } })
+    await p.update(journey('a'))
+    assert.doesNotMatch(p.text(), /Acknowledge for Command|Live map/)
+    assert.match(p.text(), /Call Ada.*Close alarm/)
     await p.close()
   })
 

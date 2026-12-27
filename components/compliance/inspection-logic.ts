@@ -36,9 +36,9 @@ export const INSPECTION_VALUES: readonly { value: InspectionValue; label: string
 export const MINOR_THRESHOLD = 75
 
 export const OUTCOME_META: Record<InspectionOutcome, { label: string; tone: string }> = {
-  compliant: { label: 'Compliant', tone: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' },
-  minor: { label: 'Minor issues', tone: 'border-amber-500/25 bg-amber-500/10 text-amber-800 dark:text-amber-200' },
-  non_compliant: { label: 'Action needed', tone: 'border-rose-500/25 bg-rose-500/10 text-rose-700 dark:text-rose-300' },
+  compliant: { label: 'Compliant', tone: 'border-success-text/25 bg-success-wash text-success-text' },
+  minor: { label: 'Minor issues', tone: 'border-warning-edge/25 bg-warning-wash text-warning-text' },
+  non_compliant: { label: 'Action needed', tone: 'border-destructive-text/25 bg-destructive-wash text-destructive-text' },
 }
 
 const ITEM_KEYS = new Set<string>(INSPECTION_ITEMS.map((item) => item.key))

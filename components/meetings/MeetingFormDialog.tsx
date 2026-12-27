@@ -159,7 +159,7 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
                 <Label htmlFor={`${id}-link`}>Meeting link</Label>
                 <Input id={`${id}-link`} type="url" inputMode="url" value={joinUrl} onChange={event => changeLink(event.target.value)} maxLength={500}
                   placeholder="https://" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}-link-help`} />
-                <p id={`${id}-link-help`} className="text-xs text-muted-foreground">Paste the Zoom or Google Meet link. You can add it later if you do not have it yet.</p>
+                <p id={`${id}-link-help`} className="text-caption text-muted-foreground">Paste the Zoom or Google Meet link. You can add it later if you do not have it yet.</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor={`${id}-platform`}>Held on</Label>

@@ -552,23 +552,23 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-bold tracking-tight sm:text-xl">Live Tracking</h1>
-          {lastUpdated && <p className="text-xs text-muted-foreground">Positions confirmed at {lastUpdated}</p>}
+          {lastUpdated && <p className="text-caption text-muted-foreground">Positions confirmed at {lastUpdated}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-2 rounded-full border px-3 py-1.5">
-            <Label htmlFor="map-location-sharing" className="text-xs">Share my location</Label>
+            <Label htmlFor="map-location-sharing" className="text-caption">Share my location</Label>
             <Switch id="map-location-sharing" checked={sharingChecked} onCheckedChange={setSharingEnabled} />
           </div>
           {/* Location sharing indicator */}
           {sharingError ? (
-            <span className="text-xs text-destructive" role="alert">{sharingError} <button type="button" className="underline" onClick={() => setSharingEnabled(false)}>Retry</button></span>
+            <span className="text-caption text-destructive" role="alert">{sharingError} <button type="button" className="underline" onClick={() => setSharingEnabled(false)}>Retry</button></span>
           ) : sharingPending ? (
-            <span className="text-xs text-muted-foreground" role="status">{sharingChecked ? 'Enabling location sharing…' : 'Hiding your shared location…'}</span>
+            <span className="text-caption text-muted-foreground" role="status">{sharingChecked ? 'Enabling location sharing…' : 'Hiding your shared location…'}</span>
           ) : !sharingEnabled ? (
-            <span className="text-xs text-muted-foreground" role="status">Location sharing is off — your pin is hidden</span>
+            <span className="text-caption text-muted-foreground" role="status">Location sharing is off — your pin is hidden</span>
           ) : broadcast === 'live' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 border border-success/30 px-3 py-1 text-xs font-medium text-success select-none">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 border border-success/30 px-3 py-1 text-caption font-medium text-success select-none">
               <span className="relative flex h-2 w-2">
                 <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
                 <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
@@ -578,13 +578,13 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           ) : broadcast === 'blocked' ? (
             <button
               onClick={handleEnableLocation}
-              className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 border border-destructive/30 px-3 py-1 text-xs font-medium text-destructive hover:bg-destructive/20 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 border border-destructive/30 px-3 py-1 text-caption font-medium text-destructive hover:bg-destructive/20 transition-colors"
             >
               <WifiOff className="h-3 w-3" />
               Location blocked — tap to fix
             </button>
           ) : broadcast === 'finding' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-xs font-medium text-muted-foreground" role="status">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-caption font-medium text-muted-foreground" role="status">
               <RefreshCw className="h-3 w-3 animate-spin" />
               Finding your location…
             </span>
@@ -594,7 +594,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
             <button
               type="button"
               onClick={handleEnableLocation}
-              className="inline-flex items-center gap-1.5 rounded-full bg-warning/10 border border-warning/40 px-3 py-1 text-xs font-medium text-warning hover:bg-warning/20 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-warning/10 border border-warning/40 px-3 py-1 text-caption font-medium text-warning hover:bg-warning/20 transition-colors"
             >
               <Wifi className="h-3 w-3" />
               Waiting for location — tap to allow
@@ -602,7 +602,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           )}
 
           {/* Stat pills */}
-          <div className="hidden sm:flex items-center gap-1.5 text-xs">
+          <div className="hidden sm:flex items-center gap-1.5 text-caption">
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
               <span className="h-1.5 w-1.5 rounded-full bg-success" />
               <span className="font-semibold text-success">{stats.active}</span>
@@ -625,7 +625,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
             type="button"
             variant={showTraffic ? 'default' : 'outline'}
             size="sm"
-            className="h-8 gap-1.5 text-xs"
+            className="h-8 gap-1.5 text-caption"
             onClick={() => {
               if (!trafficAvailable) {
                 toast.info('Live traffic is temporarily unavailable. Map tracking remains active.')
@@ -658,7 +658,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
             type="button"
             variant="outline"
             size="sm"
-            className="h-8 gap-1.5 text-xs"
+            className="h-8 gap-1.5 text-caption"
             onClick={() => setSidebarOpen(v => !v)}
             aria-expanded={sidebarOpen}
           >
@@ -710,7 +710,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                   <div>
                     <p className="text-sm font-semibold">No matching locations</p>
-                    <p className="mt-1 text-xs text-muted-foreground">
+                    <p className="mt-1 text-caption text-muted-foreground">
                       The map is ready to explore. Check your filters or ask your team to enable location sharing.
                     </p>
                   </div>
@@ -769,7 +769,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                       aria-pressed={statusFilter === key}
                       onClick={() => setStatusFilter(key)}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border transition-colors',
+                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-medium border transition-colors',
                         statusFilter === key
                           ? 'bg-foreground text-background border-foreground'
                           : 'bg-muted/50 text-muted-foreground border-border hover:bg-muted'
@@ -777,7 +777,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                     >
                       {dot && <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />}
                       {key === 'all' ? 'All' : STATUS_METADATA[key as StatusCategory].label}
-                      <span className="rounded-full bg-black/10 dark:bg-white/10 px-1 py-0.5 text-xs font-semibold">{count}</span>
+                      <span className="rounded-full bg-muted px-1 py-0.5 text-caption font-semibold">{count}</span>
                     </button>
                   )
                 })}
@@ -788,7 +788,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           {/* Team Snapshot */}
           <SidebarSection title={`Officers (${recentLocations.length})`} defaultOpen>
             {recentLocations.length === 0 ? (
-              <p className="text-xs text-muted-foreground pt-1">No matching officers yet.</p>
+              <p className="text-caption text-muted-foreground pt-1">No matching officers yet.</p>
             ) : (
               <div className="flex flex-col gap-2 pt-1">
                 {recentLocations.map(loc => {
@@ -812,29 +812,29 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                         <div className="flex items-start justify-between gap-2">
                           <div className="min-w-0">
                             <p className="text-sm font-semibold truncate">{loc.full_name}</p>
-                            <p className="text-xs text-muted-foreground truncate">
+                            <p className="text-caption text-muted-foreground truncate">
                               {formatRole(loc.role)}{loc.oscar ? ` · ${loc.oscar}` : ''}
                             </p>
                             {loc.papa_name && (
-                              <p className="text-xs mt-0.5 font-medium text-info">With {loc.papa_name}</p>
+                              <p className="text-caption mt-0.5 font-medium text-info">With {loc.papa_name}</p>
                             )}
                           </div>
                           {/* Coloured by freshness, like the stripe and the pin, not by role. */}
-                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs font-semibold">
+                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-caption font-semibold">
                             <span className={cn('h-1.5 w-1.5 rounded-full', meta.colorClass)} aria-hidden="true" />
                             {meta.label}
                           </span>
                         </div>
 
                         {(speedKmh || accuracy || battery) && (
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
                             {speedKmh && <span className="flex items-center gap-1"><Gauge className="h-3 w-3" />{speedKmh}</span>}
                             {accuracy && <span className="flex items-center gap-1"><Signal className="h-3 w-3" />{accuracy}</span>}
                             {battery && <span className="flex items-center gap-1"><Battery className="h-3 w-3" />{battery}</span>}
                           </div>
                         )}
 
-                        <p className="mt-1.5 text-xs text-muted-foreground">
+                        <p className="mt-1.5 text-caption text-muted-foreground">
                           {cat === 'active' ? `Updated ${ageLabel(loc.seen_at, now)}` : `Last seen ${new Date(loc.seen_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${ageLabel(loc.seen_at, now)}`}
                         </p>
                       </div>
@@ -854,11 +854,11 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                   return (
                     <span
                       key={role}
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold text-white shadow-sm"
+                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-semibold text-white shadow-sm"
                       style={{ backgroundColor: display.color }}
                     >
                       {display.label}
-                      <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-xs">{count}</span>
+                      <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-caption">{count}</span>
                     </span>
                   )
                 })}
@@ -876,7 +876,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                 return (
                   <div key={cs.key} className="flex items-center gap-1.5">
                     <div className={cn('w-2.5 h-2.5 rounded-full', bgClass)} />
-                    <span className="text-xs text-muted-foreground">{label}{count > 0 ? ` (${count})` : ''}</span>
+                    <span className="text-caption text-muted-foreground">{label}{count > 0 ? ` (${count})` : ''}</span>
                   </div>
                 )
               })}
@@ -890,9 +890,9 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                 <div key={key} className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <div className={cn('w-2.5 h-2.5 rounded-full', meta.colorClass)} />
-                    <span className="text-xs font-medium">{meta.label}</span>
+                    <span className="text-caption font-medium">{meta.label}</span>
                   </div>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-caption text-muted-foreground">
                     {meta.range}
                   </span>
                 </div>
@@ -914,11 +914,11 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                 ].map(({ color, label, desc }) => (
                   <div key={label} className="flex items-center gap-2.5">
                     <div className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
-                    <span className="text-xs font-semibold">{label}</span>
-                    <span className="text-xs text-muted-foreground">{desc}</span>
+                    <span className="text-caption font-semibold">{label}</span>
+                    <span className="text-caption text-muted-foreground">{desc}</span>
                   </div>
                 ))}
-                <p className="mt-1 text-xs text-muted-foreground border-t pt-1.5">Powered by TomTom</p>
+                <p className="mt-1 text-caption text-muted-foreground border-t pt-1.5">Powered by TomTom</p>
               </div>
             </SidebarSection>
           )}

@@ -39,7 +39,7 @@ export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
         style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
       >
         {failed ? (
-          <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs font-normal text-muted-foreground">
+          <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-caption font-normal text-muted-foreground">
             <ImageOff className="h-5 w-5" aria-hidden="true" />This photo could not load
           </span>
         ) : url ? (

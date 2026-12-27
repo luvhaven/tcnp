@@ -139,7 +139,7 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
           </div>
           <div>
             <CardTitle className="text-sm">Presentation handoff</CardTitle>
-            <CardDescription className="mt-1 text-xs">
+            <CardDescription className="mt-1 text-caption">
               Securely send {papaName}&apos;s final slides to Victor Oscar.
             </CardDescription>
           </div>
@@ -147,7 +147,7 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
       </CardHeader>
       <CardContent className="space-y-3">
         {loading ? (
-          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <div className="flex items-center gap-2 text-caption text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading presentations…
           </div>
         ) : failed ? (
@@ -163,14 +163,14 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{asset.title}</span>
-                  <span className="text-xs text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
+                  <span className="text-caption text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
                 </span>
                 <Download className="h-4 w-4 shrink-0 text-primary" />
               </button>
             ))}
           </div>
         ) : (
-          <p className="rounded-xl border border-dashed px-3 py-4 text-center text-xs text-muted-foreground">
+          <p className="rounded-xl border border-dashed px-3 py-4 text-center text-caption text-muted-foreground">
             No presentation has been uploaded yet.
           </p>
         )}
@@ -188,7 +188,7 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
               {uploading ? <Loader2 className="animate-spin" /> : <FileUp />}
               {uploading ? "Uploading…" : "Send to Victor"}
             </Button>
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground sm:col-span-2">
+            <p className="flex items-center gap-1.5 text-caption text-muted-foreground sm:col-span-2">
               <ShieldCheck className="h-3 w-3" /> Private file · PDF/PPT/PPTX · 25 MB maximum
             </p>
           </div>

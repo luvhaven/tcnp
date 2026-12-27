@@ -238,7 +238,7 @@ export default function SessionAttendance({ canManage, currentUserId, officersQu
           </div>
         )}
       </div>
-      {canManage && session?.broadcast_sent_at && <p className="text-xs text-muted-foreground">Last broadcast {formatLagosDateTime(session.broadcast_sent_at)}.</p>}
+      {canManage && session?.broadcast_sent_at && <p className="text-caption text-muted-foreground">Last broadcast {formatLagosDateTime(session.broadcast_sent_at)}.</p>}
       {canManage && future && session && (
         <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
           This session is on {formatLagosDate(session.session_date)}. It has not happened yet.
@@ -272,7 +272,7 @@ export default function SessionAttendance({ canManage, currentUserId, officersQu
                       <li key={officer.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
                           <p className="truncate text-sm font-medium">{name}</p>
-                          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                          <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
                             <span className="truncate">{officer.oscar || officer.team || "Protocol member"}</span>
                             {busy
                               ? <span role="status" className="inline-flex shrink-0 items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />Saving</span>
@@ -288,7 +288,7 @@ export default function SessionAttendance({ canManage, currentUserId, officersQu
                               disabled={busy || bulkMarking}
                               onClick={() => { if (status !== option.value) void mark(officer.id, option.value) }}
                               className={cn(
-                                "min-h-11 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9",
+                                "min-h-11 rounded-md border px-2 text-caption font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9",
                                 status === option.value ? option.tone : "border-border bg-background text-muted-foreground hover:bg-muted",
                               )}
                             >

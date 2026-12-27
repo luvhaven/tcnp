@@ -20,8 +20,8 @@ export function LocationResumePrompt() {
   const [hidden, setHidden] = useState(false)
   if (hidden || serverSharing !== true || enabled || pending) return null
   return (
-    <div className="pointer-events-auto w-full rounded-xl border border-amber-300 bg-card p-4 shadow-elevation-lg dark:border-amber-700" role="alert">
-      <p className="flex items-center gap-2 text-sm font-semibold"><MapPin className="h-4 w-4 text-amber-600" aria-hidden />Your location is not being shared from this phone</p>
+    <div className="pointer-events-auto w-full rounded-xl border border-warning-edge/40 bg-card p-4 shadow-elevation-lg" role="alert">
+      <p className="flex items-center gap-2 text-sm font-semibold"><MapPin className="h-4 w-4 text-warning-text" aria-hidden />Your location is not being shared from this phone</p>
       <p className="mt-1 text-sm text-muted-foreground">Location sharing is on for your account, so Command expects to see you on the map, but this phone is not sending your location.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Button type="button" size="sm" onClick={() => setEnabled(true)}>Share from this phone</Button>

@@ -126,27 +126,27 @@ export default function VictorOperations({ canManage: legacyCanManage, currentUs
           <div className="flex flex-col gap-4 xl:flex-row xl:items-start xl:justify-between">
             <div className="flex items-center gap-2">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><ShieldCheck className="h-5 w-5" aria-hidden="true" /></div>
-              <div><CardTitle className="text-lg">Victor Operations Desk</CardTitle><CardDescription className="mt-0.5 text-xs">Posts, welcome parties, presentations and books for each programme venue.</CardDescription></div>
+              <div><CardTitle className="text-lg">Victor Operations Desk</CardTitle><CardDescription className="mt-0.5 text-caption">Posts, welcome parties, presentations and books for each programme venue.</CardDescription></div>
             </div>
             <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
               <Select value={selectedVenue?.id ?? ""} onValueChange={setChosenVenueId}>
-                <SelectTrigger aria-label="Programme venue" className="h-9 min-w-0 bg-background text-xs sm:w-[22rem]"><SelectValue placeholder="Select a programme venue" /></SelectTrigger>
+                <SelectTrigger aria-label="Programme venue" className="h-9 min-w-0 bg-background text-caption sm:w-[22rem]"><SelectValue placeholder="Select a programme venue" /></SelectTrigger>
                 <SelectContent>
                   {venues.map((venue) => (
                     <SelectItem key={venue.id} value={venue.id}>{venue.label} · {programmeName(venue.program_id)}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
-              <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5 text-xs" onClick={refreshAll} pending={desk.isFetching}>{!desk.isFetching && <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}Refresh</Button>
+              <Button type="button" size="sm" variant="outline" className="h-9 gap-1.5 text-caption" onClick={refreshAll} pending={desk.isFetching}>{!desk.isFetching && <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />}Refresh</Button>
               {canManage && (
-                <Button type="button" size="sm" className="h-9 gap-1.5 text-xs" aria-expanded={showVenueForm} onClick={() => setShowVenueForm((value) => !value)}>
+                <Button type="button" size="sm" className="h-9 gap-1.5 text-caption" aria-expanded={showVenueForm} onClick={() => setShowVenueForm((value) => !value)}>
                   <Plus className="h-3.5 w-3.5" aria-hidden="true" />Add theatre
                 </Button>
               )}
             </div>
           </div>
           {selectedVenue && (
-            <div className="mt-4 flex flex-wrap items-center gap-2 text-xs">
+            <div className="mt-4 flex flex-wrap items-center gap-2 text-caption">
               <Badge variant="outline" className="gap-1 bg-background"><MapPin className="h-3 w-3" aria-hidden="true" />{theatreName(selectedVenue.theatre_id) || selectedVenue.label}</Badge>
               <Badge variant="outline" className="bg-background">{programmeName(selectedVenue.program_id)}</Badge>
               <Badge variant="outline" className="bg-background">{selectedVenue.status || "planned"}</Badge>
@@ -183,7 +183,7 @@ export default function VictorOperations({ canManage: legacyCanManage, currentUs
         query={desk}
         isEmpty={venues.length === 0}
         errorTitle="Victor Operations could not be loaded"
-        empty={<Card><CardContent className="flex min-h-56 flex-col items-center justify-center text-center"><MapPin className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" /><p className="mt-3 text-sm font-semibold">No programme venues yet</p><p className="mt-1 max-w-md text-xs text-muted-foreground">{canManage ? "Use Add theatre to link a programme to a theatre and open its posts, welcome parties and book desk." : "The Victor head links each programme to its theatres here."}</p></CardContent></Card>}
+        empty={<Card><CardContent className="flex min-h-56 flex-col items-center justify-center text-center"><MapPin className="h-8 w-8 text-muted-foreground/40" aria-hidden="true" /><p className="mt-3 text-sm font-semibold">No programme venues yet</p><p className="mt-1 max-w-md text-caption text-muted-foreground">{canManage ? "Use Add theatre to link a programme to a theatre and open its posts, welcome parties and book desk." : "The Victor head links each programme to its theatres here."}</p></CardContent></Card>}
       >
         {venues.length > 1 && (
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4" role="group" aria-label="Readiness of each venue">
@@ -203,15 +203,15 @@ export default function VictorOperations({ canManage: legacyCanManage, currentUs
                 >
                   <span className="flex items-start justify-between gap-2">
                     <span className="min-w-0">
-                      <span className="block truncate text-xs font-semibold">{venue.label}</span>
-                      <span className="mt-0.5 block truncate text-xs text-muted-foreground">{programmeName(venue.program_id)}</span>
+                      <span className="block truncate text-caption font-semibold">{venue.label}</span>
+                      <span className="mt-0.5 block truncate text-caption text-muted-foreground">{programmeName(venue.program_id)}</span>
                     </span>
-                    <Badge variant="outline" className="shrink-0 text-xs">{deployment?.status || "not set"}</Badge>
+                    <Badge variant="outline" className="shrink-0 text-caption">{deployment?.status || "not set"}</Badge>
                   </span>
                   <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                     <span className="block h-full rounded-full bg-success" style={{ width: `${deployment?.readiness || 0}%` }} />
                   </span>
-                  <span className="mt-1 block text-xs text-muted-foreground">{deployment?.readiness || 0}% estimated readiness</span>
+                  <span className="mt-1 block text-caption text-muted-foreground">{deployment?.readiness || 0}% estimated readiness</span>
                 </button>
               )
             })}
@@ -221,7 +221,7 @@ export default function VictorOperations({ canManage: legacyCanManage, currentUs
         {selectedVenue && (
           <Tabs value={section} onValueChange={openSection} className="space-y-4">
             <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 md:grid-cols-4">
-              {SECTIONS.map(({ value, label, icon: Icon }) => <TabsTrigger key={value} value={value} className="gap-1.5 text-xs"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</TabsTrigger>)}
+              {SECTIONS.map(({ value, label, icon: Icon }) => <TabsTrigger key={value} value={value} className="gap-1.5 text-caption"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{label}</TabsTrigger>)}
             </TabsList>
             {/* Each section is keyed by its venue, so nothing typed for one venue is saved to another. */}
             {SECTIONS.map(({ value }) => (

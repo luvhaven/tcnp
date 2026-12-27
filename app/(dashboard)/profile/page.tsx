@@ -336,7 +336,7 @@ export default function ProfilePage() {
           <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
             {/* Headshot with upload */}
             <div className="relative">
-              <Avatar className="h-24 w-24 border-4 border-white/10 shadow-xl">
+              <Avatar className="h-24 w-24 border-4 border-border shadow-xl">
                 {photoUrl ? <AvatarImage src={photoUrl} full className="object-cover" /> : <AvatarFallback className="bg-primary/15 text-2xl font-semibold text-primary">{initials(currentUser.full_name, currentUser.email)}</AvatarFallback>}
               </Avatar>
               <button
@@ -354,10 +354,10 @@ export default function ProfilePage() {
               <h1 className="text-2xl font-bold tracking-tight">{currentUser.full_name || "Your Name"}</h1>
               <p className="text-sm text-muted-foreground">{currentUser.email}</p>
               <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:justify-start">
-                {currentUser.role && <Badge className="border-0 bg-primary/8 text-primary uppercase text-xs tracking-wide">{roleLabel}</Badge>}
-                {normalizeOscarLabel(currentUser.oscar) && <Badge variant="outline" className="text-xs">{normalizeOscarLabel(currentUser.oscar)}</Badge>}
-                {otherOscars.map((slug) => <Badge key={slug} variant="outline" className="text-xs">{oscarLabel(slug)}</Badge>)}
-                {currentUser.team && <Badge variant="outline" className="text-xs uppercase">{currentUser.is_team_head ? '★ ' : ''}{currentUser.team}</Badge>}
+                {currentUser.role && <Badge className="border-0 bg-primary-wash text-primary uppercase text-caption tracking-wide">{roleLabel}</Badge>}
+                {normalizeOscarLabel(currentUser.oscar) && <Badge variant="outline" className="text-caption">{normalizeOscarLabel(currentUser.oscar)}</Badge>}
+                {otherOscars.map((slug) => <Badge key={slug} variant="outline" className="text-caption">{oscarLabel(slug)}</Badge>)}
+                {currentUser.team && <Badge variant="outline" className="text-caption uppercase">{currentUser.is_team_head ? '★ ' : ''}{currentUser.team}</Badge>}
               </div>
             </div>
           </div>
@@ -366,9 +366,9 @@ export default function ProfilePage() {
           <div className="flex flex-col items-center gap-1">
             <CompletionRing percent={completion.percent} />
             {completion.officerDone ? (
-              <span className="flex items-center gap-1 text-xs text-success"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {completion.percent === 100 ? "Profile complete" : "Required details done"}</span>
+              <span className="flex items-center gap-1 text-caption text-success"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {completion.percent === 100 ? "Profile complete" : "Required details done"}</span>
             ) : (
-              <span className="text-xs text-muted-foreground">{requiredLeft.length} required left</span>
+              <span className="text-caption text-muted-foreground">{requiredLeft.length} required left</span>
             )}
           </div>
         </div>
@@ -401,7 +401,7 @@ export default function ProfilePage() {
                     >
                       <Circle className={cn("h-3.5 w-3.5 shrink-0", spec.required ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
                       <span className={spec.required ? "font-medium" : "text-muted-foreground"}>{spec.label}</span>
-                      {spec.required && <Badge variant="outline" className="border-warning/50 text-[11px] uppercase text-warning">required</Badge>}
+                      {spec.required && <Badge variant="outline" className="border-warning/50 text-caption uppercase text-warning">required</Badge>}
                       <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                     </button>
                   </li>
@@ -431,7 +431,7 @@ export default function ProfilePage() {
             </Field>
             <Field label="Oscar unit" icon={Briefcase} htmlFor="profile-oscar" required>
               <Input id="profile-oscar" value={form.oscar ?? "Not assigned"} disabled className="opacity-75" aria-describedby="profile-oscar-hint" />
-              <p id="profile-oscar-hint" className="mt-1 text-[11px] text-muted-foreground">
+              <p id="profile-oscar-hint" className="mt-1 text-caption text-muted-foreground">
                 Unit assignments are managed by your Head of Unit or an administrator.
               </p>
             </Field>
@@ -443,7 +443,7 @@ export default function ProfilePage() {
             </Field>
             <Field label="Protocol team" icon={ShieldCheck} htmlFor="profile-team" required={requiresProtocolTeam(currentUser.role)}>
               <Input id="profile-team" value={teamLabel(form.team)} disabled className="opacity-75" aria-describedby="profile-team-hint" />
-              <p id="profile-team-hint" className="mt-1 text-[11px] text-muted-foreground">
+              <p id="profile-team-hint" className="mt-1 text-caption text-muted-foreground">
                 {requiresProtocolTeam(currentUser.role)
                   ? "Prayer and protocol teams are assigned by Welfare or an administrator."
                   : "A protocol team is not required for your role."}
@@ -576,7 +576,7 @@ function Field({
 }) {
   return (
     <div className={cn("space-y-1.5", blank && "[&_input]:border-warning/70 [&_textarea]:border-warning/70 [&_button]:border-warning/70")}>
-      <Label htmlFor={htmlFor} className="flex items-center gap-1.5 text-xs">
+      <Label htmlFor={htmlFor} className="flex items-center gap-1.5 text-caption">
         <Icon className="h-3.5 w-3.5 text-muted-foreground" />
         {label}
         {required && <span className="text-warning" aria-hidden="true">*</span>}

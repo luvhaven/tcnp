@@ -99,13 +99,13 @@ const INCIDENT_SEVERITY_LABELS: Record<string, string> = {
 const formatRoleLabel = (role: string) => (role === "unknown" ? "Unknown" : officerRoleLabel(role));
 
 const CHART_COLORS = {
-  primary: "#F26522",
-  primarySoft: "#FED7AA",
-  amber: "#F59E0B",
-  green: "#22C55E",
-  red: "#EF4444",
-  critical: "#991B1B",
-  slate: "#64748B",
+  primary: "hsl(var(--chart-1))",
+  primarySoft: "hsl(var(--border))",
+  amber: "hsl(var(--chart-4))",
+  green: "hsl(var(--chart-5))",
+  red: "hsl(var(--chart-2))",
+  critical: "hsl(var(--destructive))",
+  slate: "hsl(var(--chart-3))",
 };
 
 /** `refreshKey` changes when the officer taps Refresh; otherwise an answer is good for five minutes. */
@@ -166,40 +166,40 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
 
   return (
     <div
-      className="space-y-6 rounded-2xl border border-orange-100/60 bg-card/95 p-4 shadow-sm backdrop-blur-sm animate-fade-in dark:border-orange-500/20"
+      className="space-y-6 rounded-2xl border border-border bg-card/95 p-4 shadow-sm backdrop-blur-sm animate-fade-in"
     >
       <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Operational Analytics</h2>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Journeys, incidents and officers across TCNP operations.{analytics.isError && " Could not refresh: these are the last figures loaded."}
           </p>
         </div>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <Card className="group relative overflow-hidden border border-orange-100/60 bg-white/90 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-primary/60 dark:bg-slate-900/80 dark:border-orange-500/30">
+        <Card className="relative overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">Journeys by Status</CardTitle>
-            <CardDescription className="text-xs">Distribution of journeys across key stages</CardDescription>
+            <CardDescription className="text-caption">Distribution of journeys across key stages</CardDescription>
           </CardHeader>
           <CardContent className="h-56">
             {journeyStatusData.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No journeys yet.</p>
+              <p className="text-caption text-muted-foreground">No journeys yet.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={journeyStatusData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
+                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                   <XAxis
                     dataKey="status"
                     tickFormatter={journeyStatusLabel}
-                    tick={{ fontSize: 11 }}
+                    tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
                     axisLine={false}
                     tickLine={false}
                   />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
                   <Tooltip
-                    cursor={{ fill: "rgba(148, 163, 184, 0.15)" }}
+                    cursor={{ fill: "hsl(var(--muted))" }}
                     formatter={(value: any) => [value, "Journeys"]}
                     labelFormatter={(label) => journeyStatusLabel(String(label))}
                   />
@@ -217,14 +217,14 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
           </CardContent>
         </Card>
 
-        <Card className="group relative overflow-hidden border border-orange-100/60 bg-white/90 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-primary/60 dark:bg-slate-900/80 dark:border-orange-500/30">
+        <Card className="relative overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">Incidents by Severity</CardTitle>
-            <CardDescription className="text-xs">Open and historical incident distribution</CardDescription>
+            <CardDescription className="text-caption">Open and historical incident distribution</CardDescription>
           </CardHeader>
           <CardContent className="h-56">
             {incidentSeverityData.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No incidents recorded yet.</p>
+              <p className="text-caption text-muted-foreground">No incidents recorded yet.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -264,14 +264,14 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
           </CardContent>
         </Card>
 
-        <Card className="group relative overflow-hidden border border-orange-100/60 bg-white/90 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-primary/60 dark:bg-slate-900/80 dark:border-orange-500/30">
+        <Card className="relative overflow-hidden">
           <CardHeader className="pb-2">
             <CardTitle className="text-sm font-medium">Officers by Role</CardTitle>
-            <CardDescription className="text-xs">Distribution of command and protocol roles</CardDescription>
+            <CardDescription className="text-caption">Distribution of command and protocol roles</CardDescription>
           </CardHeader>
           <CardContent className="h-56">
             {roleData.length === 0 ? (
-              <p className="text-xs text-muted-foreground">No officers found.</p>
+              <p className="text-caption text-muted-foreground">No officers found.</p>
             ) : (
               // A ranked list, not a line: roles are categories with no order
               // between them, and two dozen slanted axis labels overlapped
@@ -281,7 +281,7 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
                   const total = roleData.find((d) => d.role === entry.role)?.count ?? 0
                   const max = Math.max(...roleData.map((d) => d.count), 1)
                   return (
-                    <li key={entry.role} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2rem] items-center gap-2 text-xs">
+                    <li key={entry.role} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2rem] items-center gap-2 text-caption">
                       <span className="truncate text-muted-foreground" title={formatRoleLabel(entry.role)}>{formatRoleLabel(entry.role)}</span>
                       <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                         <span className="block h-full rounded-full" style={{ width: `${Math.max((entry.count / max) * 100, total > 0 ? 3 : 0)}%`, backgroundColor: CHART_COLORS.primary }} />
@@ -298,27 +298,27 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
 
       {(journeyTrendData.length > 0 || incidentTrendData.length > 0) && (
         <div className="grid gap-4 md:grid-cols-2">
-          <Card className="group relative overflow-hidden border border-orange-100/60 bg-white/90 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-primary/60 dark:bg-slate-900/80 dark:border-orange-500/30">
+          <Card className="relative overflow-hidden">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium">Journey Volume (7 days)</CardTitle>
-              <CardDescription className="text-xs">Daily journeys created</CardDescription>
+              <CardDescription className="text-caption">Daily journeys created</CardDescription>
             </CardHeader>
             <CardContent className="h-56">
               {journeyTrendData.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No journeys in the last 7 days.</p>
+                <p className="text-caption text-muted-foreground">No journeys in the last 7 days.</p>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={journeyTrendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                    <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
                     <Tooltip formatter={(value: any) => [value, "Journeys"]} />
                     <Line
                       type="monotone"
                       dataKey="count"
                       stroke={CHART_COLORS.primary}
                       strokeWidth={2}
-                      dot={{ r: 3, strokeWidth: 1, stroke: "#ffffff" }}
+                      dot={{ r: 3, strokeWidth: 1, stroke: "hsl(var(--card))" }}
                       activeDot={{ r: 5 }}
                       isAnimationActive={animate}
                       animationDuration={700}
@@ -330,20 +330,20 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
             </CardContent>
           </Card>
 
-          <Card className="group relative overflow-hidden border border-orange-100/60 bg-white/90 shadow-sm transition-all duration-300 hover:-translate-y-1 hover:shadow-lg hover:border-primary/60 dark:bg-slate-900/80 dark:border-orange-500/30">
+          <Card className="relative overflow-hidden">
             <CardHeader className="pb-2">
               <CardTitle className="text-sm font-medium">Incident Volume (7 days)</CardTitle>
-              <CardDescription className="text-xs">Daily incidents logged</CardDescription>
+              <CardDescription className="text-caption">Daily incidents logged</CardDescription>
             </CardHeader>
             <CardContent className="h-56">
               {incidentTrendData.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No incidents in the last 7 days.</p>
+                <p className="text-caption text-muted-foreground">No incidents in the last 7 days.</p>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={incidentTrendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
+                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
+                    <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
                     <Tooltip formatter={(value: any) => [value, "Incidents"]} />
                     <Bar
                       dataKey="count"

@@ -72,21 +72,21 @@ const buildPopupContent = (
   // their own unit or Oscar is.
   const titleDisplay = papaName ? `${name} - ${papaName}` : name
   const papaLine = papaName
-    ? `<p style="font-size:11px;color:#2563EB;font-weight:600;margin:2px 0 6px">DO for ${papaName}</p>`
+    ? `<p style="font-size:14px;color:#12161B;font-weight:600;margin:2px 0 6px">DO for ${papaName}</p>`
     : ''
 
   const speedLine =
     location.speed !== null && location.speed !== undefined
-      ? `<p style="font-size:11px;color:#666;margin:4px 0 0">Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
-      : `<p style="font-size:11px;color:#999;margin:4px 0 0">Speed: N/A</p>`
+      ? `<p style="font-size:14px;color:#4C5762;margin:4px 0 0">Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
+      : `<p style="font-size:14px;color:#4C5762;margin:4px 0 0">Speed: N/A</p>`
 
   let batteryLine = ''
   if (location.battery_level !== null && location.battery_level !== undefined) {
     const lvl = location.battery_level
-    const col = lvl <= 20 ? '#EF4444' : lvl <= 50 ? '#F59E0B' : '#22C55E'
-    batteryLine = `<p style="font-size:12px;font-weight:600;color:${col};margin:6px 0 0">Battery: ${lvl}%</p>`
+    const col = lvl <= 20 ? '#6E4C00' : '#12161B'
+    batteryLine = `<p style="font-size:14px;font-weight:600;color:${col};margin:6px 0 0">Battery: ${lvl}%</p>`
   } else {
-    batteryLine = `<p style="font-size:11px;color:#999;margin:6px 0 0">Battery: N/A</p>`
+    batteryLine = `<p style="font-size:14px;color:#4C5762;margin:6px 0 0">Battery: N/A</p>`
   }
 
   const latNum = Number(location.latitude)
@@ -98,15 +98,15 @@ const buildPopupContent = (
   return `
     <div style="min-width:220px">
       <p style="font-weight:700;font-size:14px;margin-bottom:2px">${titleDisplay}</p>
-      <p style="font-size:12px;color:#444;margin:0 0 4px">${oscar}</p>
+      <p style="font-size:14px;color:#444;margin:0 0 4px">${oscar}</p>
       ${papaLine}
-      ${inEmergency ? '<p style="font-size:12px;font-weight:700;color:#b91c1c;margin:0 0 6px">Broken Arrow</p>' : ''}
-      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${roleDisplay.color};margin-right:4px;margin-bottom:6px">${roleLabel}</span>
-      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
+      ${inEmergency ? '<p style="font-size:14px;font-weight:700;color:#B3141A;margin:0 0 6px">Broken Arrow</p>' : ''}
+      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:14px;font-weight:600;color:#fff;background:${roleDisplay.color};margin-right:4px;margin-bottom:6px">${roleLabel}</span>
+      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:14px;font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
       ${batteryLine}
       ${speedLine}
-      <p style="font-size:11px;color:${status.fresh ? '#666' : '#b91c1c'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
-      <p style="font-size:10px;color:#999;margin:4px 0 0">${latDisplay}, ${lngDisplay}</p>
+      <p style="font-size:14px;color:${status.fresh ? '#4C5762' : '#6E4C00'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
+      <p style="font-size:14px;color:#4C5762;margin:4px 0 0">${latDisplay}, ${lngDisplay}</p>
     </div>`
 }
 
@@ -571,7 +571,7 @@ export default function LiveTrackingLeaflet({
           fire an event at all (the classic "blank map, no warning" case). */}
       {tilesFailing && (
         <div className="pointer-events-none absolute inset-x-0 top-2 z-[500] flex justify-center pl-3 pr-16">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-warning/40 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-lg">
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-warning/40 bg-card px-3 py-1.5 text-caption font-medium text-foreground shadow-lg">
             <WifiOff className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
             <span>The map picture could not load. Check your connection.</span>
             <button
@@ -610,7 +610,7 @@ export default function LiveTrackingLeaflet({
                   type="button"
                   aria-pressed={basemap === opt.id}
                   onClick={() => { setBasemap(opt.id); setLayerMenuOpen(false) }}
-                  className={`block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${basemap === opt.id ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground'
+                  className={`block w-full px-3 py-2 text-left text-caption transition-colors hover:bg-muted ${basemap === opt.id ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground'
                     }`}
                 >
                   {opt.label}
@@ -635,7 +635,7 @@ export default function LiveTrackingLeaflet({
           type="button"
           onClick={fitAllMarkers}
           disabled={locations.length === 0}
-          className="flex h-9 items-center justify-center rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground shadow-md transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex h-9 items-center justify-center rounded-md border border-border bg-card px-2 text-caption font-semibold text-foreground shadow-md transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
           title="Fit all markers in view"
         >
           FIT ALL

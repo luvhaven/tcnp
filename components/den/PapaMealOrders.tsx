@@ -277,7 +277,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
       {/* Day and meal stay reachable with a thumb while the list scrolls. */}
       <div className="sticky top-0 z-10 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border bg-background/95 p-3 backdrop-blur sm:grid-cols-[auto_1fr_auto] sm:items-end sm:gap-3">
         <div className="space-y-1">
-          <Label htmlFor="meal-order-date" className="text-xs">Day</Label>
+          <Label htmlFor="meal-order-date" className="text-caption">Day</Label>
           <Input
             id="meal-order-date" type="date" value={orderDate} className="h-11"
             // Clearing the box gives an empty date, which cannot be looked up.
@@ -285,7 +285,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
           />
         </div>
         <div className="space-y-1">
-          <Label htmlFor="meal-order-meal" className="text-xs">Meal</Label>
+          <Label htmlFor="meal-order-meal" className="text-caption">Meal</Label>
           <Select value={mealType} onValueChange={value => changeSlot({ meal: value })}>
             <SelectTrigger id="meal-order-meal" className="h-11"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -300,7 +300,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
             <Badge variant="secondary" className="tabular-nums">{progress.taken}/{progress.total} ordered</Badge>
           )}
           {vendors.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
               <Store className="h-3 w-3" aria-hidden="true" />{vendors.join(", ")}
             </span>
           )}
@@ -394,12 +394,12 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{papaDisplayName(papa)}</span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                    <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                       {existing ? `${ORDER_STATUS_LABEL[existing.status as OrderStatus] ?? existing.status} · ${orderedItems.length} item(s)` : "No order taken"}
                     </span>
                   </span>
                   {(hasDietaryRestriction(papa) || foodNotes.length > 0) && (
-                    <Badge variant="outline" className="shrink-0 gap-1 text-xs">
+                    <Badge variant="outline" className="shrink-0 gap-1 text-caption">
                       <ShieldAlert className="h-3 w-3" aria-hidden="true" />{foodNotes[0]?.category === "allergy" ? "Allergy" : "Dietary"}
                     </Badge>
                   )}
@@ -417,7 +417,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                       <div className="space-y-4 p-4">
                         {/* Dietary context stays on screen while ordering, never shortened. */}
                         <div className="rounded-lg bg-muted/40 p-3">
-                          <p className="flex items-center gap-2 text-xs font-medium"><Utensils className="h-3.5 w-3.5 text-primary" />Dietary and allergy notes</p>
+                          <p className="flex items-center gap-2 text-caption font-medium"><Utensils className="h-3.5 w-3.5 text-primary" />Dietary and allergy notes</p>
                           {foodNotes.length > 0 && (
                             <ul className="mt-1 space-y-1 text-sm">
                               {foodNotes.map((note, index) => (
@@ -465,7 +465,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                                       {label}
                                       {/* Only once the menu has loaded can a dish be said to have left it. */}
                                       {menusQuery.data && offMenu.includes(label) && (
-                                        <span className="block text-xs text-warning">No longer on the menu</span>
+                                        <span className="block text-caption text-warning">No longer on the menu</span>
                                       )}
                                     </span>
                                   </button>
@@ -476,7 +476,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                         )}
 
                         <div className="space-y-1">
-                          <Label htmlFor={`order-note-${papa.id}`} className="text-xs">Anything else the Papa asked for</Label>
+                          <Label htmlFor={`order-note-${papa.id}`} className="text-caption">Anything else the Papa asked for</Label>
                           <Textarea
                             id={`order-note-${papa.id}`} value={draftNote} disabled={!canOrder}
                             onChange={event => setDraftNote(event.target.value)}

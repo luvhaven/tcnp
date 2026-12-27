@@ -117,7 +117,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
                   >
                     <Avatar className="h-9 w-9 shrink-0">
                       {member.photo_url && <AvatarImage src={member.photo_url} alt="" />}
-                      <AvatarFallback className="text-xs">{initialsOf(member.full_name)}</AvatarFallback>
+                      <AvatarFallback className="text-caption">{initialsOf(member.full_name)}</AvatarFallback>
                     </Avatar>
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-medium group-hover:underline">
@@ -133,7 +133,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="shrink-0 text-xs"
+                      className="shrink-0 text-caption"
                       pending={pending}
                       disabled={setLevel.isPending}
                       onClick={() => setLevel.mutate({ member, level: member.level === "sub_lead" ? "member" : "sub_lead" })}

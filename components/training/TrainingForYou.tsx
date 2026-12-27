@@ -79,7 +79,7 @@ function Item({ icon: Icon, title, detail, urgent = false, action }: { icon: Luc
       <Icon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
       <div className="min-w-0 flex-1">
         <p className="break-words text-sm font-medium">{title}</p>
-        <p className={urgent ? "text-xs font-medium text-destructive" : "text-xs text-muted-foreground"}>{detail}</p>
+        <p className={urgent ? "text-caption font-medium text-destructive" : "text-caption text-muted-foreground"}>{detail}</p>
       </div>
       {action}
     </li>

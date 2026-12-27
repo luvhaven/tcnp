@@ -14,7 +14,7 @@ import { cn, canAccessCommandCentre, canViewLiveTracking } from "@/lib/utils"
 import { memberUnitSlugs } from "@/lib/unit-access"
 import { useMyUnitMemberships } from "@/hooks/useUnitAccess"
 import { canDownloadOfficerStatusReport } from "@/lib/officer-status-access"
-import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
+import { getCallSignLabel, resolveCallSignKey } from "@/lib/constants/tncpCallSigns"
 import {
   Users, Car, MapPin, AlertTriangle, Download, ChevronRight, ArrowRight, Radio,
   MessageSquare, Zap, Shield, Plane, Landmark, Hotel, Home, Camera,
@@ -69,11 +69,11 @@ const EXECUTIVE_STATS = [
 ] as const
 
 const FALLBACK_STATUS_COLORS: Record<string, string> = {
-  planned: "bg-blue-500 text-white",
-  in_progress: "bg-yellow-500 text-white",
-  completed: "bg-green-500 text-white",
-  cancelled: "bg-red-500 text-white",
-  broken_arrow: "bg-red-600 text-white",
+  planned: "bg-info text-info-foreground",
+  in_progress: "bg-warning text-warning-foreground",
+  completed: "bg-success text-success-foreground",
+  cancelled: "bg-secondary text-secondary-foreground",
+  broken_arrow: "bg-destructive text-destructive-foreground",
 }
 
 const FALLBACK_STATUS_LABELS: Record<string, string> = {
@@ -99,12 +99,13 @@ const toTitleCase = (v: string) =>
 
 const getStatusColor = (status: string) => {
   const key = resolveCallSignKey(status)
-  if (key && TNCP_CALL_SIGN_COLORS[key]) return TNCP_CALL_SIGN_COLORS[key]
-  return FALLBACK_STATUS_COLORS[status] || "bg-gray-500 text-white"
+  // Red is for Broken Arrow alone; every other call sign is told by its word.
+  if (key) return key === "broken_arrow" ? "bg-destructive text-destructive-foreground" : "bg-secondary text-secondary-foreground"
+  return FALLBACK_STATUS_COLORS[status] || "bg-secondary text-secondary-foreground"
 }
 
 const getStatusIndicatorClass = (status: string) =>
-  getStatusColor(status).split(" ").find((c) => c.startsWith("bg-")) || "bg-gray-500"
+  getStatusColor(status).split(" ").find((c) => c.startsWith("bg-")) || "bg-input"
 
 const getStatusLabel = (status: string) =>
   getCallSignLabel(status) || FALLBACK_STATUS_LABELS[status] || toTitleCase(status)
@@ -136,14 +137,14 @@ const STALE_AFTER_MS = 2 * 60_000
  */
 const UNIT_QUICK_ACTIONS = [
   { slug: "alpha", href: "/alpha", label: "Alpha Aviation Hub", sub: "Eagle Squares & Flights", Icon: Plane, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "tango", href: "/tango", label: "Tango Fleet", sub: "Cheetah vehicle management", Icon: Car, color: "text-emerald-500", bg: "bg-emerald-500/10" },
-  { slug: "victor", href: "/victor", label: "Victor Venues", sub: "Theatres & seat layouts", Icon: Landmark, color: "text-amber-500", bg: "bg-amber-500/10" },
+  { slug: "tango", href: "/tango", label: "Tango Fleet", sub: "Cheetah vehicle management", Icon: Car, color: "text-foreground", bg: "bg-muted" },
+  { slug: "victor", href: "/victor", label: "Victor Venues", sub: "Theatres & seat layouts", Icon: Landmark, color: "text-foreground", bg: "bg-muted" },
   { slug: "november_nest", href: "/nests", label: "November Nest", sub: "Hotel accommodations & rooms", Icon: Hotel, color: "text-primary", bg: "bg-primary/10" },
   { slug: "november_den", href: "/den", label: "November Den", sub: "VIP Lounges & Menus", Icon: Home, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "serial", href: "/serial", label: "Serial Media", sub: "Social media & press coverage", Icon: Camera, color: "text-pink-500", bg: "bg-pink-500/10" },
-  { slug: "training", href: "/training", label: "Training Hub", sub: "Courses, resources & attendance", Icon: BookOpen, color: "text-blue-500", bg: "bg-blue-500/10" },
+  { slug: "serial", href: "/serial", label: "Serial Media", sub: "Social media & press coverage", Icon: Camera, color: "text-foreground", bg: "bg-muted" },
+  { slug: "training", href: "/training", label: "Training Hub", sub: "Courses, resources & attendance", Icon: BookOpen, color: "text-foreground", bg: "bg-muted" },
   { slug: "compliance", href: "/compliance", label: "Compliance", sub: "Dress code & team standards", Icon: Shield, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "welfare", href: "/welfare", label: "Welfare Portal", sub: "Officer welfare & meals", Icon: UtensilsCrossed, color: "text-emerald-500", bg: "bg-emerald-500/10" },
+  { slug: "welfare", href: "/welfare", label: "Welfare Portal", sub: "Officer welfare & meals", Icon: UtensilsCrossed, color: "text-foreground", bg: "bg-muted" },
 ] as const
 
 function getUnitActionForUnits(unitSlugs: readonly string[]) {
@@ -158,7 +159,7 @@ function JourneyStatusBadge({ status }: { status: string }) {
   return (
     <Badge
       variant={status === "broken_arrow" ? "destructive" : "secondary"}
-      className="max-w-[7.5rem] px-1.5 py-0 text-[10px] uppercase tracking-wide sm:max-w-none sm:px-2 sm:text-xs"
+      className="max-w-[7.5rem] px-1.5 py-0 text-caption uppercase tracking-wide sm:max-w-none sm:px-2"
     >
       <span className="min-w-0 truncate">{getStatusLabel(status)}</span>
     </Badge>
@@ -483,12 +484,12 @@ export default function DashboardPage() {
     const canCmd = Boolean(currentUser && canAccessCommandCentre(currentUser.role, null, currentUser.has_admin_access))
     const actions: Array<{ href: string; label: string; sub: string; Icon: any; color: string; bg: string }> = [
       { href: "/journeys", label: "Create Journey", sub: "Plan a new Papa movement", Icon: MapPin, color: "text-primary", bg: "bg-primary/10" },
-      { href: "/papas", label: "Add Papa", sub: "Register a new guest", Icon: Users, color: "text-emerald-500", bg: "bg-emerald-500/10" },
+      { href: "/papas", label: "Add Papa", sub: "Register a new guest", Icon: Users, color: "text-success-text", bg: "bg-success-wash" },
     ]
     if (canCmd) {
-      actions.push({ href: "/command", label: "Command Centre", sub: "Live ops & tracking", Icon: Radio, color: "text-sky-500", bg: "bg-sky-500/10" })
+      actions.push({ href: "/command", label: "Command Centre", sub: "Live ops & tracking", Icon: Radio, color: "text-info-text", bg: "bg-info-wash" })
     } else {
-      actions.push({ href: "/chat", label: "Chat", sub: "Programme rooms & team channel", Icon: MessageSquare, color: "text-sky-500", bg: "bg-sky-500/10" })
+      actions.push({ href: "/chat", label: "Chat", sub: "Programme rooms & team channel", Icon: MessageSquare, color: "text-info-text", bg: "bg-info-wash" })
     }
     return actions
   }, [currentUser])
@@ -517,8 +518,8 @@ export default function DashboardPage() {
   // Dynamic quick actions for officers (plain const — no hooks needed)
   const officerUnitAction = getUnitActionForUnits(memberUnitSlugs(unitMemberships))
   const officerQuickActions = [
-    { href: "/my-operations", label: "My Operations", sub: "Your assignments & call-sign", Icon: Zap, color: "text-orange-500", bg: "bg-orange-500/10" },
-    { href: "/chat", label: "Chat", sub: "Programme rooms & team channel", Icon: MessageSquare, color: "text-sky-500", bg: "bg-sky-500/10" },
+    { href: "/my-operations", label: "My Operations", sub: "Your assignments & call-sign", Icon: Zap, color: "text-foreground", bg: "bg-muted" },
+    { href: "/chat", label: "Chat", sub: "Programme rooms & team channel", Icon: MessageSquare, color: "text-foreground", bg: "bg-muted" },
     ...(officerUnitAction ? [officerUnitAction] : []),
   ]
 
@@ -542,7 +543,7 @@ export default function DashboardPage() {
               {canViewGlobalDashboard ? "Command Overview" : `${officerUnit} Portal`}
             </span>
             {activeProgram && (
-              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-0.5 text-xs font-semibold text-success">
+              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-0.5 text-caption font-semibold text-success">
                 <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
                 <span className="truncate">
                   {canViewGlobalDashboard && activeProgram.name ? `Latest active programme: ${activeProgram.name}` : "Active programme"}
@@ -571,7 +572,7 @@ export default function DashboardPage() {
             <ConnectionStatusPill state={!online ? "offline" : loadError ? "stale" : null} />
             {updatedAt && (
               // No aria-live: the text ticks every minute without new data.
-              <span className="text-xs text-muted-foreground">
+              <span className="text-caption text-muted-foreground">
                 Updated {formatDistanceToNow(updatedAt, { addSuffix: true })}
               </span>
             )}
@@ -636,12 +637,12 @@ export default function DashboardPage() {
             "group w-full rounded-2xl border p-4 text-left transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
             myAssignment.awaitsAnswer
               ? "border-2 border-warning bg-warning/10"
-              : "border-primary/30 bg-gradient-to-r from-primary/8 via-primary/4 to-transparent hover:border-primary/60 hover:from-primary/12",
+              : "border-border bg-card hover:border-input",
           )}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-wash text-primary">
                 <MapPin className="h-5 w-5" aria-hidden="true" />
               </div>
               <div className="min-w-0">
@@ -652,10 +653,10 @@ export default function DashboardPage() {
                   {myAssignment.papas?.title} {myAssignment.papas?.full_name ?? "Papa"} · {myAssignment.origin || "Origin"} → {myAssignment.destination || "Destination"}
                 </p>
                 <div className="flex items-center gap-2 mt-1">
-                  <Badge className={`${getStatusColor(myAssignment.status)} text-xs uppercase px-2 py-0`}>
+                  <Badge className={`${getStatusColor(myAssignment.status)} text-caption uppercase px-2 py-0`}>
                     {getStatusLabel(myAssignment.status)}
                   </Badge>
-                  <span className="text-xs text-muted-foreground">
+                  <span className="text-caption text-muted-foreground">
                     {formatEtd(myAssignment.etd) ? `ETD ${formatEtd(myAssignment.etd)}` : "No ETD set"}
                   </span>
                 </div>
@@ -666,7 +667,7 @@ export default function DashboardPage() {
                 )}
               </div>
             </div>
-            <span className="flex shrink-0 items-center gap-1 text-xs font-semibold text-primary transition-gap group-hover:gap-1.5">
+            <span className="flex shrink-0 items-center gap-1 text-caption font-semibold text-primary transition-gap group-hover:gap-1.5">
               {myAssignment.awaitsAnswer ? "Answer now" : "Open My Operations"}
               <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
             </span>
@@ -748,14 +749,14 @@ export default function DashboardPage() {
             <h2 className="text-sm font-semibold">
               {canViewGlobalDashboard ? "Recent VIP Journeys" : "My Scheduled Journeys"}
             </h2>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-caption text-muted-foreground mt-0.5">
               {canViewGlobalDashboard ? "The last five created, in every programme" : "Your assigned missions and schedule"}
             </p>
           </div>
           <Button
             variant="ghost"
             size="sm"
-            className="gap-1 text-xs text-muted-foreground hover:text-foreground"
+            className="gap-1 text-caption text-muted-foreground hover:text-foreground"
             onClick={() => router.push(canViewGlobalDashboard ? "/journeys" : "/my-operations")}
           >
             {canViewGlobalDashboard ? "View all" : "My Operations"} <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
@@ -796,7 +797,7 @@ export default function DashboardPage() {
                         <p className="font-medium text-sm truncate">
                           {journey.papas?.title} {journey.papas?.full_name}
                         </p>
-                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        <p className="text-caption text-muted-foreground truncate mt-0.5">
                           {[journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(" · ")}
                         </p>
                       </div>
@@ -805,7 +806,7 @@ export default function DashboardPage() {
                             is never reduced to a colour dot. */}
                         <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
                           <JourneyStatusBadge status={journey.status} />
-                          <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                          <span className="text-caption text-muted-foreground whitespace-nowrap">
                             {isValidDate ? formatDistanceToNow(createdDate!, { addSuffix: true }) : "Just now"}
                           </span>
                         </div>
@@ -826,7 +827,7 @@ export default function DashboardPage() {
               description="You currently have no scheduled journeys assigned. When Command assigns you to a convoy, it will appear here and in My Operations."
               action={
                 <Button variant="outline" size="sm" className="gap-2" onClick={() => router.push("/my-operations")}>
-                  <Zap className="h-3.5 w-3.5 text-orange-500" /> Open My Operations
+                  <Zap className="h-3.5 w-3.5 text-primary-text" /> Open My Operations
                 </Button>
               }
             />
@@ -847,14 +848,14 @@ export default function DashboardPage() {
                         <p className="font-medium text-sm truncate">
                           {journey.papas?.title} {journey.papas?.full_name ?? "Papa"} · {journey.origin || "Origin"} → {journey.destination || "Destination"}
                         </p>
-                        <p className="text-xs text-muted-foreground truncate mt-0.5">
+                        <p className="text-caption text-muted-foreground truncate mt-0.5">
                           {[journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(" · ") || "No Cheetah yet"}
                         </p>
                       </div>
                       <div className="flex shrink-0 items-center gap-2 sm:gap-3">
                         <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
                           <JourneyStatusBadge status={journey.status} />
-                          <span className="text-[11px] text-muted-foreground whitespace-nowrap">
+                          <span className="text-caption text-muted-foreground whitespace-nowrap">
                             {formatEtd(journey.etd) ? `ETD ${formatEtd(journey.etd)}` : "No ETD"}
                           </span>
                         </div>
@@ -886,7 +887,7 @@ export default function DashboardPage() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-sm">{label}</p>
-                <p className="text-xs text-muted-foreground mt-0.5 truncate">{sub}</p>
+                <p className="text-caption text-muted-foreground mt-0.5 truncate">{sub}</p>
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground/30 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
             </button>
@@ -903,7 +904,7 @@ export default function DashboardPage() {
               </div>
               <div className="flex-1 min-w-0">
                 <p className="font-semibold text-sm">Install App</p>
-                <p className="text-xs text-muted-foreground mt-0.5">Faster access on this device</p>
+                <p className="text-caption text-muted-foreground mt-0.5">Faster access on this device</p>
               </div>
               <ChevronRight className="h-4 w-4 text-muted-foreground/30 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
             </button>

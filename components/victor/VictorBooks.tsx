@@ -78,7 +78,7 @@ export default function VictorBooks({ venue, canManage, currentUserId, action, i
 
   return (
     <Card>
-      <CardHeader><CardTitle className="text-base">Papa book consignments</CardTitle><CardDescription className="text-xs">What each Papa brought, what has sold, and what they are owed. All of the sales money goes to the Papa. A recorded sale or return cannot be edited.</CardDescription></CardHeader>
+      <CardHeader><CardTitle className="text-base">Papa book consignments</CardTitle><CardDescription className="text-caption">What each Papa brought, what has sold, and what they are owed. All of the sales money goes to the Papa. A recorded sale or return cannot be edited.</CardDescription></CardHeader>
       <CardContent className="space-y-4">
         {canManage && (
           <form onSubmit={createBatch} className="grid gap-3 rounded-xl border bg-muted/10 p-3 md:grid-cols-3">
@@ -93,20 +93,20 @@ export default function VictorBooks({ venue, canManage, currentUserId, action, i
             <div className="flex items-end"><Button type="submit" className="w-full gap-1.5" pending={isBusy("book:new")}>{!isBusy("book:new") && <Plus className="h-3.5 w-3.5" aria-hidden="true" />}Record consignment</Button></div>
           </form>
         )}
-        <ListState query={booksQuery} isEmpty={batches.length === 0} errorTitle="The book consignments could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground"><BookOpen className="mx-auto mb-2 h-7 w-7 opacity-30" aria-hidden="true" />No book consignments recorded for this programme.</div>}>
+        <ListState query={booksQuery} isEmpty={batches.length === 0} errorTitle="The book consignments could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-caption text-muted-foreground"><BookOpen className="mx-auto mb-2 h-7 w-7 opacity-30" aria-hidden="true" />No book consignments recorded for this programme.</div>}>
           <div className="grid gap-3 lg:grid-cols-2">
             {batches.map((batch) => {
               const totals = bookTotals(batch)
               const saving = isBusy(`movement:${batch.id}`)
               return (
                 <div key={batch.id} className="rounded-xl border p-3">
-                  <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="break-words text-sm font-semibold">{batch.title}</p><p className="text-xs text-muted-foreground">For {papas.find((papa) => papa.id === batch.papa_id)?.full_name || "a Papa"} · {money(Number(batch.unit_price || 0), batch.currency)} a copy</p></div><Badge variant="outline" className="shrink-0 text-xs">{Number(batch.quantity_received || 0)} received</Badge></div>
+                  <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="break-words text-sm font-semibold">{batch.title}</p><p className="text-caption text-muted-foreground">For {papas.find((papa) => papa.id === batch.papa_id)?.full_name || "a Papa"} · {money(Number(batch.unit_price || 0), batch.currency)} a copy</p></div><Badge variant="outline" className="shrink-0 text-caption">{Number(batch.quantity_received || 0)} received</Badge></div>
                   <div className="mt-3 grid grid-cols-3 gap-2 text-center">
-                    <div className="rounded-lg bg-muted/50 p-2"><p className="text-xs text-muted-foreground">Sold</p><p className="mt-1 text-lg font-bold tabular-nums">{totals.sold}</p></div>
-                    <div className="rounded-lg bg-muted/50 p-2"><p className="text-xs text-muted-foreground">Remaining</p><p className="mt-1 text-lg font-bold tabular-nums">{totals.remaining}</p></div>
-                    <div className="rounded-lg bg-success/10 p-2"><p className="text-xs text-success">Owed to Papa</p><p className="mt-1 text-sm font-bold tabular-nums text-success">{money(totals.payout, batch.currency)}</p></div>
+                    <div className="rounded-lg bg-muted/50 p-2"><p className="text-caption text-muted-foreground">Sold</p><p className="mt-1 text-lg font-bold tabular-nums">{totals.sold}</p></div>
+                    <div className="rounded-lg bg-muted/50 p-2"><p className="text-caption text-muted-foreground">Remaining</p><p className="mt-1 text-lg font-bold tabular-nums">{totals.remaining}</p></div>
+                    <div className="rounded-lg bg-success/10 p-2"><p className="text-caption text-success">Owed to Papa</p><p className="mt-1 text-sm font-bold tabular-nums text-success">{money(totals.payout, batch.currency)}</p></div>
                   </div>
-                  {totals.returnedToPapa > 0 && <p className="mt-2 text-xs text-muted-foreground">{totals.returnedToPapa} returned to the Papa</p>}
+                  {totals.returnedToPapa > 0 && <p className="mt-2 text-caption text-muted-foreground">{totals.returnedToPapa} returned to the Papa</p>}
                   {canManage && (
                     <div className="mt-3 grid grid-cols-2 items-end gap-2 sm:grid-cols-[1fr_auto_auto]">
                       <Field label="Copies" className="col-span-2 sm:col-span-1">{(control) => <Input {...control} type="number" inputMode="numeric" min="1" step="1" value={copies[batch.id] || ""} disabled={saving} onChange={(e) => setCopies((current) => ({ ...current, [batch.id]: e.target.value }))} />}</Field>

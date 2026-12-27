@@ -213,7 +213,7 @@ export default function ComplianceAwards({ canManage, isUnitMember }: { canManag
         )}
       </div>
       {canManage && data && data.projects.length === 0 && (
-        <p className="text-xs text-muted-foreground">Create an Awards initiative under Unit initiatives first; categories belong to one.</p>
+        <p className="text-caption text-muted-foreground">Create an Awards initiative under Unit initiatives first; categories belong to one.</p>
       )}
 
       {awardsQuery.isLoading ? (
@@ -253,14 +253,14 @@ export default function ComplianceAwards({ canManage, isUnitMember }: { canManag
                   {nominees.map((nominee) => {
                     const name = nominee.nominee?.full_name || nominee.nominee_name || "Nominee"
                     return (
-                      <li key={nominee.id} className={cn("rounded-lg border p-2.5", nominee.is_winner ? "border-amber-500/40 bg-amber-500/5" : "border-border/60")}>
+                      <li key={nominee.id} className={cn("rounded-lg border p-2.5", nominee.is_winner ? "border-warning-edge/40 bg-warning-wash" : "border-border/60")}>
                         <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
                           <div className="min-w-0 flex-1">
                             <p className="flex items-center gap-1.5 font-medium">
-                              {nominee.is_winner && <Crown className="h-4 w-4 shrink-0 text-amber-500" aria-label="Winner" />}
+                              {nominee.is_winner && <Crown className="h-4 w-4 shrink-0 text-muted-foreground" aria-label="Winner" />}
                               <span className="truncate">{name}</span>
                             </p>
-                            {nominee.reason && <p className="text-xs text-muted-foreground">{nominee.reason}</p>}
+                            {nominee.reason && <p className="text-caption text-muted-foreground">{nominee.reason}</p>}
                           </div>
                           {canManage ? (
                             <div className="flex gap-1">
@@ -275,7 +275,7 @@ export default function ComplianceAwards({ canManage, isUnitMember }: { canManag
                                 </SelectContent>
                               </Select>
                               {nominee.is_winner && nominee.nominee_user_id && onWall.has(nominee.id) && (
-                                <Badge variant="outline" className="min-h-11 shrink-0 gap-1 border-amber-500/40 text-amber-700 dark:text-amber-300">
+                                <Badge variant="outline" className="min-h-11 shrink-0 gap-1 border-warning-edge/40 text-warning-text">
                                   <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />On the wall
                                 </Badge>
                               )}

@@ -164,7 +164,7 @@ export function JourneyAlerts({ refreshKey = 0 }: { refreshKey?: number }) {
                                             <Badge variant="outline" className="font-bold bg-background/80 backdrop-blur-sm">
                                                 {what}
                                             </Badge>
-                                            <span className="text-xs font-medium text-muted-foreground">
+                                            <span className="text-caption font-medium text-muted-foreground">
                                                 {alert.journey.cheetahs?.call_sign || 'No Cheetah yet'}
                                             </span>
                                         </div>
@@ -180,7 +180,7 @@ export function JourneyAlerts({ refreshKey = 0 }: { refreshKey?: number }) {
 
                                 <div className="flex items-center gap-6">
                                     <div className="text-right">
-                                        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">{late ? 'Not left yet' : 'Time remaining'}</p>
+                                        <p className="text-caption font-semibold text-muted-foreground uppercase tracking-wider mb-0.5">{late ? 'Not left yet' : 'Time remaining'}</p>
                                         <div className={`font-black tabular-nums tracking-tight ${late ? 'text-2xl' : 'text-4xl'}
                                             ${alert.at - now < 300_000 ? 'text-destructive' : 'text-primary'}
                                         `}>

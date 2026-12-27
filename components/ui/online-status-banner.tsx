@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
-import { Wifi, WifiOff } from 'lucide-react'
+import { Check, WifiOff } from 'lucide-react'
 
 /**
  * Tells the officer the phone has no connection and what still works. It sits in
@@ -29,20 +29,21 @@ export function OnlineStatusBanner() {
         return () => clearTimeout(timer)
     }, [isOnline])
 
+    // The notch space stays black: the phone draws its own clock there in white.
     // The live region stays on the page so a screen reader hears it change.
     return (
-        <div role="status" className={!isOnline || justBack ? 'offline-strip shrink-0' : undefined}>
+        <div role="status" className={!isOnline || justBack ? 'offline-strip hood dark shrink-0 bg-hood pt-[var(--safe-top)]' : undefined}>
             {!isOnline ? (
-                <p className="flex items-start justify-center gap-2 bg-warning px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] text-sm leading-snug text-warning-foreground">
-                    <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <p className="flex items-start justify-center gap-2 bg-warning px-4 py-2 text-caption text-warning-foreground">
+                    <WifiOff className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
                     <span>
-                        <strong className="font-semibold">You are offline.</strong>{' '}
+                        <strong className="font-bold">You are offline.</strong>{' '}
                         Call signs, check-ins and incident reports are saved on this phone and sent when you are back. Anything else needs a connection.
                     </span>
                 </p>
             ) : justBack ? (
-                <p className="flex items-center justify-center gap-2 bg-success px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] text-sm font-medium text-success-foreground">
-                    <Wifi className="h-4 w-4 shrink-0" aria-hidden="true" />
+                <p className="flex items-center justify-center gap-2 px-4 py-2 text-caption font-semibold text-hood-foreground">
+                    <Check className="h-[1.125rem] w-[1.125rem] shrink-0 text-success-text" aria-hidden="true" />
                     Back online
                 </p>
             ) : null}

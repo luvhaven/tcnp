@@ -8,7 +8,8 @@ const Card = React.forwardRef<
   <div
     ref={ref}
     className={cn(
-      "group/card min-w-0 overflow-hidden rounded-xl border bg-card text-card-foreground shadow-xs transition-[border-color,box-shadow] duration-base ease-out has-[a]:hover:border-primary/20 has-[a]:hover:shadow-elevation-md has-[button]:hover:border-primary/20 has-[button]:hover:shadow-elevation-md",
+      // Flat: a card is told from the page by its colour. The clear border keeps room for a caller's own.
+      "group/card min-w-0 overflow-hidden rounded-xl border border-transparent bg-card text-card-foreground",
       className
     )}
     {...props}
@@ -22,7 +23,7 @@ const CardHeader = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <div
     ref={ref}
-    className={cn("flex min-w-0 flex-col space-y-1.5 p-4 sm:p-6", className)}
+    className={cn("flex min-w-0 flex-col space-y-1.5 p-4 sm:p-5", className)}
     {...props}
   />
 ))
@@ -35,8 +36,8 @@ const CardTitle = React.forwardRef<
   <h3
     ref={ref}
     className={cn(
-      // font-semibold is part of text-title-sm; stated so a caller's own text size keeps it.
-      "min-w-0 break-words text-title-sm font-semibold text-balance",
+      // font-extrabold is part of text-title-sm; stated so a caller's own text size keeps it.
+      "min-w-0 break-words text-title-sm font-extrabold text-balance",
       className
     )}
     {...props}
@@ -66,9 +67,9 @@ const CardContent = React.forwardRef<
       // pt-0 assumes a CardHeader sits above and has already paid for the top
       // padding. Used on its own — which is how most cards in this app are built
       // — it leaves the content flush against the card's top edge with a full
-      // 24px below it, so the card reads as bottom-weighted rather than inset.
+      // 20px below it, so the card reads as bottom-weighted rather than inset.
       // :first-child restores the top padding only when there is no header.
-      "min-w-0 p-4 pt-0 sm:p-6 sm:pt-0 [&:first-child]:pt-4 sm:[&:first-child]:pt-6",
+      "min-w-0 p-4 pt-0 sm:p-5 sm:pt-0 [&:first-child]:pt-4 sm:[&:first-child]:pt-5",
       className
     )}
     {...props}
@@ -85,7 +86,7 @@ const CardFooter = React.forwardRef<
     className={cn(
       // Same first-child rule as CardContent: a footer with no content above it
       // would otherwise sit flush to the top edge.
-      "flex min-w-0 flex-wrap items-center gap-2 p-4 pt-0 sm:p-6 sm:pt-0 [&:first-child]:pt-4 sm:[&:first-child]:pt-6",
+      "flex min-w-0 flex-wrap items-center gap-2 p-4 pt-0 sm:p-5 sm:pt-0 [&:first-child]:pt-4 sm:[&:first-child]:pt-5",
       className
     )}
     {...props}

@@ -11,7 +11,10 @@ const Switch = React.forwardRef<
 >(({ className, ...props }, ref) => (
     <SwitchPrimitives.Root
         className={cn(
-            "peer hit-area inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent shadow-inner transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:cursor-not-allowed disabled:opacity-50 data-[state=checked]:bg-primary data-[state=unchecked]:bg-input",
+            // On: a dark track with a piece of the line and the orange marker at its end. Off: hollow.
+            "peer hit-area relative inline-flex h-[30px] w-[52px] shrink-0 cursor-pointer items-center rounded-full border-[1.5px] transition-colors duration-200 disabled:cursor-not-allowed disabled:opacity-60",
+            "data-[state=checked]:border-foreground data-[state=checked]:bg-foreground data-[state=unchecked]:border-input data-[state=unchecked]:bg-card",
+            "before:absolute before:left-2 before:top-1/2 before:-mt-px before:h-0.5 before:w-4 before:rounded-full before:bg-card data-[state=unchecked]:before:hidden",
             className
         )}
         {...props}
@@ -19,7 +22,7 @@ const Switch = React.forwardRef<
     >
         <SwitchPrimitives.Thumb
             className={cn(
-                "pointer-events-none block h-4 w-4 rounded-full bg-white shadow-elevation ring-0 transition-transform duration-200 ease-spring data-[state=checked]:translate-x-4 data-[state=unchecked]:translate-x-0"
+                "pointer-events-none relative block h-[22px] w-[22px] rounded-full transition-transform duration-200 ease-out data-[state=checked]:translate-x-[25px] data-[state=checked]:bg-primary data-[state=unchecked]:translate-x-[2.5px] data-[state=unchecked]:bg-input motion-reduce:transition-none"
             )}
         />
     </SwitchPrimitives.Root>

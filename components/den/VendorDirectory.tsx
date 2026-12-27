@@ -203,7 +203,7 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
           {retiredCount > 0 && (
             <div className="flex items-center gap-2">
               <Switch id="show-retired-vendors" checked={showRetired} onCheckedChange={setShowRetired} />
-              <Label htmlFor="show-retired-vendors" className="text-xs text-muted-foreground">
+              <Label htmlFor="show-retired-vendors" className="text-caption text-muted-foreground">
                 Show retired ({retiredCount})
               </Label>
             </div>
@@ -256,9 +256,9 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
                       <div className="min-w-0">
                         <CardTitle className="truncate text-base">{vendor.name}</CardTitle>
                         <CardDescription className="mt-1 flex flex-wrap items-center gap-1">
-                          {!vendor.is_active && <Badge variant="outline" className="text-xs uppercase">Retired</Badge>}
+                          {!vendor.is_active && <Badge variant="outline" className="text-caption uppercase">Retired</Badge>}
                           {vendor.cuisine_note && (
-                            <span className="text-[11px] text-muted-foreground">{vendor.cuisine_note}</span>
+                            <span className="text-caption text-muted-foreground">{vendor.cuisine_note}</span>
                           )}
                         </CardDescription>
                       </div>
@@ -316,14 +316,14 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
                       </div>
                     )}
                     <div className="flex items-center justify-between gap-2 pt-2">
-                      <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
                         <Stars value={summaries?.get(vendor.id)?.average_rating ?? 0} size="h-3.5 w-3.5" />
                         <span className="truncate">
                           {ratingLabel(summaries?.get(vendor.id))}
                           {timesUsed(summaries?.get(vendor.id)) > 0 && ` · used ${timesUsed(summaries?.get(vendor.id))}×`}
                         </span>
                       </span>
-                      <Button variant="outline" size="sm" className="h-7 shrink-0 text-xs" onClick={() => setDetailsOf(vendor)}>
+                      <Button variant="outline" size="sm" className="h-7 shrink-0 text-caption" onClick={() => setDetailsOf(vendor)}>
                         Prices, SLA & ratings
                       </Button>
                     </div>
@@ -397,7 +397,7 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
                       type="button"
                       aria-pressed={selected}
                       onClick={() => setForm({ ...form, service_categories: selected ? form.service_categories.filter(value => value !== category) : [...form.service_categories, category] })}
-                      className={`rounded-full border px-2.5 py-1 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                      className={`rounded-full border px-2.5 py-1 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}
                     >
                       {category}
                     </button>
@@ -416,7 +416,7 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div>
                 <Label htmlFor="vendor-active">Active</Label>
-                <p className="text-xs text-muted-foreground">Retired vendors stay on past menus but cannot be picked.</p>
+                <p className="text-caption text-muted-foreground">Retired vendors stay on past menus but cannot be picked.</p>
               </div>
               <Switch id="vendor-active" checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
             </div>

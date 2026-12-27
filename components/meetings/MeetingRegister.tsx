@@ -225,7 +225,7 @@ export function MeetingRegister({ meetingId, onBack }: { meetingId: string; onBa
             <p className="select-all font-mono text-5xl font-bold tracking-[0.2em] sm:text-7xl" aria-label={`Check-in code ${meeting.check_in_code.split('').join(' ')}`}>
               {meeting.check_in_code}
             </p>
-            <p className="max-w-md text-xs text-muted-foreground">
+            <p className="max-w-md text-caption text-muted-foreground">
               Read it out or show it at the meeting. Officers type it under Check in, from 30 minutes before the start until an hour after the end.
             </p>
             <Button type="button" variant="outline" size="sm" onClick={() => setCodeOnScreen(true)}><Maximize2 aria-hidden />Show full screen</Button>
@@ -246,12 +246,12 @@ export function MeetingRegister({ meetingId, onBack }: { meetingId: string; onBa
               {tiles.map(tile => (
                 <div key={tile.label} className="rounded-lg border bg-card p-2 text-center">
                   <dd className="text-xl font-bold tabular-nums">{tile.value}</dd>
-                  <dt className="text-xs leading-tight text-muted-foreground">{tile.label}</dt>
+                  <dt className="text-caption leading-tight text-muted-foreground">{tile.label}</dt>
                 </div>
               ))}
             </dl>
             {meeting.mode !== 'in_person' && (
-              <p className="text-xs text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 {ATTENDANCE_CHANNEL_LABELS.in_person}: {channels.in_person} · {ATTENDANCE_CHANNEL_LABELS.online}: {channels.online}
               </p>
             )}
@@ -382,11 +382,11 @@ function RegisterRow({ officer, meetingStatus, disabled, changing, onMark }: {
     <li className="space-y-2 p-3">
       <div className="flex items-center gap-3">
         <Avatar className="h-9 w-9">
-          {officer.photo_url ? <AvatarImage src={officer.photo_url} loading="lazy" /> : <AvatarFallback className="text-xs font-semibold text-muted-foreground">{initials(officer.full_name)}</AvatarFallback>}
+          {officer.photo_url ? <AvatarImage src={officer.photo_url} loading="lazy" /> : <AvatarFallback className="text-caption font-semibold text-muted-foreground">{initials(officer.full_name)}</AvatarFallback>}
         </Avatar>
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium">{name}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          <p className="truncate text-caption text-muted-foreground">
             {[detail, officer.expected ? '' : 'Not on the expected list'].filter(Boolean).join(' · ') || ' '}
           </p>
         </div>
@@ -397,7 +397,7 @@ function RegisterRow({ officer, meetingStatus, disabled, changing, onMark }: {
               ? <Badge variant={STATUS_BADGE[row.status]} className="max-w-[9.5rem] truncate">{row.status === 'joined' ? 'Joined online' : attendanceLabel(row)}</Badge>
               : <Badge variant="outline" className="text-muted-foreground">{noAttendanceLabel(meetingStatus)}</Badge>}
           </span>
-          {row && row.status !== 'excused' && <span className="text-[11px] tabular-nums text-muted-foreground">{formatClock(row.checked_in_at)}</span>}
+          {row && row.status !== 'excused' && <span className="text-caption tabular-nums text-muted-foreground">{formatClock(row.checked_in_at)}</span>}
         </div>
       </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label={`Mark ${name}`}>

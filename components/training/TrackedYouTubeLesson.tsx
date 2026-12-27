@@ -127,7 +127,7 @@ export default function TrackedYouTubeLesson({
     <div className="space-y-2">
       <div className="aspect-video overflow-hidden rounded-xl bg-black">
         {playerError ? (
-          <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-xs text-white">
+          <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-caption text-white">
             <p>{playerError}</p>
             <Button type="button" variant="secondary" size="sm" onClick={() => { setPlayerError(null); setAttempt((n) => n + 1) }}>
               <RefreshCcw aria-hidden="true" /> Try again
@@ -152,17 +152,17 @@ export default function TrackedYouTubeLesson({
           </button>
         )}
       </div>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      <div className="flex items-center gap-2 text-caption text-muted-foreground">
         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-success transition-[width]" style={{ width: `${percent}%` }} /></div>
         <span className="w-9 text-right font-mono tabular-nums">{percent}%</span>
       </div>
       {notSaving && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-caption">
           <p className="min-w-0 flex-1">Your progress is not saving. Keep this lesson open: it is tried again while the video plays.</p>
           <Button type="button" variant="outline" size="sm" onClick={() => { void flushRef.current(true) }}>Save now</Button>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Completion is recorded after at least 90% of the lesson has been watched in this window.</p>
+      <p className="text-caption text-muted-foreground">Completion is recorded after at least 90% of the lesson has been watched in this window.</p>
     </div>
   )
 }

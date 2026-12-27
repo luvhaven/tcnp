@@ -472,37 +472,37 @@ export default function DenChecklist({
 
     return (
         <Card className="overflow-hidden border-border/50" aria-label="Victor Routine Check">
-            <CardHeader className="space-y-2 bg-gradient-to-r from-orange-500/5 to-transparent pb-3">
+            <CardHeader className="space-y-2 pb-3">
                 <div className="flex flex-wrap items-start justify-between gap-2">
                     <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
-                        <Theater className="h-4 w-4 shrink-0 text-orange-500" aria-hidden="true" />
+                        <Theater className="h-4 w-4 shrink-0 text-primary-text" aria-hidden="true" />
                         Victor Routine Check
-                        <Badge variant="secondary" className="font-mono text-[11px]">TCNP.01.09</Badge>
+                        <Badge variant="secondary" className="font-mono text-caption">TCNP.01.09</Badge>
                     </CardTitle>
                     {programId && (
                         <div className="flex items-center gap-1.5" aria-live="polite">
                             {logsReady ? (
                                 <>
-                                    <span className="text-xs text-muted-foreground">{summary.count} of {MIN_ROUNDS} minimum rounds today</span>
-                                    <Badge className={cn('text-[11px]', summary.complete ? 'border-green-500/30 bg-green-500/20 text-green-700 dark:text-green-400' : 'border-amber-500/30 bg-amber-500/20 text-amber-700 dark:text-amber-400')}>
+                                    <span className="text-caption text-muted-foreground">{summary.count} of {MIN_ROUNDS} minimum rounds today</span>
+                                    <Badge className={cn('text-caption', summary.complete ? 'border-success-text/30 bg-success-wash text-success-text' : 'border-warning-edge/30 bg-warning-wash text-warning-text')}>
                                         {summary.complete ? 'Minimum met' : 'In progress'}
                                     </Badge>
                                 </>
                             ) : logsQuery.isError ? (
-                                <Badge variant="outline" className="border-destructive/40 text-[11px] text-destructive">Rounds unavailable</Badge>
+                                <Badge variant="outline" className="border-destructive/40 text-caption text-destructive">Rounds unavailable</Badge>
                             ) : (
                                 <span role="status" aria-label="Loading today's rounds"><Skeleton className="h-5 w-40" /></span>
                             )}
                         </div>
                     )}
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                     {theatreName}{programme ? ` · ${programme.name}` : ''}. Run before the operation and recheck at least {MIN_ROUNDS} times during it.
                 </p>
                 {summary.rounds.length > 0 && (
                     <ul className="flex flex-wrap gap-1" aria-label="Rounds logged today">
                         {summary.rounds.map(label => (
-                            <li key={label} className="rounded border border-green-500/20 bg-green-500/10 px-1.5 py-0.5 text-[11px] text-green-700 dark:text-green-400">
+                            <li key={label} className="rounded border border-success-text/20 bg-success-wash px-1.5 py-0.5 text-caption text-success-text">
                                 {label}
                             </li>
                         ))}
@@ -525,13 +525,13 @@ export default function DenChecklist({
                         <Skeleton className="h-11 w-full" />
                     </div>
                 ) : programmes.length === 0 ? (
-                    <p className="rounded-lg border border-dashed p-4 text-center text-xs text-muted-foreground">
+                    <p className="rounded-lg border border-dashed p-4 text-center text-caption text-muted-foreground">
                         There is no open programme yet. A routine check is logged against a programme (the operation), so Command needs to create one first.
                     </p>
                 ) : (
                     <>
                         <div className="space-y-1.5">
-                            <Label htmlFor="victor-routine-programme" className="text-xs">Programme</Label>
+                            <Label htmlFor="victor-routine-programme" className="text-caption">Programme</Label>
                             <Select value={programId ?? ''} onValueChange={value => { setProgramChoice(value); setRoundChoice('') }}>
                                 <SelectTrigger id="victor-routine-programme" aria-label="Programme for the routine check" className="h-11 sm:h-10">
                                     <SelectValue placeholder="Choose a programme" />
@@ -541,17 +541,17 @@ export default function DenChecklist({
                                 </SelectContent>
                             </Select>
                             {!programId && (
-                                <p className="text-[11px] text-amber-700 dark:text-amber-400" role="note">
+                                <p className="text-caption text-warning-text" role="note">
                                     No open programme is linked to {theatreName}. Choose the operation you are covering.
                                 </p>
                             )}
                             {programmeElsewhere && programme && (
-                                <p className="text-[11px] text-amber-700 dark:text-amber-400" role="note">
+                                <p className="text-caption text-warning-text" role="note">
                                     {programme.name} is not held at {theatreName}. Check it is the operation you are covering.
                                 </p>
                             )}
                             {programmeWhen && programmeWhen !== 'today' && (
-                                <p className="text-[11px] text-amber-700 dark:text-amber-400" role="note">
+                                <p className="text-caption text-warning-text" role="note">
                                     This programme is not scheduled for today. Check it is the operation you are covering.
                                 </p>
                             )}
@@ -564,12 +564,12 @@ export default function DenChecklist({
                                 aria-label={`Log ${round} for ${theatreName}`}
                             >
                                 <fieldset className="space-y-1.5">
-                                    <legend className="mb-1.5 text-xs font-medium">Round</legend>
+                                    <legend className="mb-1.5 text-caption font-medium">Round</legend>
                                     {!programId ? (
-                                        <p className="text-xs text-muted-foreground">Choose the programme above to see today&apos;s rounds.</p>
+                                        <p className="text-caption text-muted-foreground">Choose the programme above to see today&apos;s rounds.</p>
                                     ) : !logsReady ? (
                                         logsQuery.isError ? (
-                                            <p className="text-xs text-destructive">We couldn&apos;t load today&apos;s rounds. Retry the history below before logging, so you log the right round.</p>
+                                            <p className="text-caption text-destructive">We couldn&apos;t load today&apos;s rounds. Retry the history below before logging, so you log the right round.</p>
                                         ) : (
                                             <div className="flex flex-wrap gap-1.5" role="status" aria-label="Loading today's rounds">
                                                 {Array.from({ length: MIN_ROUNDS }, (_, index) => <Skeleton key={index} className="h-11 w-24 sm:h-9" />)}
@@ -587,7 +587,7 @@ export default function DenChecklist({
                                                     aria-label={logged ? `${label} (already logged today; log again as a recheck)` : label}
                                                     onClick={() => setRoundChoice(label)}
                                                     className={cn(
-                                                        'min-h-11 rounded-md border px-3 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9',
+                                                        'min-h-11 rounded-md border px-3 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9',
                                                         round === label ? 'border-primary bg-primary text-primary-foreground' : 'border-border/40 bg-muted/30 hover:bg-muted/60',
                                                     )}
                                                 >
@@ -600,7 +600,7 @@ export default function DenChecklist({
                                 </fieldset>
 
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="text-xs text-muted-foreground" aria-live="polite">{checkedCount} of {total} done</span>
+                                    <span className="text-caption text-muted-foreground" aria-live="polite">{checkedCount} of {total} done</span>
                                     <Button type="button" variant="ghost" size="sm" onClick={() => setDone(allChecked ? {} : Object.fromEntries(VICTOR_ROUTINE_ITEMS.map(item => [item.key, true])))}>
                                         {allChecked ? 'Clear all' : 'Tick all'}
                                     </Button>
@@ -617,18 +617,18 @@ export default function DenChecklist({
                                                     aria-checked={checked}
                                                     onClick={() => toggle(item.key)}
                                                     className={cn(
-                                                        'flex min-h-11 w-full items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                        checked ? 'border-green-500/20 bg-green-500/5' : 'border-border/30 bg-muted/20 hover:bg-muted/50',
+                                                        'flex min-h-11 w-full items-start gap-2.5 rounded-lg border p-2.5 text-left text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                                                        checked ? 'border-success-text/20 bg-success-wash' : 'border-border/30 bg-muted/20 hover:bg-muted/50',
                                                     )}
                                                 >
                                                     {checked
-                                                        ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" aria-hidden="true" />
+                                                        ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success-text" aria-hidden="true" />
                                                         : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
                                                     <span className="min-w-0 flex-1">
                                                         <span className={cn('block leading-snug', checked ? 'text-muted-foreground' : 'text-foreground')}>
                                                             {index + 1}. {item.label}
                                                         </span>
-                                                        <span className="mt-0.5 block text-[11px] text-muted-foreground">{item.source}</span>
+                                                        <span className="mt-0.5 block text-caption text-muted-foreground">{item.source}</span>
                                                     </span>
                                                 </button>
                                             </li>
@@ -637,11 +637,11 @@ export default function DenChecklist({
                                 </ul>
 
                                 <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                                    <div className={cn('h-full rounded-full transition-all', allChecked ? 'bg-green-500' : 'bg-orange-500')} style={{ width: `${(checkedCount / total) * 100}%` }} />
+                                    <div className={cn('h-full rounded-full transition-all', allChecked ? 'bg-success' : 'bg-marker')} style={{ width: `${(checkedCount / total) * 100}%` }} />
                                 </div>
 
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="victor-routine-notes" className="text-xs">Notes (optional)</Label>
+                                    <Label htmlFor="victor-routine-notes" className="text-caption">Notes (optional)</Label>
                                     <Textarea
                                         id="victor-routine-notes"
                                         value={notes}
@@ -652,9 +652,9 @@ export default function DenChecklist({
                                     />
                                 </div>
 
-                                <p className="rounded-md border border-primary/20 bg-primary/5 p-2 text-xs" aria-live="polite">
+                                <p className="rounded-md border border-primary/20 bg-primary/5 p-2 text-caption" aria-live="polite">
                                     Logging{logsReady ? <> <span className="font-semibold">{round}</span></> : ''} for <span className="font-semibold">{programme?.name ?? 'no programme'}</span> at {theatreName}.
-                                    {hasDraft && <span className="block text-[11px] text-muted-foreground">Draft kept while you check other tabs, until you log it.</span>}
+                                    {hasDraft && <span className="block text-caption text-muted-foreground">Draft kept while you check other tabs, until you log it.</span>}
                                 </p>
 
                                 <Button
@@ -662,20 +662,20 @@ export default function DenChecklist({
                                     pending={logMutation.isPending}
                                     disabled={checkedCount === 0 || !currentUser?.id || !programId || !logsReady}
                                     aria-label={logsReady && programme ? `Log ${round} for ${programme.name}, ${checkedCount} of ${total} items done` : undefined}
-                                    className={cn('w-full', allChecked && 'bg-green-600 hover:bg-green-700')}
+                                    className={cn('w-full', allChecked && 'bg-success text-success-foreground hover:bg-success/90')}
                                 >
                                     {!logMutation.isPending && <ClipboardCheck aria-hidden="true" />}
                                     {logMutation.isPending ? 'Logging…' : !programId ? 'Choose a programme to log' : !logsReady ? (logsQuery.isError ? 'Load the rounds to log' : 'Loading rounds…') : `Log ${round} (${checkedCount}/${total})`}
                                 </Button>
                             </form>
                         ) : (
-                            <p className="rounded-lg border bg-muted/20 p-3 text-xs text-muted-foreground">
+                            <p className="rounded-lg border bg-muted/20 p-3 text-caption text-muted-foreground">
                                 Read only. Victor members and Command log routine checks.
                             </p>
                         )}
 
                         <section aria-label="Routine check history" className="space-y-2 border-t pt-3">
-                            <h3 className="text-xs font-semibold">Recent rounds</h3>
+                            <h3 className="text-caption font-semibold">Recent rounds</h3>
                             {logsQuery.isError ? (
                                 <ErrorState
                                     title="We couldn't load the rounds"
@@ -686,20 +686,20 @@ export default function DenChecklist({
                             ) : logsQuery.isLoading ? (
                                 <Skeleton className="h-16 w-full" />
                             ) : logs.length === 0 ? (
-                                <p className="text-xs text-muted-foreground">No rounds logged for this programme at {theatreName} yet.</p>
+                                <p className="text-caption text-muted-foreground">No rounds logged for this programme at {theatreName} yet.</p>
                             ) : (
                                 <ul className="space-y-1.5">
                                     {logs.map(log => {
                                         const checks = normaliseChecks(log.checks)
                                         const missing = checks.filter(item => !item.done)
                                         return (
-                                            <li key={log.id} className="rounded-lg border p-2.5 text-xs">
+                                            <li key={log.id} className="rounded-lg border p-2.5 text-caption">
                                                 <div className="flex flex-wrap items-center justify-between gap-1.5">
                                                     <span className="font-medium">
                                                         {log.session}
                                                         {!log.program_id && <span className="ml-1 font-normal text-muted-foreground">(no programme)</span>}
                                                     </span>
-                                                    <Badge variant="outline" className={cn('text-[11px]', log.all_passed ? 'border-green-500/30 text-green-700 dark:text-green-400' : 'border-amber-500/30 text-amber-700 dark:text-amber-400')}>
+                                                    <Badge variant="outline" className={cn('text-caption', log.all_passed ? 'border-success-text/30 text-success-text' : 'border-warning-edge/30 text-warning-text')}>
                                                         {log.all_passed ? 'All clear' : `${checks.length - missing.length}/${checks.length} done`}
                                                     </Badge>
                                                 </div>
@@ -707,7 +707,7 @@ export default function DenChecklist({
                                                     {formatLocalTime(log.performed_at)} · {log.performed_by_name || 'Unknown officer'}
                                                 </p>
                                                 {missing.length > 0 && (
-                                                    <p className="mt-1 text-amber-700 dark:text-amber-400">Not done: {missing.map(item => item.label).join('; ')}</p>
+                                                    <p className="mt-1 text-warning-text">Not done: {missing.map(item => item.label).join('; ')}</p>
                                                 )}
                                                 {log.notes && <p className="mt-1 whitespace-pre-wrap break-words">{log.notes}</p>}
                                             </li>

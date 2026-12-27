@@ -55,12 +55,12 @@ export function DatePicker({
                     aria-describedby={[valueId, describedBy].filter(Boolean).join(" ")}
                     aria-invalid={invalid}
                     className={cn(
-                        "w-full justify-start text-left font-normal",
+                        "h-14 w-full justify-start px-3 text-left text-body-lg font-normal aria-[invalid=true]:border-warning-edge sm:h-11",
                         !date && "text-muted-foreground"
                     )}
                     disabled={disabled}
                 >
-                    <CalendarIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <CalendarIcon className="shrink-0 text-muted-foreground" aria-hidden="true" />
                     <span id={valueId}>{date ? format(date, "dd/MM/yyyy") : placeholder}</span>
                 </Button>
             </PopoverTrigger>

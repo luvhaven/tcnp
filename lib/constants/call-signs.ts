@@ -31,49 +31,49 @@ export const CALL_SIGNS: CallSign[] = [
         label: 'First Course',
         description: 'Departure from Nest to Theatre',
         category: 'movement',
-        color: 'bg-blue-600',
+        color: 'bg-marker',
     },
     {
         key: 'dessert',
         label: 'Dessert',
         description: 'Departure from Theatre to Nest',
         category: 'movement',
-        color: 'bg-sky-700',
+        color: 'bg-marker',
     },
     {
         key: 'cocktail',
         label: 'Cocktail',
         description: 'Principal In-transit',
         category: 'movement',
-        color: 'bg-green-600',
+        color: 'bg-marker',
     },
     {
         key: 'blue_cocktail',
         label: 'Blue Cocktail',
         description: 'Mild traffic',
         category: 'movement',
-        color: 'bg-yellow-600',
+        color: 'bg-warning-edge',
     },
     {
         key: 'red_cocktail',
         label: 'Red Cocktail',
         description: 'Heavy Traffic',
         category: 'movement',
-        color: 'bg-orange-600',
+        color: 'bg-warning',
     },
     {
         key: 're_order',
         label: 'Re-order',
         description: 'Route Change',
         category: 'movement',
-        color: 'bg-primary',
+        color: 'bg-marker',
     },
     {
         key: 'chapman',
         label: 'Chapman',
         description: 'Arrival at Theatre gate',
         category: 'movement',
-        color: 'bg-teal-600',
+        color: 'bg-foreground',
     },
     {
         key: 'broken_arrow',
@@ -87,28 +87,28 @@ export const CALL_SIGNS: CallSign[] = [
         label: 'Vanguard',
         description: 'At Eagle Square, waiting for Papa’s flight to land',
         category: 'position',
-        color: 'bg-indigo-600',
+        color: 'bg-input',
     },
     {
         key: 'arrived',
         label: 'Arrived',
         description: 'Reached the destination of this trip',
         category: 'position',
-        color: 'bg-emerald-600',
+        color: 'bg-foreground',
     },
     {
         key: 'eta',
         label: 'ETA',
         description: 'Estimated Time of Arrival',
         category: 'time',
-        color: 'bg-slate-600',
+        color: 'bg-input',
     },
     {
         key: 'etd',
         label: 'ETD',
         description: 'Estimated Time of Departure',
         category: 'time',
-        color: 'bg-slate-600',
+        color: 'bg-input',
     },
 ]
 
@@ -119,7 +119,7 @@ export const getCallSignLabel = (key: string): string => {
 
 export const getCallSignColor = (key: string): string => {
     const sign = CALL_SIGNS.find(s => s.key === key)
-    return sign ? sign.color : 'bg-slate-500'
+    return sign ? sign.color : 'bg-input'
 }
 
 // ── journey_events.event_type is the `call_sign` Postgres enum (Title Case + ──
@@ -299,22 +299,22 @@ const CALL_SIGN_VISUALS: Record<string, CallSignVisual> = {
 export const getCallSignVisual = (key: string | null | undefined): CallSignVisual =>
     (key && CALL_SIGN_VISUALS[key]) || DEFAULT_VISUAL
 
-/** Tailwind classes per severity — solid fill, for primary status badges. */
+/** A filled mark per severity. Colour never stands alone: the drawing and the word are beside it. */
 export const SEVERITY_SOLID: Record<CallSignSeverity, string> = {
-    idle: 'bg-muted text-muted-foreground border-transparent',
+    idle: 'bg-input text-card border-transparent',
     active: 'bg-primary text-primary-foreground border-transparent',
-    success: 'bg-success text-success-foreground border-transparent',
-    info: 'bg-info text-info-foreground border-transparent',
+    success: 'bg-foreground text-card border-transparent',
+    info: 'bg-foreground text-card border-transparent',
     warning: 'bg-warning text-warning-foreground border-transparent',
     critical: 'bg-destructive text-destructive-foreground border-transparent',
 }
 
-/** Tinted/low-emphasis variant — for secondary chips that shouldn't shout. */
+/** The quiet ground for the same: only amber and red carry a meaning here. */
 export const SEVERITY_SOFT: Record<CallSignSeverity, string> = {
-    idle: 'bg-muted/60 text-muted-foreground border-border',
-    active: 'bg-primary/10 text-primary border-primary/25',
-    success: 'bg-success/10 text-success border-success/25',
-    info: 'bg-info/10 text-info border-info/25',
-    warning: 'bg-warning/10 text-warning border-warning/30',
-    critical: 'bg-destructive/10 text-destructive border-destructive/30',
+    idle: 'bg-muted text-muted-foreground border-transparent',
+    active: 'bg-muted text-foreground border-transparent',
+    success: 'bg-muted text-foreground border-transparent',
+    info: 'bg-muted text-foreground border-transparent',
+    warning: 'bg-warning-wash text-warning-text border-transparent',
+    critical: 'bg-destructive-wash text-destructive-text border-transparent',
 }

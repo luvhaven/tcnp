@@ -73,9 +73,9 @@ export default function EOChecklist({ programs, programsFailed = false, onRetryP
                 onRetryPrograms={onRetryPrograms}
                 picker={programs.length > 0 && (
                     <div className="mt-2 space-y-1">
-                        <Label htmlFor="eo-checklist-program" className="text-xs text-muted-foreground">Programme</Label>
+                        <Label htmlFor="eo-checklist-program" className="text-caption text-muted-foreground">Programme</Label>
                         <Select value={programId} onValueChange={setChosenId}>
-                            <SelectTrigger id="eo-checklist-program" className="h-9 w-full text-xs" aria-label="Programme for this equipment check">
+                            <SelectTrigger id="eo-checklist-program" className="h-9 w-full text-caption" aria-label="Programme for this equipment check">
                                 <SelectValue placeholder="Choose a programme" />
                             </SelectTrigger>
                             <SelectContent>
@@ -203,12 +203,12 @@ function ChecklistBody({
 
     return (
         <>
-            <CardHeader className="pb-3 bg-gradient-to-r from-primary/5 to-transparent">
+            <CardHeader className="pb-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
                         <Volume2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
                         EO Pre-Op Equipment Check
-                        <Badge variant="secondary" className="text-[11px] font-mono">TCNP.01.10</Badge>
+                        <Badge variant="secondary" className="text-caption font-mono">TCNP.01.10</Badge>
                     </CardTitle>
                     <div className="flex items-center gap-2">
                         {/* From what was logged today, never from the ticks below. */}
@@ -227,12 +227,12 @@ function ChecklistBody({
                 </div>
                 {picker}
                 {last && (
-                    <p className="text-xs text-muted-foreground mt-1">
+                    <p className="text-caption text-muted-foreground mt-1">
                         Last check: <span className="font-medium text-foreground">{passedCount(last)}/{EO_ITEMS.length}</span>, {status === 'none' ? formatLagosDateTime(last.performed_at) : `today at ${formatLagosTime(last.performed_at)}`}, by {last.performed_by_name || 'an officer'}
                     </p>
                 )}
                 {lastQuery.isError && !last && (
-                    <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-caption">
                         The last check could not be loaded.
                         <Button variant="outline" size="sm" onClick={() => { void lastQuery.refetch() }} pending={lastQuery.isFetching}>Try again</Button>
                     </p>
@@ -243,12 +243,12 @@ function ChecklistBody({
                     </Button>
                 )}
                 {programsFailed ? (
-                    <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                    <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-caption">
                         The programmes could not be loaded, so this check cannot be logged yet.
                         {onRetryPrograms && <Button variant="outline" size="sm" onClick={onRetryPrograms}>Try again</Button>}
                     </p>
                 ) : !hasPrograms && (
-                    <p className="text-xs text-muted-foreground mt-1">No programmes yet. This check will be logged without one.</p>
+                    <p className="text-caption text-muted-foreground mt-1">No programmes yet. This check will be logged without one.</p>
                 )}
             </CardHeader>
             <CardContent className="p-4 space-y-2">
@@ -262,7 +262,7 @@ function ChecklistBody({
                             aria-checked={checked}
                             onClick={() => handleToggle(idx)}
                             className={cn(
-                                'w-full min-h-11 flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-all',
+                                'w-full min-h-11 flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-caption transition-all',
                                 checked
                                     ? 'bg-success/5 border-success/30'
                                     : 'bg-muted/20 border-border/30 hover:bg-muted/50'
@@ -288,14 +288,14 @@ function ChecklistBody({
                 </div>
 
                 {needsProgramme && !programsFailed && (
-                    <p className="text-xs text-warning">Choose the programme this check is for before logging it.</p>
+                    <p className="text-caption text-warning">Choose the programme this check is for before logging it.</p>
                 )}
                 <Button
                     size="sm"
                     onClick={handleSubmit}
                     pending={saving}
                     disabled={checkedCount === 0 || needsProgramme}
-                    className="w-full min-h-11 gap-1 text-xs sm:min-h-9"
+                    className="w-full min-h-11 gap-1 text-caption sm:min-h-9"
                 >
                     {!saving && <ClipboardCheck className="h-3 w-3" aria-hidden="true" />}
                     {`Log equipment check (${checkedCount}/${EO_ITEMS.length})`}

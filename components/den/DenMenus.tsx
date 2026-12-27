@@ -238,7 +238,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
   }
 
   const MenuCard = ({ menu, highlight = false }: { menu: ProgramMenu; highlight?: boolean }) => (
-    <Card className={`card-hover h-full ${highlight ? "border-primary/40 bg-gradient-to-br from-primary/5 to-transparent" : ""}`}>
+    <Card className={`card-hover h-full ${highlight ? "border-primary/40 bg-primary-wash" : ""}`}>
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
@@ -247,15 +247,15 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
               <span className="truncate">{menu.title}</span>
             </CardTitle>
             <CardDescription className="mt-1 flex flex-wrap items-center gap-1">
-              <Badge variant="secondary" className="text-xs uppercase">{MEAL_TYPES.find(m => m.value === menu.meal_type)?.label ?? menu.meal_type}</Badge>
-              {menu.programs?.name && <Badge variant="outline" className="text-xs">{menu.programs.name}</Badge>}
+              <Badge variant="secondary" className="text-caption uppercase">{MEAL_TYPES.find(m => m.value === menu.meal_type)?.label ?? menu.meal_type}</Badge>
+              {menu.programs?.name && <Badge variant="outline" className="text-caption">{menu.programs.name}</Badge>}
               {menu.vendors?.name && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+                <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
                   <Store className="h-3 w-3" />{menu.vendors.name}
                   {menu.vendors.is_active === false && " (retired)"}
                 </span>
               )}
-              <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
+              <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
                 <CalendarDays className="h-3 w-3" />{menu.menu_date}
               </span>
             </CardDescription>
@@ -293,7 +293,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
         ) : (
           <p className="text-sm text-muted-foreground">No items listed.</p>
         )}
-        {menu.notes && <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">{menu.notes}</p>}
+        {menu.notes && <p className="mt-2 border-t pt-2 text-caption text-muted-foreground">{menu.notes}</p>}
       </CardContent>
     </Card>
   )
@@ -351,7 +351,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
       >
           {menuOfDay.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Today</p>
+              <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">Today</p>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 <AnimatePresence>
                   {menuOfDay.map(menu => (
@@ -366,7 +366,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
 
           {upcoming.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Other days</p>
+              <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">Other days</p>
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {upcoming.map(menu => <MenuCard key={menu.id} menu={menu} />)}
               </div>
@@ -375,7 +375,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
       </ListState>
 
       {vendorsError && !["PGRST200", "PGRST204", "PGRST205", "42703", "42P01"].includes((vendorsError as any)?.code ?? "") && (
-        <p role="status" className="text-xs text-muted-foreground">Vendor filters are unavailable right now.</p>
+        <p role="status" className="text-caption text-muted-foreground">Vendor filters are unavailable right now.</p>
       )}
 
       {/* Create / edit dialog */}
@@ -450,7 +450,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
             <div className="flex items-center justify-between rounded-lg border p-3">
               <div>
                 <Label htmlFor="menu-of-day">Menu of the Day</Label>
-                <p className="text-xs text-muted-foreground">Pins this menu to the top of the Den board.</p>
+                <p className="text-caption text-muted-foreground">Pins this menu to the top of the Den board.</p>
               </div>
               <Switch id="menu-of-day" checked={form.is_menu_of_day} onCheckedChange={(v) => setForm({ ...form, is_menu_of_day: v })} />
             </div>

@@ -32,7 +32,7 @@ export default function StarInput({ value, onChange, label, size = "md" }: {
           }}
           className="flex min-h-11 min-w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:min-w-9"
         >
-          <Star className={cn(icon, n <= value ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} aria-hidden="true" />
+          <Star className={cn(icon, n <= value ? "fill-marker text-marker" : "text-muted-foreground/40")} aria-hidden="true" />
         </button>
       ))}
     </div>

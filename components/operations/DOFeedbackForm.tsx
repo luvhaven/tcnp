@@ -117,12 +117,12 @@ export default function DOFeedbackForm({ journeyId, papaNme, onSubmit }: DOFeedb
     }
 
     return (
-        <Card className="border-amber-500/20 overflow-hidden">
-            <CardHeader className="pb-3 bg-gradient-to-r from-amber-500/5 to-transparent">
+        <Card className="border-warning-edge/20 overflow-hidden">
+            <CardHeader className="pb-3">
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                    <ClipboardList className="h-4 w-4 text-amber-500" />
+                    <ClipboardList className="h-4 w-4 text-warning-text" />
                     Post-Operation DO Report
-                    <Badge variant="secondary" className="text-xs font-mono">TCNP.01.08</Badge>
+                    <Badge variant="secondary" className="text-caption font-mono">TCNP.01.08</Badge>
                 </CardTitle>
                 <p className="text-sm text-muted-foreground mt-0.5">
                     Papa: <span className="font-medium text-foreground">{papaNme}</span>

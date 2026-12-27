@@ -8,14 +8,15 @@ import { usePWAInstall } from '@/hooks/usePWAInstall'
 import { PWAInstallModal } from './PWAInstallModal'
 
 /**
- * Single install entry point for the header.
+ * Install, in the title strip on desktop and as a line of the account menu and
+ * the More menu on a phone (`row`).
  * - Wherever the browser can install on request (Android, desktop Chrome and
  *   Edge), a click raises the native install dialog straight away.
  * - The instructions modal appears only where the device gives a page no way
  *   to install itself (iOS, Safari on Mac, Firefox, in-app browsers).
  * - Hidden entirely once the app is installed
  */
-export default function InstallButton() {
+export default function InstallButton({ row = false }: { row?: boolean }) {
   const { isInstalled, install, platform } = usePWAInstall()
   const [showModal, setShowModal] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -39,28 +40,17 @@ export default function InstallButton() {
 
   return (
     <>
-      {/* Adaptive: labelled button above 860px, icon-only below */}
-      <Button
-        onClick={handleClick}
-        pending={busy}
-        variant="outline"
-        size="sm"
-        className="hidden bg-primary/5 text-primary border-primary/20 hover:bg-primary/10 nav:inline-flex"
-      >
-        {!busy && <Download aria-hidden="true" />}
-        Install App
-      </Button>
-      <Button
-        onClick={handleClick}
-        disabled={busy}
-        aria-busy={busy || undefined}
-        variant="ghost"
-        size="icon"
-        className="inline-flex h-9 w-9 text-primary nav:hidden"
-        aria-label="Install app"
-      >
-        <Download className="h-4 w-4" aria-hidden="true" />
-      </Button>
+      {row ? (
+        <button type="button" onClick={handleClick} disabled={busy} aria-busy={busy || undefined} className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-row font-semibold hover:bg-muted">
+          <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
+          <span>Install the app</span>
+        </button>
+      ) : (
+        <Button onClick={handleClick} pending={busy} variant="outline">
+          {!busy && <Download aria-hidden="true" />}
+          Install app
+        </Button>
+      )}
 
       {showModal && (
         <PWAInstallModal platform={platform} onClose={() => setShowModal(false)} />

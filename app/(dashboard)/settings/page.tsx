@@ -38,7 +38,7 @@ export default function SettingsPage() {
               </Button>
             ))}
           </div>
-          <p className="mt-3 text-xs text-muted-foreground">Saved automatically on this device. Follow device updates when your device changes between light and dark mode.</p>
+          <p className="mt-3 text-caption text-muted-foreground">Saved automatically on this device. Follow device updates when your device changes between light and dark mode.</p>
         </CardContent>
       </Card>
       <Card>

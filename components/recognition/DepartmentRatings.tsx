@@ -98,7 +98,7 @@ function UnitCard({ unit, year, userId, own, summary, mine, others }: { unit: Un
         )}
         {others.length > 0 && (
           <div className="space-y-1.5 border-t pt-2">
-            <p className="text-xs font-medium text-muted-foreground">What officers said</p>
+            <p className="text-caption font-medium text-muted-foreground">What officers said</p>
             {others.map((r, i) => <p key={i} className="text-sm"><span className="font-medium tabular-nums">{r.rating}/5</span> · {r.comment}</p>)}
           </div>
         )}

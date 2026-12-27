@@ -20,9 +20,9 @@ import { cn } from "@/lib/utils"
 
 type Props = { onNavigate: (tab: DenTab) => void }
 
-const TONE_BAR = { success: "bg-emerald-500", warning: "bg-amber-500", destructive: "bg-destructive" } as const
-const CHART = { done: "#10b981", open: "#94a3b8", used: "#f97316" }
-const tooltipStyle = { borderRadius: 12, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: 12 }
+const TONE_BAR = { success: "bg-success", warning: "bg-warning-edge", destructive: "bg-destructive" } as const
+const CHART = { done: "hsl(var(--chart-5))", open: "hsl(var(--chart-3))", used: "hsl(var(--chart-1))" }
+const tooltipStyle = { borderRadius: 12, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: 14 }
 
 function Section({ icon: Icon, title, description, children }: { icon: typeof Users; title: string; description: string; children: React.ReactNode }) {
   return (
@@ -114,10 +114,10 @@ export default function DenDashboard({ onNavigate }: Props) {
                 <li key={programme.id} className="flex flex-wrap items-center gap-3 p-3">
                   <div className="min-w-0 flex-1 basis-56">
                     <p className="truncate text-sm font-medium">{programme.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-caption text-muted-foreground">
                       {programme.start_date ? format(new Date(`${programme.start_date}T00:00:00`), "d MMM yyyy") : "No date"}
                       {programme.summary && ` · ${programme.summary.guests} guests · ${programme.summary.team_on_programme} officers`}
-                      {overdue > 0 && <span className="font-medium text-destructive dark:text-red-400"> · {overdue} overdue</span>}
+                      {overdue > 0 && <span className="font-medium text-destructive"> · {overdue} overdue</span>}
                     </p>
                   </div>
                   <Badge variant="outline" className="shrink-0">{DEN_PLAN_STATUS_LABEL[programme.plan_status as DenPlanStatus] ?? programme.plan_status}</Badge>
@@ -154,15 +154,15 @@ export default function DenDashboard({ onNavigate }: Props) {
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={workload.slice(0, 12)} layout="vertical" margin={{ left: 0, right: 12 }}>
                   <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
-                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
                   <YAxis
-                    type="category" dataKey="name" width={104}
-                    tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }}
+                    type="category" dataKey="name" width={124}
+                    tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
                     // Long names would squeeze the bars off a phone; the table below has them in full.
                     tickFormatter={(name: string) => (name.length > 15 ? `${name.slice(0, 14)}…` : name)}
                   />
                   <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend wrapperStyle={{ fontSize: 14 }} />
                   <Bar dataKey="done" name="Done" stackId="tasks" fill={CHART.done} radius={[0, 0, 0, 0]} />
                   <Bar dataKey="open" name="Open" stackId="tasks" fill={CHART.open} radius={[0, 4, 4, 0]} />
                 </BarChart>
@@ -171,7 +171,7 @@ export default function DenDashboard({ onNavigate }: Props) {
             {/* The same figures as a table, for screen readers and for anyone who wants the numbers. */}
             <div className="overflow-x-auto rounded-xl border">
               <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+                <thead className="bg-muted/50 text-left text-caption text-muted-foreground">
                   <tr><th className="p-2 font-medium">Officer</th><th className="p-2 text-right font-medium">Done</th><th className="p-2 text-right font-medium">Open</th><th className="p-2 text-right font-medium">Overdue</th><th className="p-2 text-right font-medium">Shifts</th></tr>
                 </thead>
                 <tbody className="divide-y">
@@ -180,7 +180,7 @@ export default function DenDashboard({ onNavigate }: Props) {
                       <td className="p-2">{row.name}</td>
                       <td className="p-2 text-right tabular-nums">{row.done}</td>
                       <td className="p-2 text-right tabular-nums">{row.open}</td>
-                      <td className={cn("p-2 text-right tabular-nums", row.overdue > 0 && "font-medium text-destructive dark:text-red-400")}>{row.overdue}</td>
+                      <td className={cn("p-2 text-right tabular-nums", row.overdue > 0 && "font-medium text-destructive")}>{row.overdue}</td>
                       <td className="p-2 text-right tabular-nums">{row.shifts}</td>
                     </tr>
                   ))}
@@ -215,8 +215,8 @@ export default function DenDashboard({ onNavigate }: Props) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={usage} margin={{ left: -16, right: 8 }}>
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
                     <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                     <Bar dataKey="used" name="Units used" fill={CHART.used} radius={[4, 4, 0, 0]} />
                   </BarChart>
@@ -224,7 +224,7 @@ export default function DenDashboard({ onNavigate }: Props) {
               </div>
             )}
             {inventory.top_used.length > 0 && (
-              <p className="mt-2 text-xs text-muted-foreground">
+              <p className="mt-2 text-caption text-muted-foreground">
                 Most used in 30 days: {inventory.top_used.map(row => `${row.name} (${formatQuantity(row.used)} ${row.unit})`).join(", ")}
               </p>
             )}
@@ -238,7 +238,7 @@ export default function DenDashboard({ onNavigate }: Props) {
                 {inventory.reorder.map(row => (
                   <li key={row.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                     <span className="min-w-0 truncate">{row.name}</span>
-                    <span className={cn("shrink-0 tabular-nums", Number(row.quantity) <= 0 ? "font-medium text-destructive dark:text-red-400" : "text-amber-600 dark:text-amber-400")}>
+                    <span className={cn("shrink-0 tabular-nums", Number(row.quantity) <= 0 ? "font-medium text-destructive" : "text-warning-text")}>
                       {formatQuantity(row.quantity)} {row.unit}
                       {Number(row.reorder_level) > 0 && <span className="text-muted-foreground"> / reorder at {formatQuantity(row.reorder_level)}</span>}
                     </span>
@@ -258,11 +258,11 @@ export default function DenDashboard({ onNavigate }: Props) {
           <StatCard label="In the repository" value={reporting.repository_items} icon={FolderOpen} onClick={() => onNavigate("repository")} />
         </div>
         {reporting.outstanding.length > 0 && (
-          <ul className="divide-y rounded-xl border border-amber-500/40">
+          <ul className="divide-y rounded-xl border border-warning-edge/40">
             {reporting.outstanding.map(row => (
               <li key={row.program_id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                 <span className="min-w-0 truncate">{row.program_name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground">
+                <span className="shrink-0 text-caption text-muted-foreground">
                   {row.end_date ? `Ended ${format(new Date(`${row.end_date}T00:00:00`), "d MMM yyyy")}` : "Ended"} · {row.has_draft ? "draft started" : "not started"}
                 </span>
               </li>
@@ -271,7 +271,7 @@ export default function DenDashboard({ onNavigate }: Props) {
         )}
       </Section>
 
-      <p className="text-right text-xs text-muted-foreground">As at {format(new Date(data.generated_at), "d MMM yyyy, HH:mm")}</p>
+      <p className="text-right text-caption text-muted-foreground">As at {format(new Date(data.generated_at), "d MMM yyyy, HH:mm")}</p>
     </div>
   )
 }

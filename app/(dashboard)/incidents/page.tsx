@@ -590,7 +590,7 @@ function IncidentsContent() {
                   <span className={`min-w-0 break-words text-base font-semibold ${isBrokenArrow ? 'text-destructive' : ''}`}>
                     {typeLabel(incident.type)}
                   </span>
-                  <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium ${statusConfig.className}`}>
+                  <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-caption font-medium ${statusConfig.className}`}>
                     <StatusIcon className="h-3 w-3" aria-hidden="true" />
                     {statusConfig.label}
                   </span>
@@ -635,14 +635,14 @@ function IncidentsContent() {
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b bg-muted/40">
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Papa</th>
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Reporter</th>
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Cheetah</th>
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Location</th>
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Type / Severity</th>
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Status</th>
-              <th className="text-left py-3 px-4 font-semibold text-xs uppercase tracking-wide">Time</th>
-              <th className="text-right py-3 px-4 font-semibold text-xs uppercase tracking-wide">Actions</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Papa</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Reporter</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Cheetah</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Location</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Type / Severity</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Status</th>
+              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Time</th>
+              <th className="text-right py-3 px-4 font-semibold text-caption uppercase tracking-wide">Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -667,7 +667,7 @@ function IncidentsContent() {
                       <span className="font-semibold">
                         {incident.journeys?.papas?.full_name ?? '—'}
                       </span>
-                      <span className="text-xs text-muted-foreground">
+                      <span className="text-caption text-muted-foreground">
                         {incident.journeys?.papas?.title ?? ''}
                       </span>
                     </div>
@@ -680,7 +680,7 @@ function IncidentsContent() {
                         {incident.reporter?.full_name ?? '—'}
                       </span>
                       {incident.reporter?.oscar && (
-                        <span className="text-xs text-muted-foreground uppercase">
+                        <span className="text-caption text-muted-foreground uppercase">
                           {incident.reporter.oscar}
                         </span>
                       )}
@@ -695,13 +695,13 @@ function IncidentsContent() {
                         {incident.journeys?.cheetahs?.call_sign ?? '—'}
                       </span>
                       {incident.journeys?.cheetahs?.driver_name && (
-                        <span className="text-xs text-muted-foreground flex items-center gap-1">
+                        <span className="text-caption text-muted-foreground flex items-center gap-1">
                           <User className="h-3 w-3" aria-hidden="true" />
                           {incident.journeys.cheetahs.driver_name}
                         </span>
                       )}
                       {incident.journeys?.cheetahs?.registration_number && (
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-caption text-muted-foreground">
                           {incident.journeys.cheetahs.registration_number}
                         </span>
                       )}
@@ -711,7 +711,7 @@ function IncidentsContent() {
                   {/* Location */}
                   <td className="py-4 px-4">
                     {incident.journeys?.origin || incident.journeys?.destination ? (
-                      <div className="flex flex-col text-xs text-muted-foreground">
+                      <div className="flex flex-col text-caption text-muted-foreground">
                         {incident.journeys?.origin && (
                           <span className="flex items-center gap-1">
                             <MapPin className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
@@ -726,7 +726,7 @@ function IncidentsContent() {
                         )}
                       </div>
                     ) : (
-                      <span className="text-muted-foreground text-xs">—</span>
+                      <span className="text-muted-foreground text-caption">—</span>
                     )}
                   </td>
 
@@ -742,18 +742,18 @@ function IncidentsContent() {
                         {typeLabel(incident.type)}
                       </button>
                       <Badge variant="outline" className={severityConfig.className}>{severityConfig.label}</Badge>
-                      {incident.description && <p className="line-clamp-2 max-w-xs break-words text-xs text-muted-foreground">{incident.description}</p>}
+                      {incident.description && <p className="line-clamp-2 max-w-xs break-words text-caption text-muted-foreground">{incident.description}</p>}
                     </div>
                   </td>
 
                   {/* Status */}
                   <td className="py-4 px-4">
-                    <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2 py-1 rounded-full ${statusConfig.className}`}>
+                    <span className={`inline-flex items-center gap-1.5 text-caption font-medium px-2 py-1 rounded-full ${statusConfig.className}`}>
                       <StatusIcon className="h-3 w-3" aria-hidden="true" />
                       {statusConfig.label}
                     </span>
                     {incident.resolved_at && (
-                      <div className="text-xs text-muted-foreground mt-1">
+                      <div className="text-caption text-muted-foreground mt-1">
                         {formatLagosDateTime(incident.resolved_at)}
                       </div>
                     )}
@@ -771,7 +771,7 @@ function IncidentsContent() {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-9 text-xs"
+                          className="h-9 text-caption"
                           aria-label={`Resolve incident ${typeLabel(incident.type)}`}
                           pending={resolvingId === incident.id}
                           onClick={(e) => { e.stopPropagation(); void handleQuickResolve(incident) }}
@@ -784,7 +784,7 @@ function IncidentsContent() {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-9 text-xs"
+                          className="h-9 text-caption"
                           aria-label={`Delete incident ${typeLabel(incident.type)}`}
                           onClick={(e) => { e.stopPropagation(); void handleDelete(incident) }}
                         >
@@ -875,7 +875,7 @@ function IncidentsContent() {
           <ListState query={listQuery} isEmpty={false} empty={null} errorTitle="We couldn't load incidents">
             {renderList()}
           </ListState>
-          {updatedAt > 0 && <p className="mt-3 text-xs text-muted-foreground">Updated {formatLagosTime(updatedAt)}</p>}
+          {updatedAt > 0 && <p className="mt-3 text-caption text-muted-foreground">Updated {formatLagosTime(updatedAt)}</p>}
         </CardContent>
       </Card>
 

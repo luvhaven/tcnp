@@ -1,25 +1,24 @@
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { Check } from "lucide-react"
 import { cn } from "@/lib/utils"
 
+/**
+ * A short tag. Amber is for late, blocked or offline; red for Broken Arrow and
+ * a failed send. Good news is a green tick and the word, without a ground.
+ */
 const badgeVariants = cva(
-  "inline-flex items-center whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-sm border border-transparent px-2 py-[3px] text-caption font-semibold [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "border-transparent bg-primary text-primary-foreground",
-        secondary:
-          "border-transparent bg-secondary text-secondary-foreground",
-        destructive:
-          "border-transparent bg-destructive text-destructive-foreground",
-        outline: "text-foreground",
-        success:
-          "border-transparent bg-success text-success-foreground",
-        warning:
-          "border-transparent bg-warning text-warning-foreground",
-        info:
-          "border-transparent bg-info text-info-foreground",
+        default: "bg-primary-wash text-primary-text",
+        secondary: "bg-secondary text-secondary-foreground",
+        destructive: "bg-destructive text-destructive-foreground",
+        outline: "border-input text-foreground",
+        success: "px-0 text-foreground [&_svg]:text-success-text",
+        warning: "bg-warning-wash text-warning-text",
+        info: "bg-info-wash text-info-text",
       },
     },
     defaultVariants: {
@@ -32,9 +31,12 @@ export interface BadgeProps
   extends React.HTMLAttributes<HTMLSpanElement>,
   VariantProps<typeof badgeVariants> { }
 
-function Badge({ className, variant, ...props }: BadgeProps) {
+function Badge({ className, variant, children, ...props }: BadgeProps) {
   return (
-    <span className={cn(badgeVariants({ variant }), className)} {...props} />
+    <span className={cn(badgeVariants({ variant }), className)} {...props}>
+      {variant === "success" && typeof children === "string" && <Check className="h-4 w-4" aria-hidden="true" />}
+      {children}
+    </span>
   )
 }
 

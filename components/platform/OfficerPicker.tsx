@@ -88,7 +88,7 @@ export function OfficerPicker({
         <Input id={searchId} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" className="pl-9" disabled={disabled} autoComplete="off" />
       </div>
       {!isPending && !(isError && officers.length === 0) && (showAll || total > matches.length) && (
-        <p className="text-xs text-muted-foreground" role="status">
+        <p className="text-caption text-muted-foreground" role="status">
           {total > matches.length
             ? `Showing ${matches.length} of ${total}. Search by name to find the rest.`
             : `${matches.length} officer${matches.length === 1 ? '' : 's'}${search.trim() ? ' match' + (matches.length === 1 ? 'es' : '') : ''}`}
@@ -119,10 +119,10 @@ export function OfficerPicker({
               <div key={officer.id} className="flex min-h-[44px] w-full items-center justify-between gap-3 border-b bg-muted/30 px-3 py-2 text-sm last:border-b-0">
                 <span className="min-w-0">
                   <span className="block truncate font-medium text-muted-foreground">{officer.full_name || 'Unnamed officer'}</span>
-                  <span className="block truncate text-xs text-muted-foreground">{detail}</span>
+                  <span className="block truncate text-caption text-muted-foreground">{detail}</span>
                 </span>
                 <span className={cn(
-                  'shrink-0 rounded-full border px-2 py-0.5 text-xs font-semibold',
+                  'shrink-0 rounded-full border px-2 py-0.5 text-caption font-semibold',
                   marked?.has(officer.id)
                     ? 'border-success/30 bg-success/10 text-success'
                     : 'border-border bg-muted text-muted-foreground',
@@ -147,7 +147,7 @@ export function OfficerPicker({
             >
               <span className="min-w-0">
                 <span className="block truncate font-medium">{officer.full_name || 'Unnamed officer'}</span>
-                <span className="block truncate text-xs text-muted-foreground">{detail}</span>
+                <span className="block truncate text-caption text-muted-foreground">{detail}</span>
               </span>
               <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded border', ticked ? 'border-primary bg-primary text-primary-foreground' : 'border-input')} aria-hidden>
                 {ticked && <Check className="h-3.5 w-3.5" />}

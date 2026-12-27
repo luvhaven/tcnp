@@ -136,23 +136,23 @@ export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheeta
                     <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                         <ClipboardCheck className="h-4 w-4 text-success" aria-hidden="true" />
                         FLOWER Pre-Op Checklist
-                        <Badge variant="secondary" className="text-[11px] font-mono">TCNP.01.05</Badge>
+                        <Badge variant="secondary" className="text-caption font-mono">TCNP.01.05</Badge>
                     </CardTitle>
                     {lastQuery.isSuccess && (
                         doneToday
-                            ? <Badge variant="success" className="text-xs">Checked today</Badge>
-                            : <Badge variant="outline" className="gap-1 text-xs text-warning"><AlertTriangle className="h-3 w-3" aria-hidden="true" />Not checked today</Badge>
+                            ? <Badge variant="success" className="text-caption">Checked today</Badge>
+                            : <Badge variant="outline" className="gap-1 text-caption text-warning"><AlertTriangle className="h-3 w-3" aria-hidden="true" />Not checked today</Badge>
                     )}
                 </div>
                 {lastLog && (
-                    <p className="text-xs text-muted-foreground mt-1">
+                    <p className="text-caption text-muted-foreground mt-1">
                         Last check: {lastLog.all_passed ? 'all clear' : 'not all clear'}, by <span className="font-medium text-foreground">{lastLog.performed_by_name || 'an officer'}</span>,{' '}
                         {doneToday ? `today at ${formatLagosTime(lastLog.performed_at)}` : formatLagosDateTime(lastLog.performed_at)}
                     </p>
                 )}
-                {lastQuery.isSuccess && !lastLog && <p className="text-xs text-muted-foreground mt-1">No check has been logged for this Cheetah.</p>}
+                {lastQuery.isSuccess && !lastLog && <p className="text-caption text-muted-foreground mt-1">No check has been logged for this Cheetah.</p>}
                 {lastQuery.isError && !lastLog && (
-                    <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-destructive">
+                    <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-caption text-destructive">
                         <span>The last check could not be loaded.</span>
                         <Button type="button" size="sm" variant="outline" pending={lastQuery.isFetching} onClick={() => void lastQuery.refetch()}>Try again</Button>
                     </div>
@@ -196,7 +196,7 @@ export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheeta
                                                 : <Circle className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" aria-hidden="true" />
                                             }
                                         </span>
-                                        <span className="block text-xs text-muted-foreground leading-snug mt-0.5">{item.description}</span>
+                                        <span className="block text-caption text-muted-foreground leading-snug mt-0.5">{item.description}</span>
                                     </span>
                                 </button>
                             )
@@ -207,7 +207,7 @@ export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheeta
                                 size="sm"
                                 variant="outline"
                                 onClick={() => setChecks(BLANK)}
-                                className="gap-1 text-xs"
+                                className="gap-1 text-caption"
                                 disabled={saving || checkedCount === 0}
                             >
                                 <RotateCcw className="h-3 w-3" aria-hidden="true" />
@@ -218,7 +218,7 @@ export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheeta
                                 onClick={handleSubmit}
                                 pending={saving}
                                 disabled={checkedCount === 0}
-                                className="flex-1 gap-1 text-xs"
+                                className="flex-1 gap-1 text-caption"
                             >
                                 {!saving && <ClipboardCheck className="h-3 w-3" aria-hidden="true" />}
                                 {saving ? 'Logging…' : `Log Check (${checkedCount}/6)`}

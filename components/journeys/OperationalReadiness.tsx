@@ -71,7 +71,7 @@ export default function OperationalReadiness() {
       className={cn(
         "rounded-xl border",
         missingRequired.length > 0
-          ? "border-amber-400/60 bg-amber-500/5"
+          ? "border-warning-edge/60 bg-warning-wash"
           : "border-border bg-muted/30"
       )}
     >
@@ -84,7 +84,7 @@ export default function OperationalReadiness() {
         <div className="flex items-center gap-3">
           <div className={cn(
             "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-            missingRequired.length > 0 ? "bg-amber-500/15 text-amber-600 dark:text-amber-400" : "bg-muted text-muted-foreground"
+            missingRequired.length > 0 ? "bg-warning-wash text-warning-text" : "bg-muted text-muted-foreground"
           )}>
             <ClipboardCheck className="h-5 w-5" />
           </div>
@@ -94,7 +94,7 @@ export default function OperationalReadiness() {
                 ? "Journeys need these registries first"
                 : "Some optional registries are still empty"}
             </p>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               Each registry is filled in by its own unit.
             </p>
           </div>
@@ -112,25 +112,25 @@ export default function OperationalReadiness() {
                 href={item.href}
                 className={cn(
                   "group flex items-center gap-3 rounded-lg border p-3 transition-colors",
-                  ready ? "opacity-70 hover:opacity-100" : "border-amber-400/50 hover:border-amber-400 hover:bg-amber-500/5"
+                  ready ? "opacity-70 hover:opacity-100" : "border-warning-edge/50 hover:border-warning-edge hover:bg-warning-wash"
                 )}
               >
-                <item.icon className={cn("h-4 w-4 shrink-0", ready ? "text-muted-foreground" : "text-amber-500")} />
+                <item.icon className={cn("h-4 w-4 shrink-0", ready ? "text-muted-foreground" : "text-warning-text")} />
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-1.5 text-sm font-medium">
                     {item.label}
                     {item.required && !ready && (
-                      <Badge variant="outline" className="border-amber-400/60 text-[11px] uppercase text-amber-600 dark:text-amber-400">required</Badge>
+                      <Badge variant="outline" className="border-warning-edge/60 text-caption uppercase text-warning-text">required</Badge>
                     )}
                   </p>
-                  <p className="truncate text-[11px] text-muted-foreground">Owned by {item.owner}</p>
+                  <p className="truncate text-caption text-muted-foreground">Owned by {item.owner}</p>
                 </div>
                 {ready ? (
-                  <span className="flex shrink-0 items-center gap-1 text-xs text-emerald-600 dark:text-emerald-400">
+                  <span className="flex shrink-0 items-center gap-1 text-caption text-success-text">
                     <CheckCircle2 className="h-3.5 w-3.5" /> {item.count}
                   </span>
                 ) : (
-                  <span className="flex shrink-0 items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+                  <span className="flex shrink-0 items-center gap-1 text-caption font-medium text-warning-text">
                     <AlertCircle className="h-3.5 w-3.5" /> Set up
                     <ArrowRight className="h-3 w-3 transition-transform group-hover:translate-x-0.5" />
                   </span>

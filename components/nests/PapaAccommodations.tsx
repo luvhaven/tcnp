@@ -226,9 +226,9 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                           {acc.papas?.title ? `${acc.papas.title} ` : ""}{acc.papas?.full_name ?? "Unknown Papa"}
                         </CardTitle>
                         <CardDescription className="mt-1 flex flex-wrap items-center gap-1">
-                          <Badge variant="secondary" className="text-xs">{acc.hotel_name}</Badge>
-                          {acc.programs?.name && <Badge variant="outline" className="text-xs">{acc.programs.name}</Badge>}
-                          {acc.nests?.name && <Badge variant="outline" className="text-xs">Nest: {acc.nests.name}</Badge>}
+                          <Badge variant="secondary" className="text-caption">{acc.hotel_name}</Badge>
+                          {acc.programs?.name && <Badge variant="outline" className="text-caption">{acc.programs.name}</Badge>}
+                          {acc.nests?.name && <Badge variant="outline" className="text-caption">Nest: {acc.nests.name}</Badge>}
                         </CardDescription>
                       </div>
                       {(canEdit || canDelete) && (
@@ -257,7 +257,7 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                         <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {acc.location}
                       </p>
                     )}
-                    <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                    <div className="flex flex-wrap gap-3 text-caption text-muted-foreground">
                       {acc.distance_km != null && (
                         <span className="inline-flex items-center gap-1"><Route className="h-3.5 w-3.5" /> {acc.distance_km} km to Theatre</span>
                       )}
@@ -269,13 +269,13 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                       )}
                     </div>
                     {(acc.check_in || acc.check_out) && (
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-caption text-muted-foreground">
                         {acc.check_in && <>Check-in <span className="font-medium text-foreground">{formatLagosDate(acc.check_in, acc.check_in)}</span></>}
                         {acc.check_in && acc.check_out && " · "}
                         {acc.check_out && <>Check-out <span className="font-medium text-foreground">{formatLagosDate(acc.check_out, acc.check_out)}</span></>}
                       </p>
                     )}
-                    {acc.notes && <p className="border-t pt-2 text-xs text-muted-foreground">{acc.notes}</p>}
+                    {acc.notes && <p className="border-t pt-2 text-caption text-muted-foreground">{acc.notes}</p>}
                   </CardContent>
                 </Card>
               </motion.div>

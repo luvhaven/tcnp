@@ -369,7 +369,7 @@ export function HeadshotCropDialog({
               />
             )}
             {(detecting || opening) && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/30 text-xs text-white">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/30 text-caption text-white">
                 <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
                 {opening && <span role="status">{status === "converting" ? "Converting photo…" : "Opening photo…"}</span>}
               </div>
@@ -393,7 +393,7 @@ export function HeadshotCropDialog({
           )}
 
           {faceFound !== null && (
-            <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
+            <p className="flex items-center justify-center gap-1.5 text-center text-caption text-muted-foreground">
               <ScanFace className="h-3.5 w-3.5" />
               {faceFound ? "Framed on the face. Adjust it if needed." : "No face was found. Drag and zoom to frame it."}
             </p>
@@ -417,7 +417,7 @@ export function HeadshotCropDialog({
           {/* Pinned to the bottom of the scroll area: even if the crop window
               does push the dialog past the viewport, the confirm action stays
               on screen rather than requiring a scroll to discover. */}
-          <div className="sticky bottom-0 -mx-4 -mb-4 flex gap-2 border-t bg-background px-4 pb-4 pt-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
+          <div className="sticky bottom-0 -mx-4 -mb-4 flex gap-2 border-t bg-card px-4 pb-4 pt-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
             <Button type="button" variant="outline" className="flex-1 gap-1.5" onClick={reset} disabled={status !== "ready"}>
               <RotateCcw className="h-4 w-4" /> Reset
             </Button>

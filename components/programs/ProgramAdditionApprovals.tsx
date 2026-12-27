@@ -107,14 +107,14 @@ export default function ProgramAdditionApprovals({ emptyFallback = null }: { emp
               <li key={addition.id} className="flex flex-wrap items-center gap-3 p-3">
                 <Avatar className="h-9 w-9 shrink-0">
                   {addition.officer.photo_url && <AvatarImage src={addition.officer.photo_url} alt="" />}
-                  <AvatarFallback className="text-xs">{initials(addition.officer.full_name)}</AvatarFallback>
+                  <AvatarFallback className="text-caption">{initials(addition.officer.full_name)}</AvatarFallback>
                 </Avatar>
                 <div className="min-w-0 flex-1 basis-56">
                   <p className="text-sm font-medium">
                     {addition.officer.full_name ?? "Officer"}
                     <span className="font-normal text-muted-foreground"> to {addition.program.name}</span>
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     {addition.unit_label}
                     {addition.requested_by_name && ` · asked by ${addition.requested_by_name}`}
                   </p>

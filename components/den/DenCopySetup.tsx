@@ -118,7 +118,7 @@ export default function DenCopySetup({ targetProgram, targetName }: Props) {
                         onChange={(event) => setParts({ ...parts, [key]: event.target.checked })}
                       />
                       <span className="capitalize">{key}</span>
-                      <span className="ml-auto text-xs text-muted-foreground">{count} {count === 1 ? noun : `${noun}s`}</span>
+                      <span className="ml-auto text-caption text-muted-foreground">{count} {count === 1 ? noun : `${noun}s`}</span>
                     </label>
                   ))}
                 </fieldset>

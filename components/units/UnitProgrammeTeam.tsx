@@ -282,10 +282,10 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
                       </Badge>
                     )}
                   </p>
-                  {state !== "working" && <p className="text-xs text-muted-foreground">{PROGRAMME_WORK_LABEL[state]}</p>}
+                  {state !== "working" && <p className="text-caption text-muted-foreground">{PROGRAMME_WORK_LABEL[state]}</p>}
                 </div>
                 {canGrant && action === "den_floor" && (
-                  <p className="shrink-0 text-xs text-muted-foreground">Granted on the Den floor. Change it in Floor access.</p>
+                  <p className="shrink-0 text-caption text-muted-foreground">Granted on the Den floor. Change it in Floor access.</p>
                 )}
                 {canGrant && (action === "add" || action === "remove") && (
                   action === "remove" ? (

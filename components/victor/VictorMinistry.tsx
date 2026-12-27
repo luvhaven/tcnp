@@ -174,20 +174,20 @@ export default function VictorMinistry({ venue, canManage, currentUserId, action
   return (
     <>
       <Card>
-        <CardHeader><CardTitle className="text-base">What each Papa needs on stage</CardTitle><CardDescription className="text-xs">From the Papa form, with the presentations sent so far.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">What each Papa needs on stage</CardTitle><CardDescription className="text-caption">From the Papa form, with the presentations sent so far.</CardDescription></CardHeader>
         <CardContent>
-          <ListState query={papasQuery} isEmpty={papas.length === 0} errorTitle="The Papas could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground">No Papas are assigned to this programme.</div>}>
-            {assetsQuery.isError && !assetsQuery.data && <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 text-xs text-destructive">The presentations could not be loaded, so none are listed below.<Button type="button" size="sm" variant="outline" pending={assetsQuery.isFetching} onClick={() => void assetsQuery.refetch()}>Retry</Button></p>}
+          <ListState query={papasQuery} isEmpty={papas.length === 0} errorTitle="The Papas could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-caption text-muted-foreground">No Papas are assigned to this programme.</div>}>
+            {assetsQuery.isError && !assetsQuery.data && <p role="alert" className="mb-3 flex flex-wrap items-center gap-2 text-caption text-destructive">The presentations could not be loaded, so none are listed below.<Button type="button" size="sm" variant="outline" pending={assetsQuery.isFetching} onClick={() => void assetsQuery.refetch()}>Retry</Button></p>}
             <div className="grid gap-3 lg:grid-cols-2">
               {papas.map((papa) => {
                 const assets = (assetsQuery.data ?? []).filter((asset) => asset.papa_id === papa.id)
                 return (
                   <div key={papa.id} className="rounded-xl border p-3">
                     <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0"><p className="break-words text-sm font-semibold">{named(papa, "Papa")}</p><p className="text-xs text-muted-foreground">{Number(papa.entourage_count || 0)} expected in entourage</p></div>
-                      <Badge variant={papa.has_slides && !papa.is_music_minister ? "default" : "secondary"} className="shrink-0 text-xs">{papa.is_music_minister ? "Music minister" : papa.has_slides ? "Slides expected" : "No slides"}</Badge>
+                      <div className="min-w-0"><p className="break-words text-sm font-semibold">{named(papa, "Papa")}</p><p className="text-caption text-muted-foreground">{Number(papa.entourage_count || 0)} expected in entourage</p></div>
+                      <Badge variant={papa.has_slides && !papa.is_music_minister ? "default" : "secondary"} className="shrink-0 text-caption">{papa.is_music_minister ? "Music minister" : papa.has_slides ? "Slides expected" : "No slides"}</Badge>
                     </div>
-                    <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                    <div className="mt-3 grid grid-cols-2 gap-2 text-caption">
                       <div className="rounded-lg bg-muted/50 p-2"><Mic2 className="mb-1 h-3.5 w-3.5" aria-hidden="true" /><span className="text-muted-foreground">Microphone</span><p className="mt-0.5 font-medium">{requirementValue(papa.mic_preference)}</p></div>
                       {papa.is_music_minister ? (
                         <div className="rounded-lg bg-muted/50 p-2"><PackageOpen className="mb-1 h-3.5 w-3.5" aria-hidden="true" /><span className="text-muted-foreground">Special requirements</span><p className="mt-0.5 whitespace-pre-wrap font-medium">{requirementValue(papa.special_requirements)}</p></div>
@@ -201,7 +201,7 @@ export default function VictorMinistry({ venue, canManage, currentUserId, action
                     {assets.length > 0 && (
                       <div className="mt-3 space-y-1.5">
                         {assets.map((asset) => (
-                          <button key={asset.id} type="button" disabled={openingId === asset.id} onClick={() => void downloadPresentation(asset)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-xs hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                          <button key={asset.id} type="button" disabled={openingId === asset.id} onClick={() => void downloadPresentation(asset)} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border px-2.5 py-2 text-left text-caption hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                             <span className="min-w-0 truncate"><Presentation className="mr-1.5 inline h-3.5 w-3.5" aria-hidden="true" />{asset.title || asset.original_name}</span>
                             {openingId === asset.id ? <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-label="Opening" /> : <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                           </button>
@@ -226,7 +226,7 @@ export default function VictorMinistry({ venue, canManage, currentUserId, action
       <Card>
         <CardHeader>
           <CardTitle className="text-base">Senior ministers: badges, seats and arrival</CardTitle>
-          <CardDescription className="text-xs">Senior ministers accredited for this programme at this theatre. This is not the door list: people added under Senior Ministers&apos; Access are kept separately and do not appear here, so check both.</CardDescription>
+          <CardDescription className="text-caption">Senior ministers accredited for this programme at this theatre. This is not the door list: people added under Senior Ministers&apos; Access are kept separately and do not appear here, so check both.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
           {canManage && (
@@ -255,7 +255,7 @@ export default function VictorMinistry({ venue, canManage, currentUserId, action
             </form>
           )}
           <div className="relative"><Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" /><Input aria-label="Search the senior ministers on this list" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search this list" className="pl-9" /></div>
-          <ListState query={accreditationsQuery} isEmpty={accreditations.length === 0} errorTitle="The senior ministers could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground">No senior ministers are accredited for this theatre yet.</div>}>
+          <ListState query={accreditationsQuery} isEmpty={accreditations.length === 0} errorTitle="The senior ministers could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-caption text-muted-foreground">No senior ministers are accredited for this theatre yet.</div>}>
             {shown.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">Nobody on this list matches &ldquo;{search.trim()}&rdquo;.</p>}
             <div className="grid gap-2 lg:grid-cols-2">
               {shown.map(({ record, minister }) => {
@@ -263,7 +263,7 @@ export default function VictorMinistry({ venue, canManage, currentUserId, action
                 return (
                   <div key={record.id} role="group" aria-label={name} className="rounded-xl border p-3">
                     <p className="break-words text-sm font-semibold">{name}</p>
-                    <p className="text-xs text-muted-foreground">{minister ? minister.organization || "Organisation not supplied" : ministersQuery.isError ? "The name could not be loaded." : "Loading the name…"}</p>
+                    <p className="text-caption text-muted-foreground">{minister ? minister.organization || "Organisation not supplied" : ministersQuery.isError ? "The name could not be loaded." : "Loading the name…"}</p>
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       <Field label="Badge">{(control) => <Select value={record.accreditation_status || "pending"} onValueChange={(value) => void updateAccreditation(record, { accreditation_status: value })} disabled={!canManage || isBusy(`accreditation:${record.id}:accreditation_status`)}><SelectTrigger {...control}><SelectValue /></SelectTrigger><SelectContent>{["pending", "approved", "printed", "issued", "revoked"].map((value) => <SelectItem key={value} value={value}>{words(value)}</SelectItem>)}</SelectContent></Select>}</Field>
                       <Field label="Arrival">{(control) => <Select value={record.arrival_status || "expected"} onValueChange={(value) => void updateAccreditation(record, { arrival_status: value })} disabled={!canManage || isBusy(`accreditation:${record.id}:arrival_status`)}><SelectTrigger {...control}><SelectValue /></SelectTrigger><SelectContent>{["expected", "arrived", "seated", "departed", "no_show"].map((value) => <SelectItem key={value} value={value}>{words(value)}</SelectItem>)}</SelectContent></Select>}</Field>

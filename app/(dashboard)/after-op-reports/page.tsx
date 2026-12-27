@@ -65,13 +65,13 @@ function hasGiftOrFinance(report: FeedbackReport) {
 }
 
 function RatingStars({ rating }: { rating: number | null }) {
-    if (!rating) return <span className="text-xs text-muted-foreground">No rating</span>
+    if (!rating) return <span className="text-caption text-muted-foreground">No rating</span>
     return (
         <span className="flex items-center gap-0.5" role="img" aria-label={`Rated ${rating} out of 5`}>
             {[1, 2, 3, 4, 5].map(s => (
                 <Star key={s} aria-hidden="true" className={cn('h-3 w-3', s <= rating ? 'text-warning fill-warning' : 'text-muted-foreground')} />
             ))}
-            <span className="text-xs ml-1 text-muted-foreground" aria-hidden="true">{rating}/5</span>
+            <span className="text-caption ml-1 text-muted-foreground" aria-hidden="true">{rating}/5</span>
         </span>
     )
 }
@@ -299,14 +299,14 @@ export default function AfterOpReportPage() {
                                             )}
                                         </span>
                                         <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                                            <span className="flex items-center gap-1 text-caption text-muted-foreground">
                                                 <User className="h-3 w-3" aria-hidden="true" /><span className="sr-only">Duty Officer: </span>{report.submitted_by_name}
                                             </span>
-                                            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                                            <span className="flex items-center gap-1 text-caption text-muted-foreground">
                                                 <Calendar className="h-3 w-3" aria-hidden="true" />{formatLagosDateTime(report.submitted_at)}
                                             </span>
                                             {report.journey && (
-                                                <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
+                                                <span className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
                                                     <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{report.journey.origin} → {report.journey.destination}</span>
                                                 </span>
                                             )}
@@ -317,7 +317,7 @@ export default function AfterOpReportPage() {
                                 </button>
                                 {isOpen && (
                                     <CardContent id={panelId} className="pt-0 space-y-2">
-                                        <div className="grid gap-2 text-xs">
+                                        <div className="grid gap-2 text-caption">
                                             {[
                                                 { label: 'Papa wellbeing', value: report.principal_wellbeing },
                                                 { label: 'What Went Well', value: report.what_went_well },
@@ -331,7 +331,7 @@ export default function AfterOpReportPage() {
                                                 { label: 'Required Improvements', value: report.improvements },
                                             ].filter(f => !!f.value?.trim()).map(field => (
                                                 <div key={field.label} className={cn('rounded-md px-3 py-2', field.highlight ? 'bg-warning/10 border border-warning/20' : 'bg-muted/30 border border-border/30')}>
-                                                    <p className="mb-0.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+                                                    <p className="mb-0.5 flex items-center gap-1 text-caption font-semibold uppercase tracking-wider text-muted-foreground">
                                                         {field.icon && <field.icon className="h-3 w-3" aria-hidden="true" />}
                                                         {field.label}
                                                     </p>

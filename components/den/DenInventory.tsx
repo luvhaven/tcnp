@@ -277,18 +277,18 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
                       <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
                         {item.name}
                         {level === "out" && <Badge variant="destructive">Out of stock</Badge>}
-                        {level === "low" && <Badge className="border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400">Low</Badge>}
+                        {level === "low" && <Badge className="border-warning-edge/40 bg-warning-wash text-warning-text">Low</Badge>}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-caption text-muted-foreground">
                         {[item.category, item.storage_location].filter(Boolean).join(" · ") || "Uncategorised"}
                         {Number(item.reorder_level) > 0 && ` · reorder at ${formatQuantity(item.reorder_level)}`}
                         {reserved > 0 && ` · ${formatQuantity(reserved)} reserved, ${formatQuantity(availableStock(item, reserved))} free`}
                         {here && ` · ${formatQuantity(here.quantity)} for this programme`}
                       </p>
                     </div>
-                    <p className={cn("shrink-0 text-right", level === "out" ? "text-destructive dark:text-red-400" : level === "low" ? "text-amber-600 dark:text-amber-400" : "")}>
+                    <p className={cn("shrink-0 text-right", level === "out" ? "text-destructive" : level === "low" ? "text-warning-text" : "")}>
                       <span className="stat-figure text-xl font-bold tabular-nums">{formatQuantity(item.quantity)}</span>
-                      <span className="ml-1 text-xs text-muted-foreground">{item.unit}</span>
+                      <span className="ml-1 text-caption text-muted-foreground">{item.unit}</span>
                     </p>
                     {/* On a phone the actions take their own full-width row, sized for a thumb. */}
                     <div className="col-span-2 flex shrink-0 items-center gap-2 sm:col-span-1">
@@ -352,7 +352,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
                 <div className="space-y-2">
                   <Label htmlFor="den-stock-amount">{MOVEMENT_COPY[move.type].field} *</Label>
                   <Input id="den-stock-amount" autoFocus inputMode="decimal" required value={moveForm.amount} onChange={(event) => setMoveForm({ ...moveForm, amount: event.target.value })} />
-                  <p className={cn("text-xs", preview && !preview.ok ? "text-destructive dark:text-red-400" : "text-muted-foreground")} aria-live="polite">
+                  <p className={cn("text-caption", preview && !preview.ok ? "text-destructive" : "text-muted-foreground")} aria-live="polite">
                     {!moveForm.amount.trim() ? " "
                       : !preview ? "Enter a number with at most two decimal places."
                       : preview.ok ? `Stock will be ${formatQuantity(preview.after)} ${move.item.unit}${move.type === "count" && preview.change !== 0 ? ` (${preview.change > 0 ? "+" : ""}${formatQuantity(preview.change)} against the record)` : ""}.`
@@ -468,17 +468,17 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
                   <div className="min-w-0 flex-1">
                     <p className="font-medium">
                       {STOCK_MOVEMENT_LABEL[row.movement_type] ?? row.movement_type}
-                      <span className={cn("ml-2 tabular-nums", Number(row.change) < 0 ? "text-destructive dark:text-red-400" : "text-emerald-600 dark:text-emerald-400")}>
+                      <span className={cn("ml-2 tabular-nums", Number(row.change) < 0 ? "text-destructive" : "text-success-text")}>
                         {Number(row.change) > 0 ? "+" : ""}{formatQuantity(row.change)}
                       </span>
                     </p>
-                    <p className="text-xs text-muted-foreground">
+                    <p className="text-caption text-muted-foreground">
                       {row.author?.full_name ?? "An officer"} · {format(new Date(row.created_at), "d MMM yyyy, HH:mm")}
                       {row.program?.name && ` · ${row.program.name}`}
                     </p>
-                    {row.note && <p className="mt-0.5 text-xs">{row.note}</p>}
+                    {row.note && <p className="mt-0.5 text-caption">{row.note}</p>}
                   </div>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">left {formatQuantity(row.balance_after)}</span>
+                  <span className="shrink-0 text-caption text-muted-foreground tabular-nums">left {formatQuantity(row.balance_after)}</span>
                 </li>
               ))}
             </ul>

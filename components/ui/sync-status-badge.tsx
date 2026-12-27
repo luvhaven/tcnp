@@ -49,13 +49,13 @@ export function SyncStatusBadge() {
         <Link
             href="/outbox"
             className={cn(
-                'pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full border px-4 py-2 text-sm font-semibold shadow-elevation-lg',
+                'pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-lg border px-4 py-2 text-row shadow-elevation-lg',
                 hasEmergency
                     ? 'self-center border-destructive bg-destructive text-destructive-foreground sm:self-end'
-                    : 'self-end bg-popover text-popover-foreground'
+                    : 'self-end border-border bg-popover text-popover-foreground'
             )}
         >
-            <Icon className={cn('h-4 w-4 shrink-0', !hasEmergency && (isOnline ? 'text-info' : 'text-warning'))} aria-hidden="true" />
+            <Icon className={cn('h-5 w-5 shrink-0', !hasEmergency && (isOnline ? 'text-muted-foreground' : 'text-warning-text'))} aria-hidden="true" />
             {hasEmergency
                 ? 'Emergency report not sent yet. Review'
                 : `${pendingCount} ${pendingCount === 1 ? 'report' : 'reports'} not sent yet. Review`}

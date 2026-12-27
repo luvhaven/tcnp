@@ -195,7 +195,7 @@ export default function ApprovalsClient() {
                           </Avatar>
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium">{name}</p>
-                            <p className="text-xs text-muted-foreground">Signed up {formatLagosDate(applicant.created_at)}</p>
+                            <p className="text-caption text-muted-foreground">Signed up {formatLagosDate(applicant.created_at)}</p>
                           </div>
                         </div>
 
@@ -277,7 +277,7 @@ export default function ApprovalsClient() {
                           <p className="truncate text-muted-foreground">{person.email}</p>
                           {person.oscar && <Badge variant="outline">{normalizeOscarLabel(person.oscar)}</Badge>}
                           {person.reason && <p className="break-words"><span className="text-muted-foreground">Reason: </span>{person.reason}</p>}
-                          <p className="text-xs text-muted-foreground">
+                          <p className="text-caption text-muted-foreground">
                             Declined {formatLagosDate(person.declined_at)}{person.declined_by_name ? ` by ${person.declined_by_name}` : ""}
                           </p>
                         </div>

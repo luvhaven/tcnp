@@ -13,9 +13,10 @@ import { useIsClient } from "@/hooks/useIsClient"
  *  mode. closeButton lets users dismiss long-duration operational toasts.
  *
  *  top-center keeps toasts clear of the bottom tab bar and floating notices
- *  on phones; the offset clears the notch/status bar in the installed app;
+ *  on phones; the offset clears the title and an open Broken Arrow under it
+ *  (--strip-h holds the height of both, the notch included);
  *  visibleToasts 3 stops a burst of failures from burying the page. */
-const TOAST_OFFSET = 'calc(var(--safe-top) + 0.75rem)'
+const TOAST_OFFSET = 'calc(max(var(--strip-h), var(--safe-top)) + 0.75rem)'
 
 function ThemedToaster() {
     const { theme } = useTheme()
@@ -25,13 +26,13 @@ function ThemedToaster() {
             offset={TOAST_OFFSET}
             mobileOffset={{ top: TOAST_OFFSET, left: '1rem', right: '1rem' }}
             visibleToasts={3}
-            richColors
             closeButton
             theme={theme === 'auto' ? 'system' : theme}
-            toastOptions={{
-                style: { boxShadow: 'var(--shadow-lg)' },
-                className: 'rounded-xl',
-            }}
+            // Black in both themes, with a lighter ground and an edge at night
+            // (.route-toast in globals.css). The icon says how it went: a green
+            // tick, amber for a warning, red for something that did not go through.
+            className="route-toaster"
+            toastOptions={{ className: 'route-toast', classNames: { icon: 'dark' } }}
         />
     )
 }

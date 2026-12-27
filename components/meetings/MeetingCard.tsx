@@ -51,7 +51,7 @@ export function MeetingCard({ meeting, now, onCheckIn, onJoin, onOpenRegister }:
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
             <h3 className="break-words text-base font-semibold leading-snug">{meeting.title}</h3>
-            <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Users className="h-3.5 w-3.5 shrink-0" aria-hidden />{meetingAudienceLabel(meeting)}</p>
+            <p className="flex items-center gap-1.5 text-caption text-muted-foreground"><Users className="h-3.5 w-3.5 shrink-0" aria-hidden />{meetingAudienceLabel(meeting)}</p>
           </div>
           {status && (
             <Badge
@@ -73,7 +73,7 @@ export function MeetingCard({ meeting, now, onCheckIn, onJoin, onOpenRegister }:
         </div>
 
         {mine?.status === 'joined' && current && (
-          <p className="text-xs text-muted-foreground">You tapped Join. Type the meeting code under Check in, or the organiser will confirm you.</p>
+          <p className="text-caption text-muted-foreground">You tapped Join. Type the meeting code under Check in, or the organiser will confirm you.</p>
         )}
 
         {current && (takesPart || meeting.can_organise) && (
@@ -91,12 +91,12 @@ export function MeetingCard({ meeting, now, onCheckIn, onJoin, onOpenRegister }:
           </div>
         )}
         {current && modeHasOnline(meeting.mode) && !link && (
-          <p className="text-xs text-muted-foreground">The meeting link has not been shared yet.</p>
+          <p className="text-caption text-muted-foreground">The meeting link has not been shared yet.</p>
         )}
 
         {meeting.can_organise && (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-3">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               {meeting.status === 'cancelled' || !counts
                 ? 'You organise this meeting.'
                 : `${arrived} of ${counts.expected} in${counts.joined > 0 ? ` · ${counts.joined} joined online, not confirmed` : ''}${counts.excused > 0 ? ` · ${counts.excused} excused` : ''} · ${counts.absent} ${noAttendanceLabel(meeting.status).toLowerCase()}`}

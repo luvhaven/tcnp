@@ -62,8 +62,8 @@ function draftFrom(row: InspectionRow | null, defaultProgramme: string): Draft {
 }
 
 const VALUE_TONE: Record<InspectionValue, string> = {
-  pass: "border-emerald-500 bg-emerald-500 text-white",
-  fail: "border-rose-500 bg-rose-500 text-white",
+  pass: "border-success bg-success text-success-foreground",
+  fail: "border-destructive bg-destructive text-destructive-foreground",
   na: "border-foreground/40 bg-muted text-foreground",
 }
 
@@ -230,7 +230,7 @@ function InspectionForm({
             ) : (
               <>
                 {draft.program_id && onProgramme.size === 0 && (
-                  <p className="text-xs text-muted-foreground">No officer is active on this programme yet, so everyone is listed.</p>
+                  <p className="text-caption text-muted-foreground">No officer is active on this programme yet, so everyone is listed.</p>
                 )}
                 {draft.program_id && onProgramme.size > 0 && (
                   <label className="flex min-h-11 items-center gap-2 text-sm">
@@ -259,14 +259,14 @@ function InspectionForm({
             </div>
             {groups.map((group) => (
               <div key={group} className="space-y-2">
-                <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">{group}</p>
+                <p className="text-caption font-semibold uppercase tracking-wider text-muted-foreground">{group}</p>
                 {INSPECTION_ITEMS.filter((item) => item.group === group).map((item) => {
                   const current = draft.checklist[item.key]
                   return (
                     <div key={item.key} className="rounded-lg border border-border/70 p-2.5">
                       <div className="mb-2 min-w-0">
                         <p id={`inspection-item-${item.key}`} className="text-sm font-medium">{item.label}</p>
-                        <p className="text-xs text-muted-foreground">{item.hint}</p>
+                        <p className="text-caption text-muted-foreground">{item.hint}</p>
                       </div>
                       <div role="radiogroup" aria-labelledby={`inspection-item-${item.key}`} className="grid grid-cols-3 gap-1.5">
                         {INSPECTION_VALUES.map((option) => {
@@ -321,11 +321,11 @@ function InspectionForm({
             </div>
           )}
 
-          <div className="sticky bottom-0 -mx-4 space-y-3 border-t border-border/70 bg-background/95 px-4 pb-1 pt-3 backdrop-blur sm:-mx-6 sm:px-6">
+          <div className="sticky bottom-0 -mx-4 space-y-3 border-t border-border bg-card px-4 pb-1 pt-3 sm:-mx-6 sm:px-6">
             <div className="flex items-center justify-between gap-3" aria-live="polite">
               <div>
                 <p className="text-2xl font-semibold tabular-nums">{formatScore(result.score)}</p>
-                <p className="text-xs text-muted-foreground">{result.rated} of {result.total} rated · {result.fails} fail{result.fails === 1 ? "" : "s"}</p>
+                <p className="text-caption text-muted-foreground">{result.rated} of {result.total} rated · {result.fails} fail{result.fails === 1 ? "" : "s"}</p>
               </div>
               {result.outcome ? (
                 <Badge variant="outline" className={OUTCOME_META[result.outcome].tone}>{OUTCOME_META[result.outcome].label}</Badge>
@@ -346,7 +346,7 @@ function InspectionForm({
               </Button>
             )}
             {(problem || !draft.officer_id) && (
-              <p className="text-center text-xs text-muted-foreground">{!draft.officer_id ? "Choose the officer" : problem}</p>
+              <p className="text-center text-caption text-muted-foreground">{!draft.officer_id ? "Choose the officer" : problem}</p>
             )}
           </div>
         </form>

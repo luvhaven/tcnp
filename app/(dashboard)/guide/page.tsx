@@ -426,9 +426,9 @@ function GuideContent() {
           <div className="rounded-lg border bg-muted/40 p-3">
             <div className="flex items-center gap-2 mb-1">
               <HelpCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span className="text-xs font-medium">Need help?</span>
+              <span className="text-caption font-medium">Need help?</span>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               Contact your system administrator or Super Admin for account issues.
             </p>
           </div>
@@ -477,7 +477,7 @@ function GuideContent() {
                   )}
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <h2 className="text-xl font-bold">{query ? 'Search results' : activeSection.title}</h2>
-                    <Badge variant="secondary" className="text-xs">
+                    <Badge variant="secondary" className="text-caption">
                       {query ? `${results.length} ${results.length === 1 ? 'match' : 'matches'}` : activeSection.badge}
                     </Badge>
                   </div>
@@ -489,7 +489,7 @@ function GuideContent() {
               {(query ? results : activeSection.content.map((c) => ({ ...c, topic: null as string | null, key: c.heading }))).map((item) => (
                 <Card key={item.key} className="border-border/60 shadow-sm">
                   <CardHeader className="pb-3">
-                    {item.topic && <p className="text-xs font-medium text-muted-foreground">{item.topic}</p>}
+                    {item.topic && <p className="text-caption font-medium text-muted-foreground">{item.topic}</p>}
                     <CardTitle className="text-base font-semibold">{item.heading}</CardTitle>
                   </CardHeader>
                   <CardContent className="pt-0 space-y-1">
@@ -505,7 +505,7 @@ function GuideContent() {
 
           {/* Phones: every topic, under the content */}
           <nav aria-label="All guide topics" className="mt-6 border-t pt-4 md:hidden">
-            <p className="text-xs text-muted-foreground font-medium mb-3">All Topics</p>
+            <p className="text-caption text-muted-foreground font-medium mb-3">All Topics</p>
             <div className="grid grid-cols-2 gap-2">
               {sections.map((section) => {
                 const Icon = section.icon
@@ -523,7 +523,7 @@ function GuideContent() {
                     <div className={`shrink-0 rounded-md p-1 ${section.bg}`}>
                       <Icon className={`h-3 w-3 ${section.color}`} aria-hidden="true" />
                     </div>
-                    <span className="truncate text-xs font-medium">{section.title}</span>
+                    <span className="truncate text-caption font-medium">{section.title}</span>
                   </button>
                 )
               })}

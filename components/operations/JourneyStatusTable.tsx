@@ -888,7 +888,7 @@ export default function JourneyStatusTable() {
                 {/* A Broken Arrow pulses its own badge, not the whole row: a
                     pulsing row is hard to read and drowns out the rest of the table. */}
                 {callSign === 'broken_arrow' && (
-                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive-foreground motion-safe:animate-pulse">
+                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-caption font-semibold text-destructive-foreground motion-safe:animate-pulse">
                         <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                         Emergency
                     </span>
@@ -896,19 +896,19 @@ export default function JourneyStatusTable() {
                 {/* Has Command taken it? Known only from the snapshot. */}
                 {callSign === 'broken_arrow' && emergencies[journey.id] && (
                     emergencies[journey.id].acknowledgedAt ? (
-                        <p className="mt-1 text-[11px] font-medium text-foreground">
+                        <p className="mt-1 text-caption font-medium text-foreground">
                             Acknowledged {receiptTime(emergencies[journey.id].acknowledgedAt as string)}
                             {emergencies[journey.id].acknowledgedBy ? ` · ${emergencies[journey.id].acknowledgedBy}` : ''}
                         </p>
                     ) : (
                         <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <span className="text-[11px] font-semibold text-destructive">Not acknowledged</span>
+                            <span className="text-caption font-semibold text-destructive">Not acknowledged</span>
                             {managesJourney(journey) && (
                                 <Button
                                     type="button"
                                     size="sm"
                                     variant="destructive"
-                                    className="h-8 px-2 text-xs"
+                                    className="h-8 px-2 text-caption"
                                     disabled={acknowledgingId === journey.id}
                                     onClick={() => void acknowledgeRow(journey)}
                                 >
@@ -932,7 +932,7 @@ export default function JourneyStatusTable() {
                             size="sm"
                             label={broadcast.key === 'arrived' && broadcast.notes ? `Arrived · ${broadcast.notes.replace(/^the /i, '')}` : undefined}
                         />
-                        <span className="whitespace-nowrap text-[10px] tabular-nums text-muted-foreground">
+                        <span className="whitespace-nowrap text-caption tabular-nums text-muted-foreground">
                             {ago(broadcast.at)}
                         </span>
                     </div>
@@ -949,13 +949,13 @@ export default function JourneyStatusTable() {
         const travel = travelFromRow(journey)
         if (health.state === 'paused') {
             if (travelStage(travel) === 'travelling') {
-                return <p className="mt-1.5 text-xs font-medium text-info">Travelling to {travel!.city} with Papa since {receiptTime(travel!.startedAt)} · SITREPs paused</p>
+                return <p className="mt-1.5 text-caption font-medium text-info">Travelling to {travel!.city} with Papa since {receiptTime(travel!.startedAt)} · SITREPs paused</p>
             }
             const standing = standingOf(journey)
             if (standing?.key === 'arrived' && !((journey.status || journey.current_call_sign) === 'chapman' && !journey.do_return_destination)) {
-                return <p className="mt-1.5 text-[11px] text-muted-foreground">Arrived{standing.notes ? ` at ${standing.notes}` : ''} · SITREPs paused</p>
+                return <p className="mt-1.5 text-caption text-muted-foreground">Arrived{standing.notes ? ` at ${standing.notes}` : ''} · SITREPs paused</p>
             }
-            return <p className="mt-1.5 text-[11px] text-muted-foreground">{travel ? `At the venue in ${travel.city}` : 'At the Theatre'} · SITREPs paused</p>
+            return <p className="mt-1.5 text-caption text-muted-foreground">{travel ? `At the venue in ${travel.city}` : 'At the Theatre'} · SITREPs paused</p>
         }
         const detail = report
             ? `Last report: ${report.label ?? 'report'}${report.by ? ` by ${report.by}` : ''} at ${receiptTime(report.at)}`
@@ -963,11 +963,11 @@ export default function JourneyStatusTable() {
         return (
             <>
             {/* The duty officer went on with the Papa to another city; the duty is running there. */}
-            {travelStage(travel) === 'arrived' && <p className="mt-1.5 text-xs font-medium text-info">Out of station · {travel!.city}</p>}
+            {travelStage(travel) === 'arrived' && <p className="mt-1.5 text-caption font-medium text-info">Out of station · {travel!.city}</p>}
             <p
                 title={detail}
                 className={cn(
-                    'mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums',
+                    'mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-caption font-semibold tabular-nums',
                     health.state === 'on_time' && 'border-success/30 bg-success/10 text-success',
                     health.state === 'late' && 'border-warning/40 bg-warning/10 text-warning',
                     health.state === 'overdue' && 'border-destructive/50 bg-destructive/10 text-destructive',
@@ -993,7 +993,7 @@ export default function JourneyStatusTable() {
                 type="button"
                 variant="outline"
                 size="sm"
-                className="mt-1.5 h-9 text-xs"
+                className="mt-1.5 h-9 text-caption"
                 pending={callingId === lead.id}
                 onClick={() => void callOfficer(lead.id, lead.name)}
                 aria-label={`Call ${lead.name ?? 'the duty officer'}, duty officer for ${journey.papas?.full_name ?? 'this journey'}`}
@@ -1007,7 +1007,7 @@ export default function JourneyStatusTable() {
     const renderDOTeam = (journey: Journey) => {
         const allDOs = journey.duty_officers ?? []
         if (allDOs.length === 0) {
-            return <span className="text-xs text-muted-foreground">{journey.assigned_do?.full_name || 'Unassigned'}</span>
+            return <span className="text-caption text-muted-foreground">{journey.assigned_do?.full_name || 'Unassigned'}</span>
         }
         return (
             <div className="flex min-w-0 flex-col gap-0.5">
@@ -1028,13 +1028,13 @@ export default function JourneyStatusTable() {
                             activation_status: 'active',
                             created_at: new Date().toISOString()
                         })}
-                        className="group -mx-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left text-xs transition-colors hover:bg-accent/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        className="group -mx-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left text-caption transition-colors hover:bg-accent/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                         title="View Officer Full Profile"
                         aria-label={`View profile of ${d.users?.full_name ?? 'this officer'}${d.is_lead ? ', team lead' : ''}`}
                     >
                         {d.is_lead && <Star className="h-3 w-3 shrink-0 fill-current text-primary" aria-hidden="true" />}
                         <span className={cn('truncate group-hover:underline', d.is_lead && 'font-semibold')}>{d.users?.full_name ?? '—'}</span>
-                        <Badge variant={d.status === 'rejected' ? 'destructive' : d.status === 'acknowledged' ? 'secondary' : 'outline'} className="ml-1 shrink-0 px-1.5 py-0 text-[11px]">
+                        <Badge variant={d.status === 'rejected' ? 'destructive' : d.status === 'acknowledged' ? 'secondary' : 'outline'} className="ml-1 shrink-0 px-1.5 py-0 text-caption">
                             {d.status === 'rejected' ? 'Declined' : d.status === 'acknowledged' ? 'Accepted' : 'Pending'}
                         </Badge>
                     </button>
@@ -1047,7 +1047,7 @@ export default function JourneyStatusTable() {
         <Button
             variant="outline"
             size="sm"
-            className={cn('h-9 text-xs', className)}
+            className={cn('h-9 text-caption', className)}
             onClick={() => handleSetTimes(journey)}
             aria-label={`${journey.eta || journey.etd ? 'Edit' : 'Set'} times for ${journey.papas?.full_name ?? 'this journey'}`}
         >
@@ -1128,7 +1128,7 @@ export default function JourneyStatusTable() {
     return (
         <div ref={setFrame} className="space-y-4">
             {/* First, so the officer knows whether to trust the list before reading it. */}
-            <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+            <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
                 <span className={cn('h-2 w-2 shrink-0 rounded-full', feed.dot)} aria-hidden="true" />
                 <span className="font-medium text-foreground">{feed.label}</span>
                 {age && <span className={cn(age.stale && 'font-semibold text-warning')}>Confirmed {age.label}</span>}
@@ -1268,7 +1268,7 @@ export default function JourneyStatusTable() {
                                         <div className="min-w-[60%] flex-1">
                                             <p className="break-words font-medium">{journey.papas?.full_name || 'Unknown Papa'}</p>
                                             {(journey.papas?.title || journey.cheetahs?.call_sign) && (
-                                                <p className="truncate text-xs text-muted-foreground">
+                                                <p className="truncate text-caption text-muted-foreground">
                                                     {[journey.papas?.title, journey.cheetahs?.call_sign && (/^cheetah/i.test(journey.cheetahs.call_sign) ? journey.cheetahs.call_sign : `Cheetah ${journey.cheetahs.call_sign}`)].filter(Boolean).join(' · ')}
                                                 </p>
                                             )}
@@ -1286,10 +1286,10 @@ export default function JourneyStatusTable() {
                                         </div>
                                     )}
                                     <div className="mt-2">
-                                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">DO team</p>
+                                        <p className="text-caption font-medium uppercase tracking-wide text-muted-foreground">DO team</p>
                                         {renderDOTeam(journey)}
                                     </div>
-                                    <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
+                                    <dl className="mt-3 grid grid-cols-2 gap-2 text-caption">
                                         <div className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
                                             <dt className="text-muted-foreground">ETA</dt>
                                             <dd className="font-medium tabular-nums">{eta ?? '—'}</dd>
@@ -1300,7 +1300,7 @@ export default function JourneyStatusTable() {
                                         </div>
                                     </dl>
                                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-xs text-muted-foreground">
+                                        <span className="text-caption text-muted-foreground">
                                             {journey.status_updated_at
                                                 ? `Updated ${ago(journey.status_updated_at)}`
                                                 : 'No status update yet'}
@@ -1342,7 +1342,7 @@ export default function JourneyStatusTable() {
                                             <TableCell>
                                                 <div className="flex flex-col items-start min-w-[140px]">
                                                     <span className="font-medium">{journey.papas?.full_name || 'Unknown Papa'}</span>
-                                                    <span className="text-xs text-muted-foreground">{journey.papas?.title}</span>
+                                                    <span className="text-caption text-muted-foreground">{journey.papas?.title}</span>
                                                     {journey.papas?.flight_number && (
                                                         <FlightStatusBadge
                                                             flightNumber={journey.papas.flight_number}
@@ -1361,7 +1361,7 @@ export default function JourneyStatusTable() {
                                                         <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                                                         {eta}
                                                     </div>
-                                                ) : <span className="text-muted-foreground text-xs">—</span>}
+                                                ) : <span className="text-muted-foreground text-caption">—</span>}
                                             </TableCell>
                                             <TableCell>
                                                 {etd ? (
@@ -1369,17 +1369,17 @@ export default function JourneyStatusTable() {
                                                         <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                                                         {etd}
                                                     </div>
-                                                ) : <span className="text-muted-foreground text-xs">—</span>}
+                                                ) : <span className="text-muted-foreground text-caption">—</span>}
                                             </TableCell>
                                             <TableCell>
                                                 {journey.status_updated_at ? (
-                                                    <span className="text-xs text-muted-foreground">
+                                                    <span className="text-caption text-muted-foreground">
                                                         {ago(journey.status_updated_at)}
                                                     </span>
-                                                ) : <span className="text-xs text-muted-foreground">—</span>}
+                                                ) : <span className="text-caption text-muted-foreground">—</span>}
                                             </TableCell>
                                             <TableCell>
-                                                {renderTimesButton(journey) ?? <span className="text-xs text-muted-foreground">—</span>}
+                                                {renderTimesButton(journey) ?? <span className="text-caption text-muted-foreground">—</span>}
                                             </TableCell>
                                         </TableRow>
                                     )
@@ -1422,7 +1422,7 @@ export default function JourneyStatusTable() {
                                         )}
                                     >
                                         <CallSignChip callSign={callSign.key} variant="soft" />
-                                        <span className="text-xs text-muted-foreground">{callSign.description}</span>
+                                        <span className="text-caption text-muted-foreground">{callSign.description}</span>
                                     </button>
                                 ))}
                             </div>
@@ -1447,7 +1447,7 @@ export default function JourneyStatusTable() {
                                         <div className="w-3 h-3 rounded-full bg-destructive" />
                                         <div className="text-left">
                                             <span className="font-semibold text-sm block">{callSign.label}</span>
-                                            <span className="text-xs">{callSign.description}</span>
+                                            <span className="text-caption">{callSign.description}</span>
                                         </div>
                                     </button>
                                 ))}

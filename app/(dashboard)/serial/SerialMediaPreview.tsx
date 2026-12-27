@@ -14,7 +14,7 @@ export default function SerialMediaPreview({ src, mediaType, title }: { src: str
 
   if (failedSrc === src) {
     return (
-      <div role="status" className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-4 text-center text-xs text-muted-foreground">
+      <div role="status" className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-4 text-center text-caption text-muted-foreground">
         <ImageOff className="h-6 w-6" aria-hidden="true" />
         This file cannot be previewed here. Open the original to see it.
       </div>

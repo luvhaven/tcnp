@@ -182,15 +182,15 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
                 <li key={member.id} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 p-3">
                   <Avatar className="h-8 w-8 shrink-0">
                     {member.photo_url && <AvatarImage src={member.photo_url} alt="" />}
-                    <AvatarFallback className="text-xs">{initialsOf(member.full_name)}</AvatarFallback>
+                    <AvatarFallback className="text-caption">{initialsOf(member.full_name)}</AvatarFallback>
                   </Avatar>
                   <div className="min-w-0 flex-1 basis-40">
                     <p className="truncate text-sm font-medium">{name}</p>
-                    <p className="text-xs text-muted-foreground">{standing.label}</p>
+                    <p className="text-caption text-muted-foreground">{standing.label}</p>
                   </div>
 
                   {standing.state === "on_programme" && (
-                    <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                    <label className="flex shrink-0 items-center gap-2 text-caption text-muted-foreground">
                       Floor access
                       <Switch
                         aria-label={`Floor access for ${name}`}

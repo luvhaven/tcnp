@@ -73,7 +73,7 @@ function ArrivalCard({ papa, room }: { papa: any; room: ReturnType<Props["roomFo
       <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h4 className="break-words text-lg font-semibold">{[papa.title, papa.full_name].filter(Boolean).join(" ")}</h4>
-          <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />Arrival {formatRoomDate(papa.flight_arrival_time || papa.arrival_date)}</p>
+          <p className="mt-1 flex items-center gap-2 text-caption text-muted-foreground"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />Arrival {formatRoomDate(papa.flight_arrival_time || papa.arrival_date)}</p>
           {room && (
             <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
               <BedDouble className="h-4 w-4 text-primary" aria-hidden="true" />{room.text}
@@ -85,17 +85,17 @@ function ArrivalCard({ papa, room }: { papa: any; room: ReturnType<Props["roomFo
       </div>
       <div className="mt-4 grid gap-3 lg:grid-cols-[.8fr_1.2fr]">
         <div className="space-y-3 rounded-lg bg-muted/30 p-3">
-          <div className="flex items-start gap-2"><Utensils className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><div className="min-w-0"><p className="text-xs font-medium">Dietary and allergy notes</p><p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{dietaryNotes(papa)}</p></div></div>
-          {papa.special_requirements && <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" /><div className="min-w-0"><p className="text-xs font-medium">Special requirements</p><p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{papa.special_requirements}</p></div></div>}
+          <div className="flex items-start gap-2"><Utensils className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><div className="min-w-0"><p className="text-caption font-medium">Dietary and allergy notes</p><p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{dietaryNotes(papa)}</p></div></div>
+          {papa.special_requirements && <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" /><div className="min-w-0"><p className="text-caption font-medium">Special requirements</p><p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{papa.special_requirements}</p></div></div>}
         </div>
         <div className="space-y-2">
           {legs.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground"><Plane className="mx-auto mb-2 h-4 w-4" aria-hidden="true" />Flight itinerary pending</p>
+            <p className="rounded-lg border border-dashed p-5 text-center text-caption text-muted-foreground"><Plane className="mx-auto mb-2 h-4 w-4" aria-hidden="true" />Flight itinerary pending</p>
           ) : legs.map((leg: any, index: number) => (
             <div key={leg.id || index} className="rounded-lg border p-3">
               <div className="flex items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{leg.flight_number || leg.adsb_callsign || "Flight pending"}</p><Badge variant={leg.status === "landed" ? "success" : leg.status === "cancelled" ? "destructive" : leg.status === "delayed" ? "warning" : "secondary"}>{statusLabel(leg.status, "Scheduled")}</Badge></div>
-              <div className="mt-2 flex items-center gap-2 text-xs"><span>{leg.departure_airport || "Origin pending"}</span><ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" /><span className="sr-only">to</span><span>{leg.arrival_airport || "Destination pending"}</span></div>
-              <p className="mt-2 text-xs text-muted-foreground">{leg.actual_arrival ? "Arrived" : "Arrives"} {formatRoomDate(leg.actual_arrival || leg.scheduled_arrival)}</p>
+              <div className="mt-2 flex items-center gap-2 text-caption"><span>{leg.departure_airport || "Origin pending"}</span><ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" /><span className="sr-only">to</span><span>{leg.arrival_airport || "Destination pending"}</span></div>
+              <p className="mt-2 text-caption text-muted-foreground">{leg.actual_arrival ? "Arrived" : "Arrives"} {formatRoomDate(leg.actual_arrival || leg.scheduled_arrival)}</p>
             </div>
           ))}
         </div>

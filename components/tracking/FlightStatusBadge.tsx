@@ -57,13 +57,13 @@ export default function FlightStatusBadge({ flightNumber, departureTime, arrival
         <TooltipProvider>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <Badge variant="outline" className={cn('mt-1 max-w-full cursor-default whitespace-normal px-2 py-0.5 text-left text-xs', className)}>
+                    <Badge variant="outline" className={cn('mt-1 max-w-full cursor-default whitespace-normal px-2 py-0.5 text-left text-caption', className)}>
                         <Icon className="mr-1 h-3 w-3 shrink-0" aria-hidden="true" />
                         <span>{label ? `${flightNumber} · ${label}` : flightNumber}</span>
                     </Badge>
                 </TooltipTrigger>
                 <TooltipContent>
-                    <div className="space-y-1 text-xs">
+                    <div className="space-y-1 text-caption">
                         {signal ? (
                             <>
                                 <p className="font-semibold">Live signal from the aircraft</p>

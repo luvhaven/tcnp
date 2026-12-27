@@ -270,7 +270,7 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
       )}
 
       <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
-        <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
+        <p className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground" role="status">
           {last?.queued && <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />}
           {last
             ? `Last report: ${last.label} at ${receiptTime(new Date(last.at).toISOString())}${last.queued ? ' · saved on this phone' : ''}`

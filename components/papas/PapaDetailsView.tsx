@@ -93,7 +93,7 @@ type PapaDetailsViewProps = {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-xl border bg-card p-4">
-      <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h4>
+      <h4 className="mb-3 text-caption font-semibold uppercase tracking-wide text-muted-foreground">{title}</h4>
       <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">{children}</dl>
     </section>
   )
@@ -103,7 +103,7 @@ function Field({ label, value, wide }: { label: string; value?: ReactNode; wide?
   if (value === null || value === undefined || value === '') return null
   return (
     <div className={wide ? 'sm:col-span-2' : undefined}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
+      <dt className="text-caption text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm font-medium">{value}</dd>
     </div>
   )
@@ -163,9 +163,9 @@ export function PapaPassportPanel({
   }
 
   return (
-    <section className={className ?? 'rounded-xl border border-amber-500/30 bg-amber-500/[0.03] p-4'} aria-label={`Passport details for ${papaName}`}>
+    <section className={className ?? 'rounded-xl border border-warning-edge/30 bg-warning-wash p-4'} aria-label={`Passport details for ${papaName}`}>
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        <h4 className="flex items-center gap-1.5 text-caption font-semibold uppercase tracking-wide text-muted-foreground">
           <Lock className="h-3.5 w-3.5" aria-hidden="true" />
           Passport
           <span className="sr-only">(restricted to Command and Alpha leads)</span>
@@ -286,12 +286,12 @@ export default function PapaDetailsView({
   return (
     <div className="space-y-4">
       <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:text-left">
-        <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/20 to-amber-500/5">
+        <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-2xl bg-muted">
           {papa.profile_photo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={papa.profile_photo_url} alt={papa.full_name} className="h-full w-full object-cover object-top" />
           ) : (
-            <span className="flex h-full w-full items-center justify-center text-3xl font-bold text-amber-600 dark:text-amber-400">
+            <span className="flex h-full w-full items-center justify-center text-3xl font-bold text-warning-text">
               {initials || 'VIP'}
             </span>
           )}
@@ -338,7 +338,7 @@ export default function PapaDetailsView({
 
       {papa.short_bio && (
         <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bio</h4>
+          <h4 className="mb-2 text-caption font-semibold uppercase tracking-wide text-muted-foreground">Bio</h4>
           <p className="whitespace-pre-wrap text-sm">{papa.short_bio}</p>
         </section>
       )}
@@ -382,14 +382,14 @@ export default function PapaDetailsView({
 
       {schedule.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Ministration schedule' : 'Speaking schedule'}</h4>
+          <h4 className="mb-3 text-caption font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Ministration schedule' : 'Speaking schedule'}</h4>
           <SpeakingSlotList value={schedule} />
         </section>
       )}
 
       {assistants.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}</h4>
+          <h4 className="mb-3 text-caption font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}</h4>
           <PapaAssistantList value={assistants} />
         </section>
       )}

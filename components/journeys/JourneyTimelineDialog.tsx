@@ -40,21 +40,21 @@ type JourneyEvent = {
 const getEventConfig = (eventType: string) => {
     switch (eventType) {
         case 'First Course':
-            return { icon: Navigation, bg: 'bg-blue-100 dark:bg-blue-900/30', color: 'text-blue-600 dark:text-blue-400', label: 'First Course (Departed)' }
+            return { icon: Navigation, bg: 'bg-info-wash', color: 'text-info-text', label: 'First Course (Departed)' }
         case 'Chapman':
-            return { icon: Flag, bg: 'bg-sky-100 dark:bg-sky-900/30', color: 'text-sky-700 dark:text-sky-300', label: 'Chapman (Checkpoint 1)' }
+            return { icon: Flag, bg: 'bg-info-wash', color: 'text-info-text', label: 'Chapman (Checkpoint 1)' }
         case 'Dessert':
             return { icon: Clock, bg: 'bg-primary/10', color: 'text-primary', label: 'Dessert (Checkpoint 2)' }
         case 'Completed':
-            return { icon: CheckCircle, bg: 'bg-green-100 dark:bg-green-900/30', color: 'text-green-600 dark:text-green-400', label: 'Completed' }
+            return { icon: CheckCircle, bg: 'bg-success-wash', color: 'text-success-text', label: 'Completed' }
         case 'Broken Arrow':
-            return { icon: AlertTriangle, bg: 'bg-red-100 dark:bg-red-900/30', color: 'text-red-600 dark:text-red-500', label: 'BROKEN ARROW' }
+            return { icon: AlertTriangle, bg: 'bg-destructive-wash', color: 'text-destructive-text', label: 'BROKEN ARROW' }
         case 'Cancelled':
-            return { icon: XCircle, bg: 'bg-gray-100 dark:bg-gray-800', color: 'text-gray-500', label: 'Cancelled' }
+            return { icon: XCircle, bg: 'bg-muted', color: 'text-muted-foreground', label: 'Cancelled' }
         case 'In Progress':
-            return { icon: Radio, bg: 'bg-yellow-100 dark:bg-yellow-900/30', color: 'text-yellow-600 dark:text-yellow-500', label: 'In Progress' }
+            return { icon: Radio, bg: 'bg-warning-wash', color: 'text-warning-text', label: 'In Progress' }
         default:
-            return { icon: CalendarDays, bg: 'bg-slate-100 dark:bg-slate-800', color: 'text-slate-500', label: eventType || 'Planned / Created' }
+            return { icon: CalendarDays, bg: 'bg-muted', color: 'text-muted-foreground', label: eventType || 'Planned / Created' }
     }
 }
 
@@ -146,7 +146,7 @@ export function JourneyTimelineDialog({
                                                 <div className="flex flex-col gap-1">
                                                     <div className="flex flex-wrap justify-between items-baseline gap-x-3">
                                                         <span className={`font-semibold text-sm ${event.metadata?.undone_at ? 'line-through opacity-60' : ''}`}>{config.label}</span>
-                                                        <span className="text-xs text-muted-foreground font-mono">
+                                                        <span className="text-caption text-muted-foreground font-mono">
                                                             {formatLagosDateTime(event.triggered_at)}
                                                         </span>
                                                     </div>
@@ -154,14 +154,14 @@ export function JourneyTimelineDialog({
                                                     <div className="text-sm text-foreground/80">
                                                         By {event.users?.full_name || 'the app'}
                                                         {event.users?.role && (
-                                                            <span className="text-muted-foreground text-xs ml-1">
+                                                            <span className="text-muted-foreground text-caption ml-1">
                                                                 ({event.users.role.replace(/_/g, ' ')})
                                                             </span>
                                                         )}
                                                     </div>
 
                                                     {event.metadata?.undone_at && (
-                                                        <div className="text-xs font-medium text-warning">
+                                                        <div className="text-caption font-medium text-warning">
                                                             Undone {formatLagosDateTime(event.metadata.undone_at)}
                                                             {event.metadata.restored_status ? ` · back to ${event.metadata.restored_status.replace(/_/g, ' ')}` : ''}
                                                         </div>

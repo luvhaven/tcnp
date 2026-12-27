@@ -10,7 +10,7 @@ export type ConfirmOptions = {
   message: string
   confirmText?: string
   cancelText?: string
-  variant?: "default" | "destructive" | "outline" | "secondary" | "ghost" | "link"
+  variant?: "default" | "dark" | "destructive" | "outline" | "secondary" | "ghost" | "link"
   requireInput?: string
 }
 
@@ -57,11 +57,11 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
             {/* Plain div, not DialogDescription — DialogDescription renders a <p>,
                 and this content includes <div>/<p> children, which is invalid
                 HTML nesting (React hydration error). Same visual styling. */}
-            <div className="py-4 space-y-4 text-sm text-muted-foreground">
+            <div className="space-y-4 py-2 text-body text-muted-foreground">
               <div id={messageId}>{options?.message}</div>
               {options?.requireInput && (
-                <div className="space-y-2 mt-4">
-                  <label htmlFor={inputId} className="block text-sm font-medium text-foreground">
+                <div className="mt-4 space-y-1.5">
+                  <label htmlFor={inputId} className="block text-body text-foreground">
                     Please type <strong>{options.requireInput}</strong> to confirm.
                   </label>
                   <Input

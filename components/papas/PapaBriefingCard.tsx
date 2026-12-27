@@ -290,10 +290,10 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
                 {papa.title ? `${papa.title} ` : ''}{papa.full_name}
               </CardTitle>
               {papa.is_music_minister && (
-                <Badge variant="secondary" className="mt-1 gap-1 text-xs font-medium"><Music className="h-3 w-3" aria-hidden="true" />Music minister</Badge>
+                <Badge variant="secondary" className="mt-1 gap-1 text-caption font-medium"><Music className="h-3 w-3" aria-hidden="true" />Music minister</Badge>
               )}
               {(papa.organization || papa.position) && (
-                <CardDescription className="text-xs">
+                <CardDescription className="text-caption">
                   {[papa.position, papa.organization].filter(Boolean).join(' · ')}
                 </CardDescription>
               )}
@@ -302,21 +302,21 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
 
           <div className="flex items-center gap-2 flex-shrink-0">
             {!hasData && !editing && (
-              <Badge variant="outline" className="text-xs text-muted-foreground">
+              <Badge variant="outline" className="text-caption text-muted-foreground">
                 No data yet
               </Badge>
             )}
             {canEdit && !editing && (
-              <Button type="button" size="sm" variant="outline" onClick={startEdit} className="min-h-11 gap-1 text-xs sm:min-h-8" aria-label={`Edit briefing for ${papa.full_name}`}>
+              <Button type="button" size="sm" variant="outline" onClick={startEdit} className="min-h-11 gap-1 text-caption sm:min-h-8" aria-label={`Edit briefing for ${papa.full_name}`}>
                 <Edit2 className="h-3 w-3" aria-hidden="true" /> Edit
               </Button>
             )}
             {editing && (
               <>
-                <Button type="button" size="sm" variant="outline" onClick={cancelEdit} className="min-h-11 gap-1 text-xs sm:min-h-8" disabled={saving}>
+                <Button type="button" size="sm" variant="outline" onClick={cancelEdit} className="min-h-11 gap-1 text-caption sm:min-h-8" disabled={saving}>
                   <X className="h-3 w-3" aria-hidden="true" /> Cancel
                 </Button>
-                <Button type="submit" form={formId} size="sm" className="min-h-11 gap-1 text-xs sm:min-h-8" pending={saving}>
+                <Button type="submit" form={formId} size="sm" className="min-h-11 gap-1 text-caption sm:min-h-8" pending={saving}>
                   <Save className="h-3 w-3" aria-hidden="true" />
                   Save
                 </Button>
@@ -334,9 +334,9 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
             return (
               <div key={field.key} className={cn('min-w-0 space-y-1', wide && 'sm:col-span-2')}>
                 {isEditable(field) && field.type !== 'jsonb' ? (
-                  <Label htmlFor={fieldId} className="text-xs font-medium text-primary">{field.label}</Label>
+                  <Label htmlFor={fieldId} className="text-caption font-medium text-primary">{field.label}</Label>
                 ) : (
-                  <p className={cn('text-xs font-medium', isEditable(field) ? 'text-primary' : 'text-muted-foreground')}>{field.label}</p>
+                  <p className={cn('text-caption font-medium', isEditable(field) ? 'text-primary' : 'text-muted-foreground')}>{field.label}</p>
                 )}
                 {isEditable(field) ? (
                   <EditableField id={fieldId} isMusicMinister={Boolean(papa.is_music_minister)} field={field} value={draft[field.key]} onChange={handleChange} />
@@ -348,7 +348,7 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
           })}
         </form>
         {notYetGiven.length > 0 && (
-          <p className="text-xs text-muted-foreground">Not yet given: {notYetGiven.map((field) => field.label).join(', ')}.</p>
+          <p className="text-caption text-muted-foreground">Not yet given: {notYetGiven.map((field) => field.label).join(', ')}.</p>
         )}
         {passport && (
           <PapaPassportPanel

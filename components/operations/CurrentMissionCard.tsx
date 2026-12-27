@@ -533,7 +533,7 @@ export function MissionCardView({
                     <span className={cn('h-0.5 flex-1', index === 0 ? 'bg-transparent' : item.state === 'todo' ? 'bg-border' : 'bg-primary')} aria-hidden />
                     <span
                       className={cn(
-                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs font-bold',
+                        'flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-caption font-bold',
                         item.state === 'done' && 'border-primary bg-primary text-primary-foreground',
                         item.state === 'current' && 'border-primary bg-background text-primary ring-4 ring-primary/15',
                         item.state === 'todo' && 'border-border bg-background text-muted-foreground',
@@ -544,7 +544,7 @@ export function MissionCardView({
                     </span>
                     <span className={cn('h-0.5 flex-1', index === stages.length - 1 ? 'bg-transparent' : item.state === 'done' ? 'bg-primary' : 'bg-border')} aria-hidden />
                   </div>
-                  <span className={cn('max-w-full truncate px-0.5 text-xs', item.state === 'current' ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+                  <span className={cn('max-w-full truncate px-0.5 text-caption', item.state === 'current' ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
                     {item.label}
                     <span className="sr-only">{item.state === 'done' ? ' (done)' : item.state === 'current' ? ' (now)' : ''}</span>
                   </span>
@@ -710,7 +710,7 @@ export function MissionCardView({
                     {received && lastReport.incidentId ? ' · incident opened' : ''}
                   </span>
                 </p>
-                <ol className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" aria-label="Where this report has got to">
+                <ol className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption" aria-label="Where this report has got to">
                   {steps.map(step => (
                     <li key={step.key} className={cn('flex items-center gap-1 tabular-nums', step.done ? 'text-foreground' : 'text-muted-foreground')}>
                       {step.done
@@ -902,7 +902,7 @@ export function MissionCardView({
                 <div>
                   <div className="mb-2 flex items-baseline justify-between gap-2">
                     <h3 className="text-sm font-semibold text-foreground">Call signs</h3>
-                    <p className="text-xs text-muted-foreground">Tap one to send it</p>
+                    <p className="text-caption text-muted-foreground">Tap one to send it</p>
                   </div>
                   <ul className="grid gap-2 sm:grid-cols-2">
                     {signs.map(sign => {
@@ -933,7 +933,7 @@ export function MissionCardView({
                             </span>
                             {tag && (
                               <span className={cn(
-                                'shrink-0 rounded-full border px-2 py-0.5 text-xs font-medium',
+                                'shrink-0 rounded-full border px-2 py-0.5 text-caption font-medium',
                                 isActive ? 'border-primary/40 bg-primary text-primary-foreground'
                                   : tag === 'Next' ? 'border-primary/40 text-primary'
                                   : 'border-border text-muted-foreground',
@@ -946,7 +946,7 @@ export function MissionCardView({
                       )
                     })}
                   </ul>
-                  <p className="mt-2 text-xs text-muted-foreground">
+                  <p className="mt-2 text-caption text-muted-foreground">
                     {trafficCurrent
                       ? `Command still sees this journey as ${getCallSignLabel(status)}. Tap ${getCallSignLabel(status)} when the traffic clears.`
                       : 'A report does not change the journey status.'}

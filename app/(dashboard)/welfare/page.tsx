@@ -256,7 +256,7 @@ function WelfareContent() {
               <Textarea id="food-alarm-note" rows={2} value={alarmNote} onChange={(e) => setAlarmNote(e.target.value)} placeholder="e.g. Serving at the Den, west wing" />
             </div>
             {alarmNotice && (
-              <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
+              <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-caption">
                 {alarmNotice}
               </p>
             )}

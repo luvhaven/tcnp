@@ -151,7 +151,7 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
                       </Avatar>
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{guestName(guest)}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
+                        <span className="block truncate text-caption text-muted-foreground">
                           {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
                         </span>
                       </span>
@@ -201,7 +201,7 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
 function Field({ label, value }: { label: string; value: string | null }) {
   return (
     <div>
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+      <dt className="text-caption font-medium text-muted-foreground">{label}</dt>
       <dd className="mt-0.5 whitespace-pre-line text-sm">{value ?? <span className="text-muted-foreground">Not recorded</span>}</dd>
     </div>
   )
@@ -341,7 +341,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
                 <Field label="Water" value={guest.water_temperature} />
                 <Field label="Special requirements" value={guest.special_requirements} />
               </dl>
-              <p className="text-xs text-muted-foreground">These details come from the guest&apos;s profile, which leadership maintains. Add what the Den learns as a note below.</p>
+              <p className="text-caption text-muted-foreground">These details come from the guest&apos;s profile, which leadership maintains. Add what the Den learns as a note below.</p>
             </section>
 
             {earlier.isError && earlier.data === undefined && (
@@ -354,7 +354,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
             {earlierProgrammes.length > 0 && (
               <section className="mt-4 space-y-2 rounded-xl border border-info/40 bg-info/10 p-3">
                 <h3 className="text-sm font-semibold">Earlier visits under the same name</h3>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   Recorded for a guest named {guest.full_name} at {earlierProgrammes.join(", ")}. Check it is the same person before relying on it.
                 </p>
                 {earlierDishes.length > 0 && <p className="text-sm">Ordered then: {earlierDishes.join(", ")}</p>}
@@ -366,7 +366,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
                           {DEN_GUEST_NOTE_LABEL[row.note_category as DenGuestNoteCategory] ?? row.note_category}
                         </Badge>
                         <p className="mt-1 whitespace-pre-line text-sm">{row.note}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
+                        <p className="mt-0.5 text-caption text-muted-foreground">
                           {row.note_author ?? "A Den officer"}{row.note_created_at && ` · ${format(new Date(row.note_created_at), "d MMM yyyy")}`}{row.program_name && ` · ${row.program_name}`}
                         </p>
                       </li>
@@ -395,7 +395,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
                         {visit.program_name}
                         {visit.start_date && <span className="font-normal text-muted-foreground"> · {day(visit.start_date)}</span>}
                       </p>
-                      <p className="text-xs text-muted-foreground">
+                      <p className="text-caption text-muted-foreground">
                         {visit.meal_orders} meal {visit.meal_orders === 1 ? "order" : "orders"} · {visit.notes} {visit.notes === 1 ? "note" : "notes"}
                       </p>
                       {visit.dishes.length > 0 && (
@@ -418,7 +418,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
               >
                 <div className="grid gap-2 sm:grid-cols-[180px_1fr]">
                   <div className="space-y-1">
-                    <Label htmlFor="den-note-category" className="text-xs">Kind</Label>
+                    <Label htmlFor="den-note-category" className="text-caption">Kind</Label>
                     <Select value={category} onValueChange={(value) => setCategory(value as DenGuestNoteCategory)}>
                       <SelectTrigger id="den-note-category"><SelectValue /></SelectTrigger>
                       <SelectContent>
@@ -429,7 +429,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
                     </Select>
                   </div>
                   <div className="space-y-1">
-                    <Label htmlFor="den-note-text" className="text-xs">What should the next team know?</Label>
+                    <Label htmlFor="den-note-text" className="text-caption">What should the next team know?</Label>
                     <Textarea
                       id="den-note-text"
                       rows={2}
@@ -473,7 +473,7 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
                         )}
                       </div>
                       <p className="mt-2 whitespace-pre-line text-sm">{note.note}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1 text-caption text-muted-foreground">
                         {note.author?.full_name ?? "A Den officer"} · {format(new Date(note.created_at), "d MMM yyyy")}
                         {note.program?.name && ` · ${note.program.name}`}
                       </p>

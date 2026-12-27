@@ -116,28 +116,28 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
 
     return (
         <Card className="border-border/50 overflow-hidden">
-            <CardHeader className="pb-3 bg-gradient-to-r from-pink-500/5 to-transparent">
+            <CardHeader className="pb-3">
                 <div className="flex items-center justify-between">
                     <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                        <Hotel className="h-4 w-4 text-pink-500" />
+                        <Hotel className="h-4 w-4 text-info-text" />
                         Cave Comfort Checklist
-                        <Badge variant="secondary" className="text-[11px] font-mono">TCNP.01.07</Badge>
+                        <Badge variant="secondary" className="text-caption font-mono">TCNP.01.07</Badge>
                     </CardTitle>
                     <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground font-mono">{checkedCount}/{COMFORT_ITEMS.length}</span>
+                        <span className="text-caption text-muted-foreground font-mono">{checkedCount}/{COMFORT_ITEMS.length}</span>
                         {allChecked ? (
-                            <Badge className="bg-green-500/20 text-green-600 border-green-500/30 text-xs">
+                            <Badge className="bg-success-wash text-success-text border-success-text/30 text-caption">
                                 <CheckCircle2 className="h-3 w-3 mr-1" />Cave Ready
                             </Badge>
                         ) : (
-                            <Badge variant="outline" className="text-xs text-amber-600 border-amber-500/40">
+                            <Badge variant="outline" className="text-caption text-warning-text border-warning-edge/40">
                                 <AlertTriangle className="h-3 w-3 mr-1" />Pending
                             </Badge>
                         )}
                     </div>
                 </div>
                 {lastLog && (
-                    <div className="mt-1 text-xs text-muted-foreground">
+                    <div className="mt-1 text-caption text-muted-foreground">
                         <p>
                             Last checked by <span className="font-medium text-foreground">{lastLog.officer_name}</span> · {LAGOS_TIME.format(new Date(lastLog.performed_at))}
                             {lastLog.all_passed && <span className="ml-1 text-success">All passed</span>}
@@ -150,7 +150,7 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
                         )}
                     </div>
                 )}
-                {lastFailed && !lastLog && <p role="alert" className="mt-1 text-xs text-destructive">The last check could not be loaded.</p>}
+                {lastFailed && !lastLog && <p role="alert" className="mt-1 text-caption text-destructive">The last check could not be loaded.</p>}
             </CardHeader>
             <CardContent className="p-4 space-y-2">
                 <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-border/40 [&::-webkit-scrollbar-thumb]:rounded">
@@ -165,14 +165,14 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
                                 aria-pressed={Boolean(checked)}
                                 className={cn(
                                     'disabled:cursor-default',
-                                    'w-full min-h-11 flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-all',
+                                    'w-full min-h-11 flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-caption transition-all',
                                     checked
-                                        ? 'bg-green-500/5 border-green-500/20 text-foreground'
+                                        ? 'bg-success-wash border-success-text/20 text-foreground'
                                         : 'bg-muted/20 border-border/30 hover:bg-muted/50'
                                 )}
                             >
                                 {checked
-                                    ? <CheckCircle2 className="h-3.5 w-3.5 text-green-500 flex-shrink-0 mt-0.5" />
+                                    ? <CheckCircle2 className="h-3.5 w-3.5 text-success-text flex-shrink-0 mt-0.5" />
                                     : <Circle className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0 mt-0.5" />
                                 }
                                 <span className={cn('leading-snug', checked ? 'text-muted-foreground' : 'text-foreground')}>{item}</span>
@@ -185,7 +185,7 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
                 <div className="pt-2">
                     <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                         <div
-                            className={cn('h-full rounded-full transition-all duration-500', allChecked ? 'bg-green-500' : 'bg-primary')}
+                            className={cn('h-full rounded-full transition-all duration-500', allChecked ? 'bg-success' : 'bg-primary')}
                             style={{ width: `${(checkedCount / COMFORT_ITEMS.length) * 100}%` }}
                         />
                     </div>
@@ -196,13 +196,13 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
                         size="sm"
                         onClick={handleSubmit}
                         disabled={saving || checkedCount === 0}
-                        className={cn('w-full gap-1 text-xs mt-1 min-h-11 sm:min-h-9', allChecked ? 'bg-green-600 hover:bg-green-700' : '')}
+                        className={cn('w-full gap-1 text-caption mt-1 min-h-11 sm:min-h-9', allChecked ? 'bg-success text-success-foreground hover:bg-success/90' : '')}
                     >
                         <ClipboardCheck className="h-3 w-3" />
                         {saving ? 'Saving…' : `Log Comfort Check (${checkedCount}/${COMFORT_ITEMS.length})`}
                     </Button>
                 ) : (
-                    <p className="mt-1 text-xs text-muted-foreground">Only November (Nest) officers log comfort checks.</p>
+                    <p className="mt-1 text-caption text-muted-foreground">Only November (Nest) officers log comfort checks.</p>
                 )}
             </CardContent>
         </Card>

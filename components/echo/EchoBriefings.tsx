@@ -99,12 +99,12 @@ export default function EchoBriefings({
                 <div className="min-w-0">
                     <h2 id="echo-briefings-title" className="text-lg font-semibold">{ECHO_CONFIG.sectionTitle}</h2>
                     <p className="text-sm text-muted-foreground">{ECHO_CONFIG.description}</p>
-                    {editNote && <p className="mt-1 text-xs text-muted-foreground">{editNote}</p>}
+                    {editNote && <p className="mt-1 text-caption text-muted-foreground">{editNote}</p>}
                 </div>
             </div>
 
             {work.loadFailed && !canCoordinate && (
-                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-caption">
                     <span>Could not check which programmes you can work on. Briefings are read only for now.</span>
                     <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={work.retry}>
                         Try again
@@ -130,7 +130,7 @@ export default function EchoBriefings({
                     <CardContent className="py-10 text-center text-sm text-muted-foreground">
                         <BookOpen className="mx-auto mb-3 h-8 w-8 opacity-30" aria-hidden="true" />
                         <p>No Papas on your programmes yet.</p>
-                        <p className="mt-1 text-xs">Briefings appear here once you are active on a programme with Papas.</p>
+                        <p className="mt-1 text-caption">Briefings appear here once you are active on a programme with Papas.</p>
                     </CardContent>
                 </Card>
             ) : (

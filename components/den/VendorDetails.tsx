@@ -50,7 +50,7 @@ export function Stars({ value, onChange, size = "h-4 w-4" }: { value: number; on
     <span className="inline-flex items-center gap-0.5" role={onChange ? "radiogroup" : "img"} aria-label={`${value} out of 5`}>
       {[1, 2, 3, 4, 5].map(star => {
         const filled = star <= Math.round(value)
-        const icon = <Star className={cn(size, filled ? "fill-amber-400 text-amber-400" : "text-muted-foreground/40")} aria-hidden="true" />
+        const icon = <Star className={cn(size, filled ? "fill-marker text-marker" : "text-muted-foreground/40")} aria-hidden="true" />
         return onChange ? (
           <button
             key={star}
@@ -272,7 +272,7 @@ function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, progra
                     <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
                       <span className="min-w-0 flex-1 basis-48">
                         <span className="block truncate font-medium">{row.service}</span>
-                        <span className="block text-xs text-muted-foreground">{programName(row.program_id) ?? "No programme"} · {format(new Date(row.created_at), "d MMM yyyy")}</span>
+                        <span className="block text-caption text-muted-foreground">{programName(row.program_id) ?? "No programme"} · {format(new Date(row.created_at), "d MMM yyyy")}</span>
                       </span>
                       {row.amount != null && <span className="shrink-0 tabular-nums">{formatMoney(row.amount, row.currency)}</span>}
                       {canEdit ? (
@@ -307,7 +307,7 @@ function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, progra
               {canRate && (
                 <form className="space-y-2 rounded-xl border p-3" onSubmit={(event) => { event.preventDefault(); addRating() }}>
                   <div className="flex flex-wrap items-center gap-3">
-                    <span className="text-xs font-medium">Your rating{programForNew ? ` for ${programName(programForNew) ?? "this programme"}` : ""}</span>
+                    <span className="text-caption font-medium">Your rating{programForNew ? ` for ${programName(programForNew) ?? "this programme"}` : ""}</span>
                     <Stars value={rating.stars} onChange={(stars) => setRating({ ...rating, stars })} size="h-5 w-5" />
                   </div>
                   <Textarea aria-label="Comment" rows={2} maxLength={500} placeholder="What should the next team know about ordering from them?" value={rating.comment} onChange={(event) => setRating({ ...rating, comment: event.target.value })} />
@@ -333,7 +333,7 @@ function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, progra
                         )}
                       </div>
                       {row.comment && <p className="mt-1 whitespace-pre-line text-sm">{row.comment}</p>}
-                      <p className="mt-1 text-xs text-muted-foreground">
+                      <p className="mt-1 text-caption text-muted-foreground">
                         {row.author?.full_name ?? "An officer"} · {format(new Date(row.created_at), "d MMM yyyy")}
                         {programName(row.program_id) && ` · ${programName(row.program_id)}`}
                       </p>

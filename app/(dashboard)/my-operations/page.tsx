@@ -347,20 +347,20 @@ export default function MyOperationsPage() {
             {tabs.includes('program') && (
               <TabsTrigger value="program" className="min-h-10 text-sm">
                 Programme Feed
-                {programFeed.length > 0 && <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-xs">{programFeed.length}</Badge>}
+                {programFeed.length > 0 && <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-caption">{programFeed.length}</Badge>}
               </TabsTrigger>
             )}
             {tabs.includes('upcoming') && (
               <TabsTrigger value="upcoming" className="min-h-10 text-sm">
                 Upcoming
-                <Badge variant="outline" className="ml-1 h-5 px-1.5 text-xs">{upcoming.length}</Badge>
+                <Badge variant="outline" className="ml-1 h-5 px-1.5 text-caption">{upcoming.length}</Badge>
               </TabsTrigger>
             )}
             {tabs.includes('postop') && (
               <TabsTrigger value="postop" className="min-h-10 text-sm">
                 Post-Op Report
                 {pendingReports.length > 0 && (
-                  <Badge variant="outline" className="ml-1 h-5 border-warning/40 px-1.5 text-xs text-warning">{pendingReports.length}</Badge>
+                  <Badge variant="outline" className="ml-1 h-5 border-warning/40 px-1.5 text-caption text-warning">{pendingReports.length}</Badge>
                 )}
               </TabsTrigger>
             )}

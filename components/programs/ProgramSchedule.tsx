@@ -310,7 +310,7 @@ export default function ProgramSchedule({
                                                                 </div>
                                                                 <div className="min-w-0 break-words">
                                                                     <p className="font-medium">{speaker.papas ? `${speaker.papas.title ?? ''} ${speaker.papas.full_name}`.trim() : 'Papa no longer listed'}</p>
-                                                                    <p className="text-xs text-muted-foreground">{speakerLine(speaker)}</p>
+                                                                    <p className="text-caption text-muted-foreground">{speakerLine(speaker)}</p>
                                                                 </div>
                                                             </div>
                                                             {canManage && (

@@ -110,7 +110,7 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
           <p className="text-sm text-muted-foreground">{config.description}</p>
         </div>
         {canEdit && (
-          <span className="w-fit basis-full text-xs sm:ml-auto sm:basis-auto bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
+          <span className="w-fit basis-full text-caption sm:ml-auto sm:basis-auto bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
             You can edit these briefings
           </span>
         )}
@@ -131,7 +131,7 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
             <BookOpen className="h-8 w-8 mx-auto mb-3 opacity-30" />
             <p>No Papas on your Programme yet.</p>
-            <p className="text-xs mt-1">Briefings will appear here once Papas are added.</p>
+            <p className="text-caption mt-1">Briefings will appear here once Papas are added.</p>
           </CardContent>
         </Card>
       ) : (

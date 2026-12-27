@@ -46,13 +46,13 @@ function Requester({ req }: { req: ResetRequest }) {
     <div className="flex min-w-0 items-center gap-3">
       <Avatar className="h-9 w-9 border border-border/60">
         <AvatarImage src={req.user?.photo_url || undefined} alt="" />
-        <AvatarFallback className="bg-primary/10 text-primary font-semibold text-xs">
+        <AvatarFallback className="bg-primary/10 text-primary font-semibold text-caption">
           {(req.user?.full_name || req.email || "U").slice(0, 2).toUpperCase()}
         </AvatarFallback>
       </Avatar>
       <div className="min-w-0">
         <p className="text-sm font-semibold text-foreground truncate">{req.user?.full_name || "Name not recorded"}</p>
-        <p className="text-xs text-muted-foreground truncate">{req.email}</p>
+        <p className="text-caption text-muted-foreground truncate">{req.email}</p>
       </div>
     </div>
   )
@@ -234,7 +234,7 @@ export function PasswordResetRequestsTab() {
         </div>
 
         <div className="flex min-w-0 items-center gap-2">
-          <div className="inline-flex min-w-0 max-w-full overflow-x-auto rounded-lg border border-border/60 p-0.5 bg-card/60 text-xs [scrollbar-width:none]" role="group" aria-label="Filter by status">
+          <div className="inline-flex min-w-0 max-w-full overflow-x-auto rounded-lg border border-border/60 p-0.5 bg-card/60 text-caption [scrollbar-width:none]" role="group" aria-label="Filter by status">
             {['all', 'pending', 'approved', 'completed', 'rejected', 'expired'].map((s) => (
               <button
                 key={s}
@@ -250,7 +250,7 @@ export function PasswordResetRequestsTab() {
                 {s === 'pending' && pendingCount > 0 ? (
                   <span className="flex items-center gap-1.5">
                     Pending
-                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1 text-xs font-bold text-warning-foreground">
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-warning px-1 text-caption font-bold text-warning-foreground">
                       {pendingCount}
                     </span>
                   </span>
@@ -296,9 +296,9 @@ export function PasswordResetRequestsTab() {
             <Requester req={req} />
             <div className="flex flex-wrap items-center gap-2">
               <StatusBadge kind="reset" status={req.status} />
-              <span className="text-xs text-muted-foreground">Requested {requestedAgo(req.requested_at)}</span>
+              <span className="text-caption text-muted-foreground">Requested {requestedAgo(req.requested_at)}</span>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               {req.user?.oscar || req.user?.unit || "No unit"} · {officerRoleLabel(req.user?.role)} · {deviceName(req.user_agent)}
             </p>
             {req.rejection_reason && <p className="break-words text-sm">Reason: {req.rejection_reason}</p>}
@@ -323,21 +323,21 @@ export function PasswordResetRequestsTab() {
                 <TableCell><Requester req={req} /></TableCell>
                 <TableCell>
                   <div className="flex flex-col gap-0.5">
-                    <span className="text-xs font-medium text-foreground">{req.user?.oscar || req.user?.unit || "No unit"}</span>
-                    <span className="text-xs text-muted-foreground">{officerRoleLabel(req.user?.role)}</span>
+                    <span className="text-caption font-medium text-foreground">{req.user?.oscar || req.user?.unit || "No unit"}</span>
+                    <span className="text-caption text-muted-foreground">{officerRoleLabel(req.user?.role)}</span>
                   </div>
                 </TableCell>
                 <TableCell>
                   <div className="flex flex-col gap-1 items-start">
                     <StatusBadge kind="reset" status={req.status} />
                     {req.rejection_reason && (
-                      <span className="max-w-xs break-words text-xs text-muted-foreground">Reason: {req.rejection_reason}</span>
+                      <span className="max-w-xs break-words text-caption text-muted-foreground">Reason: {req.rejection_reason}</span>
                     )}
                   </div>
                 </TableCell>
                 <TableCell>
-                  <span className="block text-xs text-muted-foreground" title={formatLagosDateTime(req.requested_at)}>{requestedAgo(req.requested_at)}</span>
-                  <span className="block text-xs text-muted-foreground">{deviceName(req.user_agent)}</span>
+                  <span className="block text-caption text-muted-foreground" title={formatLagosDateTime(req.requested_at)}>{requestedAgo(req.requested_at)}</span>
+                  <span className="block text-caption text-muted-foreground">{deviceName(req.user_agent)}</span>
                 </TableCell>
                 <TableCell className="text-right">{req.status === 'pending' && actions(req)}</TableCell>
               </TableRow>

@@ -1,15 +1,15 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-/* Each tone pairs a figure colour with the matching icon-tile tint. The status
-   text classes are legible on both themes (textColor in tailwind.config.ts). */
+/* The figure stays in the text colour. Amber is for late or blocked, red for
+   Broken Arrow; the other tones are kept for the callers and look neutral. */
 const TONES = {
-  neutral: { value: "text-foreground", tile: "bg-muted text-muted-foreground" },
-  primary: { value: "text-primary", tile: "bg-primary/10 text-primary" },
-  success: { value: "text-success", tile: "bg-success/10 text-success" },
-  info: { value: "text-info", tile: "bg-info/10 text-info" },
-  warning: { value: "text-warning", tile: "bg-warning/10 text-warning" },
-  destructive: { value: "text-destructive", tile: "bg-destructive/10 text-destructive" },
+  neutral: "text-foreground",
+  primary: "text-foreground",
+  success: "text-foreground",
+  info: "text-foreground",
+  warning: "text-warning-text",
+  destructive: "text-destructive-text",
 } as const
 
 export type StatTone = keyof typeof TONES
@@ -20,7 +20,7 @@ export interface StatCardProps {
   value: React.ReactNode
   /** One short line under the figure. */
   hint?: React.ReactNode
-  icon?: React.ComponentType<{ className?: string }>
+  icon?: React.ComponentType<{ className?: string; "aria-hidden"?: "true" }>
   tone?: StatTone
   /** Makes the card a filter toggle: it becomes a button and reports `selected`. */
   onClick?: () => void
@@ -30,11 +30,7 @@ export interface StatCardProps {
   className?: string
 }
 
-/**
- * The one summary tile used above lists and on the dashboard. A plain card
- * does not lift on hover — that motion is reserved for the clickable variant,
- * so a card that moves is always a card that does something.
- */
+/** The one summary figure used above lists and on the dashboard. As a filter it is a button and shows that it is chosen. */
 export function StatCard({
   label,
   value,
@@ -46,26 +42,18 @@ export function StatCard({
   valueClassName,
   className,
 }: StatCardProps) {
-  const tones = TONES[tone]
-
   const body = (
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
-        <p className="text-xs font-medium text-muted-foreground">{label}</p>
-        <p className={cn("stat-figure mt-1.5 text-2xl font-bold sm:text-3xl", tones.value, valueClassName)}>
-          {value}
-        </p>
-        {hint && <p className="mt-1 text-xs text-muted-foreground">{hint}</p>}
-      </div>
-      {Icon && (
-        <div className={cn("shrink-0 rounded-xl p-2", tones.tile)} aria-hidden="true">
-          <Icon className="h-4 w-4" />
-        </div>
-      )}
-    </div>
+    <>
+      <p className="flex items-center justify-between gap-2 text-caption font-semibold text-muted-foreground">
+        <span className="min-w-0">{label}</span>
+        {Icon && <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />}
+      </p>
+      <p className={cn("stat-figure mt-1 text-title-lg", TONES[tone], valueClassName)}>{value}</p>
+      {hint && <p className="mt-0.5 text-caption text-muted-foreground">{hint}</p>}
+    </>
   )
 
-  const base = "min-w-0 rounded-2xl border bg-card p-4 text-left shadow-xs sm:p-5"
+  const base = "min-w-0 rounded-xl bg-card p-3.5 text-left text-card-foreground sm:p-4"
 
   if (onClick) {
     return (
@@ -75,8 +63,8 @@ export function StatCard({
         aria-pressed={selected}
         className={cn(
           base,
-          "w-full transition-[border-color,box-shadow,transform] duration-base ease-out hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-elevation-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-          selected && "border-primary ring-1 ring-primary",
+          "card-hover w-full",
+          selected && "bg-primary-wash shadow-[inset_4px_0_0_hsl(var(--marker))]",
           className
         )}
       >

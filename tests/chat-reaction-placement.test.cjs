@@ -18,5 +18,5 @@ test('reactions hang from their own bubble, outside the row that holds the avata
   assert.match(line, /-mt-2/)
   assert.match(line, /isOwn \? 'justify-end pr-2' : 'justify-start pl-11'/)
   // Chips are opaque, so they read on top of the bubble they overlap.
-  assert.match(bubble.slice(reactions), /rounded-full border bg-background px-2 text-xs shadow-sm/)
+  assert.match(bubble.slice(reactions), /rounded-full border bg-background px-2 text-caption shadow-sm/)
 })

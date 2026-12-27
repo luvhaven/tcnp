@@ -357,10 +357,10 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                   <li key={task.id} className="flex items-start gap-2 p-3 sm:items-center sm:gap-3">
                     <div className="min-w-0 flex-1">
                       <p className={cn("text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>{task.title}</p>
-                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                      <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
                         <span>{nameOf(task.assigned_to)}</span>
                         {task.due_at && (
-                          <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive dark:text-red-400")}>
+                          <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive")}>
                             {late ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : <CalendarClock className="h-3 w-3" aria-hidden="true" />}
                             {late ? "Overdue: " : "Due "}{format(new Date(task.due_at), "EEE d MMM, HH:mm")}
                           </span>
@@ -437,7 +437,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                     <header className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-semibold">{list.title}</h3>
-                        <p className="text-xs text-muted-foreground">{progress.done} of {progress.total} done</p>
+                        <p className="text-caption text-muted-foreground">{progress.done} of {progress.total} done</p>
                       </div>
                       <div className="flex shrink-0 items-center gap-1">
                         {progress.complete && <Badge variant="secondary">Complete</Badge>}
@@ -525,7 +525,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                     {(team.data ?? []).map(member => <SelectItem key={member.user_id} value={member.user_id}>{member.full_name ?? "Officer"}</SelectItem>)}
                   </SelectContent>
                 </Select>
-                {team.data?.length === 0 && <p className="text-xs text-muted-foreground">No Den officer is on this programme yet. Add officers from the Overview tab.</p>}
+                {team.data?.length === 0 && <p className="text-caption text-muted-foreground">No Den officer is on this programme yet. Add officers from the Overview tab.</p>}
               </div>
               <div className="space-y-2">
                 <Label htmlFor="den-task-due">Deadline</Label>
@@ -606,8 +606,8 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                 <li key={template.id} className="flex items-start justify-between gap-2 rounded-xl border p-3">
                   <div className="min-w-0">
                     <p className="truncate text-sm font-medium">{template.title}</p>
-                    <p className="text-xs text-muted-foreground">{template.items.length} {template.items.length === 1 ? "item" : "items"}</p>
-                    {template.description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description}</p>}
+                    <p className="text-caption text-muted-foreground">{template.items.length} {template.items.length === 1 ? "item" : "items"}</p>
+                    {template.description && <p className="mt-1 line-clamp-2 text-caption text-muted-foreground">{template.description}</p>}
                   </div>
                   {canManage && (
                     <div className="flex shrink-0 gap-1">

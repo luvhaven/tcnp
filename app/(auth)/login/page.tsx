@@ -69,11 +69,11 @@ const SIGN_OUT_REASONS: Record<string, string> = {
 
 const LINK_CLS =
   "inline-flex min-h-11 items-center justify-center rounded px-2 text-sm text-orange-300 underline-offset-4 " +
-  "hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400";
+  "hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 const EYE_CLS =
   "absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-lg text-gray-300 " +
-  "transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50";
+  "transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -81,7 +81,7 @@ function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.Re
   return (
     <label
       htmlFor={htmlFor}
-      className="block text-xs font-semibold text-gray-300 mb-1.5 uppercase tracking-[0.15em]"
+      className="block text-caption font-semibold text-gray-300 mb-1.5 uppercase tracking-[0.15em]"
     >
       {children}
     </label>
@@ -99,8 +99,8 @@ function FieldNote({ id, error, hint }: { id: string; error?: string; hint?: str
 }
 
 const INPUT_CLS =
-  "w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white placeholder-gray-400 text-base " +
-  "focus:outline-none focus:ring-2 focus:ring-orange-500/60 focus:border-orange-500/40 focus:bg-white/10 " +
+  "w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white placeholder-muted-foreground text-base " +
+  "focus:outline-none focus:ring-2 focus:ring-ring focus:border-marker/40 focus:bg-white/10 " +
   "transition-all duration-200 shadow-inner";
 
 function GlassInput({
@@ -185,7 +185,7 @@ function GlassSelect({
         {children}
       </select>
       <ChevronDown
-        className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none"
+        className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none"
         aria-hidden="true"
       />
     </div>
@@ -633,7 +633,7 @@ export default function LoginPage() {
             <h1 className="text-2xl font-bold tracking-tight text-white leading-none">
               TCN Protocol
             </h1>
-            <p className="text-xs font-semibold tracking-[0.22em] text-orange-300/60 uppercase mt-1.5">
+            <p className="text-caption font-semibold tracking-[0.22em] text-orange-300/60 uppercase mt-1.5">
               Central Application
             </p>
           </div>
@@ -649,7 +649,7 @@ export default function LoginPage() {
                 <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Back to Sign In</span>
               </button>
-              <span className="text-xs uppercase font-bold tracking-widest text-orange-400/90">
+              <span className="text-caption uppercase font-bold tracking-widest text-orange-400/90">
                 Password reset
               </span>
             </div>
@@ -905,7 +905,7 @@ export default function LoginPage() {
                 <div className="w-10 h-10 rounded-full bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center mx-auto text-emerald-400 mb-2">
                   <ShieldCheck className="h-5 w-5" />
                 </div>
-                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
+                <span className="inline-block px-3 py-1 rounded-full text-caption font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                   Request Approved
                 </span>
                 <h2 ref={headingRef} tabIndex={-1} className="outline-none text-xl font-bold text-white tracking-tight mt-1">Create New Password</h2>
@@ -990,7 +990,7 @@ export default function LoginPage() {
               </div>
 
               <div className="space-y-2">
-                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                <span className="inline-block px-3 py-1 rounded-full text-caption font-bold uppercase tracking-wider bg-rose-500/15 text-rose-400 border border-rose-500/30">
                   Request Declined
                 </span>
                 <h2 ref={headingRef} tabIndex={-1} className="outline-none text-xl font-bold text-white tracking-tight">Reset not approved</h2>
@@ -999,7 +999,7 @@ export default function LoginPage() {
                   <strong className="text-white font-semibold">{resetEmail}</strong>.
                 </p>
                 {rejectionReason && (
-                  <p className="mt-2 text-xs text-rose-300/90 bg-rose-950/40 border border-rose-500/20 p-2.5 rounded-lg">
+                  <p className="mt-2 text-caption text-rose-300/90 bg-rose-950/40 border border-rose-500/20 p-2.5 rounded-lg">
                     Note: {rejectionReason}
                   </p>
                 )}
@@ -1213,7 +1213,7 @@ export default function LoginPage() {
           )}
 
           {/* ── Footer ──────────────────────────────────────────────── */}
-          <p className="mt-6 text-center text-xs text-gray-300 relative z-10">
+          <p className="mt-6 text-center text-caption text-gray-300 relative z-10">
             Every account is approved by an administrator.
           </p>
         </div>

@@ -16,7 +16,7 @@ import { PASSPORT_COUNTRY_MAX, PASSPORT_NUMBER_MAX } from '@/lib/papa-privacy'
 import { toLocalInputValue } from '@/lib/den-work'
 
 /** Compact tab labels on phones so all five fit in a 3-column grid. */
-const PHONE_TAB = 'min-w-0 whitespace-normal px-1.5 text-xs sm:whitespace-nowrap sm:px-3 sm:text-sm'
+const PHONE_TAB = 'min-w-0 whitespace-normal px-1.5 text-caption sm:whitespace-nowrap sm:px-3'
 
 type PapaFormData = {
   // Basic Info
@@ -196,7 +196,7 @@ export default function PapaFormTabs({
   }
 
   const errorNote = (field: 'event_id' | 'title' | 'full_name') => errors[field]
-    ? <p id={`${field}_error`} role="alert" className="text-xs text-destructive">{errors[field]}</p>
+    ? <p id={`${field}_error`} role="alert" className="text-caption text-destructive">{errors[field]}</p>
     : null
   const errorProps = (field: 'event_id' | 'title' | 'full_name') => errors[field]
     ? { 'aria-invalid': true as const, 'aria-describedby': `${field}_error` }
@@ -297,12 +297,12 @@ export default function PapaFormTabs({
               </div>
 
               {showPassport ? (
-                <fieldset className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.03] p-3">
-                  <legend className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <fieldset className="space-y-3 rounded-lg border border-warning-edge/30 bg-warning-wash p-3">
+                  <legend className="flex items-center gap-1.5 px-1 text-caption font-semibold uppercase tracking-wide text-muted-foreground">
                     <Lock className="h-3.5 w-3.5" aria-hidden="true" />
                     Passport (restricted)
                   </legend>
-                  <p className="text-xs text-muted-foreground">Only Command and Alpha leads can see or change these.</p>
+                  <p className="text-caption text-muted-foreground">Only Command and Alpha leads can see or change these.</p>
                   <div className="grid gap-4 md:grid-cols-3">
                     <div className="space-y-2">
                       <Label htmlFor="passport_number">Passport Number</Label>

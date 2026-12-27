@@ -80,7 +80,7 @@ function VendorCard({ vendor, userId, programs, summary, feedback }: { vendor: V
       </CardHeader>
       <CardContent className="space-y-2">
         <div className="space-y-1">
-          <Label htmlFor={`vendor-programme-${vendor.id}`} className="text-xs">Programme</Label>
+          <Label htmlFor={`vendor-programme-${vendor.id}`} className="text-caption">Programme</Label>
           <select id={`vendor-programme-${vendor.id}`} value={programId} onChange={(e) => setProgramId(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
             <option value="">General (no programme)</option>
             {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
@@ -89,7 +89,7 @@ function VendorCard({ vendor, userId, programs, summary, feedback }: { vendor: V
         <FeedbackForm key={`${programId}:${mine?.id ?? "new"}`} vendor={vendor} userId={userId} programId={programId} mine={mine ?? null} />
         {others.length > 0 && (
           <div className="space-y-1.5 border-t pt-2">
-            <p className="text-xs font-medium text-muted-foreground">What officers said</p>
+            <p className="text-caption font-medium text-muted-foreground">What officers said</p>
             {others.slice(0, 10).map((f) => <p key={f.id} className="text-sm"><span className="font-medium tabular-nums">{f.rating}/5</span> · {f.comment}</p>)}
           </div>
         )}
@@ -127,12 +127,12 @@ function FeedbackForm({ vendor, userId, programId, mine }: { vendor: Vendor; use
 
   return (
     <div className="space-y-2">
-      {mine && <p className="text-xs text-muted-foreground">You already rated this vendor for this programme. Saving replaces what you sent.</p>}
-      <div className="space-y-1"><p className="text-xs font-medium">Overall</p><StarInput value={rating} onChange={setRating} label={`Rate ${vendor.name}`} /></div>
+      {mine && <p className="text-caption text-muted-foreground">You already rated this vendor for this programme. Saving replaces what you sent.</p>}
+      <div className="space-y-1"><p className="text-caption font-medium">Overall</p><StarInput value={rating} onChange={setRating} label={`Rate ${vendor.name}`} /></div>
       {/* Five 44px stars need 228px: two rows of them side by side overlapped wherever the card is narrow. */}
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
-        <div className="min-w-0 space-y-1"><p className="text-xs font-medium">Food quality</p><StarInput size="sm" value={food} onChange={setFood} label="Food quality" /></div>
-        <div className="min-w-0 space-y-1"><p className="text-xs font-medium">On time</p><StarInput size="sm" value={timeliness} onChange={setTimeliness} label="On time" /></div>
+        <div className="min-w-0 space-y-1"><p className="text-caption font-medium">Food quality</p><StarInput size="sm" value={food} onChange={setFood} label="Food quality" /></div>
+        <div className="min-w-0 space-y-1"><p className="text-caption font-medium">On time</p><StarInput size="sm" value={timeliness} onChange={setTimeliness} label="On time" /></div>
       </div>
       <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} placeholder="Comment (optional)" aria-label={`Comment on ${vendor.name}`} className="min-h-[64px]" />
       <div className="flex justify-end"><Button type="button" size="sm" disabled={rating === 0} pending={save.isPending} onClick={() => save.mutate()}>{mine ? "Update my feedback" : "Send feedback"}</Button></div>

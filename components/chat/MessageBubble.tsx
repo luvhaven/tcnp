@@ -96,15 +96,15 @@ function highlightSearch(text: string, searchQuery: string, keyPrefix: string): 
     if (!searchQuery || !text) return text
     const segs = text.split(new RegExp(`(${searchQuery.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi'))
     return segs.map((seg, j) => seg.toLowerCase() === searchQuery.toLowerCase()
-        ? <mark key={`${keyPrefix}-${j}`} className="bg-yellow-300/80 dark:bg-yellow-500/50 text-foreground rounded px-0.5">{seg}</mark>
+        ? <mark key={`${keyPrefix}-${j}`} className="bg-warning text-warning-foreground rounded px-0.5">{seg}</mark>
         : seg)
 }
 
 /** Only officers who were really mentioned are picked out: a name typed without choosing it alerted nobody. */
 function renderText(content: string, searchQuery: string, isOwnBubble: boolean, mentioned: readonly string[]): React.ReactNode {
     return splitMentions(content, mentioned).map(({ type, text: part }, i) => {
-        if (type === 'restricted') return <span key={i} className={cn('inline-flex items-center gap-0.5 rounded px-1 font-semibold', isOwnBubble ? 'bg-white/20' : 'bg-amber-500/15 text-amber-800 dark:text-amber-300')}><Lock aria-hidden="true" className="inline h-3 w-3" />{part}</span>
-        if (type === 'mention') return <span key={i} className={cn('rounded px-1 font-semibold', isOwnBubble ? 'bg-white/20' : 'bg-primary/10 text-primary')}>{part}</span>
+        if (type === 'restricted') return <span key={i} className={cn('inline-flex items-center gap-0.5 rounded px-1 font-semibold', isOwnBubble ? 'bg-background/20' : 'bg-warning-wash text-warning-text')}><Lock aria-hidden="true" className="inline h-3 w-3" />{part}</span>
+        if (type === 'mention') return <span key={i} className={cn('rounded px-1 font-semibold', isOwnBubble ? 'bg-background/20' : 'bg-primary/10 text-primary')}>{part}</span>
         return <React.Fragment key={i}>{highlightSearch(part, searchQuery, String(i))}</React.Fragment>
     })
 }
@@ -258,7 +258,7 @@ export const MessageBubble = memo(({
     const meta = (
         <span
             className={cn(
-                'float-right ml-3 mt-1.5 inline-flex translate-y-0.5 items-center gap-1 text-xs leading-none tabular-nums select-none',
+                'float-right ml-3 mt-1.5 inline-flex translate-y-0.5 items-center gap-1 text-caption leading-none tabular-nums select-none',
                 isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground'
             )}
         >
@@ -266,7 +266,7 @@ export const MessageBubble = memo(({
         </span>
     )
     // Over a photo sent without a caption, as on WhatsApp.
-    const photoMeta = <span className="inline-flex items-center gap-1 text-xs leading-none tabular-nums select-none">{metaItems}</span>
+    const photoMeta = <span className="inline-flex items-center gap-1 text-caption leading-none tabular-nums select-none">{metaItems}</span>
 
     return (
         <div id={`msg-${msg.id}`}
@@ -286,7 +286,7 @@ export const MessageBubble = memo(({
                 <div className="w-7 flex-shrink-0 self-end">
                     {isLast ? (
                         <Avatar className="h-7 w-7">
-                            <AvatarFallback className="text-[11px] font-semibold bg-muted">{getInitials(displayName)}</AvatarFallback>
+                            <AvatarFallback className="text-caption font-semibold bg-muted">{getInitials(displayName)}</AvatarFallback>
                         </Avatar>
                     ) : <div className="h-7 w-7" />}
                 </div>
@@ -294,19 +294,19 @@ export const MessageBubble = memo(({
 
             <div className={cn('flex flex-col relative max-w-[min(85%,36rem)] sm:max-w-[min(75%,36rem)]', isOwn ? 'items-end' : 'items-start')}>
                 {!isOwn && isFirst && (
-                    <div className="mb-1 px-1 text-xs font-semibold text-primary">
+                    <div className="mb-1 px-1 text-caption font-semibold text-primary">
                         {displayName}
                         {msg.is_private && <span title="Visible to mentioned members, executives and admins" className="ml-2 inline-flex items-center gap-1 font-medium text-muted-foreground"><Lock aria-hidden="true" className="h-3 w-3" />Restricted</span>}
                     </div>
                 )}
                 {isOwn && isFirst && msg.is_private && (
-                    <div className="mb-1 flex items-center gap-0.5 px-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+                    <div className="mb-1 flex items-center gap-0.5 px-1 text-caption font-medium text-warning-text">
                         <Lock aria-hidden="true" className="h-3 w-3" />Mentioned members + executives + admins
                     </div>
                 )}
 
                 {msg.reply_to_id && (
-                    <div className="mb-1 max-w-full truncate rounded-lg border-l-2 border-primary/60 bg-muted/60 px-2.5 py-1.5 text-xs text-muted-foreground">
+                    <div className="mb-1 max-w-full truncate rounded-lg border-l-2 border-primary/60 bg-muted/60 px-2.5 py-1.5 text-caption text-muted-foreground">
                         <strong className="text-foreground/80">{repliedMsg ? getDisplayName(repliedMsg.users) : 'Earlier message'}: </strong>
                         <span>{repliedMsg?.deleted_at ? 'Message removed' : repliedMsg?.content || 'Original message unavailable'}</span>
                     </div>
@@ -319,18 +319,18 @@ export const MessageBubble = memo(({
                             'relative rounded-2xl text-[15px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
                             photo ? 'p-1' : 'px-3.5 py-2.5',
                             bubbleClasses,
-                            msg.is_private && !isOwn && 'border-l-4 border-l-amber-500',
+                            msg.is_private && !isOwn && 'border-l-4 border-l-warning-edge',
                             msg.deleted_at && 'opacity-70'
                         )}
                     >
                         {mentionsMe && !msg.deleted_at && (
-                            <span aria-label="You were mentioned" title="You were mentioned" className="absolute -left-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold leading-none text-primary-foreground shadow-sm">@</span>
+                            <span aria-label="You were mentioned" title="You were mentioned" className="absolute -left-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-caption font-bold leading-none text-primary-foreground shadow-sm">@</span>
                         )}
                         {msg.deleted_at ? (
                             msg.deleted_by_admin ? (
-                                <span className="italic text-xs">This message was removed by an admin</span>
+                                <span className="italic text-caption">This message was removed by an admin</span>
                             ) : (
-                                <span className="italic text-xs">This message was deleted</span>
+                                <span className="italic text-caption">This message was deleted</span>
                             )
                         ) : photo ? (
                             <>
@@ -394,10 +394,10 @@ export const MessageBubble = memo(({
                                     onPointerDown={startHold(r.emoji)} onPointerUp={cancelHold} onPointerLeave={cancelHold} onPointerCancel={cancelHold}
                                     onContextMenu={event => { if (heldJustNow.current) event.preventDefault() }}
                                     onClick={() => { if (heldJustNow.current) { heldJustNow.current = false; return } void toggleReaction(msg.id, r.emoji) }}
-                                    className={cn('relative flex h-7 min-w-10 justify-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-[""] items-center gap-1 rounded-full border bg-background px-2 text-xs shadow-sm transition-colors [-webkit-touch-callout:none]', mine ? 'border-primary/50 font-semibold text-primary' : 'border-border text-muted-foreground hover:border-primary/30')}>
+                                    className={cn('relative flex h-7 min-w-10 justify-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-[""] items-center gap-1 rounded-full border bg-background px-2 text-caption shadow-sm transition-colors [-webkit-touch-callout:none]', mine ? 'border-primary/50 font-semibold text-primary' : 'border-border text-muted-foreground hover:border-primary/30')}>
                                     {r.emoji}<span>{r.count}</span>
                                 </button>
-                                <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-xs font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
+                                <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-caption font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
                                     <span className="mr-1">{r.emoji}</span>{who}
                                 </span>
                             </span>

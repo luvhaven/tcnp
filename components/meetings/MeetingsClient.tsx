@@ -113,7 +113,7 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
     return (
       <>
         {header}
-        <p className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className="rounded-md border border-warning-edge/40 bg-warning-wash p-4 text-sm text-warning-text">
           Meetings are not available yet. This page will start working as soon as it is switched on. Nothing else in the app is affected.
         </p>
       </>

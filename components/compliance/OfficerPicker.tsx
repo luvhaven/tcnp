@@ -88,10 +88,10 @@ export function OfficerPicker({
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{officer.full_name || "Unnamed officer"}</span>
-                  {officer.oscar && <span className="block truncate text-xs text-muted-foreground">{officer.oscar}</span>}
+                  {officer.oscar && <span className="block truncate text-caption text-muted-foreground">{officer.oscar}</span>}
                 </span>
                 {onProgramme?.has(officer.id) && (
-                  <Badge variant="outline" className="shrink-0 border-emerald-500/30 text-[10px] text-emerald-700 dark:text-emerald-300">
+                  <Badge variant="outline" className="shrink-0 border-success-text/30 text-caption text-success-text">
                     On programme
                   </Badge>
                 )}

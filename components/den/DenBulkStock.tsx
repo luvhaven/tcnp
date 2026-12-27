@@ -74,7 +74,7 @@ export default function DenBulkStock({ currentUserId, existingNames }: { current
               {parsed.rows.length ? `${parsed.rows.length} ${parsed.rows.length === 1 ? "item" : "items"} ready to add.` : "Nothing to add yet."}
             </p>
             {parsed.problems.length > 0 && (
-              <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
+              <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-caption">
                 {parsed.problems.map(problem => <li key={problem}>{problem}</li>)}
               </ul>
             )}

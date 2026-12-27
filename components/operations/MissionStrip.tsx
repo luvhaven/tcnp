@@ -46,14 +46,14 @@ export default function MissionStrip({
             <span className="flex min-w-0 flex-col items-start leading-tight">
               <span className="max-w-[12rem] truncate">{j.papas?.full_name ?? 'Journey'}</span>
               {j.papa_id && (perPapa.get(j.papa_id) ?? 0) > 1 && (
-                <span className="max-w-[12rem] truncate text-xs font-medium text-muted-foreground">{j.origin} → {j.destination}</span>
+                <span className="max-w-[12rem] truncate text-caption font-medium text-muted-foreground">{j.origin} → {j.destination}</span>
               )}
             </span>
-            <span className={cn('rounded-full border px-2 py-0.5 text-xs', SEVERITY_SOFT[severity])}>
+            <span className={cn('rounded-full border px-2 py-0.5 text-caption', SEVERITY_SOFT[severity])}>
               {getCallSignLabel(j.status).replace(/_/g, ' ')}
             </span>
             {currentUserId && j.duty_officers?.find(d => d.user_id === currentUserId)?.status === 'pending' && (
-              <span className="rounded-full border border-warning/50 bg-warning/15 px-2 py-0.5 text-xs font-semibold text-warning">Answer needed</span>
+              <span className="rounded-full border border-warning/50 bg-warning/15 px-2 py-0.5 text-caption font-semibold text-warning">Answer needed</span>
             )}
           </button>
         )

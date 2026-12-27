@@ -196,7 +196,7 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
             <CardHeader className="pb-3">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <CardTitle className="flex items-center gap-2 text-base"><Trophy className="h-4 w-4 text-amber-500" aria-hidden="true" />{category.name}</CardTitle>
+                  <CardTitle className="flex items-center gap-2 text-base"><Trophy className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{category.name}</CardTitle>
                   {category.description && <CardDescription className="mt-1">{category.description}</CardDescription>}
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -207,8 +207,8 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
             </CardHeader>
             <CardContent className="space-y-3">
               {category.winner_user_id && details.data && (
-                <p className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-medium">
-                  <Crown className="h-4 w-4 text-amber-500" aria-hidden="true" />Winner: {winner?.full_name ?? "An officer whose profile is no longer listed"}{winner?.oscar ? ` · ${winner.oscar}` : ""}
+                <p className="flex items-center gap-2 rounded-lg border border-warning-edge/40 bg-warning-wash p-3 text-sm font-medium">
+                  <Crown className="h-4 w-4 text-muted-foreground" aria-hidden="true" />Winner: {winner?.full_name ?? "An officer whose profile is no longer listed"}{winner?.oscar ? ` · ${winner.oscar}` : ""}
                 </p>
               )}
               {!details.data ? (
@@ -229,17 +229,17 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
                             : <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold" aria-hidden="true">{(person?.full_name ?? "?").slice(0, 1)}</span>}
                           <div className="min-w-0">
                             <p className="truncate font-medium">{person?.full_name ?? "Officer"}{isMe ? " (you)" : ""}</p>
-                            <p className="truncate text-xs text-muted-foreground">
+                            <p className="truncate text-caption text-muted-foreground">
                               {[person?.oscar, typeof nominee.evidence?.score === "number" ? `activity score ${nominee.evidence.score}` : null].filter(Boolean).join(" · ")}
                             </p>
-                            {nominee.reason && <p className="mt-1 text-xs text-muted-foreground">{nominee.reason}</p>}
+                            {nominee.reason && <p className="mt-1 text-caption text-muted-foreground">{nominee.reason}</p>}
                           </div>
                         </div>
                         <div className="flex items-center gap-2">
                           {hasTally && <Badge variant="outline" className="tabular-nums">{tally[nominee.user_id] ?? 0} vote{(tally[nominee.user_id] ?? 0) === 1 ? "" : "s"}</Badge>}
                           {category.status === "voting" && (
                             isMe
-                              ? <span className="text-xs text-muted-foreground">You cannot vote for yourself</span>
+                              ? <span className="text-caption text-muted-foreground">You cannot vote for yourself</span>
                               : chosen
                                 ? <span className="flex items-center gap-1 text-sm font-medium text-primary"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Your vote</span>
                                 : <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={castVote.isPending} onClick={() => castVote.mutate({ categoryId: category.id, nomineeId: nominee.user_id })}><Vote className="h-4 w-4" aria-hidden="true" />{myVote ? "Change vote" : "Vote"}</Button>

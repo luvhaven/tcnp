@@ -366,14 +366,14 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                             {/* Info */}
                                             <div className="min-w-0 flex-1">
                                                 <p className="line-clamp-2 break-words font-semibold">{vip.full_name}</p>
-                                                <Badge variant={getAccessLevelColor(vip.access_level)} className="my-1 text-xs">
+                                                <Badge variant={getAccessLevelColor(vip.access_level)} className="my-1 text-caption">
                                                     {levelLabel(vip.access_level)}
                                                 </Badge>
                                                 {vip.title && (
                                                     <p className="text-sm text-muted-foreground truncate">{vip.title}</p>
                                                 )}
                                                 {vip.organization && (
-                                                    <p className="text-xs text-muted-foreground truncate mt-1">
+                                                    <p className="text-caption text-muted-foreground truncate mt-1">
                                                         {vip.organization}
                                                     </p>
                                                 )}
@@ -552,7 +552,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                         disabled={uploading}
                                         className="cursor-pointer"
                                     />
-                                    <p className="text-xs text-muted-foreground mt-1">
+                                    <p className="text-caption text-muted-foreground mt-1">
                                         Any phone photo works; it is resized before upload.
                                     </p>
                                 </div>

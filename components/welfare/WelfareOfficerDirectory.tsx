@@ -128,23 +128,23 @@ export default function WelfareOfficerDirectory() {
   return (
     <div className="space-y-4">
       {upcomingBirthdays.length > 0 && (
-        <Card className="border-amber-400/50 bg-amber-500/5">
+        <Card className="border-warning-edge/50 bg-warning-wash">
           <CardContent className="space-y-2 p-4 sm:p-4">
             <p className="flex items-center gap-2 text-sm font-semibold">
-              <PartyPopper className="h-4 w-4 text-amber-500" /> Upcoming Birthdays (next 30 days)
+              <PartyPopper className="h-4 w-4 text-muted-foreground" /> Upcoming Birthdays (next 30 days)
             </p>
             <div className="flex flex-wrap gap-2">
               {upcomingBirthdays.map(o => (
                 <button
                   type="button"
                   key={o.id}
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 px-2.5 py-0.5 text-xs transition hover:bg-amber-500/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
+                  className="inline-flex items-center gap-1 rounded-full border border-warning-edge/50 px-2.5 py-0.5 text-caption transition hover:bg-warning-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
                   aria-label={`View ${o.full_name || "officer"}'s profile${o.daysUntil === 0 ? ", birthday today" : ""}`}
                   onClick={() => handleOpenOfficer(o)}
                 >
                   <Cake className="h-3 w-3" />
                   {o.full_name} — {MONTH_NAMES[o.birth_month! - 1]} {o.birth_day}
-                  {o.daysUntil === 0 && <span className="font-semibold text-amber-600 dark:text-amber-400">· Today!</span>}
+                  {o.daysUntil === 0 && <span className="font-semibold text-warning-text">· Today!</span>}
                 </button>
               ))}
             </div>
@@ -157,7 +157,7 @@ export default function WelfareOfficerDirectory() {
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
           <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, unit, team…" aria-label="Search officers" className="pl-8" />
         </div>
-        <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+        <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
           <Users className="h-3.5 w-3.5" /> {filtered.length} officer{filtered.length === 1 ? "" : "s"}
         </p>
       </div>
@@ -190,7 +190,7 @@ export default function WelfareOfficerDirectory() {
               <CardContent className="space-y-2 p-4 sm:p-4">
                 <div className="flex items-center gap-3">
                   <Avatar className="h-10 w-10 group-hover:ring-2 group-hover:ring-primary/40 transition">
-                    {o.photo_url ? <AvatarImage src={o.photo_url} className="object-cover" /> : <AvatarFallback className="text-xs">{initials(o.full_name)}</AvatarFallback>}
+                    {o.photo_url ? <AvatarImage src={o.photo_url} className="object-cover" /> : <AvatarFallback className="text-caption">{initials(o.full_name)}</AvatarFallback>}
                   </Avatar>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center justify-between gap-1">
@@ -198,14 +198,14 @@ export default function WelfareOfficerDirectory() {
                       <Eye className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
-                      {o.oscar && <Badge variant="secondary" className="text-[11px]">{o.oscar}</Badge>}
-                      {o.team && <Badge variant="outline" className="border-primary/40 text-[11px] uppercase text-primary">{o.team}</Badge>}
-                      {!o.is_active && <Badge variant="outline" className="text-[11px] text-muted-foreground">Inactive</Badge>}
+                      {o.oscar && <Badge variant="secondary" className="text-caption">{o.oscar}</Badge>}
+                      {o.team && <Badge variant="outline" className="border-primary/40 text-caption uppercase text-primary">{o.team}</Badge>}
+                      {!o.is_active && <Badge variant="outline" className="text-caption text-muted-foreground">Inactive</Badge>}
                     </div>
                   </div>
                 </div>
 
-                <div className="space-y-1 border-t pt-2 text-xs text-muted-foreground">
+                <div className="space-y-1 border-t pt-2 text-caption text-muted-foreground">
                   {o.email && <p className="flex items-center gap-1.5 truncate"><Mail className="h-3 w-3 shrink-0" /> {o.email}</p>}
                   {o.phone && (
                     <p className="flex min-w-0 items-center gap-1.5">

@@ -129,7 +129,7 @@ export function AddProgramOfficersDialog({
 
           {picked.length > 0 && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Adding {picked.length}</p>
+              <p className="mb-1.5 text-caption font-medium text-muted-foreground">Adding {picked.length}</p>
               <ul className="flex flex-wrap gap-1.5">
                 {picked.map(officer => (
                   <li key={officer.id}>
@@ -138,7 +138,7 @@ export function AddProgramOfficersDialog({
                       onClick={() => toggle(officer)}
                       disabled={saving}
                       aria-label={`Remove ${officer.full_name || "officer"} from the list`}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 py-1 pl-3 pr-2 text-xs font-medium text-foreground hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                      className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 py-1 pl-3 pr-2 text-caption font-medium text-foreground hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
                     >
                       {officer.full_name || "Unnamed officer"}
                       <X className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
@@ -149,7 +149,7 @@ export function AddProgramOfficersDialog({
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground" role="status">
+          <p className="text-caption text-muted-foreground" role="status">
             {loadingOnProgramme
               ? "Checking who is already on this programme…"
               : onProgrammeFailed

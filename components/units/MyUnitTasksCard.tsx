@@ -127,10 +127,10 @@ export default function MyUnitTasksCard({ currentUserId: givenUserId, excludeUni
         {groups.map(group => (
           <div key={group.slug}>
             <div className="mb-1.5 flex items-center justify-between gap-2">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.name}</h3>
+              <h3 className="text-caption font-medium uppercase tracking-wide text-muted-foreground">{group.name}</h3>
               <Link
                 href={group.route}
-                className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex min-h-11 items-center gap-1 px-1 text-caption font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 aria-label={`Open ${group.name} tasks`}
               >
                 Open
@@ -144,7 +144,7 @@ export default function MyUnitTasksCard({ currentUserId: givenUserId, excludeUni
                   <li key={task.id} className="flex items-center gap-3 p-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{task.title}</p>
-                      <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive")}>
+                      <p className={cn("flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground", late && "font-medium text-destructive")}>
                         {late && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
                         {task.due_at ? `${late ? "Overdue: " : "Due "}${format(new Date(task.due_at), "EEE d MMM, HH:mm")}` : "No deadline"}
                         {task.status === "blocked" && <span className="font-normal">· Blocked</span>}

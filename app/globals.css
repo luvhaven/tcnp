@@ -31,78 +31,80 @@
     color-scheme: light;
 
     /* TCNP Light Theme */
-    --background: 0 0% 100%;
-    --foreground: 222.2 84% 4.9%;
-    --card: 0 0% 100%;
-    --card-elevated: 210 40% 98%;
-    --card-foreground: 222.2 84% 4.9%;
-    --popover: 0 0% 100%;
-    --popover-foreground: 222.2 84% 4.9%;
-    /* TCNP brand fill: the burnt orange (#a5400d) behind white text on buttons
-       and badges, 6.29:1. Orange words and icons use --primary-text. */
-    --primary: 20 85% 35%;
-    --primary-foreground: 0 0% 100%;
-    /* Orange TEXT and icons. The vivid rgb(255,102,0) on white measures only
-       2.94:1 against the 4.5:1 WCAG AA needs; this darker cut of the same hue
-       is 5.26:1 on white and 4.52:1 on its own 10% tint. Every text-primary
-       class resolves to it (textColor in tailwind.config.ts). */
-    --primary-text: 24 100% 36%;
-    --secondary: 210 40% 96.1%;
-    --secondary-foreground: 222.2 47.4% 11.2%;
-    --muted: 210 40% 96.1%;
-    /* 46.9% measured 4.34:1 on --muted; 40% gives 5.58:1 there. */
-    --muted-foreground: 215.4 16.3% 40%;
-    --accent: 210 40% 96.1%;
-    --accent-foreground: 222.2 47.4% 11.2%;
-    /* Was 60.2% lightness, which put white text on it at only 3.78:1 — measured
-       failing on the notification count and unread badges. 48% lifts that to
-       4.88:1, and a deeper red reads as heavier, which is what an alarm colour
-       should do anyway. */
-    --destructive: 0 84.2% 48%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 214.3 31.8% 91.4%;
-    /* Edges of fields and of an off switch. Kept apart from --border, which only
-       separates surfaces: a control's own edge needs 3:1 to be found in sunlight
-       (3.55:1 on white; the shared value measured 1.23:1). */
-    --input: 214 18% 55%;
-    --ring: 24 100% 45%;
-    --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    /* Surfaces and lettering */
+    --background: 210 26.7% 94.1%;              /* #ECF0F4 */
+    --foreground: 213.3 20% 8.8%;               /* #12161B */
+    --card: 0 0% 100%;                          /* #FFFFFF */
+    --card-elevated: 0 0% 100%;                 /* #FFFFFF */
+    --card-foreground: 213.3 20% 8.8%;          /* #12161B */
+    --popover: 0 0% 100%;                       /* #FFFFFF */
+    --popover-foreground: 213.3 20% 8.8%;       /* #12161B */
+    --secondary: 210 21.7% 91%;                 /* #E3E8ED */
+    --secondary-foreground: 213.3 20% 8.8%;     /* #12161B */
+    --muted: 210 21.7% 91%;                     /* #E3E8ED */
+    --muted-foreground: 210 12.6% 34.1%;        /* #4C5762 */
+    --accent: 210 21.7% 91%;                    /* #E3E8ED */
+    --accent-foreground: 213.3 20% 8.8%;        /* #12161B */
 
-    /* Semantic status tokens — used instead of raw Tailwind colors (bg-green-500
-       etc.) so status color has one source of truth and adapts correctly in dark mode */
-    /* Status fills carry white text (badges, chips), so their lightness is set
-       by that pairing, not by taste: measured, 31% is the lightest green that
-       still clears 4.5:1 against white. */
-    --success: 142 71% 31%;
-    --success-foreground: 0 0% 100%;
-    /* Pushed to 44° gold, away from the 24° brand orange. At 38° a "heavy
-       traffic" warning was the same hue as ordinary brand chrome and stopped
-       reading as a warning at all. Semantic status must never share the accent. */
-    --warning: 44 96% 39%;
-    /* Gold takes dark ink, not white — white on it measures 2.87:1. The dark
-       theme already did this correctly; light was the outlier. */
-    --warning-foreground: 44 100% 8%;
-    --info: 213 84% 45%;
-    --info-foreground: 0 0% 100%;
+    /* Orange. Lettering on it is near-black, never white (2.9:1). Orange words use
+       --primary-text. --marker is for drawings only: it is too light for words. */
+    --primary: 21 100% 55.1%;                   /* #FF6A1A */
+    --primary-foreground: 25.7 21.2% 6.5%;      /* #14100D */
+    --primary-text: 22.9 100% 33.9%;            /* #AD4200 */
+    --primary-press: 21.3 90.2% 47.8%;          /* #E85A0C */
+    --primary-wash: 22.5 100% 93.7%;            /* #FFEBDF */
+    --marker: 22.2 100% 45.1%;                  /* #E65500 */
 
-    /* The same four statuses as TEXT and icons. The values above are fills that
-       sit under a label; as words they were too light in one theme or too dark in
-       the other. text-destructive, text-success, text-warning and text-info all
-       resolve to these (textColor in tailwind.config.ts), so call sites do not
-       change. Each clears 4.5:1 on card, page, muted and its own tint up to 15%
-       in both themes; tests/foundation-tokens.test.cjs measures it. */
-    --destructive-text: 0 80% 40%;
-    --success-text: 142 75% 24%;
-    --warning-text: 36 95% 27%;
-    --info-text: 213 85% 37%;
+    /* Red: Broken Arrow, delete and a failed send. -text is for words and outlines,
+       -wash is the ground under them, -deep is the held or emergency red. */
+    --destructive: 357.9 79.6% 42.4%;           /* #C2161C */
+    --destructive-foreground: 0 0% 100%;        /* #FFFFFF */
+    --destructive-text: 357.7 79.9% 39%;        /* #B3141A */
+    --destructive-wash: 0 77.8% 94.7%;          /* #FCE7E7 */
+    --destructive-deep: 357.3 80% 27.5%;        /* #7E0E13 */
 
-    /* Elevation scale — soft, low-opacity, slightly warm-tinted shadows instead of
-       flat black, layered (ambient + direct) the way modern SaaS surfaces do it */
+    /* Amber: late, blocked or offline. -edge is for outlines and drawings. */
+    --warning: 43.1 100% 59%;                   /* #FFC42E */
+    --warning-foreground: 41.5 100% 5.1%;       /* #1A1200 */
+    --warning-text: 41.5 100% 21.6%;            /* #6E4C00 */
+    --warning-wash: 43.9 100% 89%;              /* #FFF0C7 */
+    --warning-edge: 41.8 100% 29%;              /* #946700 */
+
+    /* Green: only a tick. */
+    --success: 147.5 64.9% 29%;                 /* #1A7A46 */
+    --success-foreground: 0 0% 100%;            /* #FFFFFF */
+    --success-text: 147 65.9% 26.5%;            /* #17703F */
+    --success-wash: 143.3 42.9% 91.8%;          /* #E1F3E8 */
+
+    /* Plain information is grey. The design has no blue. */
+    --info: 210 16.7% 28.2%;                    /* #3C4854 */
+    --info-foreground: 0 0% 100%;               /* #FFFFFF */
+    --info-text: 210 16.7% 28.2%;               /* #3C4854 */
+    --info-wash: 210 21.7% 91%;                 /* #E3E8ED */
+
+    /* Edges. --border separates surfaces; --input is the edge of a control (3:1). */
+    --border: 210 18.9% 85.5%;                  /* #D3DAE1 */
+    --input: 211.4 8.6% 52.4%;                  /* #7B8590 */
+    --ring: 213.3 20% 8.8%;                     /* #12161B */
+
+    /* The hood: the dark top of every signed-in screen, the same in both themes. */
+    --hood: 216 29.4% 3.3%;                     /* #06080B */
+    --hood-2: 212.3 22% 11.6%;                  /* #171D24 */
+    --hood-line: 211.4 17.4% 23.7%;             /* #323C47 */
+    --hood-edge: 211.3 9.9% 54.3%;              /* #7F8A96 */
+    --hood-foreground: 0 0% 100%;               /* #FFFFFF */
+    --hood-muted: 210 14.7% 73.3%;              /* #B1BBC5 */
+
+    /* Charts. Repeated in both themes so each theme resolves its own. Label the
+       series directly; colour never carries the meaning alone. */
+    --chart-1: var(--marker);
+    --chart-2: var(--foreground);
+    --chart-3: var(--input);
+    --chart-4: var(--warning-edge);
+    --chart-5: var(--success-text);
+
+    /* Shadows only on menus, dialogs and toasts. Cards have none: the page behind
+       them is tinted. */
     --shadow-color: 222 30% 20%;
     --shadow-xs: 0 1px 2px hsl(var(--shadow-color) / 0.06);
     --shadow-sm: 0 1px 3px hsl(var(--shadow-color) / 0.08), 0 1px 2px hsl(var(--shadow-color) / 0.04);
@@ -111,17 +113,16 @@
     --shadow-xl: 0 24px 56px hsl(var(--shadow-color) / 0.16), 0 8px 16px hsl(var(--shadow-color) / 0.08);
     --shadow-glow-primary: 0 0 0 3px hsl(var(--primary) / 0.15);
 
-    /* Radius scale — every step derived from --radius so nested surfaces can be
-       made concentric (outer radius = inner radius + padding) instead of each
-       component picking a rounded-* class by eye */
-    --radius-sm: calc(var(--radius) - 4px);   /* 4px  — chips, dots, tight insets */
-    --radius-md: calc(var(--radius) - 2px);   /* 6px  — inputs, buttons */
-    --radius-lg: var(--radius);               /* 8px  — menus, popovers */
-    --radius-xl: calc(var(--radius) + 4px);   /* 12px — cards */
-    --radius-2xl: calc(var(--radius) + 8px);  /* 16px — dialogs, sheets */
+    /* Radius, by what the step is used for. Derived from --radius. */
+    --radius: 0.625rem;
+    --radius-sm: calc(var(--radius) - 4px);   /* 6px  tags, menu rows */
+    --radius-md: var(--radius);               /* 10px buttons, fields */
+    --radius-lg: calc(var(--radius) + 2px);   /* 12px menus, notices, Broken Arrow */
+    --radius-xl: calc(var(--radius) + 6px);   /* 16px cards, panels, the orange action */
+    --radius-2xl: calc(var(--radius) + 6px);  /* 16px dialogs, sheets */
     --radius-full: 9999px;
 
-    /* Motion scale — one easing and three durations, so every transition in the
+    /* Motion scale: one easing and three durations, so every transition in the
        app is picked from a set rather than typed fresh. Durations follow the
        frequency rule: the more often an interaction fires, the shorter it runs. */
     --ease-out: cubic-bezier(0.2, 0, 0, 1);
@@ -135,52 +136,70 @@
   .dark {
     color-scheme: dark;
 
-    /* TCNP Dark Theme - Warm Navy/Slate with Orange Accents (Elevated Depth) */
-    --background: 224 20% 6%;
-    --foreground: 210 40% 98%;
-    /* Each surface is a visible step above the one it sits on. They were all the
-       same value, so a highlighted menu row, a hover, a tab track or a separator
-       could not be seen on a card. */
-    --card: 224 18% 10%;
-    --card-elevated: 224 16% 13%;
-    --card-foreground: 210 40% 98%;
-    --popover: 224 18% 12%;
-    --popover-foreground: 210 40% 98%;
-    --primary: 20 85% 35%;
-    --primary-foreground: 0 0% 100%;
-    /* On the dark ground the full-strength orange already measures 6.58:1,
-       so text keeps the vivid value here — darkening it would hurt. */
-    --primary-text: 24 100% 50%;
-    --secondary: 224 16% 14%;
-    --secondary-foreground: 210 40% 98%;
-    --muted: 224 16% 14%;
-    --muted-foreground: 215 20.2% 65.1%;
-    --accent: 224 16% 17%;
-    --accent-foreground: 210 40% 98%;
-    --destructive: 0 62.8% 30.6%;
-    --destructive-foreground: 210 40% 98%;
-    --border: 224 14% 20%;
-    --input: 224 10% 46%;
-    --ring: 24 100% 50%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 340 75% 55%;
+    /* TCNP Dark Theme */
+    /* Surfaces and lettering */
+    --background: 213.3 22% 8%;                 /* #101419 */
+    --foreground: 210 20% 96.1%;                /* #F3F5F7 */
+    --card: 212 20.5% 14.3%;                    /* #1D242C */
+    --card-elevated: 211.4 18.9% 21.8%;         /* #2D3742 */
+    --card-foreground: 210 20% 96.1%;           /* #F3F5F7 */
+    --popover: 211.4 18.9% 21.8%;               /* #2D3742 */
+    --popover-foreground: 210 20% 96.1%;        /* #F3F5F7 */
+    --secondary: 211.4 18.9% 21.8%;             /* #2D3742 */
+    --secondary-foreground: 210 20% 96.1%;      /* #F3F5F7 */
+    --muted: 211.4 18.9% 21.8%;                 /* #2D3742 */
+    --muted-foreground: 210 14.1% 72.2%;        /* #AEB8C2 */
+    --accent: 211.4 18.9% 21.8%;                /* #2D3742 */
+    --accent-foreground: 210 20% 96.1%;         /* #F3F5F7 */
 
-    /* Same rule on the dark ground — these fills keep white text on them */
-    --success: 142 64% 32%;
-    --success-foreground: 0 0% 100%;
-    --warning: 44 96% 56%;
-    --warning-foreground: 224 20% 6%;
-    --info: 213 90% 45%;
-    --info-foreground: 0 0% 100%;
+    /* Orange. Lettering on it is near-black, never white (2.9:1). Orange words use
+       --primary-text. --marker is for drawings only: it is too light for words. */
+    --primary: 21 100% 55.1%;                   /* #FF6A1A */
+    --primary-foreground: 25.7 21.2% 6.5%;      /* #14100D */
+    --primary-text: 21.9 100% 69.4%;            /* #FF9C63 */
+    --primary-press: 20.1 100% 62.5%;           /* #FF8040 */
+    --primary-wash: 26.3 50.6% 15.9%;           /* #3D2614 */
+    --marker: 21 100% 55.1%;                    /* #FF6A1A */
 
-    /* Status text on dark. Red measured 1.78:1 when it used the fill. */
-    --destructive-text: 0 90% 72%;
-    --success-text: 142 60% 56%;
-    --warning-text: 44 96% 56%;
-    --info-text: 213 94% 70%;
+    /* Red: Broken Arrow, delete and a failed send. -text is for words and outlines,
+       -wash is the ground under them, -deep is the held or emergency red. */
+    --destructive: 357.9 69.5% 48.8%;           /* #D3262C */
+    --destructive-foreground: 0 0% 100%;        /* #FFFFFF */
+    --destructive-text: 2.8 100% 79.2%;         /* #FF9A95 */
+    --destructive-wash: 357.1 44.1% 18.2%;      /* #431A1C */
+    --destructive-deep: 357.3 80% 27.5%;        /* #7E0E13 */
+
+    /* Amber: late, blocked or offline. -edge is for outlines and drawings. */
+    --warning: 43.1 100% 59%;                   /* #FFC42E */
+    --warning-foreground: 41.5 100% 5.1%;       /* #1A1200 */
+    --warning-text: 42.9 100% 70.4%;            /* #FFD468 */
+    --warning-wash: 44 58.4% 15.1%;             /* #3D3110 */
+    --warning-edge: 42.2 66.7% 44.7%;           /* #BE9126 */
+
+    /* Green: only a tick. */
+    --success: 146.7 56.8% 31.8%;               /* #237F4C */
+    --success-foreground: 0 0% 100%;            /* #FFFFFF */
+    --success-text: 146.4 59.1% 64.5%;          /* #6FDA9E */
+    --success-wash: 151.9 43.2% 14.5%;          /* #153526 */
+
+    /* Plain information is grey. The design has no blue. */
+    --info: 210 14.1% 72.2%;                    /* #AEB8C2 */
+    --info-foreground: 213.3 22% 8%;            /* #101419 */
+    --info-text: 208.2 17.2% 80.6%;             /* #C5CED6 */
+    --info-wash: 211.4 18.9% 21.8%;             /* #2D3742 */
+
+    /* Edges. --border separates surfaces; --input is the edge of a control (3:1). */
+    --border: 211.3 17.8% 25.3%;                /* #35404C */
+    --input: 210 10.8% 56.5%;                   /* #84909C */
+    --ring: 0 0% 100%;                          /* #FFFFFF */
+
+    /* Charts. Repeated in both themes so each theme resolves its own. Label the
+       series directly; colour never carries the meaning alone. */
+    --chart-1: var(--marker);
+    --chart-2: var(--foreground);
+    --chart-3: var(--input);
+    --chart-4: var(--warning-edge);
+    --chart-5: var(--success-text);
 
     /* Dark surfaces need deeper, more opaque shadows to read against a dark background */
     --shadow-color: 0 0% 0%;
@@ -190,6 +209,40 @@
     --shadow-lg: 0 12px 32px hsl(var(--shadow-color) / 0.5), 0 4px 8px hsl(var(--shadow-color) / 0.35);
     --shadow-xl: 0 24px 56px hsl(var(--shadow-color) / 0.6), 0 8px 16px hsl(var(--shadow-color) / 0.4);
     --shadow-glow-primary: 0 0 0 3px hsl(var(--primary) / 0.25);
+  }
+
+  /* --sf is the colour of the surface a drawing sits on. Markers and hollow stops
+     are outlined with it, so the line seems to pass behind them. The surface
+     classes set it for whatever is inside them; a component can still set its own
+     with [--sf:…]. Where nothing sets it, the drawings fall back to --card. */
+  .bg-background { --sf: var(--background); }
+  .bg-card { --sf: var(--card); }
+  .bg-popover { --sf: var(--popover); }
+  .bg-muted { --sf: var(--muted); }
+  .bg-secondary { --sf: var(--secondary); }
+  .bg-primary-wash { --sf: var(--primary-wash); }
+  .bg-warning-wash { --sf: var(--warning-wash); }
+  .bg-destructive-wash { --sf: var(--destructive-wash); }
+  .bg-destructive { --sf: var(--destructive); }
+  .bg-destructive-deep { --sf: var(--destructive-deep); }
+  .bg-hood { --sf: var(--hood); }
+  .bg-hood-2 { --sf: var(--hood-2); }
+
+  /* In the dark theme --popover and --accent are the same grey, so the row under a
+     finger or the arrow keys could not be seen in a menu. This is the mock-up's menu highlight. */
+  .dark .bg-popover { --accent: 212.7 12.6% 34.1%; }
+
+  /* The hood. Always written "hood dark", so it takes the dark theme's values and
+     then points its own surfaces at the hood colours. It must stay after .dark.
+     Menus and dialogs opened from it render in a portal and keep the page theme. */
+  .hood {
+    --background: var(--hood);
+    --card: var(--hood-2);
+    --muted: var(--hood-2);
+    --border: var(--hood-line);
+    --input: var(--hood-edge);
+    --muted-foreground: var(--hood-muted);
+    --sf: var(--hood);
   }
 }
 
@@ -205,8 +258,8 @@
 
   body {
     @apply min-h-full overflow-x-hidden bg-background text-foreground;
-    font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+    /* next/font/local in app/layout.tsx sets the variable, with its fallbacks. */
+    font-family: var(--font-route, Route), -apple-system, "Segoe UI", Roboto, sans-serif;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     text-rendering: optimizeLegibility;
@@ -218,8 +271,8 @@
 
   code,
   .mono {
-    font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Consolas, monospace;
-    font-feature-settings: 'liga' 0;
+    font-family: inherit;
+    font-variant-numeric: tabular-nums;
   }
 
   /* Brand-tinted text selection — small detail, big perceived quality */
@@ -245,7 +298,7 @@
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus {
-    -webkit-box-shadow: 0 0 0 1000px hsl(var(--background)) inset;
+    -webkit-box-shadow: 0 0 0 1000px hsl(var(--card)) inset;
     -webkit-text-fill-color: hsl(var(--foreground));
     caret-color: hsl(var(--foreground));
     transition: background-color 9999s ease-in-out 0s;
@@ -318,44 +371,10 @@
   background: hsl(var(--muted-foreground) / 0.4);
 }
 
-/* Broken Arrow Emergency Animation */
-@keyframes pulse-red {
-
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-
-  50% {
-    opacity: 0.7;
-    transform: scale(1.05);
-  }
-}
-
-.broken-arrow-alert {
-  animation: pulse-red 1s ease-in-out infinite;
-}
-
-/* Smooth Animations */
-.animate-slide-up {
-  animation: slideUp 0.3s ease-out;
-}
-
-@keyframes slideUp {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
+/* A short fade for something that has just appeared. Pages do not use it: nothing
+   moves because a page opened. */
 .animate-fade-in {
-  animation: fadeIn 0.5s ease-in;
+  animation: fadeIn 0.2s ease-out;
 }
 
 @keyframes fadeIn {
@@ -368,43 +387,7 @@
   }
 }
 
-@keyframes countUp {
-  from {
-    transform: scale(0.8);
-    opacity: 0;
-  }
-
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
 @media (max-width: 768px) {
-
-  /* Header icon buttons are 36px and toolbar buttons 32px tall — visually
-     right, but under the 44px a thumb actually needs. Rather than inflate
-     the chrome, project an invisible 44px hit area from the centre so the
-     tap target grows without the layout moving. */
-  header button,
-  header a,
-  nav button {
-    position: relative;
-  }
-
-  header button::after,
-  header a::after,
-  nav button::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: 100%;
-    height: 100%;
-    min-width: 44px;
-    min-height: 44px;
-    transform: translate(-50%, -50%);
-  }
 
   /* 16px form controls stop iOS Safari from auto-zooming on focus,
      which lets us keep pinch-zoom enabled (WCAG 1.4.4) */
@@ -432,16 +415,53 @@
   letter-spacing: -0.02em;
 }
 
-/* Sharper heading rendering on HiDPI / Retina screens, tighter enterprise-grade tracking */
-h1,
-h2,
-h3 {
-  text-rendering: geometricPrecision;
-  letter-spacing: -0.015em;
+/* ─── Toast ───────────────────────────────────────────────────────────────── */
+
+/* The messages sonner shows. Its own colours are variables on the list, set per
+   theme; two classes here outweigh its one attribute. */
+[data-sonner-toaster].route-toaster {
+  --normal-bg: hsl(var(--hood));
+  --normal-text: hsl(var(--hood-foreground));
+  --normal-border: hsl(var(--hood-line));
+  --border-radius: 12px;
+  font-family: inherit;
 }
 
-h1 {
-  letter-spacing: -0.025em;
+.dark [data-sonner-toaster].route-toaster {
+  --normal-bg: hsl(var(--popover));
+  --normal-border: hsl(var(--hood-edge));
+}
+
+[data-sonner-toast][data-styled="true"].route-toast {
+  align-items: flex-start;
+  gap: 10px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+  box-shadow: var(--shadow-lg);
+}
+
+[data-sonner-toast][data-styled="true"].route-toast [data-title] { font-weight: 700; line-height: inherit; }
+[data-sonner-toast][data-styled="true"].route-toast [data-description] { color: inherit; font-size: 0.875rem; line-height: 1.125rem; }
+/* The ground is dark in both themes, so the icon carries `dark` and takes its tints. */
+[data-sonner-toast][data-styled="true"].route-toast[data-type="success"] [data-icon] { color: hsl(var(--success-text)); }
+[data-sonner-toast][data-styled="true"].route-toast[data-type="warning"] [data-icon] { color: hsl(var(--warning-text)); }
+[data-sonner-toast][data-styled="true"].route-toast[data-type="error"] [data-icon] { color: hsl(var(--destructive-text)); }
+
+[data-sonner-toast][data-styled="true"].route-toast [data-button] {
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: transparent;
+  color: inherit;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  box-shadow: inset 0 0 0 1.5px hsl(var(--hood-edge));
+}
+
+[data-sonner-toast][data-styled="true"].route-toast [data-close-button] {
+  background: var(--normal-bg);
+  color: inherit;
+  border-color: var(--normal-border);
 }
 
 /* ─── Hit area ────────────────────────────────────────────────────────────── */
@@ -517,43 +537,16 @@ h1 {
   }
 }
 
-/* Loading skeleton */
+/* Loading: still grey blocks in the shape of what is coming. */
 .skeleton {
-  background: linear-gradient(90deg,
-      hsl(var(--muted)) 0%,
-      hsl(var(--muted-foreground) / 0.1) 50%,
-      hsl(var(--muted)) 100%);
-  background-size: 200% 100%;
-  animation: skeleton-loading 1.5s ease-in-out infinite;
+  background: hsl(var(--muted));
 }
 
-@keyframes skeleton-loading {
-  0% {
-    background-position: 200% 0;
-  }
-
-  100% {
-    background-position: -200% 0;
-  }
-}
-
-/* Notification badge */
-.notification-badge {
-  position: absolute;
-  top: -4px;
-  right: -4px;
-  min-width: 18px;
-  height: 18px;
-  border-radius: 9px;
-  background: hsl(var(--destructive));
-  color: hsl(var(--destructive-foreground));
-  font-size: 10px;
-  font-weight: 600;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0 4px;
-  animation: pulse-red 2s ease-in-out infinite;
+/* Nothing in the app pulses. Tailwind's two loops are switched off here, so a
+   page that still names one shows the same thing, still. */
+.animate-pulse,
+.animate-ping {
+  animation: none;
 }
 
 /* ─── UX Elevation — Global ──────────────────────────────────────────────── */
@@ -567,77 +560,16 @@ a,
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
-/* Card hover lift — applied globally so every card feels alive */
+/* A card that can be pressed: its edge shows under a pointer. Hover only where a
+   pointer can hover, or a tapped card would keep the edge until the next tap. */
 .card-hover {
-  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
+  transition: box-shadow 120ms ease-out, background-color 120ms ease-out;
 }
 
-/* Hover only where a pointer can hover: on a phone a tapped card would stay
-   lifted until the next tap. Touch gets a brief press instead. */
 @media (hover: hover) {
   .card-hover:hover {
-    transform: translateY(-2px);
-    box-shadow: var(--shadow-lg);
+    box-shadow: inset 0 0 0 1.5px hsl(var(--input));
   }
-}
-.card-hover:active {
-  transform: scale(0.99);
-}
-
-/* Elevated card style for stat/summary cards */
-.stat-card {
-  transition: transform 200ms ease, box-shadow 200ms ease, border-color 200ms ease;
-  border-radius: var(--radius);
-}
-
-@media (hover: hover) {
-  .stat-card:hover {
-    transform: translateY(-3px);
-    box-shadow: var(--shadow-xl);
-    border-color: hsl(var(--primary) / 0.35);
-  }
-}
-
-/* Page content fade-in with slight upward motion */
-.page-enter {
-  animation: pageEnter 0.35s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-@keyframes pageEnter {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* Staggered children animation */
-.stagger-children>* {
-  animation: pageEnter 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* Stagger in semantic chunks, not per element. The previous 12-step ladder ran
-   60ms apart and finished 720ms after the page did; stepping every element
-   individually buys a blur, not a sequence. Four ~100ms chunks read as order,
-   and everything past the fourth lands together so a long list never trickles. */
-.stagger-children>*:nth-child(1) {
-  animation-delay: 0ms;
-}
-
-.stagger-children>*:nth-child(2) {
-  animation-delay: 100ms;
-}
-
-.stagger-children>*:nth-child(3) {
-  animation-delay: 200ms;
-}
-
-.stagger-children>*:nth-child(n+4) {
-  animation-delay: 300ms;
 }
 
 /* Enhanced table row hover */
@@ -652,92 +584,17 @@ select {
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
-/* Press feedback. Buttons opt in via the Button component's own active:scale-96
-   so that nested/wrapper buttons don't double up on the scale. */
-
-/* Badge pop-in */
-.badge-pop {
-  animation: badgePop 0.2s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-@keyframes badgePop {
-  from {
-    transform: scale(0.7);
-    opacity: 0;
-  }
-
-  to {
-    transform: scale(1);
-    opacity: 1;
-  }
-}
-
-/* Realtime pulse dot */
-.pulse-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: hsl(var(--primary));
-  animation: pulseDot 2s ease-in-out infinite;
-  box-shadow: 0 0 0 0 hsl(var(--primary) / 0.4);
-}
-
-@keyframes pulseDot {
-  0% {
-    box-shadow: 0 0 0 0 hsl(var(--primary) / 0.4);
-  }
-
-  70% {
-    box-shadow: 0 0 0 8px hsl(var(--primary) / 0);
-  }
-
-  100% {
-    box-shadow: 0 0 0 0 hsl(var(--primary) / 0);
-  }
-}
-
-/* Empty state illustration */
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 4rem 2rem;
-  text-align: center;
-  gap: 0.75rem;
-  animation: fadeIn 0.4s ease;
-}
-
-.empty-state svg {
-  opacity: 0.3;
-  margin-bottom: 0.5rem;
-}
-
-/* Improved dialog overlay */
-[data-radix-dialog-overlay] {
-  backdrop-filter: blur(2px);
-}
-
-/* Smooth sidebar transitions */
-nav a {
-  transition: background-color 150ms ease, color 150ms ease, transform 150ms ease;
-}
-
 /* Tooltip fade */
 [data-radix-tooltip-content] {
   animation: fadeIn 0.15s ease;
 }
 
-/* Focus ring — a real 2px outline rather than a box-shadow glow.
-   The old rule also set `border-radius: 4px`, which reshaped whatever it
-   focused: round avatars and pill badges squared off the moment you tabbed to
-   them. `outline` follows the element's own radius, so the shape stays put.
-   Outline is also the one focus treatment that survives forced-colors mode,
-   where box-shadows are dropped entirely. */
+/* Focus: one ring everywhere, 3px and set off by 3px. `outline` follows the
+   element's own radius and survives forced-colors mode, where shadows are
+   dropped. */
 :focus-visible {
-  outline: 2px solid hsl(var(--ring));
-  outline-offset: 2px;
+  outline: 3px solid hsl(var(--ring));
+  outline-offset: 3px;
 }
 
 /* In forced-colors mode, keep the system's own focus color instead of ours */
@@ -748,46 +605,6 @@ nav a {
 }
 
 /* ─── Notification Panel ─────────────────────────────────────────────────── */
-
-/* Bell shake when new notification arrives — handled via framer-motion */
-
-/* Slow ping for broken-arrow icon */
-@keyframes ping-slow {
-
-  0%,
-  100% {
-    transform: scale(1);
-    opacity: 1;
-  }
-
-  50% {
-    transform: scale(1.4);
-    opacity: 0.5;
-  }
-}
-
-.animate-ping-slow {
-  animation: ping-slow 1s ease-in-out infinite;
-}
-
-/* One-shot pulse for new broken-arrow row */
-@keyframes pulse-once {
-  0% {
-    background-color: hsl(var(--destructive) / 0.22);
-  }
-
-  50% {
-    background-color: hsl(var(--destructive) / 0.14);
-  }
-
-  100% {
-    background-color: transparent;
-  }
-}
-
-.animate-pulse-once {
-  animation: pulse-once 1.5s ease-out;
-}
 
 /* One-shot pulse for a row deep-linked from a notification (routine, not an alarm) */
 @keyframes pulse-highlight {
@@ -851,37 +668,74 @@ html {
   --screen-top: var(--safe-top);
 }
 
+/* The crest on dark: a thin light edge until a light-outlined file exists. Never a white tile. */
+.crest {
+  filter: drop-shadow(1px 0 0 hsl(var(--hood-foreground) / 0.9)) drop-shadow(-1px 0 0 hsl(var(--hood-foreground) / 0.9)) drop-shadow(0 1px 0 hsl(var(--hood-foreground) / 0.9)) drop-shadow(0 -1px 0 hsl(var(--hood-foreground) / 0.9));
+}
+
+/* ─── The page under the hood ─────────────────────────────────────────────── */
+
+/* The page sheet (components/route/SheetSurface) and what breaks out of it read
+   the same figures, so a table or map can run to the edge of the screen from
+   anywhere inside a page: class "sheet-bleed". */
+:root {
+  --sheet-l: 0.75rem;
+  --sheet-r: 0.75rem;
+  --sheet-t: 0.75rem;
+  /* Height of the pinned title strip, measured by the strip itself. Something
+     that sticks inside a page uses top: var(--strip-h). */
+  --strip-h: 3.25rem;
+  /* Height of a bar pinned above the tab bar: Broken Arrow on My Ops. */
+  --pinned-h: 0px;
+}
+@media (min-width: 640px) {
+  :root {
+    --sheet-l: 1rem;
+    --sheet-r: 1rem;
+  }
+}
+@media (min-width: 860px) {
+  :root {
+    --sheet-l: 1.75rem;
+    --sheet-r: 1.5rem;
+    --sheet-t: 1.25rem;
+    --strip-h: 4.25rem;
+  }
+}
+
+/* The bottom leaves room for the tab bar, a bar pinned above it and the home
+   indicator, so the last row can always scroll clear of them. */
+.page-sheet {
+  padding: var(--sheet-t) var(--sheet-r) calc(var(--bottom-nav-h) + var(--pinned-h) + var(--safe-bottom) + 1.5rem) var(--sheet-l);
+}
+
+.sheet-bleed {
+  margin-left: calc(var(--sheet-l) * -1);
+  margin-right: calc(var(--sheet-r) * -1);
+}
+
+.sheet-bleed-top {
+  margin-top: calc(var(--sheet-t) * -1);
+}
+
+/* The live map fills what is left under the title strip. */
+@media (min-width: 860px) {
+  .live-tracking-frame {
+    height: calc(var(--app-h) - var(--strip-h) - var(--sheet-t) - 1.5rem);
+    margin: 0;
+    padding: 0;
+  }
+}
+
 /* ─── Full-screen screens on phones (chat, live map) ──────────────────────── */
 
 /* Set by app/(dashboard)/layout.tsx. Below the nav breakpoint these screens
-   drop the app header and the page padding and run from the top of the
-   screen to the tab bar. */
+   drop the page padding and run from the top of the screen to the tab bar. The
+   title strip is there only if the page puts one ([data-hooded]); without it only
+   the space under the status bar is black. */
 @media (max-width: 859px) {
-  /* The header is collapsed to nothing, not removed: the notification inbox
-     is mounted inside it and is opened from the "More" menu. Its backdrop
-     filter goes too, because a filter would trap the inbox, which is fixed
-     to the screen, inside the header's (now empty) box. */
-  :is([data-immersive], [data-headerless]) .app-header {
-    height: 0;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    box-shadow: none;
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-    background: none;
-    visibility: hidden;
-  }
-  :is([data-immersive], [data-headerless]) .app-header .notification-panel {
-    visibility: visible;
-    top: calc(var(--screen-top) + 0.5rem);
-  }
-  [data-immersive] #main-content {
-    padding: var(--safe-top) 0 calc(var(--bottom-nav-h) + var(--safe-bottom));
-    background: hsl(var(--background));
-  }
-  [data-immersive] #main-content > div {
-    max-width: none;
+  [data-immersive] .page-sheet {
+    padding: 0 0 calc(var(--bottom-nav-h) + var(--safe-bottom));
   }
   [data-immersive] .chat-workspace {
     height: calc(var(--chat-available-height, var(--app-h)) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
@@ -893,33 +747,8 @@ html {
     height: calc(var(--app-h) - var(--safe-top) - var(--bottom-nav-h) - var(--safe-bottom));
     margin: 0;
   }
-}
-
-/* Pages that keep their normal scrolling layout but drop the app header and
-   their own icon-title-description block on phones (dashboard, My Ops). The
-   page's action buttons and status pills stay. The title is hidden from
-   sight only, so a screen reader still announces the page. */
-@media (max-width: 859px) {
-  [data-headerless] #main-content {
-    padding-top: calc(var(--safe-top) + 0.75rem);
-  }
-  /* Pages opened from "More": one compact line, no icon tile, no strapline. */
-  [data-headerless] .page-header-icon,
-  [data-headerless] .page-header-description {
-    display: none;
-  }
-  [data-headerless] .page-header-h1 {
-    font-size: 1.25rem;
-    line-height: 1.75rem;
-  }
-  /* Tab pages: the title block goes entirely. */
-  [data-tab-page] .page-header-title {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
+  [data-immersive] [data-hooded] .live-tracking-frame {
+    height: calc(var(--app-h) - var(--strip-h) - var(--bottom-nav-h) - var(--safe-bottom));
   }
 }
 
@@ -940,12 +769,6 @@ html {
   /* Square icon buttons stay square. */
   :is(button, a):is([class~="w-9"], [class~="w-8"], [class~="w-7"], [class~="w-6"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"]):not([data-compact]) {
     min-width: 2.75rem;
-  }
-  /* Nothing an officer has to read in the field is set below 11px. */
-  [class*="text-[9px]"],
-  [class*="text-[10px]"] {
-    font-size: 0.6875rem;
-    line-height: 1rem;
   }
 }
 
@@ -969,8 +792,8 @@ html[data-tcnp-native] *::-webkit-scrollbar {
    copy/share bubble in a web page. In an app, controls are pressed, not
    selected. What officers read and may want to copy (names, numbers, messages,
    notes) stays selectable. */
-html[data-tcnp-native] :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], label, summary, nav, .app-header, .bottom-nav),
-html[data-tcnp-native] :is(nav, .app-header, .bottom-nav) * {
+html[data-tcnp-native] :is(button, [role="button"], [role="tab"], [role="menuitem"], [role="switch"], label, summary, nav, .hood, .bottom-nav),
+html[data-tcnp-native] :is(nav, .hood, .bottom-nav) * {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
@@ -978,13 +801,6 @@ html[data-tcnp-native] :is(nav, .app-header, .bottom-nav) * {
 html[data-tcnp-native] :is(a, img) {
   -webkit-user-drag: none;
   -webkit-touch-callout: none;
-}
-
-/* The "More" tab at the bottom opens the same menu as the header's menu
-   button, and it is the one a thumb reaches. Two buttons for one menu is a
-   website habit; the app keeps the tab. */
-html[data-tcnp-native] .app-header [aria-controls="app-sidebar-drawer"] {
-  display: none;
 }
 
 /* Height of the phone bottom tab bar (components/layout/BottomNav). Zero from
@@ -1002,35 +818,17 @@ html[data-tcnp-native] .app-header [aria-controls="app-sidebar-drawer"] {
   padding-bottom: var(--safe-bottom);
 }
 
-/* Main scroll area: leave room for the tab bar and the home indicator so the
-   last row of content can always scroll clear of both. */
-#main-content {
-  padding-bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 1.5rem);
-}
-
 /* components/layout/FloatingStack */
 .floating-stack {
-  bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 0.75rem);
+  bottom: calc(var(--bottom-nav-h) + var(--pinned-h) + var(--safe-bottom) + 0.75rem);
 }
 
-/* One ask at a time: while the notification reminder is up, the install
-   prompt waits. Two stacked cards covered half a phone screen on every load. */
-.floating-stack:has(.notification-reminder) .install-prompt {
-  display: none;
-}
-
-/* An open dialog owns the screen. The floating install card sat above dialogs
-   and covered their fields (it hid Status in Add Program on a phone). */
-body:has([role="dialog"]) .install-prompt,
-body:has([role="alertdialog"]) .install-prompt,
-/* A mission assignment waiting for Accept / Reject is the only ask that matters. */
-body:has(.mission-assignment-alert) .install-prompt {
-  display: none;
-}
-
-/* The same rules for phones without :has() (iOS before 15.4). They are separate
-   because one unknown selector drops the whole rule it is in. The shared Dialog,
-   the More menu and the distress bar mark <html> while they are up. */
+/* An open dialog owns the screen, and a duty assignment waiting for an answer is
+   the only request that matters: the install card waits behind both. While a
+   Broken Arrow is open every such request waits (BrokenArrowAlert marks <html>). The shared
+   Dialog, the More menu and the distress bar mark <html> while they are up.
+   Never :has() here: iOS before 15.4 drops the whole rule. */
+html[data-emergency] :is(.notification-reminder, .profile-prompt, .install-prompt),
 html[data-dialog-open] .install-prompt,
 html[data-mission-alert] .install-prompt {
   display: none;
@@ -1044,14 +842,11 @@ html[data-mission-alert] .install-prompt {
   }
 }
 
-/* On phones, keep floating notices above the My Operations distress bar
-   (components/operations/DistressButton) rather than over it. */
+/* On phones, keep floating notices and the end of the page above the My
+   Operations distress bar (components/operations/DistressButton). */
 @media (max-width: 767px) {
-  body:has(.distress-bar) .floating-stack {
-    bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 6rem);
-  }
-  html[data-distress-bar] .floating-stack {
-    bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 6rem);
+  html[data-distress-bar] {
+    --pinned-h: 5.25rem;
   }
 }
 
@@ -1070,10 +865,8 @@ html[data-mission-alert] .install-prompt {
     max-height: calc(100vh - 2.5rem);
   }
   /* Without a height the inbox list ran off the screen and could not scroll. */
-  @media (max-width: 639px) {
-    .notification-panel {
-      max-height: calc(100vh - 80px - var(--bottom-nav-h, 0px) - var(--safe-bottom));
-    }
+  .notification-panel {
+    max-height: calc(100vh - var(--panel-top, 80px) - var(--bottom-nav-h, 0px) - var(--safe-bottom) - 8px);
   }
 }
 
@@ -1087,12 +880,6 @@ html[data-mission-alert] .install-prompt {
 
 @media (display-mode: standalone) {
 
-  /* The sticky app header extends under the notch / status bar */
-  .app-header {
-    padding-top: var(--safe-top);
-    height: calc(4rem + var(--safe-top));
-  }
-
   /* No rubber-band page bounce inside the installed app — inner panes still scroll */
   html,
   body {
@@ -1105,25 +892,6 @@ main,
 .overflow-y-auto,
 .overflow-x-auto {
   -webkit-overflow-scrolling: touch;
-}
-
-/* ─── BrokenArrow Alert Extras ───────────────────────────────────────────── */
-
-@keyframes pulse-slow {
-  0%,
-  100% {
-    opacity: 1;
-    box-shadow: 0 0 40px rgb(239 68 68 / 0.6);
-  }
-
-  50% {
-    opacity: 0.9;
-    box-shadow: 0 0 80px rgb(239 68 68 / 0.9);
-  }
-}
-
-.animate-pulse-slow {
-  animation: pulse-slow 2s ease-in-out infinite;
 }
 
 /* ─── Mobile table scroll ────────────────────────────────────────────────── */
@@ -1166,44 +934,6 @@ main,
 
 .dialog-content-in {
   animation: dialogContentIn 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* ─── Boot splash ─────────────────────────────────────────────────────────── */
-/* Indeterminate bar under the logo while the session is restored
-   (components/providers/QueryProvider). A sliding segment reads as "working"
-   without implying a percentage we don't have. */
-@keyframes bootBar {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(350%);
-  }
-}
-
-.boot-bar {
-  animation: bootBar 1.2s var(--ease-out) infinite;
-}
-
-/* ─── Premium button sheen ────────────────────────────────────────────────── */
-/* A faint top-edge highlight that gives filled buttons a subtle sense of depth,
-   the way Linear/Stripe/Vercel primary buttons read as "raised" rather than flat */
-/* No weight on position, for the same reason as .hit-area. */
-:where(.btn-sheen) {
-  position: relative;
-}
-.btn-sheen {
-  isolation: isolate;
-}
-
-.btn-sheen::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(180deg, hsl(0 0% 100% / 0.16), transparent 60%);
-  pointer-events: none;
 }
 
 /* ─── Accessibility: Reduced Motion ──────────────────────────────────────── */

@@ -104,12 +104,12 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
     return () => subscription.unsubscribe()
   }, [queryClient])
   return <QueryClientProvider client={queryClient}>{ready || publicPage ? children : (
-    <div role="status" data-boot-splash="" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
+    <div role="status" data-boot-splash="" className="hood dark flex min-h-screen min-h-dvh flex-col items-center justify-center gap-5 bg-hood px-6 text-center text-hood-foreground">
       {/* Plain <img>: this paints before the session exists, so it must not wait on the image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/tcnp_logo.png" alt="" width={56} height={56} className="h-14 w-14 object-contain" />
+      <img src="/tcnp_logo.png" alt="" width={56} height={56} className="crest h-14 w-14 object-contain" />
       <div className="space-y-1">
-        <p className="text-title-sm text-foreground">TCN Protocol</p>
+        <p className="text-title-sm">TCN Protocol</p>
         {/* No visible caption: the logo and bar say enough. If the app never
             starts, the page's own watchdog offers a reload (lib/boot-watchdog). */}
         <span className="sr-only">Loading</span>

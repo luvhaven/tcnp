@@ -281,7 +281,7 @@ function QueryNotice({ title, onRetry }: { title: string; onRetry: () => void })
     <div className="flex flex-col items-start gap-3 rounded-xl border border-warning/25 bg-warning/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p className="font-medium">{title}</p>
-        <p className="text-xs text-muted-foreground">The rest of Tango remains available while this data reconnects.</p>
+        <p className="text-caption text-muted-foreground">The rest of Tango remains available while this data reconnects.</p>
       </div>
       <Button type="button" variant="outline" size="sm" onClick={onRetry} className="gap-2">
         <RefreshCw className="h-3.5 w-3.5" /> Retry
@@ -779,14 +779,14 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
         <div className="max-w-2xl">
           <div className="flex items-center gap-2">
             <Radio className="h-4 w-4 text-success" aria-hidden="true" />
-            <p className="text-xs font-semibold tracking-[0.16em] text-success">TRANSPORT DESK</p>
+            <p className="text-caption font-semibold tracking-[0.16em] text-success">TRANSPORT DESK</p>
           </div>
           <h2 id="tango-operations-title" className="mt-2 text-xl font-semibold tracking-tight">Journeys, drivers and partner fleet</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
             Allocate more than one Cheetah, monitor operational call signs, review driver service and read Papa flight movements.
           </p>
         </div>
-        <p className="text-xs text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           {tango.canCoordinate ? "Coordinator controls enabled" : tango.isCommand ? "Command controls enabled" : "Operational view"}
         </p>
       </div>
@@ -811,7 +811,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
         <TabsContent value="board" className="space-y-3">
           <div className="flex items-center justify-between gap-3">
-            <p className="text-xs text-muted-foreground">
+            <p className="text-caption text-muted-foreground">
               {journeysQuery.dataUpdatedAt ? `Updated ${formatLagosTime(journeysQuery.dataUpdatedAt)}. Refreshes by itself while open.` : "Not loaded yet"}
             </p>
             <Button type="button" variant="outline" size="sm" pending={boardRefreshing} onClick={refreshBoard}>
@@ -838,19 +838,19 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
                           <CallSignChip callSign={status} label={statusLabel} size="sm" />
-                          {journey.current_call_sign && journey.current_call_sign !== statusLabel && <span className="font-mono text-xs font-semibold text-success">{journey.current_call_sign}</span>}
+                          {journey.current_call_sign && journey.current_call_sign !== statusLabel && <span className="font-mono text-caption font-semibold text-success">{journey.current_call_sign}</span>}
                         </div>
                         <h3 className="mt-2 line-clamp-2 break-words font-semibold">{journeyLabel(journey)}</h3>
-                        {program?.name && <p className="mt-0.5 truncate text-xs text-muted-foreground">{program.name}</p>}
+                        {program?.name && <p className="mt-0.5 truncate text-caption text-muted-foreground">{program.name}</p>}
                       </div>
                       <div className="shrink-0 text-right">
                         {allocationsKnown || journeyAllocations.length > 0 ? (
                           <>
                             <p className="text-2xl font-semibold tabular-nums">{journeyAllocations.length}{allocationsKnown ? "" : "+"}</p>
-                            <p className="text-xs text-muted-foreground">Cheetah{journeyAllocations.length === 1 ? "" : "s"}</p>
+                            <p className="text-caption text-muted-foreground">Cheetah{journeyAllocations.length === 1 ? "" : "s"}</p>
                           </>
                         ) : (
-                          <p className="text-xs text-muted-foreground">Cheetahs not known</p>
+                          <p className="text-caption text-muted-foreground">Cheetahs not known</p>
                         )}
                       </div>
                     </div>
@@ -861,7 +861,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                         const driverName = allocation.driver_name || (allocation.legacy ? vehicle?.driver_name : null)
                         const driverPhone = allocation.driver_phone || (allocation.legacy ? vehicle?.driver_phone : null)
                         return (
-                          <li key={allocation.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs">
+                          <li key={allocation.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2.5 py-1.5 text-caption">
                             <Car className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
                             <strong>{vehicle?.call_sign || vehicle?.registration_number || "Cheetah"}</strong>
                             <span className="text-muted-foreground">{allocation.assignment_role || "support"}</span>
@@ -875,7 +875,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                         )
                       })}
                     </ul>
-                    <div className="mt-4 grid gap-2 border-t pt-3 text-xs text-muted-foreground sm:grid-cols-2">
+                    <div className="mt-4 grid gap-2 border-t pt-3 text-caption text-muted-foreground sm:grid-cols-2">
                       <span className="flex items-center gap-2"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{dutyNames.length ? dutyNames.join(", ") : dutyKnown ? "Duty Officer not assigned" : "Duty Officer not known"}</span>
                       <span className="flex items-center gap-2"><Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{formatDateTime(journey.etd || journey.scheduled_departure)}</span>
                     </div>
@@ -911,7 +911,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                   <SelectContent><SelectItem value="none">Choose Cheetah</SelectItem>{allocatableCheetahs.map((cheetah: any) => <SelectItem key={cheetah.id} value={cheetah.id}>{cheetah.call_sign || cheetah.registration_number}</SelectItem>)}</SelectContent>
                 </Select>
                 {hiddenVehicleCount > 0 && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     {hiddenVehicleCount} in maintenance or retired {hiddenVehicleCount === 1 ? "is" : "are"} not listed.
                   </p>
                 )}
@@ -936,11 +936,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                     })}
                   </SelectContent>
                 </Select>
-                {rosterQuery.isError && <p className="text-xs text-muted-foreground">Drivers could not be loaded; the vehicle&apos;s default driver is used.</p>}
+                {rosterQuery.isError && <p className="text-caption text-muted-foreground">Drivers could not be loaded; the vehicle&apos;s default driver is used.</p>}
               </div>
               <Button type="submit" disabled={addAllocation.isPending} className="gap-2">{addAllocation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Assign</Button>
               {conflictingJourneys.length > 0 && (
-                <p role="status" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-2.5 text-xs text-warning lg:col-span-full">
+                <p role="status" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-2.5 text-caption text-warning lg:col-span-full">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 break-words">
                     This Cheetah is already allocated to {conflictingJourneys.map((journey: any) => journeyLabel(journey)).join(", ")}. You can still assign it.
@@ -955,7 +955,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               {showPastAllocations ? "Show current journeys" : "Show finished journeys"}
             </Button>
           </div>
-          {showPastAllocations && <p className="text-xs text-muted-foreground">The latest 100. These are part of each driver&apos;s history and cannot be changed.</p>}
+          {showPastAllocations && <p className="text-caption text-muted-foreground">The latest 100. These are part of each driver&apos;s history and cannot be changed.</p>}
           <ListState
             query={shownAllocationsQuery}
             isEmpty={shownAllocations.length === 0}
@@ -978,7 +978,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-success/10 text-success"><Car className="h-5 w-5" aria-hidden="true" /></div>
                     <div className="min-w-0">
                       <p className="truncate font-medium">{vehicleName} · {allocation.assignment_role}</p>
-                      <p className="line-clamp-2 break-words text-xs text-muted-foreground">{journeyLabel(journey)} · {allocation.driver_name || (closed ? "No driver recorded" : "No driver yet")}</p>
+                      <p className="line-clamp-2 break-words text-caption text-muted-foreground">{journeyLabel(journey)} · {allocation.driver_name || (closed ? "No driver recorded" : "No driver yet")}</p>
                       {allocation.driver_phone && <a href={`tel:${allocation.driver_phone}`} aria-label={`Call ${allocation.driver_name || "the driver"}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-success underline-offset-2 hover:underline sm:min-h-0"><Phone className="h-3.5 w-3.5" aria-hidden="true" />{allocation.driver_phone}</a>}
                     </div>
                   </div>
@@ -1037,7 +1037,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
           <div className="grid gap-4 xl:grid-cols-[.85fr_1.15fr]">
             {canManagePartners && (
               <form onSubmit={handlePartnerSubmit} className="space-y-4 rounded-xl border bg-muted/20 p-4">
-                <div><h3 className="font-semibold">{editingPartnerId ? "Edit fleet partner" : "Add fleet partner"}</h3><p className="mt-1 text-xs text-muted-foreground">Record internal teams and external vehicle suppliers.</p></div>
+                <div><h3 className="font-semibold">{editingPartnerId ? "Edit fleet partner" : "Add fleet partner"}</h3><p className="mt-1 text-caption text-muted-foreground">Record internal teams and external vehicle suppliers.</p></div>
                 <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="partner-name">Partner name</Label><Input id="partner-name" required value={partnerForm.name} onChange={(event) => setPartnerForm((current) => ({ ...current, name: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="partner-type">Partner type</Label><Select value={partnerForm.partner_type} onValueChange={(value: "internal" | "external") => setPartnerForm((current) => ({ ...current, partner_type: value }))}><SelectTrigger id="partner-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem><SelectItem value="external">External</SelectItem></SelectContent></Select></div></div>
                 <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="partner-contact">Contact person</Label><Input id="partner-contact" value={partnerForm.contact_name} onChange={(event) => setPartnerForm((current) => ({ ...current, contact_name: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="partner-phone">Phone</Label><Input id="partner-phone" type="tel" value={partnerForm.phone} onChange={(event) => setPartnerForm((current) => ({ ...current, phone: event.target.value }))} /></div></div>
                 <div className="space-y-2"><Label htmlFor="partner-email">Email</Label><Input id="partner-email" type="email" value={partnerForm.email} onChange={(event) => setPartnerForm((current) => ({ ...current, email: event.target.value }))} /></div>
@@ -1049,7 +1049,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               <ListState query={partnersQuery} isEmpty={(partnersQuery.data || []).length === 0} errorTitle="The fleet partners could not be loaded" empty={<EmptyState icon={Building2} title="No fleet partners recorded" className="rounded-xl border border-dashed" />}>
               {(partnersQuery.data || []).map((partner: any) => (
                 <article key={partner.id} className="rounded-xl border p-4">
-                  <div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{partner.name}</h3><Badge variant="outline">{partner.partner_type}</Badge>{partner.is_active === false && <Badge variant="secondary">Inactive</Badge>}</div><p className="mt-1 text-xs text-muted-foreground">{[partner.contact_name, partner.phone, partner.email].filter(Boolean).join(" · ") || "Contact details pending"}</p></div>{canManagePartners && <div className="flex gap-1"><Button type="button" variant="ghost" size="icon" aria-label={`Edit ${partner.name}`} onClick={() => { setEditingPartnerId(partner.id); setPartnerForm({ name: partner.name || "", partner_type: partner.partner_type || "internal", contact_name: partner.contact_name || "", phone: partner.phone || "", email: partner.email || "", notes: partner.notes || "" }) }}><Edit3 className="h-4 w-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label={`Delete ${partner.name}`} onClick={async () => { if (await confirm({ title: "Delete this fleet partner?", message: `${partner.name} will be deleted. Cheetahs linked to it must be moved to another partner first.`, confirmText: "Delete", variant: "destructive" })) deletePartner.mutate(partner.id) }}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}</div>
+                  <div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{partner.name}</h3><Badge variant="outline">{partner.partner_type}</Badge>{partner.is_active === false && <Badge variant="secondary">Inactive</Badge>}</div><p className="mt-1 text-caption text-muted-foreground">{[partner.contact_name, partner.phone, partner.email].filter(Boolean).join(" · ") || "Contact details pending"}</p></div>{canManagePartners && <div className="flex gap-1"><Button type="button" variant="ghost" size="icon" aria-label={`Edit ${partner.name}`} onClick={() => { setEditingPartnerId(partner.id); setPartnerForm({ name: partner.name || "", partner_type: partner.partner_type || "internal", contact_name: partner.contact_name || "", phone: partner.phone || "", email: partner.email || "", notes: partner.notes || "" }) }}><Edit3 className="h-4 w-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label={`Delete ${partner.name}`} onClick={async () => { if (await confirm({ title: "Delete this fleet partner?", message: `${partner.name} will be deleted. Cheetahs linked to it must be moved to another partner first.`, confirmText: "Delete", variant: "destructive" })) deletePartner.mutate(partner.id) }}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}</div>
                   {partner.notes && <p className="mt-3 text-sm text-muted-foreground">{partner.notes}</p>}
                 </article>
               ))}
@@ -1062,7 +1062,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               <CardContent className="grid gap-3 lg:grid-cols-2">
                 {cheetahs.map((cheetah: any) => (
                   <div key={cheetah.id} className="grid gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_.7fr_1fr] sm:items-center">
-                    <div className="min-w-0"><p className="truncate text-sm font-medium">{cheetah.call_sign || cheetah.registration_number}</p><p className="truncate text-xs text-muted-foreground">{cheetah.make} {cheetah.model}</p></div>
+                    <div className="min-w-0"><p className="truncate text-sm font-medium">{cheetah.call_sign || cheetah.registration_number}</p><p className="truncate text-caption text-muted-foreground">{cheetah.make} {cheetah.model}</p></div>
                     <Select value={cheetah.ownership_type || "internal"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: cheetah.partner_id || null, ownershipType: value })}><SelectTrigger aria-label={`Ownership of ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem>{/* The database needs a partner before a Cheetah can be partner-owned. */}<SelectItem value="partner" disabled={!cheetah.partner_id}>{cheetah.partner_id ? "Partner" : "Partner (choose which first)"}</SelectItem></SelectContent></Select>
                     <Select value={cheetah.partner_id || "none"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: value === "none" ? null : value, ownershipType: value === "none" ? "internal" : "partner" })}><SelectTrigger aria-label={`Partner for ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue placeholder="Partner" /></SelectTrigger><SelectContent><SelectItem value="none">No partner</SelectItem>{(partnersQuery.data || []).filter((partner: any) => partner.is_active !== false || partner.id === cheetah.partner_id).map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent></Select>
                   </div>
@@ -1080,7 +1080,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               <ListState query={journeysQuery.data === undefined ? journeysQuery : dutyOfficersQuery} isEmpty={false} empty={null} errorTitle="Your journeys could not be loaded">{null}</ListState>
             ) : feedbackJourneyOptions.length > 0 ? (
               <form onSubmit={handleFeedbackSubmit} className="space-y-4 rounded-xl border bg-muted/20 p-4">
-                <div><h3 className="font-semibold">Record driver feedback</h3><p className="mt-1 text-xs text-muted-foreground">The assigned Duty Officer can send observations while an operation is underway.</p></div>
+                <div><h3 className="font-semibold">Record driver feedback</h3><p className="mt-1 text-caption text-muted-foreground">The assigned Duty Officer can send observations while an operation is underway.</p></div>
                 <div className="space-y-2"><Label htmlFor="feedback-journey">Journey</Label><Select value={feedbackForm.journey_id || "none"} onValueChange={(value) => setFeedbackForm((current) => ({ ...current, journey_id: value === "none" ? "" : value, cheetah_id: "" }))}><SelectTrigger id="feedback-journey"><SelectValue placeholder="Choose assigned journey" /></SelectTrigger><SelectContent><SelectItem value="none">Choose journey</SelectItem>{feedbackJourneyOptions.map((journey: any) => <SelectItem key={journey.id} value={journey.id}>{journeyLabel(journey)}</SelectItem>)}</SelectContent></Select></div>
                 <div className="space-y-2"><Label htmlFor="feedback-cheetah">Cheetah / driver</Label><Select value={feedbackForm.cheetah_id || "none"} onValueChange={(value) => setFeedbackForm((current) => ({ ...current, cheetah_id: value === "none" ? "" : value }))}><SelectTrigger id="feedback-cheetah"><SelectValue placeholder="Choose Cheetah" /></SelectTrigger><SelectContent><SelectItem value="none">Choose Cheetah</SelectItem>{(feedbackForm.journey_id ? allocationsForJourney(journeyById.get(feedbackForm.journey_id)) : []).map((allocation: any) => { const vehicle = cheetahById.get(allocation.cheetah_id); return <SelectItem key={allocation.cheetah_id} value={allocation.cheetah_id}>{vehicle?.call_sign || vehicle?.registration_number || "Cheetah"}{allocation.driver_name ? ` · ${allocation.driver_name}` : ""}</SelectItem> })}</SelectContent></Select></div>
                 {allocationsQuery.isError && !allocationsKnown && <QueryNotice title="The Cheetahs on this journey could not be loaded" onRetry={() => void allocationsQuery.refetch()} />}
@@ -1091,7 +1091,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                 <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-1">
                   {([["safety_rating", "Safety"], ["punctuality_rating", "Punctuality"], ["cleanliness_rating", "Cleanliness"]] as const).map(([field, label]) => (
                     <div key={field} className="space-y-1">
-                      <Label className="text-xs">{label} (optional)</Label>
+                      <Label className="text-caption">{label} (optional)</Label>
                       <StarInput size="sm" value={feedbackForm[field]} onChange={(value) => setFeedbackForm((current) => ({ ...current, [field]: value }))} label={label} />
                     </div>
                   ))}
@@ -1100,10 +1100,10 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                 <Button type="submit" disabled={feedbackForm.rating === 0} pending={submitFeedback.isPending} className="w-full">{submitFeedback.isPending ? "Sending…" : "Send feedback"}</Button>
               </form>
             ) : (
-              <div className="rounded-xl border border-dashed p-8 text-center"><UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" /><p className="mt-3 text-sm font-medium">No assigned journey to review</p><p className="mt-1 text-xs text-muted-foreground">The feedback form opens for the assigned Duty Officer.</p></div>
+              <div className="rounded-xl border border-dashed p-8 text-center"><UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" /><p className="mt-3 text-sm font-medium">No assigned journey to review</p><p className="mt-1 text-caption text-muted-foreground">The feedback form opens for the assigned Duty Officer.</p></div>
             )}
             <div className="space-y-3">
-              <div className="flex items-center justify-between"><div><h3 className="font-semibold">Live feedback feed</h3><p className="text-xs text-muted-foreground">Newest observations appear first.</p></div><span className="flex items-center gap-2 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />Live</span></div>
+              <div className="flex items-center justify-between"><div><h3 className="font-semibold">Live feedback feed</h3><p className="text-caption text-muted-foreground">Newest observations appear first.</p></div><span className="flex items-center gap-2 text-caption text-muted-foreground"><span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />Live</span></div>
               <ListState query={feedbackQuery} isEmpty={(feedbackQuery.data || []).length === 0} errorTitle="The driver feedback could not be loaded" empty={<p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No driver feedback submitted.</p>}>
                 {(feedbackQuery.data || []).map((feedback: any) => {
                   const vehicle = cheetahById.get(feedback.cheetah_id)
@@ -1113,12 +1113,12 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
                           <p className="truncate font-medium">{vehicle?.call_sign || vehicle?.registration_number || "Driver review"}{feedback.driver_id && driverById.get(feedback.driver_id) ? ` · ${driverById.get(feedback.driver_id).full_name}` : ""}</p>
-                          <p className="line-clamp-2 break-words text-xs text-muted-foreground">{journeyLabel(feedback.journeys)} · {feedback.reviewer?.full_name || "Duty Officer"}</p>
+                          <p className="line-clamp-2 break-words text-caption text-muted-foreground">{journeyLabel(feedback.journeys)} · {feedback.reviewer?.full_name || "Duty Officer"}</p>
                         </div>
-                        <div className="text-right"><p className="text-lg font-semibold tabular-nums">{feedback.rating}/5</p><p className="text-xs text-muted-foreground">overall</p></div>
+                        <div className="text-right"><p className="text-lg font-semibold tabular-nums">{feedback.rating}/5</p><p className="text-caption text-muted-foreground">overall</p></div>
                       </div>
                       {feedback.notes && <p className="mt-3 break-words text-sm leading-relaxed">{feedback.notes}</p>}
-                      <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                      <div className="mt-3 flex flex-wrap gap-2 text-caption text-muted-foreground">
                         {details.length > 0 && <span>{details.map(([label, value]) => `${label} ${value}/5`).join(" · ")}</span>}
                         <span className="ml-auto">{formatDateTime(feedback.created_at)}</span>
                       </div>
@@ -1134,12 +1134,12 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
           <ListState query={flightsQuery} isEmpty={flightRows.length === 0} errorTitle="The Papa flights could not be loaded" empty={<EmptyState icon={Plane} title="No flights still to come" description="Flights of Papas on open programmes appear here once they are on the Papa form." className="rounded-xl border border-dashed" />}>
           {flightRows.map(({ papa, legs }: any) => (
             <article key={papa.id} className="rounded-xl border p-4">
-              <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs text-muted-foreground">Papa itinerary</p><h3 className="font-semibold">{[papa.title, papa.full_name].filter(Boolean).join(" ")}</h3></div><Badge variant="outline">{legs.length} leg{legs.length === 1 ? "" : "s"}</Badge></div>
+              <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-caption text-muted-foreground">Papa itinerary</p><h3 className="font-semibold">{[papa.title, papa.full_name].filter(Boolean).join(" ")}</h3></div><Badge variant="outline">{legs.length} leg{legs.length === 1 ? "" : "s"}</Badge></div>
               <div className="mt-3 grid gap-3 lg:grid-cols-2">{legs.map((leg: any, index: number) => (
                 <div key={leg.id || index} className="rounded-lg bg-muted/35 p-3">
                   <div className="flex items-center justify-between gap-3"><p className="font-mono text-sm font-semibold">{leg.flight_number || leg.adsb_callsign || leg.callsign || "Flight pending"}</p><Badge variant={statusVariant(leg.status)}>{statusWords(leg.status || "scheduled")}</Badge></div>
                   <div className="mt-3 flex items-center gap-2 text-sm"><span className="font-medium">{leg.origin || leg.departure_airport || "Origin pending"}</span><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /><span className="font-medium">{leg.destination || leg.arrival_airport || "Destination pending"}</span></div>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>{leg.airline || papa.airline || papa.flight_provider || "Airline pending"}</span><span>Departs {formatDateTime(leg.actual_departure || leg.scheduled_departure)}</span><span>Arrives {formatDateTime(leg.actual_arrival || leg.scheduled_arrival)}</span></div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground"><span>{leg.airline || papa.airline || papa.flight_provider || "Airline pending"}</span><span>Departs {formatDateTime(leg.actual_departure || leg.scheduled_departure)}</span><span>Arrives {formatDateTime(leg.actual_arrival || leg.scheduled_arrival)}</span></div>
                 </div>
               ))}</div>
             </article>

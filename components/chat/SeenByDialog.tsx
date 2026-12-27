@@ -54,20 +54,20 @@ export function SeenByDialog({ message, isOwn, members, onClose }: Props) {
                 const privileged = privilegedAccessLabel(member.role, member.accessType === 'admin')
                 return (
                   <div key={member.id} className="flex items-center gap-3">
-                    <Avatar className="h-9 w-9"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar>
+                    <Avatar className="h-9 w-9"><AvatarFallback className="text-caption">{initials(member.full_name)}</AvatarFallback></Avatar>
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{member.full_name || 'Officer'}</p>
-                      <p className="truncate text-xs text-muted-foreground">{privileged || (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</p>
+                      <p className="truncate text-caption text-muted-foreground">{privileged || (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</p>
                     </div>
-                    {tab === 'waiting' && member.is_online && <span className="shrink-0 text-xs font-medium text-emerald-600 dark:text-emerald-400">Online now</span>}
+                    {tab === 'waiting' && member.is_online && <span className="shrink-0 text-caption font-medium text-success-text">Online now</span>}
                   </div>
                 )
               })}
               {tab === 'seen' && result.others > 0 && (
-                <p className="text-xs text-muted-foreground">{list.length ? 'And ' : ''}{result.others} {result.others === 1 ? 'officer who is' : 'officers who are'} no longer in this room.</p>
+                <p className="text-caption text-muted-foreground">{list.length ? 'And ' : ''}{result.others} {result.others === 1 ? 'officer who is' : 'officers who are'} no longer in this room.</p>
               )}
             </div>
-            <p className="mt-3 text-xs text-muted-foreground">Executives and admins are listed once they have seen a post.</p>
+            <p className="mt-3 text-caption text-muted-foreground">Executives and admins are listed once they have seen a post.</p>
           </>
         )}
         <Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => { onClose(); setTab('seen') }}>Back to chat</Button>

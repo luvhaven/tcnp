@@ -68,7 +68,7 @@ type CompliancePost = {
 const POST_TYPES = [
   { value: "outfit_of_day", label: "Outfit of the Day", color: "bg-success/15 text-success" },
   { value: "general_outfit", label: "General Outfit", color: "bg-info/15 text-info" },
-  { value: "grooming", label: "Grooming Tip", color: "bg-primary/8 text-primary" },
+  { value: "grooming", label: "Grooming Tip", color: "bg-primary-wash text-primary" },
 ]
 
 // Grooming & dress-code standards relocated from the Guide (SOP TCNP.01.02)
@@ -310,12 +310,12 @@ function ComplianceContent() {
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1">
-                <Badge className={cn("border-0 text-xs uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
-                {post.programs?.name && <Badge variant="outline" className="text-xs">{post.programs.name}</Badge>}
+                <Badge className={cn("border-0 text-caption uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
+                {post.programs?.name && <Badge variant="outline" className="text-caption">{post.programs.name}</Badge>}
               </div>
               <p className="mt-1.5 break-words font-medium">{post.title}</p>
               {post.event_date && (
-                <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <p className="mt-0.5 inline-flex items-center gap-1 text-caption text-muted-foreground">
                   <CalendarDays className="h-3 w-3" aria-hidden="true" />
                   <time dateTime={post.event_date}>{formatEventDate(post.event_date)}</time>
                 </p>
@@ -368,15 +368,15 @@ function ComplianceContent() {
 
       <Tabs value={tab} onValueChange={selectTab} className="space-y-4">
         <TabsList className="grid h-auto w-full grid-cols-3 gap-1 p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:justify-start">
-          <TabsTrigger value="outfits" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Shirt className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Outfits</TabsTrigger>
-          <TabsTrigger value="grooming" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Scissors className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Grooming</TabsTrigger>
-          <TabsTrigger value="inspections" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><ClipboardCheck className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Inspections{toAcknowledge > 0 && <Badge className="ml-1 px-1.5" aria-label={`${toAcknowledge} to acknowledge`}>{toAcknowledge}</Badge>}</TabsTrigger>
-          <TabsTrigger value="recognition" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Trophy className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Recognition</TabsTrigger>
+          <TabsTrigger value="outfits" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Shirt className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Outfits</TabsTrigger>
+          <TabsTrigger value="grooming" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Scissors className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Grooming</TabsTrigger>
+          <TabsTrigger value="inspections" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><ClipboardCheck className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Inspections{toAcknowledge > 0 && <Badge className="ml-1 px-1.5" aria-label={`${toAcknowledge} to acknowledge`}>{toAcknowledge}</Badge>}</TabsTrigger>
+          <TabsTrigger value="recognition" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Trophy className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Recognition</TabsTrigger>
           {canSeeWork && (
             <>
-              <TabsTrigger value="initiatives" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Target className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Initiatives</TabsTrigger>
-              <TabsTrigger value="tasks" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><ClipboardList className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Tasks</TabsTrigger>
-              <TabsTrigger value="team" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Users className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Programme team</TabsTrigger>
+              <TabsTrigger value="initiatives" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Target className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Initiatives</TabsTrigger>
+              <TabsTrigger value="tasks" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><ClipboardList className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Tasks</TabsTrigger>
+              <TabsTrigger value="team" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Users className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Programme team</TabsTrigger>
             </>
           )}
         </TabsList>
@@ -449,7 +449,7 @@ function ComplianceContent() {
 
           {groomingPosts.length > 0 && (
             <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Unit Tips</p>
+              <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">Unit Tips</p>
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
                 {groomingPosts.map(post => <div key={post.id}>{renderPostCard(post)}</div>)}
               </div>
@@ -554,7 +554,7 @@ function ComplianceContent() {
                   ))}
                 </ul>
                 {form.keptPaths.length < editing.image_paths.length && (
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     {editing.image_paths.length - form.keptPaths.length} to be removed when you save.{" "}
                     <button type="button" className="font-medium underline" onClick={() => setForm((current) => ({ ...current, keptPaths: editing.image_paths }))}>Keep all</button>
                   </p>

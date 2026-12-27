@@ -46,9 +46,9 @@ type Props = {
 }
 
 const RING_TONE = {
-  success: "text-emerald-600 dark:text-emerald-400",
-  warning: "text-amber-600 dark:text-amber-400",
-  destructive: "text-destructive dark:text-red-400",
+  success: "text-success-text",
+  warning: "text-warning-text",
+  destructive: "text-destructive",
 } as const
 
 function ReadinessRing({ score }: { score: number }) {
@@ -68,7 +68,7 @@ function ReadinessRing({ score }: { score: number }) {
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center">
         <span className="stat-figure text-3xl font-bold">{score}%</span>
-        <span className="text-xs text-muted-foreground">ready</span>
+        <span className="text-caption text-muted-foreground">ready</span>
       </div>
     </div>
   )
@@ -214,11 +214,11 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
                       className="group flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       {done
-                        ? <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
+                        ? <CheckCircle2 className="h-5 w-5 shrink-0 text-success-text" aria-hidden="true" />
                         : <CircleDashed className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-medium">{check.label}</span>
-                        <span className="block text-xs text-muted-foreground">{check.detail}</span>
+                        <span className="block text-caption text-muted-foreground">{check.detail}</span>
                       </span>
                       <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
                     </button>
@@ -326,8 +326,8 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
                     <p className="text-sm font-medium">Spent with vendors</p>
                     <p className={cn(
                       "flex min-h-10 items-center rounded-md border px-3 text-sm tabular-nums",
-                      budgetState.state === "over" && "border-destructive/50 text-destructive dark:text-red-400",
-                      budgetState.state === "near" && "border-amber-500/50 text-amber-700 dark:text-amber-400",
+                      budgetState.state === "over" && "border-destructive/50 text-destructive",
+                      budgetState.state === "near" && "border-warning-edge/50 text-warning-text",
                     )}>
                       {formatMoney(summary.data.spend ?? 0)}
                       {budgetState.used != null && ` · ${budgetState.used}% of budget`}

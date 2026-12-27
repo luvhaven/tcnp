@@ -378,14 +378,14 @@ export default function ProgramsClient({
   }
 
   const getStatusColor = (status?: string | null) => {
-    if (!status) return 'bg-gray-500'
+    if (!status) return 'bg-input'
     const colors: Record<string, string> = {
-      planning: 'bg-blue-500',
-      active: 'bg-green-500',
+      planning: 'bg-info',
+      active: 'bg-success',
       completed: 'bg-success',
-      archived: 'bg-gray-500'
+      archived: 'bg-input'
     }
-    return colors[status.toLowerCase()] || 'bg-gray-500'
+    return colors[status.toLowerCase()] || 'bg-input'
   }
 
   const getStatusLabel = (status?: string | null) => {
@@ -452,7 +452,7 @@ export default function ProgramsClient({
                 <Calendar className="h-4 w-4 text-primary" />
                 <span>{statusFilter === 'all' ? 'All Programmes' : statusFilter === 'open' ? 'Planning and active' : `${getStatusLabel(statusFilter)} Programmes`}</span>
               </CardTitle>
-              <CardDescription className="text-xs">
+              <CardDescription className="text-caption">
                 Operational lifecycle from initial planning to completion & archiving
               </CardDescription>
             </div>
@@ -463,7 +463,7 @@ export default function ProgramsClient({
               size="sm"
               aria-pressed={statusFilter === 'all'}
               onClick={() => setStatusFilter(prev => prev === 'all' ? 'open' : 'all')}
-              className="h-11 self-start bg-background text-xs sm:h-9 sm:self-auto"
+              className="h-11 self-start bg-background text-caption sm:h-9 sm:self-auto"
             >
               {statusFilter === 'all' ? 'Show planning and active only' : 'Show all Programmes'}
             </Button>
@@ -476,13 +476,13 @@ export default function ProgramsClient({
               <Input
                 placeholder="Search every Programme by name, Theatre or description…"
                 aria-label="Search Programmes"
-                className="pl-9 bg-background text-base sm:h-9 sm:text-xs"
+                className="pl-9 bg-background text-base sm:h-9 sm:text-caption"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             {search && (
-              <Button variant="ghost" size="sm" onClick={() => setSearch('')} className="h-11 text-xs sm:h-9">
+              <Button variant="ghost" size="sm" onClick={() => setSearch('')} className="h-11 text-caption sm:h-9">
                 Clear
               </Button>
             )}
@@ -506,11 +506,11 @@ export default function ProgramsClient({
                 <Calendar className="h-6 w-6" />
               </div>
               <p className="text-sm font-semibold">{programs.length > 0 ? 'No matching Programmes found' : 'No Programmes registered'}</p>
-              <p className="text-xs text-muted-foreground max-w-sm mt-1">
+              <p className="text-caption text-muted-foreground max-w-sm mt-1">
                 {programs.length > 0 ? 'Try adjusting your search terms or status filter.' : 'Create your first Programme to start scheduling Papas, venues, and duties.'}
               </p>
               {canManagePrograms && programs.length === 0 && (
-                <Button className="mt-4 gap-1.5 text-xs font-semibold" size="sm" onClick={openDialog}>
+                <Button className="mt-4 gap-1.5 text-caption font-semibold" size="sm" onClick={openDialog}>
                   <Plus className="h-3.5 w-3.5" />
                   Add First Programme
                 </Button>
@@ -550,11 +550,11 @@ export default function ProgramsClient({
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
                               <h3 className="min-w-0 break-words font-semibold text-base text-foreground">{program.name}</h3>
-                              <Badge variant="outline" className={`text-xs font-semibold uppercase tracking-wider ${badgeInfo.className}`}>
+                              <Badge variant="outline" className={`text-caption font-semibold uppercase tracking-wider ${badgeInfo.className}`}>
                                 {badgeInfo.label}
                               </Badge>
                             </div>
-                            <p className="mt-1 text-xs text-muted-foreground break-words flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            <p className="mt-1 text-caption text-muted-foreground break-words flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               {program.theatres?.name ? (
                                 <span className="inline-flex items-center gap-1 font-medium text-foreground">
                                   <Building2 className="h-3 w-3 text-muted-foreground" />
@@ -575,13 +575,13 @@ export default function ProgramsClient({
                               )}
                             </p>
                             {program.hop_user_id && (
-                              <p className="mt-1 text-xs text-muted-foreground">
+                              <p className="mt-1 text-caption text-muted-foreground">
                                 HOP: <span className="font-medium text-foreground">{hopNames[program.hop_user_id] ?? '…'}</span>
                                 {heads && ' (you)'}
                               </p>
                             )}
                             {program.description && (
-                              <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">{program.description}</p>
+                              <p className="mt-1.5 line-clamp-2 text-caption text-muted-foreground">{program.description}</p>
                             )}
                           </div>
                         </div>
@@ -611,7 +611,7 @@ export default function ProgramsClient({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="hidden h-9 text-xs font-medium sm:inline-flex"
+                            className="hidden h-9 text-caption font-medium sm:inline-flex"
                             onClick={() => setAddOfficersTo({ id: program.id, name: program.name })}
                           >
                             <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -624,7 +624,7 @@ export default function ProgramsClient({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-11 text-xs font-semibold text-info hover:bg-info/10 sm:h-9"
+                            className="h-11 text-caption font-semibold text-info hover:bg-info/10 sm:h-9"
                             onClick={() => handleStatusChange(program.id, 'active', program.name)}
                           >
                             Activate
@@ -635,7 +635,7 @@ export default function ProgramsClient({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-11 text-xs font-semibold text-success hover:bg-success/10 sm:h-9"
+                            className="h-11 text-caption font-semibold text-success hover:bg-success/10 sm:h-9"
                             onClick={() => handleStatusChange(program.id, 'completed', program.name)}
                           >
                             <CheckCircle className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
@@ -647,7 +647,7 @@ export default function ProgramsClient({
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-11 text-xs font-semibold text-primary hover:bg-primary/10 sm:h-9"
+                            className="h-11 text-caption font-semibold text-primary hover:bg-primary/10 sm:h-9"
                             onClick={() => handleStatusChange(program.id, 'archived', program.name)}
                           >
                             <Archive className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
@@ -658,7 +658,7 @@ export default function ProgramsClient({
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-11 text-xs font-medium sm:h-9"
+                          className="h-11 text-caption font-medium sm:h-9"
                           onClick={() => openSchedule(program)}
                         >
                           <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -771,7 +771,7 @@ export default function ProgramsClient({
                   <button
                     type="button"
                     onClick={() => setTheatreDialogOpen(true)}
-                    className="-my-2 inline-flex min-h-11 items-center gap-1 px-2 text-xs text-primary hover:underline sm:my-0 sm:min-h-0 sm:px-0"
+                    className="-my-2 inline-flex min-h-11 items-center gap-1 px-2 text-caption text-primary hover:underline sm:my-0 sm:min-h-0 sm:px-0"
                   >
                     <Building2 className="h-3 w-3" />
                     New Theatre
@@ -850,7 +850,7 @@ export default function ProgramsClient({
             {canChooseHop && (
               <div className="space-y-2 rounded-lg border border-border/70 p-3">
                 <p className="text-sm font-medium">Head of Operations (HOP)</p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   Runs this Programme with administrator rights over it only: its details, schedule, officers, journeys and duty teams. The rights end when the Programme is completed.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">

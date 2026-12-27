@@ -45,6 +45,27 @@ let pageOverflow = ""
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
+/**
+ * Keeps Tab inside what is open. Broken Arrow is drawn above dialogs and menus
+ * (data-over-dialogs, components/route/shell), so the keyboard goes on into it
+ * after the last control and comes back after its own last one. `starts` are
+ * places the focus stands on before the first control.
+ */
+export function keepTabIn(event: KeyboardEvent, items: HTMLElement[], starts: (Element | null)[] = []) {
+  const alarm = Array.from(document.querySelectorAll<HTMLElement>("[data-over-dialogs] a[href], [data-over-dialogs] button:not([disabled])"))
+  const groups = [items, alarm].filter((group) => group.length > 0)
+  if (groups.length === 0) return
+  const active = document.activeElement
+  const next = event.shiftKey
+    ? groups.findIndex((group) => group[0] === active || (group === items && starts.includes(active)))
+    : groups.findIndex((group) => group[group.length - 1] === active)
+  // Anywhere else the browser's own next stop is the right one.
+  if (next === -1) return
+  event.preventDefault()
+  const group = groups[(next + (event.shiftKey ? groups.length - 1 : 1)) % groups.length]
+  group[event.shiftKey ? group.length - 1 : 0].focus()
+}
+
 interface DialogProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
@@ -127,18 +148,7 @@ const Dialog = ({ open, onOpenChange, dirty = false, children }: DialogProps) =>
         container.focus()
         return
       }
-
-      const firstEl = focusable[0]
-      const lastEl = focusable[focusable.length - 1]
-      const active = document.activeElement
-
-      if (event.shiftKey && (active === firstEl || active === panel || active === container)) {
-        event.preventDefault()
-        lastEl.focus()
-      } else if (!event.shiftKey && active === lastEl) {
-        event.preventDefault()
-        firstEl.focus()
-      }
+      keepTabIn(event, focusable, [panel, container])
     }
 
     document.addEventListener("keydown", onKeyDown)
@@ -179,7 +189,7 @@ const Dialog = ({ open, onOpenChange, dirty = false, children }: DialogProps) =>
           thumb reach. From sm up: the centred dialog. */}
       <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto overscroll-contain sm:items-center sm:p-4">
         <div
-          className="dialog-overlay-in fixed inset-0 bg-black/50 backdrop-blur-sm"
+          className="dialog-overlay-in fixed inset-0 bg-hood/70"
           onClick={close}
           aria-hidden="true"
         />
@@ -199,12 +209,12 @@ const Dialog = ({ open, onOpenChange, dirty = false, children }: DialogProps) =>
               <DialogDescription>What you entered here has not been saved and will be lost.</DialogDescription>
             </DialogHeader>
             <DialogFooter className="mt-4">
-              <Button type="button" variant="outline" onClick={() => setAskingToDiscard(false)}>
+              <Button type="button" variant="dark" onClick={() => setAskingToDiscard(false)}>
                 Keep editing
               </Button>
               <Button
                 type="button"
-                variant="destructive"
+                variant="outline"
                 onClick={() => {
                   setAskingToDiscard(false)
                   onOpenChangeRef.current?.(false)
@@ -239,7 +249,7 @@ const DialogContent = React.forwardRef<
       aria-describedby={ctx?.hasDescription ? ctx.descriptionId : undefined}
       tabIndex={-1}
       className={cn(
-        "relative max-h-[calc(100dvh-2.5rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl border bg-background p-4 shadow-elevation-xl outline-none sm:max-h-[calc(100dvh-2rem)] sm:p-6",
+        "relative max-h-[calc(100dvh-2.5rem)] w-full max-w-lg overflow-y-auto overscroll-contain rounded-xl border border-border bg-card p-4 text-card-foreground shadow-elevation-xl outline-none sm:max-h-[calc(100dvh-2rem)] sm:p-6",
         // Phone sheet: edge to edge, square at the bottom, clear of the
         // phone's gesture bar. Written as max-sm so a caller's own max-w-* or
         // rounded-* (meant for desktop) cannot shrink the sheet.
@@ -258,9 +268,9 @@ const DialogContent = React.forwardRef<
           type="button"
           aria-label="Close"
           onClick={ctx.onClose}
-          className="hit-area absolute right-2 top-2 z-10 grid size-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground active:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          className="hit-area absolute right-2 top-2 z-10 grid size-11 place-items-center rounded-md text-muted-foreground hover:bg-muted hover:text-foreground active:bg-muted focus-visible:outline-offset-[-3px]"
         >
-          <X className="size-4" aria-hidden="true" />
+          <X className="size-5" aria-hidden="true" />
         </button>
       )}
     </div>
@@ -293,7 +303,8 @@ const DialogHeader = ({
   ...props
 }: React.HTMLAttributes<HTMLDivElement>) => (
   <div
-    className={cn("flex flex-col space-y-1.5 px-8 text-center sm:pl-0 sm:text-left", className)}
+    className={cn(// Room on the right for Close.
+      "flex flex-col space-y-1.5 pr-10 text-left", className)}
     {...props}
   />
 )
@@ -308,7 +319,7 @@ const DialogTitle = React.forwardRef<
     <h2
       ref={ref}
       id={id ?? ctx?.titleId}
-      className={cn("text-title-sm font-semibold leading-tight tracking-tight", className)}
+      className={cn("break-words text-title font-extrabold", className)}
       {...props}
     />
   )

@@ -76,10 +76,10 @@ const CATEGORIES = [
 ]
 
 const STATUSES = [
-  { value: "raw", label: "Raw", color: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300" },
-  { value: "editing", label: "In Edit", color: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-  { value: "edited", label: "Edited", color: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
-  { value: "posted", label: "Posted", color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
+  { value: "raw", label: "Raw", color: "bg-muted text-muted-foreground" },
+  { value: "editing", label: "In Edit", color: "bg-warning-wash text-warning-text" },
+  { value: "edited", label: "Edited", color: "bg-info-wash text-info-text" },
+  { value: "posted", label: "Posted", color: "bg-success-wash text-success-text" },
 ]
 
 function statusMeta(status: string) {
@@ -373,9 +373,9 @@ function SerialContent() {
       <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
         {canSeeWork && (
           <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1">
-            <TabsTrigger value="media" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Media</TabsTrigger>
-            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+            <TabsTrigger value="media" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Media</TabsTrigger>
+            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
           </TabsList>
         )}
 
@@ -454,7 +454,7 @@ function SerialContent() {
                     <div className="relative aspect-video bg-muted">
                       {!src ? (
                         signedUrls.isError ? (
-                          <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-xs text-muted-foreground" role="status">
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-caption text-muted-foreground" role="status">
                             <ImageIcon className="h-6 w-6" aria-hidden="true" />
                             Preview could not load.
                             <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => { void signedUrls.refetch() }}>
@@ -464,7 +464,7 @@ function SerialContent() {
                         ) : signedUrls.isFetching ? (
                           <div className="skeleton h-full w-full" aria-hidden="true" />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center text-xs text-muted-foreground" role="status">
+                          <div className="flex h-full w-full items-center justify-center text-caption text-muted-foreground" role="status">
                             <ImageIcon className="mr-1.5 h-4 w-4" aria-hidden="true" /> File not found
                           </div>
                         )
@@ -472,9 +472,9 @@ function SerialContent() {
                         <SerialMediaPreview src={src} mediaType={asset.media_type} title={asset.title} />
                       )}
                       <div className="pointer-events-none absolute left-2 top-2 flex gap-1">
-                        <Badge className={cn("border-0 text-xs uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
+                        <Badge className={cn("border-0 text-caption uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
                         {asset.media_type === "video" && (
-                          <Badge className="border-0 bg-black/60 text-white text-xs"><Film className="mr-1 h-3 w-3" />Video</Badge>
+                          <Badge className="border-0 bg-black/60 text-white text-caption"><Film className="mr-1 h-3 w-3" />Video</Badge>
                         )}
                       </div>
                     </div>
@@ -482,12 +482,12 @@ function SerialContent() {
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate font-medium">{asset.title || "Untitled"}</p>
-                          <p className="truncate text-xs text-muted-foreground">
+                          <p className="truncate text-caption text-muted-foreground">
                             {CATEGORIES.find(c => c.value === asset.category)?.label}
                             {asset.programs?.name ? ` · ${asset.programs.name}` : ""}
                           </p>
                           {asset.users?.full_name && (
-                            <p className="truncate text-xs text-muted-foreground">by {asset.users.full_name}</p>
+                            <p className="truncate text-caption text-muted-foreground">by {asset.users.full_name}</p>
                           )}
                         </div>
                         <div className="-mr-2 -mt-2 flex shrink-0">
@@ -503,13 +503,13 @@ function SerialContent() {
                           )}
                         </div>
                       </div>
-                      {asset.caption && <p className="line-clamp-2 text-xs text-muted-foreground">{asset.caption}</p>}
+                      {asset.caption && <p className="line-clamp-2 text-caption text-muted-foreground">{asset.caption}</p>}
                       {(canEdit || permissions.canDelete) && (
                         <div className="flex items-center gap-1 pt-1">
                           {canEdit && (
                             <>
                               <Select value={asset.status} onValueChange={(v) => statusMutation.mutate({ id: asset.id, status: v })}>
-                                <SelectTrigger className="h-11 w-[120px] text-xs sm:h-8" aria-label={`Status of ${asset.title || "this asset"}`}><SelectValue /></SelectTrigger>
+                                <SelectTrigger className="h-11 w-[120px] text-caption sm:h-8" aria-label={`Status of ${asset.title || "this asset"}`}><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                   {STATUSES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
                                 </SelectContent>
@@ -539,7 +539,7 @@ function SerialContent() {
         <div className="flex flex-col items-center gap-2">
           <p className="text-sm text-muted-foreground" role="status">Showing {Math.min(shown, filtered.length)} of {filtered.length}</p>
           {filtered.length > shown && <Button variant="outline" onClick={() => setShown((count) => count + SERIAL_PAGE)}>Show more</Button>}
-          {assets.length >= SERIAL_LIMIT && filtered.length <= shown && <p className="text-center text-xs text-muted-foreground">Only the newest {SERIAL_LIMIT} files are listed here.</p>}
+          {assets.length >= SERIAL_LIMIT && filtered.length <= shown && <p className="text-center text-caption text-muted-foreground">Only the newest {SERIAL_LIMIT} files are listed here.</p>}
         </div>
         </>
       )}
@@ -577,7 +577,7 @@ function SerialContent() {
                 onChange={(e) => { setUploadProgress(null); setForm({ ...form, files: Array.from(e.target.files ?? []) }) }}
               />
               {form.files.length > 0 && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   {uploadProgress && uploadProgress.done > 0
                     ? `${uploadProgress.done} of ${uploadProgress.total} uploaded · ${form.files.length} left to upload`
                     : `${form.files.length} file(s) selected`}
@@ -651,9 +651,9 @@ function SerialContent() {
                 aria-describedby={igError ? "serial-instagram-url-error" : undefined}
               />
               {igError ? (
-                <p id="serial-instagram-url-error" role="alert" className="text-xs text-destructive">{igError}</p>
+                <p id="serial-instagram-url-error" role="alert" className="text-caption text-destructive">{igError}</p>
               ) : (
-                <p className="text-xs text-muted-foreground">Leave empty to remove the link.</p>
+                <p className="text-caption text-muted-foreground">Leave empty to remove the link.</p>
               )}
             </div>
             <div className="flex gap-2">

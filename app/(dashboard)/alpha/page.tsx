@@ -154,15 +154,15 @@ function AlphaContent() {
                 <TabsList className={canSeeWork
                     ? `grid h-auto w-full grid-cols-3 gap-1 p-1 ${canSeeTimeline ? 'sm:grid-cols-5 max-w-4xl' : 'sm:grid-cols-4 max-w-3xl'}`
                     : canSeeTimeline ? "grid w-full grid-cols-3 max-w-xl" : "grid w-full grid-cols-2 max-w-md"}>
-                    <TabsTrigger value="squares" className="min-h-11 min-w-0 whitespace-normal text-center text-xs sm:text-sm">Eagle Squares</TabsTrigger>
-                    <TabsTrigger value="tracking" className="min-h-11 min-w-0 whitespace-normal text-center text-xs sm:text-sm">Flight Tracking</TabsTrigger>
+                    <TabsTrigger value="squares" className="min-h-11 min-w-0 whitespace-normal text-center text-caption">Eagle Squares</TabsTrigger>
+                    <TabsTrigger value="tracking" className="min-h-11 min-w-0 whitespace-normal text-center text-caption">Flight Tracking</TabsTrigger>
                     {canSeeTimeline && (
-                        <TabsTrigger value="timeline" className="min-h-11 min-w-0 whitespace-normal text-center text-xs sm:text-sm">Arrival Timeline</TabsTrigger>
+                        <TabsTrigger value="timeline" className="min-h-11 min-w-0 whitespace-normal text-center text-caption">Arrival Timeline</TabsTrigger>
                     )}
                     {canSeeWork && (
                         <>
-                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-center text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-center text-xs sm:text-sm"><Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-center text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-center text-caption"><Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
                         </>
                     )}
                 </TabsList>
@@ -437,7 +437,7 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
                                         </p>
                                     )}
                                     {airport.notes && (
-                                        <p className="text-muted-foreground text-xs">{airport.notes}</p>
+                                        <p className="text-muted-foreground text-caption">{airport.notes}</p>
                                     )}
                                 </div>
                                 {canManage && (

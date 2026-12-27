@@ -125,7 +125,7 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
         type="button"
         onClick={choosePhoto}
         disabled={busy}
-        className="relative flex h-44 w-44 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-amber-500/40 bg-amber-500/5 text-amber-600 transition-colors hover:bg-amber-500/10 disabled:opacity-60"
+        className="relative flex h-44 w-44 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-warning-edge/40 bg-warning-wash text-warning-text transition-colors hover:border-warning-edge disabled:opacity-60"
         aria-label={photoUrl ? 'Replace photo' : 'Choose photo'}
       >
         {photoUrl ? (

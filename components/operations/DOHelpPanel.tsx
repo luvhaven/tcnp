@@ -74,7 +74,7 @@ function ScriptViewer({ title, sections }: { title: string; sections: ScriptSect
                 <div className="px-4 pb-4 space-y-4 border-t border-border/40">
                     {sections.map((section, si) => (
                         <div key={si} className="mt-3">
-                            <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">{section.title}</p>
+                            <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">{section.title}</p>
                             <div className="space-y-2">
                                 {section.lines.map((line, li) => (
                                     <p key={li} className="rounded-md border border-border/40 bg-muted/30 px-3 py-2 text-sm italic leading-relaxed text-foreground/90">

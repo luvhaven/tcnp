@@ -35,14 +35,14 @@ export function DutyOfficerPicker({
   const view = dutyOfficerPickerView({ programId, loading, failed, officers, assigned, selected, query })
 
   if (view.state === 'no_programme') {
-    return <p className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">Select a Programme to load eligible officers.</p>
+    return <p className="rounded-md bg-muted px-3 py-2 text-caption text-muted-foreground">Select a Programme to load eligible officers.</p>
   }
   if (view.state === 'loading') {
-    return <p className="animate-pulse text-xs text-muted-foreground" role="status">Loading officers for this Programme…</p>
+    return <p className="animate-pulse text-caption text-muted-foreground" role="status">Loading officers for this Programme…</p>
   }
   if (view.state === 'failed') {
     return (
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-caption text-destructive" role="alert">
         <span>The officers for this Programme could not be loaded.</span>
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button>
       </div>
@@ -50,7 +50,7 @@ export function DutyOfficerPicker({
   }
   if (view.state === 'none_eligible') {
     return (
-      <p className="rounded-md bg-warning/10 px-3 py-2 text-xs text-warning">
+      <p className="rounded-md bg-warning/10 px-3 py-2 text-caption text-warning">
         No officers are working or available for this Programme yet. Send a mission availability request, or assign officers in the Officers page.
       </p>
     )
@@ -84,7 +84,7 @@ export function DutyOfficerPicker({
       </div>
 
       {failed && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-caption text-destructive" role="alert">
           <span>The rest of this Programme&apos;s officers could not be loaded.</span>
           <Button type="button" variant="outline" size="sm" onClick={onRetry}>Try again</Button>
         </div>
@@ -93,7 +93,7 @@ export function DutyOfficerPicker({
       {view.matches.length === 0 ? (
         <div className="space-y-2 rounded-md border px-3 py-3 text-sm" role="status">
           <p className="font-medium">No officer matches “{query.trim()}”.</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Only officers working or available for this Programme can be assigned. To add someone else, send a mission availability request or assign them in the Officers page.
           </p>
           <Button type="button" variant="outline" size="sm" onClick={() => setQuery('')}>
@@ -117,12 +117,12 @@ export function DutyOfficerPicker({
                 />
                 <label htmlFor={inputId} className="min-w-0 flex-1 cursor-pointer py-1.5">
                   <span className="text-sm font-medium">{officer.full_name}</span>
-                  <span className="ml-2 text-xs text-muted-foreground">{officerUnitLabel(officer)}</span>
+                  <span className="ml-2 text-caption text-muted-foreground">{officerUnitLabel(officer)}</span>
                   {officer.is_available_only && (
-                    <span className="ml-2 text-xs uppercase tracking-wide text-success">Available</span>
+                    <span className="ml-2 text-caption uppercase tracking-wide text-success">Available</span>
                   )}
                   {officer.off_programme && (
-                    <span className="ml-2 text-xs text-warning">On this journey, not on the Programme list</span>
+                    <span className="ml-2 text-caption text-warning">On this journey, not on the Programme list</span>
                   )}
                 </label>
                 {isSelected && selected.length > 1 && (
@@ -131,7 +131,7 @@ export function DutyOfficerPicker({
                     onClick={() => onSetLead(officer.id)}
                     aria-pressed={isLead}
                     aria-label={isLead ? `${officer.full_name} is team lead` : `Make ${officer.full_name} team lead`}
-                    className={cn('min-h-11 shrink-0 rounded-full border px-3 text-xs transition-colors sm:min-h-8', isLead
+                    className={cn('min-h-11 shrink-0 rounded-full border px-3 text-caption transition-colors sm:min-h-8', isLead
                       ? 'border-primary bg-primary font-bold text-primary-foreground'
                       : 'border-border bg-muted text-foreground hover:border-primary')}
                   >
@@ -139,7 +139,7 @@ export function DutyOfficerPicker({
                   </button>
                 )}
                 {isSelected && selected.length === 1 && (
-                  <span className="shrink-0 rounded-full bg-primary px-3 py-0.5 text-xs font-bold text-primary-foreground">Lead</span>
+                  <span className="shrink-0 rounded-full bg-primary px-3 py-0.5 text-caption font-bold text-primary-foreground">Lead</span>
                 )}
               </div>
             )
@@ -148,7 +148,7 @@ export function DutyOfficerPicker({
       )}
 
       {(selected.length > 0 || view.searching) && (
-        <p className="text-xs text-muted-foreground" role="status">
+        <p className="text-caption text-muted-foreground" role="status">
           {view.searching && `Showing ${view.matches.length} of ${view.total}. `}
           {selected.length > 0 && `${selected.length} DO${selected.length > 1 ? 's' : ''} selected. ${selected.length > 1 ? 'The team lead is marked Lead.' : 'This officer leads the team.'}`}
           {view.hiddenSelected > 0 && ` ${view.hiddenSelected} selected ${view.hiddenSelected === 1 ? 'officer is' : 'officers are'} not shown by this search.`}

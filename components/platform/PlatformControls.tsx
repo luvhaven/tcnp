@@ -165,9 +165,9 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
           </div>
         )}
         {overview === null && (
-          <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+          <p className="rounded-md border border-warning-edge/40 bg-warning-wash p-3 text-sm text-warning-text">
             These controls need a database update that has not been applied yet
-            (<span className="font-mono text-xs">20261213120000_platform_controls_and_test_mode</span>). Until then the app behaves as before.
+            (<span className="font-mono text-caption">20261213120000_platform_controls_and_test_mode</span>). Until then the app behaves as before.
           </p>
         )}
         {overview && (
@@ -176,7 +176,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <Label htmlFor="app-wide-notifications" id="app-wide-notifications-title" className="flex items-center gap-2">
-                    {overview.officer_notifications_enabled ? <BellRing className="h-4 w-4 text-muted-foreground" aria-hidden /> : <BellOff className="h-4 w-4 text-amber-600" aria-hidden />}
+                    {overview.officer_notifications_enabled ? <BellRing className="h-4 w-4 text-muted-foreground" aria-hidden /> : <BellOff className="h-4 w-4 text-warning-text" aria-hidden />}
                     {APP_WIDE_NOTIFICATIONS_LABEL}
                   </Label>
                   <p id="app-wide-notifications-description" className="text-sm text-muted-foreground">
@@ -184,7 +184,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
                       ? 'On — every officer receives their alerts as normal.'
                       : `Off — only you are receiving alerts${overview.officer_notifications_changed_at ? ` (since ${formatLagosDateTime(overview.officer_notifications_changed_at)})` : ''}. ${overview.officer_notifications_resume_at ? `They turn back on at ${formatLagosDateTime(overview.officer_notifications_resume_at)}.` : 'They stay off until you turn them back on.'}`}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     For every officer in the app: inbox, phone alerts, chat banners and alarms. Turn it off while you test so nobody else is disturbed.
                     Your own device notifications are a separate setting, under Notifications and sound above.
                   </p>
@@ -202,7 +202,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
                 </div>
               )}
               {!overview.officer_notifications_enabled && (
-                <p className="text-xs text-muted-foreground">Officers in a test still receive that test’s alerts. Alerts raised while this is off are not delivered later.</p>
+                <p className="text-caption text-muted-foreground">Officers in a test still receive that test’s alerts. Alerts raised while this is off are not delivered later.</p>
               )}
             </section>
 
@@ -210,7 +210,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <Label htmlFor="test-mode" id="test-mode-title" className="flex items-center gap-2">
-                    <FlaskConical className={overview.test_mode ? 'h-4 w-4 text-amber-600' : 'h-4 w-4 text-muted-foreground'} aria-hidden />
+                    <FlaskConical className={overview.test_mode ? 'h-4 w-4 text-warning-text' : 'h-4 w-4 text-muted-foreground'} aria-hidden />
                     Test mode
                   </Label>
                   <p id="test-mode-description" className="text-sm text-muted-foreground">
@@ -218,7 +218,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
                       ? 'On — everything you create now is a test record, and you see test records only.'
                       : 'Off — you are working with live records.'}
                   </p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     While on, every Programme, Papa, Cheetah, driver, venue, journey and availability request you create is a test record.
                     Only you and the officers in the test can see them or receive their alerts. No other officer, Command included, sees anything.
                   </p>
@@ -242,7 +242,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
                   <p className="text-sm font-medium">Officers in the test</p>
                   <Button type="button" variant="outline" size="sm" onClick={() => setAdding(open => !open)} disabled={busy}>{adding ? 'Done' : 'Add an officer'}</Button>
                 </div>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   They see test records beside their live work. An officer joins automatically when you send them a test availability request or make them Duty Officer on a test journey.
                 </p>
                 {overview.participants.length === 0 && <p className="text-sm text-muted-foreground">Nobody yet.</p>}
@@ -251,7 +251,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
                     <li key={officer.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                       <span className="min-w-0">
                         <span className="block truncate font-medium">{officer.full_name || 'Unnamed officer'}</span>
-                        <span className="block truncate text-xs text-muted-foreground">{[officer.oscar, officerRoleLabel(officer.role)].filter(Boolean).join(' · ')}</span>
+                        <span className="block truncate text-caption text-muted-foreground">{[officer.oscar, officerRoleLabel(officer.role)].filter(Boolean).join(' · ')}</span>
                       </span>
                       <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => participant.mutate({ id: officer.id, add: false })}
                         aria-label={`Remove ${officer.full_name || 'officer'} from the test`}>

@@ -125,7 +125,7 @@ export function BackgroundTrackerControl({ className = '' }: { className?: strin
     <section className={`space-y-3 rounded-xl border p-4 ${className}`} aria-label="Background tracking" data-status={!status ? 'checking' : live ? 'live' : status.connected ? 'waiting' : 'off'}>
       <div>
         <h3 className="flex items-center gap-2 font-medium">
-          <Icon className={`h-4 w-4 ${live ? 'text-emerald-600 dark:text-emerald-400' : waiting ? 'text-amber-600 dark:text-amber-400' : ''}`} aria-hidden />
+          <Icon className={`h-4 w-4 ${live ? 'text-success-text' : waiting ? 'text-warning-text' : ''}`} aria-hidden />
           Background tracking
         </h3>
         <p className="mt-1 text-sm text-muted-foreground" role="status" aria-live="polite">{summary}</p>
@@ -190,7 +190,7 @@ export function BackgroundTrackerControl({ className = '' }: { className?: strin
       )}
 
       {status?.connected && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           {TRACKER_APP_NAME} uses more battery while it runs. Stop it when you come off duty, and do not swipe it closed while on duty: {platform === 'ios' ? 'an iPhone' : 'the phone'} stops tracking when the app is force-closed or the phone restarts, until you open it again.
         </p>
       )}

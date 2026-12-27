@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { AlertTriangle } from "lucide-react"
 import { Label } from "@/components/ui/label"
 import { cn } from "@/lib/utils"
 
@@ -51,8 +52,9 @@ export function Field({ label, hint, error, required = false, id, className, chi
         "aria-invalid": error ? true : undefined,
       })}
       {note && (
-        <p id={noteId} role={error ? "alert" : undefined} className={cn("text-xs", error ? "text-destructive" : "text-muted-foreground")}>
-          {note}
+        <p id={noteId} role={error ? "alert" : undefined} className={cn("text-caption", error ? "flex items-start gap-1.5 font-semibold text-warning-text" : "text-muted-foreground")}>
+          {error && <AlertTriangle className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />}
+          {error ? <span className="min-w-0">{note}</span> : note}
         </p>
       )}
     </div>

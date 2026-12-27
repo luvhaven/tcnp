@@ -460,22 +460,22 @@ export default function PapaFlightMonitor({
                 </div>
                 <div>
                   <CardTitle id="papa-flight-monitor-title" className="text-lg tracking-tight">{title}</CardTitle>
-                  <CardDescription className="mt-0.5 text-xs leading-relaxed">{description}</CardDescription>
+                  <CardDescription className="mt-0.5 text-caption leading-relaxed">{description}</CardDescription>
                 </div>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="h-7 gap-1.5 bg-background text-xs font-semibold uppercase tracking-wider">
+              <Badge variant="outline" className="h-7 gap-1.5 bg-background text-caption font-semibold uppercase tracking-wider">
                 <Plane className="h-3 w-3" /> {entries.length} flight{entries.length === 1 ? "" : "s"}
               </Badge>
-              <Badge variant="outline" className="h-7 gap-1.5 border-success/30 bg-success/10 text-xs font-semibold uppercase tracking-wider text-success">
+              <Badge variant="outline" className="h-7 gap-1.5 border-success/30 bg-success/10 text-caption font-semibold uppercase tracking-wider text-success">
                 <Signal className="h-3 w-3" /> {liveCount} live
               </Badge>
               <Button
                 type="button"
                 size="sm"
                 variant={autoRefresh ? "secondary" : "outline"}
-                className="h-8 gap-1.5 text-xs"
+                className="h-8 gap-1.5 text-caption"
                 aria-pressed={autoRefresh}
                 onClick={() => setAutoRefresh((value) => !value)}
               >
@@ -493,17 +493,17 @@ export default function PapaFlightMonitor({
                 onChange={(event) => setQuery(event.target.value)}
                 placeholder="Search Papa, flight, airline or airport"
                 aria-label="Search flights by Papa, flight, airline or airport"
-                className="h-9 bg-background pl-9 text-base sm:text-xs"
+                className="h-9 bg-background pl-9 text-base sm:text-caption"
               />
             </div>
             <Select value={programFilter} onValueChange={setProgramFilter}>
-              <SelectTrigger className="h-9 bg-background text-xs" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
+              <SelectTrigger className="h-9 bg-background text-caption" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All programmes</SelectItem>
                 {programs.map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => void loadFlights()} disabled={loading}>
+            <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-caption" onClick={() => void loadFlights()} disabled={loading}>
               <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /> Refresh records
             </Button>
           </div>
@@ -511,7 +511,7 @@ export default function PapaFlightMonitor({
 
         <CardContent className="p-0">
           {(loadWarning || (loadError && loadedAt !== null)) && (
-            <div role="status" className="flex items-start gap-2 border-b border-warning/30 bg-warning/10 px-4 py-3 text-xs">
+            <div role="status" className="flex items-start gap-2 border-b border-warning/30 bg-warning/10 px-4 py-3 text-caption">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
               <span>{loadError && loadedAt !== null ? `Could not refresh. Showing the flights as read at ${formatLagosTime(loadedAt)}.` : loadWarning}</span>
             </div>
@@ -530,7 +530,7 @@ export default function PapaFlightMonitor({
             <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
               <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Plane className="h-6 w-6" /></div>
               <p className="mt-3 text-sm font-semibold">No Papa flights recorded</p>
-              <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">Add a flight to a Papa&apos;s record and it appears here.</p>
+              <p className="mt-1 max-w-md text-caption leading-relaxed text-muted-foreground">Add a flight to a Papa&apos;s record and it appears here.</p>
             </div>
           ) : (
             <div className="grid lg:min-h-[26rem] lg:grid-cols-[minmax(0,1fr)_22rem]">
@@ -561,11 +561,11 @@ export default function PapaFlightMonitor({
                               <div className="flex flex-wrap items-start justify-between gap-2">
                                 <div className="min-w-0">
                                   <p className="truncate text-sm font-semibold">{entry.papaTitle ? `${entry.papaTitle} ` : ""}{entry.papaName}</p>
-                                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.programName}</p>
+                                  <p className="mt-0.5 truncate text-caption text-muted-foreground">{entry.programName}</p>
                                 </div>
-                                <Badge variant="outline" className={cn("shrink-0 text-[11px] font-semibold", status.className)}>{status.label}</Badge>
+                                <Badge variant="outline" className={cn("shrink-0 text-caption font-semibold", status.className)}>{status.label}</Badge>
                               </div>
-                              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
+                              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption">
                                 <span className="font-mono font-semibold tabular-nums text-foreground">{entry.flightNumber}</span>
                                 {entry.adsbCallsign && <span className="text-muted-foreground">ADS-B {entry.adsbCallsign}</span>}
                                 <span className="text-muted-foreground">{entry.departureAirport || "Origin pending"} → {entry.arrivalAirport || "Destination pending"}</span>
@@ -583,24 +583,24 @@ export default function PapaFlightMonitor({
                 {selectedEntry && selectedStatus ? (
                   <div className="space-y-4">
                     <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Selected flight</p>
+                      <p className="text-caption font-semibold uppercase tracking-[0.18em] text-muted-foreground">Selected flight</p>
                       <div className="mt-2 flex items-start justify-between gap-2">
                         <div>
                           <p className="font-mono text-xl font-bold tracking-tight tabular-nums">{selectedEntry.flightNumber}</p>
-                          <p className="text-xs text-muted-foreground">{selectedEntry.airline || "Airline not supplied"}</p>
+                          <p className="text-caption text-muted-foreground">{selectedEntry.airline || "Airline not supplied"}</p>
                         </div>
-                        <Badge variant="outline" className={cn("text-[11px] font-semibold", selectedStatus.className)}>{selectedStatus.label}</Badge>
+                        <Badge variant="outline" className={cn("text-caption font-semibold", selectedStatus.className)}>{selectedStatus.label}</Badge>
                       </div>
-                      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{selectedStatus.detail}</p>
+                      <p className="mt-2 text-caption leading-relaxed text-muted-foreground">{selectedStatus.detail}</p>
                     </div>
 
                     <div className="rounded-xl border bg-background p-3">
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-caption">
                         <span className="inline-flex items-center gap-1.5 text-muted-foreground"><PlaneTakeoff className="h-3.5 w-3.5" /> Departure</span>
                         <span className="font-medium tabular-nums">{formatMoment(selectedEntry.scheduledDeparture)}</span>
                       </div>
                       <div className="my-3 border-t border-dashed" />
-                      <div className="flex items-center justify-between gap-2 text-xs">
+                      <div className="flex items-center justify-between gap-2 text-caption">
                         <span className="inline-flex items-center gap-1.5 text-muted-foreground"><PlaneLanding className="h-3.5 w-3.5" /> Arrival</span>
                         <span className="font-medium tabular-nums">{formatMoment(selectedEntry.scheduledArrival)}</span>
                       </div>
@@ -609,31 +609,31 @@ export default function PapaFlightMonitor({
                     {selectedLive?.state ? (
                       <div className="space-y-3 rounded-xl border border-success/30 bg-success/5 p-3">
                         <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success"><Signal className="h-3.5 w-3.5" /> Live signal</span>
-                          <span className="text-xs text-muted-foreground">{formatLastContact(selectedLive.state.last_contact)}</span>
+                          <span className="inline-flex items-center gap-1.5 text-caption font-semibold text-success"><Signal className="h-3.5 w-3.5" /> Live signal</span>
+                          <span className="text-caption text-muted-foreground">{formatLastContact(selectedLive.state.last_contact)}</span>
                         </div>
                         <div className="grid grid-cols-3 gap-2">
-                          <div><p className="text-[11px] uppercase tracking-wider text-muted-foreground">Altitude</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{metersToFeet(selectedLive.state.baro_altitude)?.toLocaleString() ?? "—"} <span className="text-[11px] font-normal">ft</span></p></div>
-                          <div><p className="text-[11px] uppercase tracking-wider text-muted-foreground">Speed</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{metersPerSecondToKnots(selectedLive.state.velocity)?.toLocaleString() ?? "—"} <span className="text-[11px] font-normal">kts</span></p></div>
-                          <div><p className="text-[11px] uppercase tracking-wider text-muted-foreground">Heading</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{selectedLive.state.true_track != null ? `${Math.round(selectedLive.state.true_track)}°` : "—"}</p></div>
+                          <div><p className="text-caption uppercase tracking-wider text-muted-foreground">Altitude</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{metersToFeet(selectedLive.state.baro_altitude)?.toLocaleString() ?? "—"} <span className="text-caption font-normal">ft</span></p></div>
+                          <div><p className="text-caption uppercase tracking-wider text-muted-foreground">Speed</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{metersPerSecondToKnots(selectedLive.state.velocity)?.toLocaleString() ?? "—"} <span className="text-caption font-normal">kts</span></p></div>
+                          <div><p className="text-caption uppercase tracking-wider text-muted-foreground">Heading</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{selectedLive.state.true_track != null ? `${Math.round(selectedLive.state.true_track)}°` : "—"}</p></div>
                         </div>
                         {selectedLive.state.latitude != null && selectedLive.state.longitude != null && (
-                          <div className="flex items-center gap-1.5 rounded-lg bg-background/70 px-2.5 py-2 text-[11px] text-muted-foreground">
+                          <div className="flex items-center gap-1.5 rounded-lg bg-background/70 px-2.5 py-2 text-caption text-muted-foreground">
                             <LocateFixed className="h-3.5 w-3.5 text-success" />
                             <span className="font-mono tabular-nums">{selectedLive.state.latitude.toFixed(4)}, {selectedLive.state.longitude.toFixed(4)}</span>
                           </div>
                         )}
                       </div>
                     ) : (
-                      <div className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
+                      <div className="rounded-xl border border-dashed p-3 text-caption text-muted-foreground">
                         <div className="flex items-center gap-2 font-medium text-foreground"><SignalLow className="h-4 w-4" /> No live signal</div>
-                        <p className="mt-1.5 text-[11px] leading-relaxed">{selectedLive?.message || "The live signal has not been checked yet."}</p>
+                        <p className="mt-1.5 text-caption leading-relaxed">{selectedLive?.message || "The live signal has not been checked yet."}</p>
                       </div>
                     )}
 
                     <Button
                       type="button"
-                      className="w-full gap-1.5 text-xs"
+                      className="w-full gap-1.5 text-caption"
                       size="sm"
                       onClick={() => void refreshLive(selectedEntry)}
                       disabled={refreshingKey === selectedEntry.key}
@@ -646,7 +646,7 @@ export default function PapaFlightMonitor({
                 ) : (
                   <div className="flex h-full min-h-64 flex-col items-center justify-center text-center text-muted-foreground">
                     <MapPin className="h-8 w-8 opacity-40" />
-                    <p className="mt-2 text-xs">Select a flight to inspect its schedule and live signal.</p>
+                    <p className="mt-2 text-caption">Select a flight to inspect its schedule and live signal.</p>
                   </div>
                 )}
               </aside>

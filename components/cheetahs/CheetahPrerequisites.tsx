@@ -39,11 +39,11 @@ export default function CheetahPrerequisites({ cheetahCallSign }: { cheetahId: s
                     <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                         <Car className="h-4 w-4 text-info" aria-hidden="true" />
                         Cheetah Prerequisites
-                        <Badge variant="secondary" className="text-[11px] font-mono">Pre-Op</Badge>
+                        <Badge variant="secondary" className="text-caption font-mono">Pre-Op</Badge>
                     </CardTitle>
-                    <span className="text-xs text-muted-foreground font-mono" aria-live="polite" aria-label={`${checkedCount} of ${PREREQUISITES.length} ticked`}>{checkedCount}/{PREREQUISITES.length}</span>
+                    <span className="text-caption text-muted-foreground font-mono" aria-live="polite" aria-label={`${checkedCount} of ${PREREQUISITES.length} ticked`}>{checkedCount}/{PREREQUISITES.length}</span>
                 </div>
-                <p className="mt-1 text-xs text-muted-foreground">
+                <p className="mt-1 text-caption text-muted-foreground">
                     A reminder of what {cheetahCallSign} should carry. Your ticks are not saved and nobody else sees them.
                 </p>
             </CardHeader>
@@ -56,12 +56,12 @@ export default function CheetahPrerequisites({ cheetahCallSign }: { cheetahId: s
                             type="button"
                             aria-pressed={checked}
                             onClick={() => setChecks(prev => prev.map((v, i) => i === idx ? !v : v))}
-                            className={cn('w-full min-h-11 flex items-center gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-all', checked ? 'bg-success/5 border-success/30' : 'bg-muted/20 border-border/30 hover:bg-muted/50')}
+                            className={cn('w-full min-h-11 flex items-center gap-2.5 rounded-lg border p-2.5 text-left text-caption transition-all', checked ? 'bg-success/5 border-success/30' : 'bg-muted/20 border-border/30 hover:bg-muted/50')}
                         >
                             {checked ? <CheckCircle2 className="h-4 w-4 text-success flex-shrink-0" aria-hidden="true" /> : <Circle className="h-4 w-4 text-muted-foreground flex-shrink-0" aria-hidden="true" />}
                             <span className="flex-1 flex items-start justify-between gap-2">
                                 <span className={cn('leading-snug', checked ? 'text-muted-foreground line-through' : 'text-foreground')}>{p.item}</span>
-                                <span className="text-[11px] font-mono flex-shrink-0 text-muted-foreground">{p.category}</span>
+                                <span className="text-caption font-mono flex-shrink-0 text-muted-foreground">{p.category}</span>
                             </span>
                         </button>
                     )

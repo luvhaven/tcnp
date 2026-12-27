@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { type PWAPlatform } from '@/hooks/usePWAInstall'
 import { useIsClient } from '@/hooks/useIsClient'
+import { keepTabIn } from '@/components/ui/dialog'
 
 interface PWAInstallModalProps {
   platform: PWAPlatform | null
@@ -103,18 +104,20 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
         return
       }
       if (event.key !== 'Tab' || !panel) return
-      const buttons = Array.from(panel.querySelectorAll<HTMLElement>('button'))
-      const first = buttons[0]
-      const last = buttons[buttons.length - 1]
-      if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus() }
-      else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus() }
+      keepTabIn(event, Array.from(panel.querySelectorAll<HTMLElement>('button')))
     }
     document.addEventListener('keydown', onKeyDown)
     const previousOverflow = document.body.style.overflow
     document.body.style.overflow = 'hidden'
+    // Tells the frame a dialog is up, so Broken Arrow moves above it. One that
+    // was already open keeps its own mark.
+    const root = document.documentElement
+    const marked = root.hasAttribute('data-dialog-open')
+    root.setAttribute('data-dialog-open', '')
     return () => {
       document.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = previousOverflow
+      if (!marked) root.removeAttribute('data-dialog-open')
       opener?.focus?.()
     }
   }, [mounted, platform])
@@ -123,11 +126,10 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
 
   const config = CONFIG[platform]
 
-  // Portalled to <body>: the header that opens this has a backdrop filter,
-  // which would otherwise trap a fixed-position sheet inside the 64px bar.
+  // Portalled to <body>, out of the hood that opens it, so it keeps the page's theme.
   return createPortal(
-    <div className="fixed inset-0 z-[200] flex items-end justify-center p-4 sm:items-center">
-      <div className="dialog-overlay-in absolute inset-0 bg-black/50 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-4 sm:items-center">
+      <div className="dialog-overlay-in absolute inset-0 bg-hood/70" onClick={onClose} aria-hidden="true" />
 
       <div
         ref={panelRef}
@@ -135,25 +137,25 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="dialog-content-in relative z-10 max-h-[calc(var(--app-h)-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border bg-card text-card-foreground shadow-elevation-xl"
+        className="dialog-content-in relative z-10 max-h-[calc(var(--app-h)-2rem)] w-full max-w-sm overflow-y-auto rounded-xl bg-card text-card-foreground shadow-elevation-xl"
       >
         <div className="flex items-start gap-4 px-6 pb-4 pt-6">
-          {/* The real app icon, on white so the crest reads on either theme */}
-          <div className="flex h-14 w-14 shrink-0 items-center justify-center rounded-2xl bg-white p-1.5 shadow-elevation ring-1 ring-black/5">
+          {/* On the hood, as the crest stands everywhere else in the app. */}
+          <div className="hood dark flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-hood p-1.5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/icon-192.png" alt="" width={44} height={44} className="h-full w-full object-contain" />
+            <img src="/icon-192.png" alt="" width={44} height={44} className="crest h-full w-full object-contain" />
           </div>
           <div className="min-w-0 flex-1">
-            <h2 id={titleId} className="text-base font-semibold leading-tight">{config.title}</h2>
-            <p id={descriptionId} className="mt-1 text-xs leading-relaxed text-muted-foreground">{config.subtitle}</p>
+            <h2 id={titleId} className="text-title-sm">{config.title}</h2>
+            <p id={descriptionId} className="mt-1 text-caption leading-relaxed text-muted-foreground">{config.subtitle}</p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Close"
-            className="hit-area flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="-mr-3 -mt-3 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted"
           >
-            <X className="h-4 w-4" aria-hidden="true" />
+            <X className="h-5 w-5" aria-hidden="true" />
           </button>
         </div>
 
@@ -162,7 +164,7 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
         <ol className="space-y-4 px-6 py-5">
           {config.steps.map((step, index) => (
             <li key={index} className="flex items-start gap-3">
-              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-bold text-primary">
+              <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted text-caption font-bold text-foreground">
                 {index + 1}
               </span>
               <span className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden="true">{step.icon}</span>
@@ -172,7 +174,7 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
         </ol>
 
         {config.note && (
-          <p className="mx-6 mb-5 flex items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+          <p className="mx-6 mb-5 flex items-start gap-2 rounded-lg bg-muted/50 px-3 py-2 text-caption leading-relaxed text-muted-foreground">
             <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             {config.note}
           </p>
@@ -183,7 +185,7 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
             type="button"
             data-autofocus
             onClick={onClose}
-            className="btn-sheen h-11 w-full rounded-xl bg-primary text-sm font-semibold text-primary-foreground shadow-elevation transition-[filter,scale] duration-fast ease-out hover:brightness-[1.04] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+            className="h-11 w-full rounded-md bg-foreground text-row text-card active:opacity-90"
           >
             Got it
           </button>

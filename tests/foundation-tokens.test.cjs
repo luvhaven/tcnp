@@ -25,11 +25,14 @@ for (const [name, theme] of [['light', light], ['dark', dark]]) {
       for (const surface of ['background', 'card', 'popover', 'muted']) {
         const ground = rgb(theme[surface])
         assert.ok(contrast(text, ground) >= 4.5, `${status} on ${surface}: ${contrast(text, ground).toFixed(2)}`)
-        for (const alpha of [0.05, 0.1, 0.15]) {
+        // Words in a status colour stand on the page, on a card, or on their own wash.
+        for (const alpha of ['background', 'card'].includes(surface) ? [0.05, 0.1] : []) {
           const on = contrast(text, tint(rgb(theme[status]), ground, alpha))
           assert.ok(on >= 4.5, `${status} on its ${alpha * 100}% tint over ${surface}: ${on.toFixed(2)}`)
         }
       }
+      assert.ok(contrast(text, rgb(theme[`${status}-wash`])) >= 4.5, `${status} on its wash`)
+      assert.ok(contrast(rgb(theme.foreground), rgb(theme[`${status}-wash`])) >= 4.5, `plain words on the ${status} wash`)
       assert.ok(contrast(rgb(theme[`${status}-foreground`]), rgb(theme[status])) >= 4.5, `label on the ${status} fill`)
     }
     for (const surface of ['background', 'card', 'popover', 'muted', 'accent']) {
@@ -49,10 +52,13 @@ for (const [name, theme] of [['light', light], ['dark', dark]]) {
 
 test('dark: a highlighted row, a popover and a separator differ from the card under them', () => {
   const lightness = name => dark[name][2]
+  assert.ok(lightness('background') < lightness('card'))
   assert.ok(lightness('card') < lightness('popover'))
-  assert.ok(lightness('popover') < lightness('muted'))
-  assert.ok(lightness('muted') < lightness('accent'))
-  assert.ok(lightness('accent') < lightness('border'))
+  assert.ok(lightness('popover') < lightness('border'))
+  // A menu is the same grey as --accent, so it carries its own highlight.
+  const highlight = readTokens(css.match(/\.dark \.bg-popover \{[^}]*\}/)[0]).accent
+  assert.ok(highlight[2] - lightness('popover') >= 10)
+  assert.ok(contrast(rgb(dark['popover-foreground']), rgb(highlight)) >= 4.5)
 })
 
 test('text-destructive and its variants compile to the text cut; fills keep the fill', async () => {
@@ -104,7 +110,13 @@ test('phones without dvh or :has() still get a screen height, dialog limits and 
   assert.match(fallback, /:where\(\.h-dvh\) \{\s*height: 100vh;/)
   assert.match(fallback, /:where\(\[role="dialog"\]\[tabindex="-1"\][\s\S]*?max-height: calc\(100vh - 2\.5rem\)/)
   assert.match(css, /html\[data-dialog-open\] \.install-prompt/)
-  assert.match(css, /html\[data-distress-bar\] \.floating-stack/)
+  // An open Broken Arrow: other requests wait, and messages stay below it.
+  assert.match(css, /html\[data-emergency\] :is\(\.notification-reminder, \.profile-prompt, \.install-prompt\)/)
+  assert.match(fs.readFileSync('components/operations/BrokenArrowAlert.tsx', 'utf8'), /setAttribute\('data-emergency'/)
+  assert.match(fs.readFileSync('components/providers/SafeProviders.tsx', 'utf8'), /TOAST_OFFSET = 'calc\(max\(var\(--strip-h\)/)
+  // The notices and the end of the page both stand clear of the bar.
+  assert.match(css, /html\[data-distress-bar\] \{\s*--pinned-h: 5\.25rem;/)
+  for (const name of ["floating-stack", "page-sheet"]) assert.match(css, new RegExp(`\\.${name} \\{[^}]*var\\(--pinned-h\\)`), name)
   // One unknown selector drops its whole rule, so the two kinds never share one.
   for (const [selector] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/[^{}]+(?=\{)/g)) {
     if (selector.includes(':has(')) assert.doesNotMatch(selector, /html\[data-/)

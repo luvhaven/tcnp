@@ -432,9 +432,9 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
       <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
         {canSeeWork && (
           <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1">
-            <TabsTrigger value="nests" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><Hotel className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Nests</TabsTrigger>
-            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+            <TabsTrigger value="nests" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><Hotel className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Nests</TabsTrigger>
+            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
           </TabsList>
         )}
 
@@ -603,17 +603,17 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                             <div className="border-t pt-3 mt-3">
                               <div className="flex items-center gap-2 mb-2">
                                 <Users className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium text-xs">Assigned officers{assignmentsRead ? ` (${nestOfficers.length})` : ''}</span>
+                                <span className="font-medium text-caption">Assigned officers{assignmentsRead ? ` (${nestOfficers.length})` : ''}</span>
                               </div>
                               {assignmentsFailed && !assignmentsRead && nestOfficers.length === 0 ? (
-                                <p className="flex flex-wrap items-center gap-2 text-xs text-destructive">
+                                <p className="flex flex-wrap items-center gap-2 text-caption text-destructive">
                                   Could not check who is posted here.
                                   <Button type="button" variant="outline" size="sm" onClick={() => { void refetchAssignments() }}>Retry</Button>
                                 </p>
                               ) : !assignmentsRead && nestOfficers.length === 0 ? (
-                                <p className="text-xs text-muted-foreground">Checking who is posted here</p>
+                                <p className="text-caption text-muted-foreground">Checking who is posted here</p>
                               ) : nestOfficers.length === 0 ? (
-                                <p className="text-xs text-muted-foreground">No officers assigned</p>
+                                <p className="text-caption text-muted-foreground">No officers assigned</p>
                               ) : (
                                 <div className="space-y-2">
                                   {nestOfficers.map(assignment => (
@@ -641,13 +641,13 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                                         title="View Full Profile"
                                       >
                                         <Avatar className="h-6 w-6 group-hover:ring-1 group-hover:ring-primary/40 transition">
-                                          <AvatarFallback className="text-xs">
+                                          <AvatarFallback className="text-caption">
                                             {getInitials(assignment.user?.full_name || '')}
                                           </AvatarFallback>
                                         </Avatar>
                                         <div className="min-w-0">
-                                          <p className="truncate text-xs font-medium group-hover:underline">{assignment.user?.full_name}</p>
-                                          <p className="truncate text-xs text-muted-foreground">{assignment.user?.oscar}</p>
+                                          <p className="truncate text-caption font-medium group-hover:underline">{assignment.user?.full_name}</p>
+                                          <p className="truncate text-caption text-muted-foreground">{assignment.user?.oscar}</p>
                                         </div>
                                       </button>
                                       {canPostOfficersFor(assignment.program_id ?? null) && (
@@ -680,13 +680,13 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                             type="button"
                             onClick={() => setExpandedComfort(expandedComfort === nest.id ? null : nest.id)}
                             aria-expanded={expandedComfort === nest.id}
-                            className="w-full min-h-11 flex items-center justify-between text-xs text-muted-foreground hover:text-foreground transition-colors"
+                            className="w-full min-h-11 flex items-center justify-between text-caption text-muted-foreground hover:text-foreground transition-colors"
                           >
                             <span className="flex items-center gap-1.5">
                               <ChevronDown className={`h-3 w-3 transition-transform ${expandedComfort === nest.id ? 'rotate-180' : ''}`} />
                               Comfort Checklist
                             </span>
-                            <span className="text-xs font-mono text-muted-foreground">TCNP.01.07</span>
+                            <span className="text-caption font-mono text-muted-foreground">TCNP.01.07</span>
                           </button>
                           {expandedComfort === nest.id && (
                             <div className="mt-2">
@@ -857,7 +857,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
                     <SelectItem key={officer.id} value={officer.id}>
                       <div className="flex items-center gap-2">
                         <span>{officer.full_name}</span>
-                        {officer.oscar && <span className="text-muted-foreground text-xs">({officer.oscar})</span>}
+                        {officer.oscar && <span className="text-muted-foreground text-caption">({officer.oscar})</span>}
                       </div>
                     </SelectItem>
                   ))}

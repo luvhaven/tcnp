@@ -90,7 +90,7 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
               {m.label} × {m.weight}
             </Badge>
           ))}
-          {activity.data.unavailable.length > 0 && <p className="w-full text-xs text-muted-foreground">Struck-through counts could not be read this time and are left at zero.</p>}
+          {activity.data.unavailable.length > 0 && <p className="w-full text-caption text-muted-foreground">Struck-through counts could not be read this time and are left at zero.</p>}
         </CardContent>
       </Card>
 
@@ -110,17 +110,17 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
               <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{row.rank}</span>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-medium">{row.full_name ?? "Officer"}</p>
-                <p className="truncate text-xs capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
+                <p className="truncate text-caption capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
               </div>
               <p className="shrink-0 text-lg font-semibold tabular-nums"><span className="sr-only">Score </span>{row.score}</p>
             </div>
             <div className="mt-1 flex items-start justify-between gap-2">
               <details className="min-w-0 flex-1 text-sm">
-                <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-muted-foreground">What makes up the score</summary>
+                <summary className="flex min-h-11 cursor-pointer items-center text-caption font-medium text-muted-foreground">What makes up the score</summary>
                 <dl className="space-y-1.5 pb-1">
                   {ACTIVITY_METRICS.map((m) => (
                     <div key={m.key} className="flex justify-between gap-3">
-                      <dt className="min-w-0">{m.label}<span className="block text-xs text-muted-foreground">{m.hint}</span></dt>
+                      <dt className="min-w-0">{m.label}<span className="block text-caption text-muted-foreground">{m.hint}</span></dt>
                       <dd className="font-medium tabular-nums">{row.counts[m.key]}</dd>
                     </div>
                   ))}
@@ -138,7 +138,7 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
 
       <div className={rows.length === 0 ? "hidden" : "table-scroll-wrapper hidden rounded-xl border md:block"}>
         <table className="w-full min-w-[960px] text-sm">
-          <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
+          <thead className="bg-muted/50 text-left text-caption text-muted-foreground">
             <tr>
               <th className="p-3">#</th>
               <th className="p-3">Officer</th>
@@ -153,7 +153,7 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
                 <td className="p-3 tabular-nums text-muted-foreground">{row.rank}</td>
                 <td className="p-3">
                   <p className="font-medium">{row.full_name ?? "Officer"}</p>
-                  <p className="text-xs capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
+                  <p className="text-caption capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
                 </td>
                 <td className="p-3 text-right font-semibold tabular-nums">{row.score}</td>
                 {ACTIVITY_METRICS.map((m) => <td key={m.key} className="p-3 text-right tabular-nums">{row.counts[m.key]}</td>)}

@@ -240,7 +240,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                     <header className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h3 className="truncate text-sm font-semibold">{shift.title}</h3>
-                        <p className="text-xs text-muted-foreground">
+                        <p className="text-caption text-muted-foreground">
                           {format(new Date(shift.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(shift.ends_at), "HH:mm")}
                           {location && ` · ${location}`}
                         </p>
@@ -262,7 +262,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                       </div>
                     </header>
 
-                    <p className={cn("mt-2 flex items-center gap-1.5 text-xs font-medium", gap > 0 ? "text-destructive dark:text-red-400" : "text-emerald-600 dark:text-emerald-400")}>
+                    <p className={cn("mt-2 flex items-center gap-1.5 text-caption font-medium", gap > 0 ? "text-destructive" : "text-success-text")}>
                       {gap > 0 && <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />}
                       {shift.members.length} of {shift.officers_needed} {shift.officers_needed === 1 ? "officer" : "officers"}
                       {gap > 0 ? ` · ${gap} more needed` : " · covered"}
@@ -279,18 +279,18 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                         // Officers check themselves in; a coordinator can record it for anyone.
                         const canAttend = attendance !== "checked_out" && (self ? attendance === "open" || attendance === "checked_in" : canCoordinate)
                         return (
-                          <li key={member.id} className={cn("flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2 text-xs", clash && "border-destructive text-destructive dark:border-red-400 dark:text-red-400")}>
+                          <li key={member.id} className={cn("flex items-center gap-1.5 rounded-full border py-0.5 pl-0.5 pr-2 text-caption", clash && "border-destructive text-destructive")}>
                             <Avatar className="h-6 w-6">
                               {officer?.photo_url && <AvatarImage src={officer.photo_url} alt="" />}
-                              <AvatarFallback className="text-[10px]">{initialsOf(officer?.full_name)}</AvatarFallback>
+                              <AvatarFallback className="text-caption">{initialsOf(officer?.full_name)}</AvatarFallback>
                             </Avatar>
                             <span>
                               {name}{clash && " · on another shift at this time"}
                               {attendance !== "upcoming" && (
                                 <span className={cn(
                                   "ml-1",
-                                  attendance === "checked_in" ? "font-medium text-emerald-600 dark:text-emerald-400"
-                                    : attendance === "missed" ? "text-destructive dark:text-red-400" : "text-muted-foreground",
+                                  attendance === "checked_in" ? "font-medium text-success-text"
+                                    : attendance === "missed" ? "text-destructive" : "text-muted-foreground",
                                 )}>
                                   · {ATTENDANCE_LABEL[attendance]}
                                 </span>
@@ -319,7 +319,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                           </li>
                         )
                       })}
-                      {shift.members.length === 0 && <li className="text-xs text-muted-foreground">Nobody on this shift yet.</li>}
+                      {shift.members.length === 0 && <li className="text-caption text-muted-foreground">Nobody on this shift yet.</li>}
                     </ul>
 
                     {canCoordinate && (

@@ -84,15 +84,15 @@ const PROJECT_TYPES = {
     label: "Team bonding",
     description: "Coordinate meaningful team experiences and participation.",
     icon: UsersRound,
-    accent: "text-sky-600 dark:text-sky-300",
-    surface: "bg-sky-500/10",
+    accent: "text-info-text",
+    surface: "bg-info-wash",
   },
   awards: {
     label: "Awards",
     description: "Manage nominations, decisions, presentation and recognition.",
     icon: Award,
-    accent: "text-amber-600 dark:text-amber-300",
-    surface: "bg-amber-500/10",
+    accent: "text-warning-text",
+    surface: "bg-warning-wash",
   },
 } as const
 
@@ -144,9 +144,9 @@ function toLocalInput(value: string | null) {
 }
 
 function statusTone(status: string) {
-  if (["completed", "done", "published"].includes(status)) return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-  if (["in_progress", "active"].includes(status)) return "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-  if (["cancelled", "blocked"].includes(status)) return "border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300"
+  if (["completed", "done", "published"].includes(status)) return "border-success-text/20 bg-success-wash text-success-text"
+  if (["in_progress", "active"].includes(status)) return "border-info-text/20 bg-info-wash text-info-text"
+  if (["cancelled", "blocked"].includes(status)) return "border-destructive-text/20 bg-destructive-wash text-destructive-text"
   return "border-border bg-muted/60 text-muted-foreground"
 }
 
@@ -431,8 +431,8 @@ export default function ComplianceInitiatives() {
 
   if (loadError || !unitQuery.data) {
     return (
-      <div className="rounded-3xl border border-amber-500/25 bg-amber-500/5 p-6">
-        <p className="font-semibold text-amber-800 dark:text-amber-200">Initiatives workspace is being prepared</p>
+      <div className="rounded-3xl border border-warning-edge/25 bg-warning-wash p-6">
+        <p className="font-semibold text-warning-text">Initiatives workspace is being prepared</p>
         <p className="mt-1 text-sm text-muted-foreground">Existing Compliance tools remain available while operational planning is provisioned.</p>
       </div>
     )
@@ -440,11 +440,11 @@ export default function ComplianceInitiatives() {
 
   return (
     <section className="space-y-5" aria-labelledby="compliance-initiatives-title">
-      <div className="relative overflow-hidden rounded-3xl border border-primary/15 bg-[linear-gradient(135deg,hsl(var(--card))_0%,hsl(var(--card))_58%,hsl(var(--primary)_/_0.10)_100%)] p-5 shadow-sm sm:p-7">
+      <div className="relative overflow-hidden rounded-3xl border bg-card p-5 sm:p-7">
         <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
         <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
           <div className="max-w-2xl">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
+            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-caption font-semibold uppercase tracking-[0.16em] text-primary">
               <Sparkles className="h-3.5 w-3.5" /> Unit initiatives
             </div>
             <h2 id="compliance-initiatives-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Plan the moments that strengthen the team.</h2>
@@ -458,7 +458,7 @@ export default function ComplianceInitiatives() {
             ].map(([value, label]) => (
               <div key={label} className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3 backdrop-blur">
                 <p className="text-xl font-semibold tracking-tight">{value}</p>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
+                <p className="text-caption font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
               </div>
             ))}
           </div>
@@ -510,7 +510,7 @@ export default function ComplianceInitiatives() {
                           <div className="min-w-0 flex-1">
                             <div className="flex flex-wrap items-center gap-2">
                               <Badge variant="outline" className={statusTone(project.status)}>{project.status.replaceAll("_", " ")}</Badge>
-                              <span className="text-xs font-medium text-muted-foreground">{config.label}</span>
+                              <span className="text-caption font-medium text-muted-foreground">{config.label}</span>
                               {project.priority === "high" && <Badge variant="destructive">High priority</Badge>}
                             </div>
                             <h3 className="mt-3 text-lg font-semibold tracking-tight">{project.title}</h3>
@@ -520,17 +520,17 @@ export default function ComplianceInitiatives() {
                         </div>
                         <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
                           <div>
-                            <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground"><span>{tasksQuery.data ? `${done} of ${projectTasks.length} tasks complete` : tasksQuery.isError ? "Tasks not loaded" : "Loading tasks"}</span>{tasksQuery.data && <span>{progress}%</span>}</div>
+                            <div className="mb-1.5 flex items-center justify-between text-caption text-muted-foreground"><span>{tasksQuery.data ? `${done} of ${projectTasks.length} tasks complete` : tasksQuery.isError ? "Tasks not loaded" : "Loading tasks"}</span>{tasksQuery.data && <span>{progress}%</span>}</div>
                             <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div>
                           </div>
-                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarRange className="h-3.5 w-3.5" />{formatDate(project.starts_at)}</div>
+                          <div className="flex items-center gap-1.5 text-caption text-muted-foreground"><CalendarRange className="h-3.5 w-3.5" />{formatDate(project.starts_at)}</div>
                         </div>
                       </button>
 
                       {isSelected && (
                         <div className="border-t border-border/70 bg-muted/15 px-5 py-5 sm:px-6">
                           <div className="mb-4 flex items-center justify-between gap-3">
-                            <div><p className="text-sm font-semibold">Delivery checklist</p><p className="text-xs text-muted-foreground">Clear ownership, due dates and progress.</p></div>
+                            <div><p className="text-sm font-semibold">Delivery checklist</p><p className="text-caption text-muted-foreground">Clear ownership, due dates and progress.</p></div>
                             {canManage && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setTaskForm({ title: "", description: "", assigned_to: "", due_at: "" }); setTaskDialogOpen(true) }}><Plus className="h-3.5 w-3.5" /> Task</Button>}
                           </div>
                           <div className="space-y-2">
@@ -542,8 +542,8 @@ export default function ComplianceInitiatives() {
                               const canToggle = canManage || (isMine && task.status !== "cancelled")
                               return (
                                 <div key={task.id} className="flex items-start gap-2 rounded-2xl border border-border/70 bg-background/80 p-2">
-                                  <button type="button" disabled={!canToggle || toggleTaskMutation.isPending} onClick={() => toggleTaskMutation.mutate(task)} className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", !canToggle && "cursor-default")} aria-label={`${completed ? "Mark task pending" : "Mark task complete"}: ${task.title}`}><span className={cn("flex h-6 w-6 items-center justify-center rounded-full border transition-colors", completed ? "border-emerald-500 bg-emerald-500 text-white" : "border-border hover:border-primary")} aria-hidden="true">{completed ? <Check className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}</span></button>
-                                  <div className="min-w-0 flex-1 py-1.5 pr-1.5"><p className={cn("text-sm font-medium", completed && "text-muted-foreground line-through")}>{task.title}{isMine && !canManage && <Badge variant="outline" className="ml-2 align-middle text-[10px]">Yours</Badge>}</p>{task.description && <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{task.description}</p>}<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">{assigneeName && <span className="inline-flex min-w-0 items-center gap-1"><UserRound className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="sr-only">Owner: </span><span className="truncate">{assigneeName}</span></span>}{task.due_at && <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />{formatDate(task.due_at)}</span>}</div></div>
+                                  <button type="button" disabled={!canToggle || toggleTaskMutation.isPending} onClick={() => toggleTaskMutation.mutate(task)} className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", !canToggle && "cursor-default")} aria-label={`${completed ? "Mark task pending" : "Mark task complete"}: ${task.title}`}><span className={cn("flex h-6 w-6 items-center justify-center rounded-full border transition-colors", completed ? "border-success bg-success text-success-foreground" : "border-border hover:border-primary")} aria-hidden="true">{completed ? <Check className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}</span></button>
+                                  <div className="min-w-0 flex-1 py-1.5 pr-1.5"><p className={cn("text-sm font-medium", completed && "text-muted-foreground line-through")}>{task.title}{isMine && !canManage && <Badge variant="outline" className="ml-2 align-middle text-caption">Yours</Badge>}</p>{task.description && <p className="mt-0.5 text-caption leading-5 text-muted-foreground">{task.description}</p>}<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-caption text-muted-foreground">{assigneeName && <span className="inline-flex min-w-0 items-center gap-1"><UserRound className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="sr-only">Owner: </span><span className="truncate">{assigneeName}</span></span>}{task.due_at && <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />{formatDate(task.due_at)}</span>}</div></div>
                                 </div>
                               )
                             })}
@@ -583,7 +583,7 @@ export default function ComplianceInitiatives() {
           <form onSubmit={submitTask} className="space-y-4">
             <div className="space-y-2"><Label htmlFor="initiative-task-title">Task</Label><Input id="initiative-task-title" value={taskForm.title} onChange={(event) => setTaskForm((current) => ({ ...current, title: event.target.value }))} placeholder="What needs to be done?" maxLength={180} /></div>
             <div className="space-y-2"><Label htmlFor="initiative-task-notes">Notes</Label><Textarea id="initiative-task-notes" rows={3} value={taskForm.description} onChange={(event) => setTaskForm((current) => ({ ...current, description: event.target.value }))} placeholder="Acceptance notes, dependencies or context" /></div>
-            <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="initiative-task-owner">Owner</Label><Select value={taskForm.assigned_to || "unassigned"} onValueChange={(value) => setTaskForm((current) => ({ ...current, assigned_to: value === "unassigned" ? "" : value }))}><SelectTrigger id="initiative-task-owner" className="h-11" aria-describedby="initiative-task-owner-help"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="unassigned">Unassigned</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email || "Unnamed officer"}</SelectItem>)}</SelectContent></Select><p id="initiative-task-owner-help" className="text-xs text-muted-foreground" aria-live="polite">{officersQuery.isError ? "Could not load the Compliance team. You can still add the task unassigned." : officersQuery.isPending && canManage ? "Loading the Compliance team..." : officers.length === 0 ? "No active Compliance members yet. Add the task unassigned for now." : "Only active Compliance members can own a task."}</p></div><div className="space-y-2"><Label htmlFor="initiative-task-due">Due</Label><Input id="initiative-task-due" type="datetime-local" value={taskForm.due_at} onChange={(event) => setTaskForm((current) => ({ ...current, due_at: event.target.value }))} /></div></div>
+            <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="initiative-task-owner">Owner</Label><Select value={taskForm.assigned_to || "unassigned"} onValueChange={(value) => setTaskForm((current) => ({ ...current, assigned_to: value === "unassigned" ? "" : value }))}><SelectTrigger id="initiative-task-owner" className="h-11" aria-describedby="initiative-task-owner-help"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="unassigned">Unassigned</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email || "Unnamed officer"}</SelectItem>)}</SelectContent></Select><p id="initiative-task-owner-help" className="text-caption text-muted-foreground" aria-live="polite">{officersQuery.isError ? "Could not load the Compliance team. You can still add the task unassigned." : officersQuery.isPending && canManage ? "Loading the Compliance team..." : officers.length === 0 ? "No active Compliance members yet. Add the task unassigned for now." : "Only active Compliance members can own a task."}</p></div><div className="space-y-2"><Label htmlFor="initiative-task-due">Due</Label><Input id="initiative-task-due" type="datetime-local" value={taskForm.due_at} onChange={(event) => setTaskForm((current) => ({ ...current, due_at: event.target.value }))} /></div></div>
             <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" onClick={() => setTaskDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={createTaskMutation.isPending}>{createTaskMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ClipboardList className="mr-2 h-4 w-4" />}Add task</Button></div>
           </form>
         </DialogContent>

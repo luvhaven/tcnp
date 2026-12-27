@@ -59,12 +59,12 @@ export default function Error({
                         kept. Try again, or go back to the dashboard.
                     </p>
                     {process.env.NODE_ENV === 'development' && (
-                        <div className="rounded-md bg-black/5 p-2 text-xs font-mono text-destructive overflow-auto max-h-32">
+                        <div className="rounded-md bg-muted p-2 text-caption font-mono text-destructive overflow-auto max-h-32">
                             {error.message}
                         </div>
                     )}
                     {error.digest && (
-                        <p className="text-xs text-muted-foreground">Reference: {error.digest}</p>
+                        <p className="text-caption text-muted-foreground">Reference: {error.digest}</p>
                     )}
                     <div className="flex flex-col gap-2 sm:flex-row">
                         <Button onClick={recover} pending={isPending} className="flex-1 gap-2">

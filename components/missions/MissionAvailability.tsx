@@ -276,7 +276,7 @@ export function RequestAvailabilityButton({
                   disabled={sending}
                   onToggle={officer => setTestOfficers(current => current.includes(officer.id) ? current.filter(id => id !== officer.id) : [...current, officer.id])}
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   Test mode: only the {testOfficers.length === 1 ? "officer" : "officers"} you tick {testOfficers.length === 1 ? "is" : "are"} asked, and they join the test. No other officer is notified or can see this request.
                 </p>
               </div>
@@ -509,7 +509,7 @@ export function AvailabilityRosterButton({
               ) : latestRequest ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
                   <span>{latestRequest.title}</span>
-                  <Badge variant="outline" className="gap-1 text-xs">
+                  <Badge variant="outline" className="gap-1 text-caption">
                     <Clock className="h-3 w-3" /> {isOpenRequest(latestRequest, Date.now()) ? "closes" : "closed"} {formatLagosDateTime(latestRequest.deadline)}
                   </Badge>
                 </span>
@@ -576,13 +576,13 @@ export function AvailabilityRosterButton({
             <div className="space-y-4">
               {/* Stats + filters */}
               <div className="flex flex-wrap items-center gap-2">
-                <button type="button" aria-pressed={filter === "yes"} onClick={() => setFilter("yes")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "yes" ? "border-success bg-success/10 text-success" : "hover:bg-muted")}>
+                <button type="button" aria-pressed={filter === "yes"} onClick={() => setFilter("yes")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-caption font-medium transition-colors", filter === "yes" ? "border-success bg-success/10 text-success" : "hover:bg-muted")}>
                   <CheckCircle2 className="h-3.5 w-3.5" /> Available ({yesCount})
                 </button>
-                <button type="button" aria-pressed={filter === "no"} onClick={() => setFilter("no")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "no" ? "border-destructive bg-destructive/10 text-destructive" : "hover:bg-muted")}>
+                <button type="button" aria-pressed={filter === "no"} onClick={() => setFilter("no")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-caption font-medium transition-colors", filter === "no" ? "border-destructive bg-destructive/10 text-destructive" : "hover:bg-muted")}>
                   <XCircle className="h-3.5 w-3.5" /> Unavailable ({noCount})
                 </button>
-                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "all" ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
+                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-caption font-medium transition-colors", filter === "all" ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
                   <CircleDashed className="h-3.5 w-3.5" /> All ({responses.length})
                 </button>
                 <div className="relative w-full sm:ml-auto sm:w-auto">
@@ -626,23 +626,23 @@ export function AvailabilityRosterButton({
                         <Badge variant="outline" className="shrink-0 border-success/40 text-success">Already assigned</Badge>
                       )}
                       {r.response === "yes" && !alreadyAssigned && isLoadingAssignments && (
-                        <span className="shrink-0 text-xs text-muted-foreground">Checking assignment…</span>
+                        <span className="shrink-0 text-caption text-muted-foreground">Checking assignment…</span>
                       )}
                       {r.response === "yes" && !alreadyAssigned && assignmentsFailed && (
-                        <span className="shrink-0 text-xs text-destructive">Assignment check failed</span>
+                        <span className="shrink-0 text-caption text-destructive">Assignment check failed</span>
                       )}
                       <Avatar className="h-9 w-9">
-                        {r.users?.photo_url ? <AvatarImage src={r.users.photo_url} /> : <AvatarFallback className="text-xs">{initials(r.users?.full_name)}</AvatarFallback>}
+                        {r.users?.photo_url ? <AvatarImage src={r.users.photo_url} /> : <AvatarFallback className="text-caption">{initials(r.users?.full_name)}</AvatarFallback>}
                       </Avatar>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-medium">{r.users?.full_name ?? r.users?.email ?? "Officer"}</p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          {r.users?.role && <Badge variant="secondary" className="text-[11px] uppercase">{r.users.role.replace(/_/g, " ")}</Badge>}
-                          {r.users?.team && <Badge variant="outline" className="text-[11px] uppercase text-primary border-primary/40">{r.users.team}</Badge>}
+                          {r.users?.role && <Badge variant="secondary" className="text-caption uppercase">{r.users.role.replace(/_/g, " ")}</Badge>}
+                          {r.users?.team && <Badge variant="outline" className="text-caption uppercase text-primary border-primary/40">{r.users.team}</Badge>}
                         </div>
-                        {r.note && <p className="mt-0.5 truncate text-xs text-muted-foreground">“{r.note}”</p>}
+                        {r.note && <p className="mt-0.5 truncate text-caption text-muted-foreground">“{r.note}”</p>}
                       </div>
-                      <Badge className={cn("border-0 text-xs", r.response === "yes" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
+                      <Badge className={cn("border-0 text-caption", r.response === "yes" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
                         {r.response === "yes" ? "Available" : "Unavailable"}
                       </Badge>
                       </label>
@@ -744,7 +744,7 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
                   {req.title}
                 </p>
                 {req.message && <p className="mt-1 text-sm text-muted-foreground">{req.message}</p>}
-                <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
+                <p className="mt-1 inline-flex items-center gap-1 text-caption text-muted-foreground">
                   <Clock className="h-3 w-3" /> Respond before {formatLagosDateTime(req.deadline)}
                 </p>
               </div>

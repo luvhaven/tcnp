@@ -322,19 +322,19 @@ export default function DenLocations({ densQuery, programs, selectedProgram, can
                             </a>
                           )}
                           <div className="mt-auto border-t pt-3">
-                            <p className="mb-2 flex items-center gap-2 text-xs font-medium">
+                            <p className="mb-2 flex items-center gap-2 text-caption font-medium">
                               <Users className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
                               Posted officers{assignmentsQuery.data && ` (${posted.length})`}
                             </p>
                             {assignmentsQuery.data === undefined ? (
                               assignmentsQuery.isError ? (
-                                <p className="text-xs">
+                                <p className="text-caption">
                                   Could not check who is posted.{" "}
                                   <button type="button" className="font-medium underline" onClick={() => void assignmentsQuery.refetch()}>Try again</button>
                                 </p>
-                              ) : <p className="text-xs text-muted-foreground">Checking who is posted…</p>
+                              ) : <p className="text-caption text-muted-foreground">Checking who is posted…</p>
                             ) : posted.length === 0 ? (
-                              <p className="text-xs text-muted-foreground">No officers posted yet.</p>
+                              <p className="text-caption text-muted-foreground">No officers posted yet.</p>
                             ) : (
                               <ul className="space-y-2">
                                 {posted.map(assignment => {
@@ -349,13 +349,13 @@ export default function DenLocations({ densQuery, programs, selectedProgram, can
                                       >
                                         <Avatar className="h-6 w-6 shrink-0">
                                           {member?.photo_url && <AvatarImage src={member.photo_url} alt="" />}
-                                          <AvatarFallback className="text-[10px]">{initialsOf(member?.full_name)}</AvatarFallback>
+                                          <AvatarFallback className="text-caption">{initialsOf(member?.full_name)}</AvatarFallback>
                                         </Avatar>
                                         <span className="min-w-0">
-                                          <span className="block truncate text-xs font-medium group-enabled:group-hover:underline">
+                                          <span className="block truncate text-caption font-medium group-enabled:group-hover:underline">
                                             {member?.full_name ?? (team ? "Former Den officer" : "Officer")}
                                           </span>
-                                          <span className="block text-xs text-muted-foreground">
+                                          <span className="block text-caption text-muted-foreground">
                                             {assignment.is_active ? "On duty" : "Off duty"}
                                           </span>
                                         </span>
@@ -505,7 +505,7 @@ export default function DenLocations({ densQuery, programs, selectedProgram, can
                   {assignable.map(member => (
                     <SelectItem key={member.id} value={member.id}>
                       {member.full_name ?? member.email}
-                      <span className="ml-2 text-xs text-muted-foreground">{DEN_ACCESS_LABEL[member.level]}</span>
+                      <span className="ml-2 text-caption text-muted-foreground">{DEN_ACCESS_LABEL[member.level]}</span>
                     </SelectItem>
                   ))}
                 </SelectContent>

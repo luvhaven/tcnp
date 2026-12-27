@@ -944,7 +944,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
             <div key={category.id} className="space-y-3">
               <div className="flex items-center gap-2 pb-2 border-b border-border/50">
                 <h3 className="text-lg font-semibold tracking-tight">{category.label}</h3>
-                <Badge variant="secondary" className="rounded-full px-2 py-0.5 text-xs font-normal bg-secondary/50">
+                <Badge variant="secondary" className="rounded-full px-2 py-0.5 text-caption font-normal bg-secondary/50">
                   {categoryOfficers.length}
                 </Badge>
               </div>
@@ -969,7 +969,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
             <div key="uncategorized" className="space-y-3 pt-6 mt-8 border-t border-dashed border-border/50">
               <div className="flex items-center gap-2 pb-2 border-b border-border/50">
                 <h3 className="text-lg font-semibold tracking-tight text-muted-foreground">Other officers</h3>
-                <Badge variant="outline" className="rounded-full px-2 py-0.5 text-xs font-normal">
+                <Badge variant="outline" className="rounded-full px-2 py-0.5 text-caption font-normal">
                   {uncategorized.length}
                 </Badge>
               </div>
@@ -1010,7 +1010,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
         <StatCard label="Officers with assigned titles" value={officers.filter((o: Officer) => o.current_title_id).length} icon={Award} tone="primary" />
       </StatGrid>
 
-      <p className="text-xs text-muted-foreground">Account status is separate from programme assignments. The title count counts officers with a recorded current title, not distinct titles or leadership roles.</p>
+      <p className="text-caption text-muted-foreground">Account status is separate from programme assignments. The title count counts officers with a recorded current title, not distinct titles or leadership roles.</p>
       <Tabs value={activeTab} onValueChange={tab => {
         const nextStatus = tab === 'pending' || filterStatus === 'pending' ? 'all' : filterStatus
         if (nextStatus !== filterStatus) setFilterStatus(nextStatus)
@@ -1029,7 +1029,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
             {canManageOfficers && <TabsTrigger value="pending">
               Pending
               {pendingOfficers.length > 0 && (
-                <Badge variant="destructive" className="ml-2 px-1 text-xs">
+                <Badge variant="destructive" className="ml-2 px-1 text-caption">
                   {pendingOfficers.length}
                 </Badge>
               )}
@@ -1037,7 +1037,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
             {canManageOfficers && <TabsTrigger value="resets">
               Password resets
               {pendingResetsCount > 0 && (
-                <Badge variant="warning" className="ml-2 px-1 text-xs">
+                <Badge variant="warning" className="ml-2 px-1 text-caption">
                   {pendingResetsCount}
                 </Badge>
               )}
@@ -1189,27 +1189,27 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                                     <span className={`font-medium group-hover:text-primary transition truncate ${officerAccountStatus(officer) !== 'Active' ? 'text-muted-foreground' : ''}`}>
                                       {officer.full_name || 'No name'}
                                     </span>
-                                    <span className="text-xs text-muted-foreground truncate">
+                                    <span className="text-caption text-muted-foreground truncate">
                                       {officer.email}
                                     </span>
                                   </div>
                                 </div>
                               </TableCell>
                               <TableCell>
-                                <span className="text-xs font-medium text-muted-foreground">
+                                <span className="text-caption font-medium text-muted-foreground">
                                   {category?.label || officer.unit || '—'}
                                 </span>
                               </TableCell>
                               <TableCell>
                                 <div className="flex items-center gap-1.5 flex-wrap">
-                                  <Badge className={`text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
+                                  <Badge className={`text-caption uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
                                     {getRoleLabel(officer.role)}
                                   </Badge>
                                   {officer.role !== 'admin' && privilegedAccessLabel(officer.role, officer.has_admin_access) && (
-                                    <Badge variant="outline" className="ml-1 text-xs">{privilegedAccessLabel(officer.role, officer.has_admin_access)}</Badge>
+                                    <Badge variant="outline" className="ml-1 text-caption">{privilegedAccessLabel(officer.role, officer.has_admin_access)}</Badge>
                                   )}
                                   {officer.oscar && (
-                                    <span className="text-xs text-muted-foreground">
+                                    <span className="text-caption text-muted-foreground">
                                       {officer.oscar}
                                     </span>
                                   )}
@@ -1217,18 +1217,18 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                               </TableCell>
                               <TableCell>
                                 {officer.team ? (
-                                  <Badge variant="outline" className="text-xs uppercase tracking-wide border-primary/40 text-primary">
+                                  <Badge variant="outline" className="text-caption uppercase tracking-wide border-primary/40 text-primary">
                                     {officer.is_team_head ? '★ ' : ''}{officer.team}
                                   </Badge>
                                 ) : (
-                                  <span className="text-xs text-muted-foreground">—</span>
+                                  <span className="text-caption text-muted-foreground">—</span>
                                 )}
                               </TableCell>
                               <TableCell>
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <div className="flex items-center space-x-1.5">
                                     <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                                    <span className="text-xs text-muted-foreground capitalize">
+                                    <span className="text-caption text-muted-foreground capitalize">
                                       {officer.is_online ? 'online' : 'offline'}
                                     </span>
                                   </div>
@@ -1238,7 +1238,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                                 </div>
                               </TableCell>
                               <TableCell>
-                                <span className="text-xs text-muted-foreground">
+                                <span className="text-caption text-muted-foreground">
                                   {officer.phone || '—'}
                                 </span>
                               </TableCell>
@@ -1284,21 +1284,21 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                           <p className="truncate font-medium group-hover:text-primary transition-colors">{officer.full_name || 'No name'}</p>
                           <Eye className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                         </div>
-                        <p className="truncate text-xs text-muted-foreground">{officer.email}</p>
+                        <p className="truncate text-caption text-muted-foreground">{officer.email}</p>
                         <div className="mt-2 flex min-w-0 items-center justify-between gap-2">
                           <div className="flex min-w-0 flex-wrap items-center gap-1">
-                            <Badge className={`max-w-full truncate text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
+                            <Badge className={`max-w-full truncate text-caption uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
                               {getRoleLabel(officer.role)}
                             </Badge>
                             {officer.team && (
-                              <Badge variant="outline" className="text-xs uppercase tracking-wide border-primary/40 text-primary">
+                              <Badge variant="outline" className="text-caption uppercase tracking-wide border-primary/40 text-primary">
                                 {officer.is_team_head ? '★ ' : ''}{officer.team}
                               </Badge>
                             )}
                           </div>
                           <div className="flex items-center space-x-1 shrink-0">
                             <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                            <span className="sr-only text-xs text-muted-foreground sm:not-sr-only">
+                            <span className="sr-only text-caption text-muted-foreground sm:not-sr-only">
                               {officer.is_online ? 'online' : 'offline'}
                             </span>
                           </div>
@@ -1397,7 +1397,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                             </Avatar>
                             <div className="flex flex-col">
                               <span className={`font-medium group-hover:text-primary transition ${officerAccountStatus(officer) !== 'Active' ? 'text-muted-foreground' : ''}`}>{officer.full_name || 'No name'}</span>
-                              <span className="text-xs text-muted-foreground">{officer.email}</span>
+                              <span className="text-caption text-muted-foreground">{officer.email}</span>
                             </div>
                           </div>
                         </TableCell>
@@ -1405,10 +1405,10 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                           <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
                         </TableCell>
                         <TableCell>
-                          <Badge className={`text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
+                          <Badge className={`text-caption uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
                             {getRoleLabel(officer.role)}
                           </Badge>
-                          {officer.oscar && <span className="ml-2 text-xs text-muted-foreground">{officer.oscar}</span>}
+                          {officer.oscar && <span className="ml-2 text-caption text-muted-foreground">{officer.oscar}</span>}
                         </TableCell>
                         <TableCell className="text-right">
                           <div className="flex justify-end gap-1">
@@ -1474,7 +1474,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                             </Avatar>
                             <div className="min-w-0">
                               <CardTitle className="text-base hover:text-primary transition-colors">{officer.full_name || 'No Name'}</CardTitle>
-                              <CardDescription className="break-all text-xs">{officer.email}</CardDescription>
+                              <CardDescription className="break-all text-caption">{officer.email}</CardDescription>
                             </div>
                           </div>
                           <div className="flex gap-1 shrink-0">
@@ -1594,7 +1594,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                               </Avatar>
                               <div className="flex flex-col">
                                 <span className="font-medium group-hover:text-primary transition">{officer.full_name || 'No name'}</span>
-                                <span className="text-xs text-muted-foreground">{officer.email}</span>
+                                <span className="text-caption text-muted-foreground">{officer.email}</span>
                               </div>
                             </div>
                           </TableCell>
@@ -1604,10 +1604,10 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                             </Badge>
                           </TableCell>
                           <TableCell>
-                            {officer.oscar ? <Badge variant="outline">{officer.oscar}</Badge> : <span className="text-xs text-muted-foreground">—</span>}
+                            {officer.oscar ? <Badge variant="outline">{officer.oscar}</Badge> : <span className="text-caption text-muted-foreground">—</span>}
                           </TableCell>
                           <TableCell>
-                            <span className="text-xs text-muted-foreground">{officer.phone || '—'}</span>
+                            <span className="text-caption text-muted-foreground">{officer.phone || '—'}</span>
                           </TableCell>
                           <TableCell>
                             <StatusBadge status="pending" />
@@ -1617,11 +1617,11 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                               <Button size="sm" variant="ghost" className="h-9 w-9 p-0" onClick={() => setViewingOfficer(officer)} title="View Full Profile" aria-label={`View profile of ${officer.full_name || officer.email}`}>
                                 <Eye className="h-4 w-4" aria-hidden="true" />
                               </Button>
-                              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90 h-9 px-2 text-xs" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
+                              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90 h-9 px-2 text-caption" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
                                 {!isToggling(officer) && <UserCheck className="h-3.5 w-3.5 mr-1" aria-hidden="true" />}
                                 Approve
                               </Button>
-                              <Button size="sm" variant="outline" className="h-9 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeclining(officer)} aria-label={`Decline ${officer.full_name || officer.email}`}>
+                              <Button size="sm" variant="outline" className="h-9 px-2 text-caption text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeclining(officer)} aria-label={`Decline ${officer.full_name || officer.email}`}>
                                 Decline
                               </Button>
                             </div>
@@ -1646,7 +1646,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                               </Avatar>
                               <div>
                                 <CardTitle className="text-base hover:text-primary transition-colors">{officer.full_name || 'No Name'}</CardTitle>
-                                <CardDescription className="text-xs">{officer.email}</CardDescription>
+                                <CardDescription className="text-caption">{officer.email}</CardDescription>
                               </div>
                             </div>
                             <StatusBadge status="pending" />
@@ -1767,7 +1767,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                   <SelectItem value="admin">Admin</SelectItem>
                 </SelectContent>
               </Select>
-              <p id="additional-access-description" className="text-xs text-muted-foreground">
+              <p id="additional-access-description" className="text-caption text-muted-foreground">
                 {isExecutiveRole(formData.role) ? 'Executive Oscar and team are assigned automatically. Executives can participate across all teams and Oscars.' : 'Admin access can be added to any officer role by the Super Admin.'}
               </p>
             </div>
@@ -1853,7 +1853,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                         <SelectItem value="unassigned">No title</SelectItem>
                         {getTitleByUnit('leadership').length > 0 && (
                           <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Leadership</SelectLabel>
+                            <SelectLabel className="text-caption font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Leadership</SelectLabel>
                             {getTitleByUnit('leadership').map((title) => (
                               <SelectItem key={title.id} value={title.id}>
                                 {title.name}{title.code === 'VICE_CAPTAIN' ? ' · ' + title.max_positions + ' positions' : ''}
@@ -1863,7 +1863,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                         )}
                         {getTitleByUnit('command').length > 0 && (
                           <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Command</SelectLabel>
+                            <SelectLabel className="text-caption font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Command</SelectLabel>
                             {getTitleByUnit('command').map((title) => (
                               <SelectItem key={title.id} value={title.id}>
                                 {title.name}{title.code === 'VICE_CAPTAIN' ? ' · ' + title.max_positions + ' positions' : ''}
@@ -1873,7 +1873,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                         )}
                         {getTitleByUnit('oscar').filter(t => t.is_team_lead).length > 0 && (
                           <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Unit Team Leads</SelectLabel>
+                            <SelectLabel className="text-caption font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Unit Team Leads</SelectLabel>
                             {getTitleByUnit('oscar')
                               .filter(t => t.is_team_lead)
                               .sort((a, b) => a.name.localeCompare(b.name))
@@ -1886,7 +1886,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                         )}
                         {getTitleByUnit('oscar').filter(t => !t.is_team_lead).length > 0 && (
                           <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Oscar Units</SelectLabel>
+                            <SelectLabel className="text-caption font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Oscar Units</SelectLabel>
                             {getTitleByUnit('oscar')
                               .filter(t => !t.is_team_lead)
                               .sort((a, b) => a.name.localeCompare(b.name))
@@ -1905,7 +1905,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                         <button type="button" className="font-medium underline" onClick={() => { void heldTitles.refetch() }}>Try again</button>
                       </p>
                     ) : (
-                      <p className="text-xs text-muted-foreground" role="status">
+                      <p className="text-caption text-muted-foreground" role="status">
                         {!heldTitles.data ? 'Loading current title…' : `Now: ${titles.find(title => title.id === heldTitleId)?.name ?? (heldTitleId ? 'a title that is no longer listed' : 'no title')}${titleFormData.program_id ? ' for this programme' : ''}.`}
                       </p>
                     )}
@@ -1966,12 +1966,12 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
               <div className="space-y-2">
                 <div className="flex items-center justify-between mb-2">
                   <Label>Protocol Officers *</Label>
-                  <span className="text-xs text-muted-foreground">{assignForm.officer_ids.length} selected</span>
+                  <span className="text-caption text-muted-foreground">{assignForm.officer_ids.length} selected</span>
                 </div>
                 <Input id="officer_search" aria-label="Search officers to assign" placeholder="Filter by name, email, Oscar or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="text-sm mb-2" />
                 <div className="max-h-[250px] overflow-y-auto space-y-1 border rounded-md p-2 bg-background/50">
                   {filteredOfficersForAssign.length === 0 ? (
-                    <p className="text-xs text-center text-muted-foreground py-4">No officers found matching search.</p>
+                    <p className="text-caption text-center text-muted-foreground py-4">No officers found matching search.</p>
                   ) : (
                     filteredOfficersForAssign.map((officer: Officer) => (
                       <label key={officer.id} className="flex items-center space-x-3 p-2 hover:bg-muted/50 rounded-md cursor-pointer transition-colors border border-transparent hover:border-border">
@@ -1986,7 +1986,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
                         />
                         <div className="flex flex-col">
                           <span className="text-sm font-medium leading-none mb-1">{officer.full_name || officer.email}</span>
-                          <span className="text-xs text-muted-foreground flex gap-1 items-center">
+                          <span className="text-caption text-muted-foreground flex gap-1 items-center">
                             {getRoleLabel(officer.role)}
                             {officer.oscar && <span>• {normalizeOscarLabel(officer.oscar)}</span>}
                             {officerAccountStatus(officer) !== 'Active' && <span className="font-medium text-warning">• {officerAccountStatus(officer)}</span>}

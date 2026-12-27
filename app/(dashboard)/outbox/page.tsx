@@ -121,11 +121,11 @@ export default function OutboxPage() {
           <Button onClick={retry} disabled={busy || !online || Boolean(discarding)}><RefreshCw aria-hidden="true" className={busy ? 'animate-spin' : ''} />{busy ? 'Sending…' : 'Send now'}</Button>
         </div>
         <ul className="divide-y">{entries.map(entry => <li key={entry.id} className="space-y-3 p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="min-w-0 break-words font-semibold">{headingOf(entry)}</h2><span className={`rounded-md px-2 py-1 text-xs font-medium ${stateOf(entry).tone}`}>{stateOf(entry).text}</span></div>
+          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="min-w-0 break-words font-semibold">{headingOf(entry)}</h2><span className={`rounded-md px-2 py-1 text-caption font-medium ${stateOf(entry).tone}`}>{stateOf(entry).text}</span></div>
           <p className="text-sm leading-6 text-muted-foreground">Saved <time dateTime={new Date(entry.timestamp).toISOString()}>{formatLagosDateTime(entry.timestamp)}</time>{entry.retries > 0 && ` · tried ${entry.retries} ${entry.retries === 1 ? 'time' : 'times'}`}</p>
           {entry.refused && <p className="text-sm leading-6"><strong>{entry.refused.reason}</strong> It will not be tried again by itself. Tell Command if it still matters, then discard it here, or tap Send now to try once more.</p>}
           {isReport(entry) ? noteOf(entry) && <p className="break-words text-sm leading-6">Note: {noteOf(entry)}</p> : <SubmissionSummary data={entry.data} />}
-          <details><summary className="w-fit cursor-pointer rounded py-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Technical details</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-4 text-xs leading-5">{JSON.stringify(entry.data, null, 2)}</pre></details>
+          <details><summary className="w-fit cursor-pointer rounded py-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Technical details</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-4 text-caption leading-5">{JSON.stringify(entry.data, null, 2)}</pre></details>
           <div className="flex justify-end">
             <Button
               variant="ghost"

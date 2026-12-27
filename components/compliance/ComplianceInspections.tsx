@@ -48,8 +48,8 @@ function formatDay(value: string | null) {
 
 function NotReady() {
   return (
-    <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-5">
-      <p className="font-medium text-amber-800 dark:text-amber-200">Inspections are being set up</p>
+    <div className="rounded-xl border border-warning-edge/25 bg-warning-wash p-5">
+      <p className="font-medium text-warning-text">Inspections are being set up</p>
       <p className="mt-1 text-sm text-muted-foreground">Grooming inspections will appear here once the Compliance update is live.</p>
     </div>
   )
@@ -67,16 +67,16 @@ function InspectionSummaryLine({ row, showOfficer }: { row: InspectionRow; showO
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-lg font-semibold tabular-nums">{formatScore(row.score)}</span>
         <OutcomeBadge outcome={row.outcome} />
-        {row.programs?.name && <Badge variant="outline" className="max-w-full truncate text-xs">{row.programs.name}</Badge>}
+        {row.programs?.name && <Badge variant="outline" className="max-w-full truncate text-caption">{row.programs.name}</Badge>}
       </div>
       {showOfficer && <p className="truncate font-medium">{row.officer?.full_name || "Officer"}</p>}
-      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
         <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" aria-hidden="true" /><time dateTime={row.inspected_on}>{formatDay(row.inspected_on)}</time></span>
         {row.inspector?.full_name && <span className="inline-flex items-center gap-1"><UserRound className="h-3 w-3" aria-hidden="true" />By {row.inspector.full_name}</span>}
       </p>
-      {failed.length > 0 && <p className="text-sm"><span className="font-medium text-rose-700 dark:text-rose-300">To fix:</span> {failed.join(", ")}</p>}
+      {failed.length > 0 && <p className="text-sm"><span className="font-medium text-destructive-text">To fix:</span> {failed.join(", ")}</p>}
       {row.notes && <p className="whitespace-pre-line text-sm text-muted-foreground">{row.notes}</p>}
-      {row.follow_up_due && <p className="text-xs text-muted-foreground">Re-check by {formatDay(row.follow_up_due)}</p>}
+      {row.follow_up_due && <p className="text-caption text-muted-foreground">Re-check by {formatDay(row.follow_up_due)}</p>}
     </div>
   )
 }
@@ -207,7 +207,7 @@ export default function ComplianceInspections({
                 ].map(([value, label]) => (
                   <div key={label} className="rounded-lg border border-border/70 bg-muted/20 px-3 py-2">
                     <p className="text-lg font-semibold tabular-nums">{value}</p>
-                    <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{label}</p>
+                    <p className="text-caption uppercase tracking-wide text-muted-foreground">{label}</p>
                   </div>
                 ))}
               </div>
@@ -218,7 +218,7 @@ export default function ComplianceInspections({
                       <InspectionSummaryLine row={row} showOfficer={false} />
                       <div className="shrink-0">
                         {row.acknowledged_at ? (
-                          <p className="inline-flex items-center gap-1 text-xs text-emerald-700 dark:text-emerald-300">
+                          <p className="inline-flex items-center gap-1 text-caption text-success-text">
                             <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Acknowledged
                           </p>
                         ) : row.outcome !== "compliant" ? (
@@ -228,7 +228,7 @@ export default function ComplianceInspections({
                         ) : null}
                       </div>
                     </div>
-                    {row.officer_comment && <p className="mt-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">Your comment: {row.officer_comment}</p>}
+                    {row.officer_comment && <p className="mt-2 border-t border-border/60 pt-2 text-caption text-muted-foreground">Your comment: {row.officer_comment}</p>}
                   </li>
                 ))}
               </ul>
@@ -296,7 +296,7 @@ export default function ComplianceInspections({
               <EmptyState icon={Search} title="Nothing matches these filters" action={<Button variant="outline" onClick={() => setFilters(DEFAULT_INSPECTION_FILTERS)}>Clear filters</Button>} />
             ) : (
               <>
-                <p className="text-xs text-muted-foreground" aria-live="polite">
+                <p className="text-caption text-muted-foreground" aria-live="polite">
                   {teamSummary.total} inspection{teamSummary.total === 1 ? "" : "s"} · average {teamSummary.average === null ? "—" : `${teamSummary.average}%`} · {teamSummary.compliant} compliant · {teamSummary.awaitingAck} awaiting acknowledgement
                 </p>
                 <ul className="space-y-2">
@@ -315,7 +315,7 @@ export default function ComplianceInspections({
                           </div>
                         )}
                       </div>
-                      <p className={cn("mt-2 border-t border-border/60 pt-2 text-xs", row.acknowledged_at ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground")}>
+                      <p className={cn("mt-2 border-t border-border/60 pt-2 text-caption", row.acknowledged_at ? "text-success-text" : "text-muted-foreground")}>
                         {row.acknowledged_at
                           ? `Acknowledged ${format(new Date(row.acknowledged_at), "d MMM, HH:mm")}${row.officer_comment ? ` — “${row.officer_comment}”` : ""}`
                           : row.outcome === "compliant" ? "Nothing to acknowledge" : "Not acknowledged yet"}

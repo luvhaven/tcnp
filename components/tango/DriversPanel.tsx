@@ -608,7 +608,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       <div className="rounded-xl border border-dashed p-8 text-center">
         <UsersRound className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
         <p className="mt-3 text-sm font-medium">Drivers are visible to Tango members and Command</p>
-        <p className="mt-1 text-xs text-muted-foreground">Your assigned journeys still show the driver for each Cheetah.</p>
+        <p className="mt-1 text-caption text-muted-foreground">Your assigned journeys still show the driver for each Cheetah.</p>
       </div>
     )
   }
@@ -644,7 +644,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       </div>
 
       {canEdit && !canSeeLicences && (
-        <p className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
+        <p className="rounded-lg border bg-muted/30 p-3 text-caption text-muted-foreground">
           Licence numbers are kept by the Tango head and sub-leads. You can see each driver&apos;s licence state here.
         </p>
       )}
@@ -657,7 +657,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
         empty={<div className="rounded-xl border border-dashed py-12 text-center">
           <UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium">No drivers recorded</p>
-          <p className="mt-1 text-xs text-muted-foreground">{canAdd ? "Add drivers so they can be rostered and allocated to journeys." : "The Tango head and sub-leads add drivers here."}</p>
+          <p className="mt-1 text-caption text-muted-foreground">{canAdd ? "Add drivers so they can be rostered and allocated to journeys." : "The Tango head and sub-leads add drivers here."}</p>
         </div>}
       >
       {filtered.length === 0 ? (
@@ -703,11 +703,11 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                   {driver.licence_class && <Badge variant="outline">Class {driver.licence_class}</Badge>}
                   {driver.licence_verified && <Badge variant="outline" className="gap-1"><IdCard className="h-3 w-3" aria-hidden="true" />Verified</Badge>}
                 </div>
-                <p className="mt-2 break-words text-xs text-muted-foreground">
+                <p className="mt-2 break-words text-caption text-muted-foreground">
                   {[ENGAGEMENT_LABELS[driver.engagement_type] ?? driver.engagement_type, partner?.name, vehicles.length ? `Default for ${vehicles.map(vehicleLabel).join(", ")}` : null].filter(Boolean).join(" · ")}
                 </p>
                 {canSeeLicences && licence?.licence_number && (
-                  <p className="mt-1 text-xs text-muted-foreground">Licence no. <span className="font-mono">{licence.licence_number}</span></p>
+                  <p className="mt-1 text-caption text-muted-foreground">Licence no. <span className="font-mono">{licence.licence_number}</span></p>
                 )}
               </li>
             )
@@ -779,7 +779,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     <div className="space-y-2"><Label htmlFor="roster-starts">From (optional)</Label><Input id="roster-starts" type="date" value={assignmentForm.starts_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, starts_on: event.target.value }))} className="h-11 sm:h-9" /></div>
                     <div className="space-y-2"><Label htmlFor="roster-ends">To (optional)</Label><Input id="roster-ends" type="date" value={assignmentForm.ends_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, ends_on: event.target.value }))} className="h-11 sm:h-9" /></div>
                   </div>
-                  <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
+                  <p className="text-caption text-muted-foreground sm:col-span-2 lg:col-span-4">
                     Suspended or inactive drivers, and licences that lapse before {assignmentNeeded ? formatDay(assignmentNeeded) : "the programme ends"}, cannot be rostered. A driver with no licence on record can be rostered.
                   </p>
                 </form>
@@ -803,7 +803,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                       <li key={assignment.id} className="flex min-w-0 flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
                           <p className="truncate font-medium">{driver?.full_name ?? "Driver"} · {ASSIGNMENT_ROLE_LABELS[assignment.role] ?? assignment.role}</p>
-                          <p className="truncate text-xs text-muted-foreground">
+                          <p className="truncate text-caption text-muted-foreground">
                             {[assignment.cheetah_id ? vehicleLabel(cheetahById.get(assignment.cheetah_id)) : "No vehicle", assignment.starts_at || assignment.ends_at ? `${formatDay(lagosDate(assignment.starts_at)) || "…"} – ${formatDay(lagosDate(assignment.ends_at)) || "…"}` : null].filter(Boolean).join(" · ")}
                           </p>
                           <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -880,11 +880,11 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
               <>
               <fieldset disabled={!licenceReady} className="space-y-3 rounded-xl border p-3">
                 <legend className="px-1 text-sm font-semibold">Driving licence</legend>
-                <p className="text-xs text-muted-foreground">Only the Tango head and sub-leads see the licence number. Others see whether it is valid.</p>
+                <p className="text-caption text-muted-foreground">Only the Tango head and sub-leads see the licence number. Others see whether it is valid.</p>
                 {!licenceReady && (licencesQuery.isError ? (
-                  <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The licence could not be loaded, so it will be left as it is. You can still save the other details.</p>
+                  <p role="alert" className="flex flex-wrap items-center gap-2 text-caption text-destructive">The licence could not be loaded, so it will be left as it is. You can still save the other details.</p>
                 ) : (
-                  <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Loading the licence on record…</p>
+                  <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Loading the licence on record…</p>
                 ))}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-2"><Label htmlFor="licence-number">Licence number</Label><Input id="licence-number" autoComplete="off" value={form.licence_number} onChange={(event) => setLicenceIdentity("licence_number", event.target.value)} /></div>
@@ -897,13 +897,13 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                   I have seen the physical licence
                 </label>
                 {existingLicence?.verified_at && (
-                  <p className="text-xs text-muted-foreground">Changing the number or expiry date clears the verification. Tick it again once you have seen the new card.</p>
+                  <p className="text-caption text-muted-foreground">Changing the number or expiry date clears the verification. Tick it again once you have seen the new card.</p>
                 )}
               </fieldset>
               {!licenceReady && licencesQuery.isError && <Button type="button" variant="outline" size="sm" pending={licencesQuery.isFetching} onClick={() => void licencesQuery.refetch()}>Load the licence again</Button>}
               </>
             ) : (
-              <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo;, but can still be assigned.</p>
+              <p className="rounded-lg bg-muted/40 p-3 text-caption text-muted-foreground">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo;, but can still be assigned.</p>
             )}
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

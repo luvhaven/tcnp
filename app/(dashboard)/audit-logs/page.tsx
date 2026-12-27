@@ -53,7 +53,7 @@ function EventDetails({ row }: { row: AuditRow }) {
       ) : (
         <p className="text-muted-foreground">No field changes were recorded for this event.</p>
       )}
-      <details className="text-xs text-muted-foreground">
+      <details className="text-caption text-muted-foreground">
         <summary className="flex min-h-11 cursor-pointer select-none items-center font-medium hover:text-foreground sm:min-h-0">Technical details</summary>
         <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
           <dt>Table</dt><dd className="break-all font-mono">{row.target_type}</dd>
@@ -61,7 +61,7 @@ function EventDetails({ row }: { row: AuditRow }) {
           <dt>Event</dt><dd className="break-all font-mono">{row.id}</dd>
         </dl>
         {data.changes && (
-          <pre className="mt-2 max-h-56 overflow-auto rounded border bg-muted p-3 text-xs leading-relaxed">{technicalJson(data.changes)}</pre>
+          <pre className="mt-2 max-h-56 overflow-auto rounded border bg-muted p-3 text-caption leading-relaxed">{technicalJson(data.changes)}</pre>
         )}
       </details>
     </div>
@@ -87,7 +87,7 @@ function EventRow({ row }: { row: AuditRow }) {
         </span>
         <span className="min-w-0 flex-1 space-y-1">
           <span className="block break-words text-sm font-medium">{describeRow(row)}</span>
-          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
             <Badge variant="outline">{actionLabel(row.action)}</Badge>
             <span>{targetLabel(row.target_type)}</span>
             {row.user_role && <span>{normalizeOscarLabel(row.user_oscar) || officerRoleLabel(row.user_role)}</span>}

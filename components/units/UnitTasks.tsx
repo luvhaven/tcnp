@@ -356,7 +356,7 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
             <li key={task.id} className="flex flex-wrap items-start gap-2 p-3 sm:flex-nowrap sm:items-center sm:gap-3">
               <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                 <p className={cn("text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>{task.title}</p>
-                <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
                   <span>{nameOf(task.assigned_to)}</span>
                   {task.due_at && (
                     <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive")}>
@@ -473,9 +473,9 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
                     ))}
                   </SelectContent>
                 </Select>
-                {members.isError && <p className="text-xs text-destructive">Could not load the unit&apos;s members.</p>}
+                {members.isError && <p className="text-caption text-destructive">Could not load the unit&apos;s members.</p>}
                 {dialogProgram && team.isSuccess && members.isSuccess && assignees.length === 0 && (
-                  <p className="text-xs text-muted-foreground">Nobody in this unit is active on this programme yet, so the task can only stay unassigned for now.</p>
+                  <p className="text-caption text-muted-foreground">Nobody in this unit is active on this programme yet, so the task can only stay unassigned for now.</p>
                 )}
               </div>
               <div className="space-y-2">

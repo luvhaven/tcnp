@@ -3,9 +3,9 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { Button } from '@/components/ui/button'
-import { AlertTriangle, MapPin, Phone, X, ShieldAlert, Volume2, VolumeX } from 'lucide-react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { MapPin, Phone, Volume2, VolumeX, X } from 'lucide-react'
+import { EmergencyBands, type EmergencyIncident } from '@/components/route/EmergencyBand'
+import { useNavWide, useShell } from '@/components/route/shell'
 import { isAdmin } from '@/lib/utils'
 import { audioManager } from '@/lib/audio/AudioManager'
 import { toast } from 'sonner'
@@ -20,13 +20,15 @@ interface BrokenArrowEvent {
   incidentId: string | null
   /** The journey's status_updated_at: when this Broken Arrow was declared. */
   declaredAt: string | null
-  papaName: string
+  /** Names are left out until they are known: "Loading" would be read out as his name. */
+  papaName: string | null
   /** Duty officer(s) on the journey, lead first. */
-  doName: string
+  doName: string | null
   /** The number to call: the lead duty officer's, or the first on the team who has one. */
   doPhone?: string | null
-  cheetahCallSign: string
-  timestamp: string
+  /** What to call the officer that number belongs to. */
+  doCalled?: string | null
+  cheetahCallSign: string | null
   /** Command's acknowledgement, once someone has given it. */
   acknowledgedAt?: string | null
   acknowledgedBy?: string | null
@@ -53,11 +55,9 @@ const DECIDE_WITHIN_MS = 3_000
 const SENDER_WITHIN_MS = 1_000
 /** Checks for an emergency already under way are at least this far apart. */
 const CHECK_GAP_MS = 10_000
-const LOADING = 'Loading…'
 /** A Broken Arrow report recorded this long before the current one belongs to an earlier emergency. */
 const SAME_REPORT_MS = 5 * 60_000
-const FOCUSABLE = 'a[href], button:not([disabled])'
-const SECONDARY_ACTION = 'flex min-h-11 items-center justify-center gap-2 rounded-lg border-2 border-red-400 bg-red-900/60 px-4 py-2 text-sm font-semibold text-red-100 transition-colors hover:bg-red-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white'
+const FOOT = 'flex min-h-11 items-center gap-2 py-2 text-[0.9375rem] font-bold leading-5'
 
 /** One spelling per moment: realtime and a query may write the same time differently. */
 const sameSpelling = (iso: string | null) => {
@@ -65,33 +65,41 @@ const sameSpelling = (iso: string | null) => {
   return Number.isNaN(at) ? null : new Date(at).toISOString()
 }
 
-const clockTime = (iso: string | null) => {
-  const at = iso ? new Date(iso) : new Date()
-  return (Number.isNaN(at.getTime()) ? new Date() : at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
-}
+const TITLE = /\.$|^(pastor|pst|rev|reverend|dr|mr|mrs|miss|ms|sis|sister|bro|brother|deacon|deaconess|elder|minister|apostle|bishop|evangelist)$/i
+/** "Call Ada". A name that starts with a title is said in full. */
+const callName = (name: string) => { const first = name.trim().split(/\s+/)[0]; return TITLE.test(first) ? name.trim() : first }
 
+/**
+ * Every open Broken Arrow, as a red band directly under the title of whatever
+ * page is open, with the siren. It does not cover the page, so the keyboard is
+ * not held in it and Escape or the phone's Back never touch it: it is answered
+ * or closed on purpose. While a dialog or the More menu is up it is drawn above
+ * them (components/route/shell.tsx).
+ */
 export function BrokenArrowAlert() {
   const supabase = createClient()
-  // Every emergency not yet closed on this screen; the first one is shown.
+  // Every emergency not yet closed on this screen.
   const [alerts, setAlerts] = useState<BrokenArrowEvent[]>([])
   const alertsRef = useRef<BrokenArrowEvent[]>([])
-  const alert = alerts[0] ?? null
-  const [acknowledging, setAcknowledging] = useState(false)
+  // Journeys being acknowledged. The ref stops a second press within the same moment.
+  const [acknowledging, setAcknowledging] = useState<string[]>([])
+  const acknowledgingRef = useRef(new Set<string>())
   const { data: currentUser } = useCurrentUser()
   const userIdRef = useRef<string | null>(null)
   useEffect(() => { userIdRef.current = currentUser?.id ?? null }, [currentUser?.id])
   // Command acknowledges for the record; everyone else only closes the alarm
   // on their own screen. The server makes the final check.
   const isCommand = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
-  const panelRef = useRef<HTMLDivElement>(null)
+  const shell = useShell()
+  const wide = useNavWide()
 
   const updateAlerts = useCallback((change: (current: BrokenArrowEvent[]) => BrokenArrowEvent[]) => {
     alertsRef.current = change(alertsRef.current)
     setAlerts(alertsRef.current)
   }, [])
 
-  const handleDismiss = useCallback((journeyId?: string) => {
-    const closing = journeyId ? alertsRef.current.find(entry => entry.journeyId === journeyId) : alertsRef.current[0]
+  const handleDismiss = useCallback((journeyId: string) => {
+    const closing = alertsRef.current.find(entry => entry.journeyId === journeyId)
     if (!closing) return
     // Remembered on this device, so later changes to the same emergency never
     // re-open it. A new Broken Arrow on the journey does.
@@ -102,12 +110,13 @@ export function BrokenArrowAlert() {
   /**
    * Command's acknowledgement is recorded and the duty officer is told. The
    * alarm closes only once the server has it; if it cannot be recorded the
-   * alarm stays, and the X still closes it on this screen.
+   * alarm stays, and "Close alarm" still closes it on this screen.
    */
-  const handleAcknowledge = useCallback(async () => {
-    const current = alertsRef.current[0]
-    if (!current || acknowledging) return
-    setAcknowledging(true)
+  const handleAcknowledge = useCallback(async (journeyId: string) => {
+    const current = alertsRef.current.find(entry => entry.journeyId === journeyId)
+    if (!current || acknowledgingRef.current.has(journeyId)) return
+    acknowledgingRef.current.add(journeyId)
+    setAcknowledging([...acknowledgingRef.current])
     try {
       const result = await acknowledgeEmergency(current.journeyId)
       if (result === undefined) {
@@ -121,12 +130,13 @@ export function BrokenArrowAlert() {
     } catch (error: any) {
       toast.error('Not acknowledged', { description: error?.message ? String(error.message).slice(0, 160) : 'Check your connection and try again.' })
     } finally {
-      setAcknowledging(false)
+      acknowledgingRef.current.delete(journeyId)
+      setAcknowledging([...acknowledgingRef.current])
     }
-  }, [acknowledging, handleDismiss])
+  }, [handleDismiss])
 
   // Once Command has acknowledged, the alarm goes quiet on every screen: the
-  // emergency has an owner. The panel stays, saying who has it, until closed.
+  // emergency has an owner. The band stays, saying who has it, until closed.
   // Names filling in later must not restart the sound, so it follows only
   // which emergencies nobody has acknowledged or muted here.
   const sounding = alerts.filter(entry => !entry.acknowledgedAt && !entry.muted).map(entry => `${entry.journeyId}:${entry.declaredAt}`).join('|')
@@ -150,38 +160,19 @@ export function BrokenArrowAlert() {
     updateAlerts(current => current.map(entry => ({ ...entry, muted: Boolean(sounding) })))
   }, [sounding, updateAlerts])
 
-  // The alarm covers the whole screen, so the keyboard and a screen reader must
-  // be in it, not on the page behind. Focus goes back when it closes.
-  const isOpen = Boolean(alert)
+  const isOpen = alerts.length > 0
+
+  // Requests such as "turn on notifications" wait while an emergency is open (globals.css).
   useEffect(() => {
     if (!isOpen) return
-    const before = document.activeElement as HTMLElement | null
-    panelRef.current?.focus()
-    const onKeyDown = (event: KeyboardEvent) => {
-      const panel = panelRef.current
-      if (!panel) return
-      if (event.key === 'Escape') {
-        // Also what the phone app's Back button sends. An alarm is answered or
-        // closed on purpose, never by a stray key, and nothing behind it closes.
-        event.preventDefault()
-        event.stopPropagation()
-        return
-      }
-      if (event.key !== 'Tab') return
-      event.stopPropagation()
-      const items = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE))
-      const at = items.indexOf(document.activeElement as HTMLElement)
-      if (event.shiftKey ? at <= 0 : at === -1 || at === items.length - 1) {
-        event.preventDefault()
-        items[event.shiftKey ? items.length - 1 : 0]?.focus()
-      }
-    }
-    document.addEventListener('keydown', onKeyDown, true)
-    return () => {
-      document.removeEventListener('keydown', onKeyDown, true)
-      before?.focus?.()
-    }
+    document.documentElement.setAttribute('data-emergency', '')
+    return () => document.documentElement.removeAttribute('data-emergency')
   }, [isOpen])
+  const setBandOpen = shell?.setBandOpen
+  useEffect(() => {
+    setBandOpen?.(isOpen)
+    return () => setBandOpen?.(false)
+  }, [isOpen, setBandOpen])
 
   // Safety net on unmount: ensure alarm sound is unconditionally killed
   useEffect(() => {
@@ -228,6 +219,7 @@ export function BrokenArrowAlert() {
       void (async () => {
         const names: string[] = []
         let doPhone: string | null = null
+        let doCalled: string | null = null
         try {
           // DO team (lead first), falling back to the journey's lead DO column.
           const { data: team } = await db.from('journey_duty_officers')
@@ -236,19 +228,22 @@ export function BrokenArrowAlert() {
             .filter(row => row.status !== 'rejected' && row.users?.full_name)
             .sort((a, b) => Number(b.is_lead) - Number(a.is_lead))
           names.push(...onDuty.map(row => row.users.full_name as string))
-          doPhone = onDuty.find(row => row.users.phone)?.users.phone ?? null
+          const reachable = onDuty.find(row => row.users.phone)?.users
+          doPhone = reachable?.phone ?? null
+          doCalled = reachable?.full_name ?? null
           const leadId = journey.assigned_duty_officer_id || journey.assigned_do_id
           if (names.length === 0 && leadId) {
             const { data } = await db.from('users').select('full_name, phone').eq('id', leadId).maybeSingle()
             if (data?.full_name) names.push(data.full_name)
             doPhone = data?.phone ?? null
+            doCalled = data?.full_name ?? null
           }
         } catch { /* The alert shows without the name. */ }
-        put({ doName: names.length ? [...new Set(names)].join(', ') : 'Unassigned', doPhone })
+        put({ doName: names.length ? [...new Set(names)].join(', ') : null, doPhone, doCalled: doCalled && callName(doCalled) })
       })()
 
       void (async () => {
-        let papaName = 'Unknown Papa'
+        let papaName: string | null = null
         try {
           if (journey.papa_id) {
             const { data } = await db.from('papas').select('full_name').eq('id', journey.papa_id).maybeSingle()
@@ -259,7 +254,7 @@ export function BrokenArrowAlert() {
       })()
 
       void (async () => {
-        let cheetahCallSign = 'Unknown Cheetah'
+        let cheetahCallSign: string | null = null
         try {
           if (journey.assigned_cheetah_id) {
             const { data } = await db.from('cheetahs').select('call_sign').eq('id', journey.assigned_cheetah_id).maybeSingle()
@@ -276,7 +271,7 @@ export function BrokenArrowAlert() {
     }
 
     /**
-     * Did this officer send it? The siren and a panel over the controls are the
+     * Did this officer send it? The siren and a band over their controls are the
      * last things an officer in distress needs, and the server leaves the
      * sender out of its own alerts too. Only the sender: the rest of the duty
      * team is alerted. If the answer fails the alarm sounds; if it comes late the
@@ -354,7 +349,7 @@ export function BrokenArrowAlert() {
       // Shown and sounding at once; the names follow.
       const event: BrokenArrowEvent = {
         journeyId: id, incidentId: null, declaredAt,
-        papaName: LOADING, doName: LOADING, cheetahCallSign: LOADING, timestamp: clockTime(declaredAt),
+        papaName: null, doName: null, cheetahCallSign: null,
         acknowledgedAt: null, acknowledgedBy: null, ...(emergency ? record(emergency) : {}),
       }
       updateAlerts(current => [...current.filter(entry => entry.journeyId !== id), event])
@@ -447,168 +442,59 @@ export function BrokenArrowAlert() {
     }
   }, [supabase, updateAlerts])
 
-  return (
-    <AnimatePresence>
-      {alert && (
+  const actionsFor = (incident: EmergencyIncident) => {
+    const alert = alerts.find(entry => entry.journeyId === incident.journeyId)
+    if (!alert) return {}
+    const several = alerts.length > 1 && alert.papaName ? ` for ${alert.papaName}` : ''
+    const call = alert.doPhone
+      ? { label: `Call ${alert.doCalled ?? 'duty officer'}`, icon: Phone, href: `tel:${alert.doPhone.replace(/[^\d+]/g, '')}` }
+      : null
+    // Command acknowledges for the record; others close their own alarm.
+    const acknowledge = isCommand && !alert.acknowledgedAt
+      ? { label: 'Acknowledge for Command', busy: acknowledging.includes(alert.journeyId), busyLabel: 'Recording', onClick: () => void handleAcknowledge(alert.journeyId) }
+      : null
+    return {
+      primary: acknowledge ?? call,
+      secondary: acknowledge ? call : null,
+      footer: (
         <>
-          {/* Full-screen backdrop */}
-          <motion.div
-            key="backdrop"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[9999] bg-red-950/80 backdrop-blur-sm"
-            aria-hidden="true"
-          />
-
-          {/* Alert panel. It scrolls: on a small phone, with large text or two
-              emergencies, it is taller than the screen, and its buttons must
-              always be reachable. */}
-          <motion.div
-            key="alert"
-            initial={{ scale: 0.85, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1, transition: { type: 'spring', stiffness: 350, damping: 25 } }}
-            exit={{ scale: 0.9, opacity: 0 }}
-            // pointer-events-auto: an open list or menu switches touches off for the
-            // rest of the page, and that took the alarm's buttons with it.
-            className="pointer-events-auto fixed inset-0 z-[10000] overflow-y-auto overscroll-contain"
-            // The phone app's Back button looks for this mark (OPEN_OVERLAY in
-            // lib/native-shell.ts, which knows dialogs but not alert dialogs).
-            // Without it Back changed the page behind a sounding alarm.
-            data-radix-popper-content-wrapper=""
-          >
-            <div className="flex min-h-full items-center justify-center px-4 pb-[calc(1rem+var(--safe-bottom))] pt-[calc(1rem+var(--safe-top))]">
-            <div
-              ref={panelRef}
-              role="alertdialog"
-              aria-modal="true"
-              aria-labelledby="ba-title"
-              aria-describedby="ba-desc"
-              tabIndex={-1}
-              className="relative max-h-none w-full max-w-lg rounded-2xl border-4 border-red-500 bg-red-950 text-white shadow-[0_0_80px_rgba(239,68,68,0.8)] outline-none animate-pulse-slow"
-            >
-              <div className="space-y-4 p-4 text-center sm:p-8">
-                {/* Animated icon */}
-                <div className="flex justify-center">
-                  <div className="relative">
-                    <ShieldAlert aria-hidden="true" className="absolute inset-0 h-12 w-12 animate-ping text-red-400 opacity-75 motion-reduce:animate-none sm:h-20 sm:w-20" />
-                    <ShieldAlert aria-hidden="true" className="relative h-12 w-12 text-red-300 sm:h-20 sm:w-20" />
-                  </div>
-                </div>
-
-                {/* Title */}
-                <div>
-                  <h2 id="ba-title" className="text-2xl font-black uppercase tracking-widest text-red-300 sm:text-4xl">
-                    BROKEN ARROW
-                  </h2>
-                  <p className="mt-1 text-sm font-medium tracking-wide text-red-300">
-                    MAJOR INCIDENT DECLARED — ALL UNITS STANDBY
-                  </p>
-                  {alert.acknowledgedAt && (
-                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 text-xs font-semibold text-red-950" role="status">
-                      Command has this. Alarm silenced.
-                    </p>
-                  )}
-                  {/* Muted indicator */}
-                  {muted && (
-                    <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-red-900/40 px-3 py-1 text-xs text-red-300" role="status">
-                      <VolumeX className="h-3 w-3" aria-hidden="true" />
-                      Sound muted. The emergency is still active.
-                    </p>
-                  )}
-                </div>
-
-                {/* One panel at a time, so nobody acknowledges the wrong one. */}
-                {alerts.length > 1 && (
-                  <p className="rounded-lg border border-red-400 bg-red-900 px-3 py-2 text-sm font-semibold" role="status">
-                    {alerts.length - 1} more {alerts.length === 2 ? 'emergency' : 'emergencies'}: {alerts.slice(1).map(other => other.papaName).join(', ')}. Shown when you close this one.
-                  </p>
-                )}
-
-                {/* Details */}
-                <div id="ba-desc" className="space-y-2 rounded-xl border border-red-700 bg-red-900/60 p-3 text-left sm:p-4">
-                  <div className="flex justify-between gap-3 text-sm">
-                    <span className="font-medium text-red-300">Papa:</span>
-                    <span className="min-w-0 break-words text-right font-bold">{alert.papaName}</span>
-                  </div>
-                  <div className="flex justify-between gap-3 text-sm">
-                    <span className="font-medium text-red-300">DO:</span>
-                    <span className="min-w-0 break-words text-right font-bold">{alert.doName}</span>
-                  </div>
-                  <div className="flex justify-between gap-3 text-sm">
-                    <span className="font-medium text-red-300">Cheetah:</span>
-                    <span className="min-w-0 break-words text-right font-bold">{alert.cheetahCallSign}</span>
-                  </div>
-                  <div className="flex justify-between gap-3 text-sm">
-                    <span className="font-medium text-red-300">Time:</span>
-                    <span className="font-mono font-bold">{alert.timestamp}</span>
-                  </div>
-                  <div className="flex justify-between gap-3 text-sm" role="status">
-                    <span className="font-medium text-red-300">Command:</span>
-                    <span className="text-right font-bold">
-                      {alert.acknowledgedAt
-                        ? `Acknowledged ${receiptTime(alert.acknowledgedAt)}${alert.acknowledgedBy ? ` · ${alert.acknowledgedBy}` : ''}`
-                        : 'Not acknowledged yet'}
-                    </span>
-                  </div>
-                </div>
-
-                {/* What to do, most useful first; muting comes after. */}
-                <div className="flex w-full flex-col gap-2 pt-1 sm:flex-row sm:flex-wrap sm:justify-center">
-                  {/* Command acknowledges for the record; others close their own alarm. */}
-                  {isCommand && !alert.acknowledgedAt && (
-                    <Button
-                      type="button"
-                      className="h-auto min-h-11 bg-white font-semibold text-red-950 hover:bg-red-100"
-                      disabled={acknowledging}
-                      onClick={() => void handleAcknowledge()}
-                    >
-                      <AlertTriangle className="h-4 w-4" aria-hidden="true" />
-                      {acknowledging ? 'Recording…' : 'Acknowledge for Command'}
-                    </Button>
-                  )}
-                  {alert.doPhone && (
-                    <a href={`tel:${alert.doPhone.replace(/[^\d+]/g, '')}`} className={SECONDARY_ACTION}>
-                      <Phone className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      Call duty officer
-                    </a>
-                  )}
-                  {/* Same rule as the live map page (canViewLiveTracking), so it never bounces anyone. */}
-                  {isCommand && (
-                    <Link href="/tracking/live" prefetch={false} onClick={() => handleDismiss()} className={SECONDARY_ACTION}>
-                      <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
-                      Close and open live map
-                    </Link>
-                  )}
-                  {/* Nothing to mute once Command has them all. */}
-                  {waiting && (
-                    <button type="button" onClick={handleMuteToggle} className={SECONDARY_ACTION}>
-                      {muted ? <VolumeX className="h-4 w-4 shrink-0" aria-hidden="true" /> : <Volume2 className="h-4 w-4 shrink-0" aria-hidden="true" />}
-                      {muted ? 'Unmute alarm' : 'Mute alarm'}
-                    </button>
-                  )}
-                  {(!isCommand || alert.acknowledgedAt) && (
-                    <button type="button" onClick={() => handleDismiss()} className={SECONDARY_ACTION}>
-                      Close alarm
-                    </button>
-                  )}
-                </div>
-              </div>
-
-              {/* Last in the page order, so the keyboard meets the actions first. */}
-              <button
-                type="button"
-                onClick={() => handleDismiss()}
-                className="absolute right-2 top-2 grid size-11 place-items-center rounded-full bg-red-800 transition-colors hover:bg-red-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-                aria-label="Close the alarm on this screen"
-              >
-                <X className="h-5 w-5" aria-hidden="true" />
-              </button>
-            </div>
-            </div>
-          </motion.div>
+          <button type="button" aria-label={`Close the alarm on this screen${several}`} onClick={() => handleDismiss(alert.journeyId)} className={FOOT}>
+            <X className="h-5 w-5 shrink-0" aria-hidden="true" />
+            {isCommand && !alert.acknowledgedAt ? 'Close on this screen' : 'Close alarm'}
+          </button>
+          {/* Same rule as the live map page (canViewLiveTracking), so it never bounces anyone. */}
+          {isCommand && (
+            <Link href="/tracking/live" prefetch={false} className={FOOT}>
+              <MapPin className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Live map
+            </Link>
+          )}
+          {alert.acknowledgedAt && <p role="status" className="py-2 text-[0.9375rem] leading-5">Command has this. Alarm silenced.</p>}
         </>
+      ),
+    }
+  }
+
+  if (!isOpen) return null
+  return (
+    // pointer-events-auto: an open list or menu switches touches off for the
+    // rest of the page, and that took the alarm's buttons with it.
+    <div className="pointer-events-auto">
+      <EmergencyBands
+        incidents={alerts.map(({ doName, ...entry }) => ({ ...entry, officer: doName }))}
+        actionsFor={actionsFor}
+        compact={!wide}
+      />
+      {/* Nothing to mute once Command has them all. */}
+      {waiting && (
+        <div className="flex flex-wrap items-center gap-x-5 border-t border-destructive-foreground/40 bg-destructive-deep px-5 text-destructive-foreground [--ring:0_0%_100%] nav:px-7">
+          <button type="button" onClick={handleMuteToggle} className={FOOT}>
+            {muted ? <Volume2 className="h-5 w-5 shrink-0" aria-hidden="true" /> : <VolumeX className="h-5 w-5 shrink-0" aria-hidden="true" />}
+            {muted ? 'Unmute alarm' : 'Mute alarm'}
+          </button>
+          {muted && <p role="status" className="py-2 text-[0.9375rem] leading-5">Sound muted. The emergency is still active.</p>}
+        </div>
       )}
-    </AnimatePresence>
+    </div>
   )
 }

@@ -319,8 +319,8 @@ function TrainingContent() {
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <CardTitle className="text-base">{s.topic}</CardTitle>
-            <div className="mt-1 flex flex-wrap gap-1.5"><Badge variant="outline" className="text-[11px] capitalize">{(s.session_type || "training").replaceAll("_", " ")}</Badge>{(s.visibility || "all_members") !== "all_members" && <Badge variant="secondary" className="text-[11px]">{s.visibility === "training_unit" ? "Training Unit only" : units.find((unit) => unit.id === s.target_unit_id)?.name || "Target unit"}</Badge>}</div>
-            <CardDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs">
+            <div className="mt-1 flex flex-wrap gap-1.5"><Badge variant="outline" className="text-caption capitalize">{(s.session_type || "training").replaceAll("_", " ")}</Badge>{(s.visibility || "all_members") !== "all_members" && <Badge variant="secondary" className="text-caption">{s.visibility === "training_unit" ? "Training Unit only" : units.find((unit) => unit.id === s.target_unit_id)?.name || "Target unit"}</Badge>}</div>
+            <CardDescription className="mt-1 flex flex-wrap items-center gap-2 text-caption">
               <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> {sessionDay(s.session_date, today)}</span>
               {(s.start_time || s.end_time) && (
                 <span className="inline-flex items-center gap-1">
@@ -349,12 +349,12 @@ function TrainingContent() {
       <CardContent className="space-y-2 pt-0">
         {s.description && <p className="text-sm text-muted-foreground">{s.description}</p>}
         {s.speakers.length > 0 && (
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
             <Users className="h-3.5 w-3.5" />
             {s.speakers.join(" · ")}
           </p>
         )}
-        {canEdit && s.broadcast_sent_at && <p className="text-xs text-muted-foreground">Announced {formatLagosDateTime(s.broadcast_sent_at)}. Kept on record, so it cannot be deleted.</p>}
+        {canEdit && s.broadcast_sent_at && <p className="text-caption text-muted-foreground">Announced {formatLagosDateTime(s.broadcast_sent_at)}. Kept on record, so it cannot be deleted.</p>}
       </CardContent>
     </Card>
   )
@@ -394,9 +394,9 @@ function TrainingContent() {
       <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
         {canSeeWork && (
           <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1">
-            <TabsTrigger value="training" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Training</TabsTrigger>
-            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+            <TabsTrigger value="training" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Training</TabsTrigger>
+            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
           </TabsList>
         )}
 
@@ -411,7 +411,7 @@ function TrainingContent() {
 
       {/* Upcoming */}
       <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Upcoming Sessions</p>
+        <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">Upcoming Sessions</p>
         {isLoading ? (
           <div className="grid gap-4 md:grid-cols-2">
             {Array.from({ length: 2 }).map((_, i) => <div key={i} className="skeleton h-36 rounded-xl" />)}
@@ -440,7 +440,7 @@ function TrainingContent() {
       {/* Past */}
       {past.length > 0 && (
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past Sessions</p>
+          <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">Past Sessions</p>
           <div id="training-past-sessions" className="grid gap-4 md:grid-cols-2">
             {(showAllPast ? past : past.slice(0, 6)).map(s => sessionCard(s, true))}
           </div>
@@ -487,15 +487,15 @@ function TrainingContent() {
                 <Card key={d.id} className="card-hover">
                   <div className="flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
                     <div className="flex min-w-0 flex-1 items-center gap-4">
-                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${d.doc_type === 'sop' ? 'bg-blue-500/10 text-blue-500' : 'bg-rose-500/10 text-rose-500'}`}>
+                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${d.doc_type === 'sop' ? 'bg-info-wash text-info-text' : 'bg-destructive-wash text-destructive-text'}`}>
                         {d.doc_type === 'sop' ? <BookOpen className="h-4 w-4" /> : <Shield className="h-4 w-4" />}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                           <h4 className="min-w-0 max-w-full truncate font-medium" title={d.title}>{d.title}</h4>
-                          <Badge variant="secondary" className="shrink-0 text-xs capitalize font-medium">{d.doc_type === 'sop' ? 'SOP' : 'Code of Conduct'}</Badge>
+                          <Badge variant="secondary" className="shrink-0 text-caption capitalize font-medium">{d.doc_type === 'sop' ? 'SOP' : 'Code of Conduct'}</Badge>
                         </div>
-                        <p className="text-xs text-muted-foreground mt-1 capitalize truncate">{TARGET_OSCARS.find(o => o.id === d.oscar)?.name || d.oscar}</p>
+                        <p className="text-caption text-muted-foreground mt-1 capitalize truncate">{TARGET_OSCARS.find(o => o.id === d.oscar)?.name || d.oscar}</p>
                       </div>
                     </div>
                     <div className="flex shrink-0 gap-1 self-end sm:self-auto">
@@ -518,7 +518,7 @@ function TrainingContent() {
 
       {/* SOP manual entry */}
       <Link href="/sop" className="block">
-        <Card className="card-hover group border-primary/20 bg-gradient-to-r from-primary/5 to-transparent">
+        <Card className="card-hover group border-border bg-card">
           <CardContent className="flex items-center gap-4 p-5">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
               <BookOpen className="h-6 w-6" />

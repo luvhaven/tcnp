@@ -102,7 +102,7 @@ export function CheckInDialog({ meeting, onClose, onCheckedIn }: {
             </fieldset>
           )}
 
-          {problem && <p id={errorId} role="alert" className="text-sm text-destructive dark:text-red-400">{problem}</p>}
+          {problem && <p id={errorId} role="alert" className="text-sm text-destructive">{problem}</p>}
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose} disabled={checkIn.isPending}>Cancel</Button>

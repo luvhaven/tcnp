@@ -442,12 +442,12 @@ function EchoPageContent() {
             <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
             {pageTabs.length > 1 && (
                 <TabsList className={cn("grid h-auto w-full max-w-2xl grid-cols-2 gap-1 p-1", pageTabs.length > 2 && "sm:grid-cols-4")} aria-label="Echo sections">
-                    {canLogEoCheck && <TabsTrigger value="preop" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Pre-op</TabsTrigger>}
-                    <TabsTrigger value="equipment" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Equipment</TabsTrigger>
+                    {canLogEoCheck && <TabsTrigger value="preop" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Pre-op</TabsTrigger>}
+                    <TabsTrigger value="equipment" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Equipment</TabsTrigger>
                     {canSeeWork && (
                         <>
-                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
                         </>
                     )}
                 </TabsList>
@@ -470,7 +470,7 @@ function EchoPageContent() {
 
             <TabsContent value="equipment" className="space-y-6">
             {echoUnit.isMember && !canManage && !echoWork.isLoading && workablePrograms.length === 0 && (
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                     Equipment is read only for you. To update it, you need to be active on a programme and added to its Echo team by your Echo head.
                 </p>
             )}
@@ -564,7 +564,7 @@ function EchoPageContent() {
                                                     <div className="min-w-0">
                                                         <CardTitle className="text-base break-words">{item.name}</CardTitle>
                                                         {item.subtype && (
-                                                            <CardDescription className="text-xs break-words">{item.subtype}</CardDescription>
+                                                            <CardDescription className="text-caption break-words">{item.subtype}</CardDescription>
                                                         )}
                                                     </div>
                                                 </div>
@@ -589,12 +589,12 @@ function EchoPageContent() {
                                                 {item.serial_number && (
                                                     <div className="col-span-2">
                                                         <span className="text-muted-foreground">S/N:</span>
-                                                        <span className="ml-1 font-mono text-xs">{item.serial_number}</span>
+                                                        <span className="ml-1 font-mono text-caption">{item.serial_number}</span>
                                                     </div>
                                                 )}
                                                 {item.programs && (
                                                     <div className="col-span-2">
-                                                        <Badge variant="outline" className="text-xs">
+                                                        <Badge variant="outline" className="text-caption">
                                                             {item.programs.name}
                                                         </Badge>
                                                     </div>
@@ -607,7 +607,7 @@ function EchoPageContent() {
                                                         value={item.status}
                                                         onValueChange={(value) => handleStatusChange(item.id, value)}
                                                     >
-                                                        <SelectTrigger className="flex-1 h-11 sm:h-8 text-xs" aria-label={`Status of ${item.name}`}>
+                                                        <SelectTrigger className="flex-1 h-11 sm:h-8 text-caption" aria-label={`Status of ${item.name}`}>
                                                             <SelectValue />
                                                         </SelectTrigger>
                                                         <SelectContent>

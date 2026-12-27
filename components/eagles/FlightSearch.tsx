@@ -50,17 +50,17 @@ function FlightRow({ flight, isTracked, onToggle }: { flight: FlightState; isTra
           </span>
           <span className="block">
             <span className="block font-semibold tracking-wide">{nameOf(flight)}</span>
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1 text-caption text-muted-foreground">
               <Globe className="h-3 w-3" aria-hidden="true" /> {flight.origin_country}
             </span>
           </span>
         </span>
         <span className="flex flex-col items-end gap-1">
           <Badge className={cn("border-0", tone)}>{flight.on_ground ? "On ground" : "In air"}</Badge>
-          <span className="text-xs text-muted-foreground">{formatLastContact(flight.last_contact)}</span>
+          <span className="text-caption text-muted-foreground">{formatLastContact(flight.last_contact)}</span>
         </span>
       </span>
-      <span className="mt-3 grid grid-cols-3 gap-2 text-xs text-muted-foreground">
+      <span className="mt-3 grid grid-cols-3 gap-2 text-caption text-muted-foreground">
         <span className="inline-flex items-center gap-1"><TrendingUp className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Altitude</span> {feet != null ? `${feet.toLocaleString()} ft` : "—"}</span>
         <span className="inline-flex items-center gap-1"><Gauge className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Speed</span> {knots != null ? `${knots} kts` : "—"}</span>
         <span className="inline-flex items-center gap-1"><Radar className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Heading</span> {flight.true_track != null ? `${Math.round(flight.true_track)}°` : "—"}</span>
@@ -189,7 +189,7 @@ export default function FlightSearch() {
         </form>
 
         {lastUpdated && results.length > 0 && (
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             {results.length} aircraft for {searched.toUpperCase()} · searched at {formatLagosTime(lastUpdated)}
           </p>
         )}
@@ -228,7 +228,7 @@ export default function FlightSearch() {
             ) : (
               <p className="p-4 text-sm text-muted-foreground">This aircraft is reporting, but not where it is.</p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-4 py-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-4 py-2 text-caption">
               <p role="status" className={cn("inline-flex items-center gap-1.5", signal === "live" ? "text-muted-foreground" : "font-medium text-warning")}>
                 {signal === "live" ? <Plane className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
                 <span>

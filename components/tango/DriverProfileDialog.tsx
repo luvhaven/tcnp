@@ -61,12 +61,12 @@ export function wasDriven(row: { status?: string | null; journeys?: { status?: s
 }
 
 export function Stars({ value, label }: { value: number | null; label?: string }) {
-  if (value == null) return <span className="text-xs text-muted-foreground">No ratings yet</span>
+  if (value == null) return <span className="text-caption text-muted-foreground">No ratings yet</span>
   return (
     <span className="inline-flex items-center gap-1 text-sm" aria-label={`${label ?? "Rating"} ${value.toFixed(1)} out of 5`}>
-      <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
+      <Star className="h-4 w-4 fill-marker text-marker" aria-hidden="true" />
       <span className="font-semibold tabular-nums">{value.toFixed(1)}</span>
-      <span className="text-xs text-muted-foreground">/ 5</span>
+      <span className="text-caption text-muted-foreground">/ 5</span>
     </span>
   )
 }
@@ -186,7 +186,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
               <section className="grid grid-cols-3 gap-2 text-center">
                 {([["Safety", averages.safety], ["Punctuality", averages.punctuality], ["Cleanliness", averages.cleanliness]] as const).map(([label, value]) => (
                   <div key={label} className="rounded-xl border p-3">
-                    <p className="text-xs text-muted-foreground">{label}</p>
+                    <p className="text-caption text-muted-foreground">{label}</p>
                     <p className="mt-1 text-lg font-semibold tabular-nums">{value == null ? "—" : value.toFixed(1)}</p>
                   </div>
                 ))}
@@ -200,7 +200,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
                   {profile.data.roster.map((row: any) => (
                     <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                       <span className="font-medium">{row.programs?.name ?? programName.get(row.program_id) ?? "Programme"}</span>
-                      <span className="text-xs text-muted-foreground">{day(row.starts_at)} – {day(row.ends_at)}{row.cheetah_id ? ` · ${vehicleName.get(row.cheetah_id) ?? "Cheetah"}` : ""} · {row.role}</span>
+                      <span className="text-caption text-muted-foreground">{day(row.starts_at)} – {day(row.ends_at)}{row.cheetah_id ? ` · ${vehicleName.get(row.cheetah_id) ?? "Cheetah"}` : ""} · {row.role}</span>
                     </li>
                   ))}
                 </ul>
@@ -214,7 +214,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
                   {profile.data.driven.map((row: any) => (
                     <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
                       <span className="flex items-center gap-2"><Car className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{row.journeys.origin} → {row.journeys.destination}</span>
-                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span className="flex items-center gap-2 text-caption text-muted-foreground">
                         {time(row.journeys.etd || row.journeys.scheduled_departure) ?? day(row.created_at)}
                         {row.journeys.program_id ? ` · ${row.journeys.programs?.name ?? programName.get(row.journeys.program_id) ?? "Programme"}` : ""}
                         <Badge variant={row.journeys.status === "completed" ? "outline" : "secondary"}>{String(row.journeys.status).replace(/_/g, " ")}</Badge>
@@ -231,7 +231,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
                 <ul className="space-y-2 text-sm">
                   {profile.data.feedback.map((row: any) => (
                     <li key={row.id} className="rounded-xl border p-3">
-                      <div className="flex items-center justify-between gap-2"><Stars value={row.rating} /><span className="text-xs text-muted-foreground">{day(row.created_at)}</span></div>
+                      <div className="flex items-center justify-between gap-2"><Stars value={row.rating} /><span className="text-caption text-muted-foreground">{day(row.created_at)}</span></div>
                       {row.notes && <p className="mt-1.5 text-muted-foreground">{row.notes}</p>}
                     </li>
                   ))}

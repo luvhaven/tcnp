@@ -101,7 +101,7 @@ export default function VictorWelcome({ venue, canManage, currentUserId, action,
   return (
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.3fr)_minmax(20rem,0.7fr)]">
       <Card>
-        <CardHeader><CardTitle className="text-base">Welcome parties</CardTitle><CardDescription className="text-xs">The officers who meet a Papa, or everyone arriving at a set time.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">Welcome parties</CardTitle><CardDescription className="text-caption">The officers who meet a Papa, or everyone arriving at a set time.</CardDescription></CardHeader>
         <CardContent className="space-y-3">
           {canManage && (
             <form onSubmit={createParty} className="grid gap-3 rounded-xl border bg-muted/10 p-3 sm:grid-cols-2">
@@ -115,7 +115,7 @@ export default function VictorWelcome({ venue, canManage, currentUserId, action,
               <Button type="submit" size="sm" className="gap-1.5 sm:col-span-2" pending={isBusy("party:new")} disabled={Boolean(partyTimeError)}>{!isBusy("party:new") && <Plus className="h-3.5 w-3.5" aria-hidden="true" />}Create welcome party</Button>
             </form>
           )}
-          <ListState query={partiesQuery} isEmpty={parties.length === 0} errorTitle="The welcome parties could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-xs text-muted-foreground">No welcome parties are scheduled.</div>}>
+          <ListState query={partiesQuery} isEmpty={parties.length === 0} errorTitle="The welcome parties could not be loaded" empty={<div className="rounded-xl border border-dashed p-8 text-center text-caption text-muted-foreground">No welcome parties are scheduled.</div>}>
             <div className="space-y-3">
               {parties.map((party) => {
                 const members: Row[] = party.members ?? []
@@ -124,15 +124,15 @@ export default function VictorWelcome({ venue, canManage, currentUserId, action,
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div className="min-w-0">
                         <p className="break-words text-sm font-semibold">{party.label}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">{party.papa_id ? papas.find((item) => item.id === party.papa_id)?.full_name || "One Papa" : "Everyone arriving"} · {formatLagosDateTime(party.scheduled_start, "Time not set")}{party.scheduled_end ? ` to ${formatLagosDateTime(party.scheduled_end)}` : ""}</p>
-                        {party.notes && <p className="mt-1 whitespace-pre-wrap break-words text-xs">{party.notes}</p>}
+                        <p className="mt-0.5 text-caption text-muted-foreground">{party.papa_id ? papas.find((item) => item.id === party.papa_id)?.full_name || "One Papa" : "Everyone arriving"} · {formatLagosDateTime(party.scheduled_start, "Time not set")}{party.scheduled_end ? ` to ${formatLagosDateTime(party.scheduled_end)}` : ""}</p>
+                        {party.notes && <p className="mt-1 whitespace-pre-wrap break-words text-caption">{party.notes}</p>}
                       </div>
-                      <Badge variant="secondary" className="text-xs">{party.status}</Badge>
+                      <Badge variant="secondary" className="text-caption">{party.status}</Badge>
                     </div>
                     <div className="mt-3 flex flex-wrap gap-1.5">
-                      {members.length === 0 && <span className="text-xs text-muted-foreground">No members assigned</span>}
+                      {members.length === 0 && <span className="text-caption text-muted-foreground">No members assigned</span>}
                       {members.map((member) => (
-                        <Badge key={member.user_id} variant="outline" className="gap-1 text-xs">
+                        <Badge key={member.user_id} variant="outline" className="gap-1 text-caption">
                           {nameOf(member.user_id)}
                           {canManage && <button type="button" aria-label={`Remove ${nameOf(member.user_id)} from ${party.label}`} disabled={isBusy(`party-member:${party.id}:${member.user_id}`)} onClick={() => void removeMember(party, member.user_id)} className="-my-1 -mr-1.5 inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-md hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 sm:h-8 sm:w-8"><Trash2 className="h-3.5 w-3.5 text-destructive" aria-hidden="true" /></button>}
                         </Badge>
@@ -140,8 +140,8 @@ export default function VictorWelcome({ venue, canManage, currentUserId, action,
                     </div>
                     {canManage && (
                       <div className="mt-3 flex gap-2">
-                        <Select value={memberChoices[party.id] || ""} onValueChange={(value) => setMemberChoices((current) => ({ ...current, [party.id]: value }))}><SelectTrigger aria-label={`Officer to add to ${party.label}`} className="h-9 min-w-0 flex-1 text-xs"><SelectValue placeholder={officers.isError && !officers.data ? "Officers could not be loaded" : "Choose officer"} /></SelectTrigger><SelectContent>{(officers.data ?? []).filter((officer) => !members.some((member) => member.user_id === officer.id)).map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || "Unnamed officer"}</SelectItem>)}</SelectContent></Select>
-                        <Button type="button" size="sm" variant="outline" className="h-9 gap-1 text-xs" pending={isBusy(`party-member:${party.id}`)} disabled={!memberChoices[party.id]} onClick={() => void addMember(party)}>{!isBusy(`party-member:${party.id}`) && <UserPlus className="h-3 w-3" aria-hidden="true" />}Add</Button>
+                        <Select value={memberChoices[party.id] || ""} onValueChange={(value) => setMemberChoices((current) => ({ ...current, [party.id]: value }))}><SelectTrigger aria-label={`Officer to add to ${party.label}`} className="h-9 min-w-0 flex-1 text-caption"><SelectValue placeholder={officers.isError && !officers.data ? "Officers could not be loaded" : "Choose officer"} /></SelectTrigger><SelectContent>{(officers.data ?? []).filter((officer) => !members.some((member) => member.user_id === officer.id)).map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || "Unnamed officer"}</SelectItem>)}</SelectContent></Select>
+                        <Button type="button" size="sm" variant="outline" className="h-9 gap-1 text-caption" pending={isBusy(`party-member:${party.id}`)} disabled={!memberChoices[party.id]} onClick={() => void addMember(party)}>{!isBusy(`party-member:${party.id}`) && <UserPlus className="h-3 w-3" aria-hidden="true" />}Add</Button>
                       </div>
                     )}
                   </div>
@@ -153,24 +153,24 @@ export default function VictorWelcome({ venue, canManage, currentUserId, action,
       </Card>
 
       <Card>
-        <CardHeader><CardTitle className="text-base">Entourage</CardTitle><CardDescription className="text-xs">The people travelling with each Papa.</CardDescription></CardHeader>
+        <CardHeader><CardTitle className="text-base">Entourage</CardTitle><CardDescription className="text-caption">The people travelling with each Papa.</CardDescription></CardHeader>
         <CardContent className="space-y-3">
-          <ListState query={papasQuery} isEmpty={papas.length === 0} errorTitle="The Papas could not be loaded" empty={<p className="rounded-xl border border-dashed p-6 text-center text-xs text-muted-foreground">No Papas are on this programme yet.</p>}>
+          <ListState query={papasQuery} isEmpty={papas.length === 0} errorTitle="The Papas could not be loaded" empty={<p className="rounded-xl border border-dashed p-6 text-center text-caption text-muted-foreground">No Papas are on this programme yet.</p>}>
             {papa && (
               <div className="space-y-3">
                 <Field label="Papa">{(control) => <Select value={papa.id} onValueChange={setChosenPapaId}><SelectTrigger {...control}><SelectValue /></SelectTrigger><SelectContent>{papas.map((item) => <SelectItem key={item.id} value={item.id}>{item.full_name}</SelectItem>)}</SelectContent></Select>}</Field>
                 {(papa.personal_assistants as Row[]).map((assistant, index) => (
                   <div key={`pa-${index}`} className="rounded-lg border bg-muted/10 p-2.5">
-                    <div className="flex items-center justify-between"><p className="text-xs font-semibold">{assistant.name || "Unnamed PA"}</p><Badge variant="secondary" className="text-xs">From the Papa form</Badge></div>
-                    <p className="text-xs text-muted-foreground">{assistant.role || "Personal assistant"}{assistant.phone ? <> · <a href={`tel:${assistant.phone}`} className="underline-offset-2 hover:underline">{assistant.phone}</a></> : ""}</p>
+                    <div className="flex items-center justify-between"><p className="text-caption font-semibold">{assistant.name || "Unnamed PA"}</p><Badge variant="secondary" className="text-caption">From the Papa form</Badge></div>
+                    <p className="text-caption text-muted-foreground">{assistant.role || "Personal assistant"}{assistant.phone ? <> · <a href={`tel:${assistant.phone}`} className="underline-offset-2 hover:underline">{assistant.phone}</a></> : ""}</p>
                   </div>
                 ))}
-                <ListState query={entourageQuery} isEmpty={(entourageQuery.data ?? []).length === 0} errorTitle="The entourage could not be loaded" empty={(papa.personal_assistants as Row[]).length === 0 ? <p className="text-xs text-muted-foreground">Nobody is listed with this Papa yet.</p> : null}>
+                <ListState query={entourageQuery} isEmpty={(entourageQuery.data ?? []).length === 0} errorTitle="The entourage could not be loaded" empty={(papa.personal_assistants as Row[]).length === 0 ? <p className="text-caption text-muted-foreground">Nobody is listed with this Papa yet.</p> : null}>
                   <div className="space-y-2">
                     {(entourageQuery.data ?? []).map((member) => (
                       <div key={member.id} className="rounded-lg border p-2.5">
-                        <div className="flex items-center justify-between gap-2"><p className="truncate text-xs font-semibold">{member.title ? `${member.title} ` : ""}{member.full_name}</p><Badge variant="outline" className="shrink-0 text-xs">{guestKind(member.category)}</Badge></div>
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">{member.phone || member.email || member.notes || "No contact detail"}</p>
+                        <div className="flex items-center justify-between gap-2"><p className="truncate text-caption font-semibold">{member.title ? `${member.title} ` : ""}{member.full_name}</p><Badge variant="outline" className="shrink-0 text-caption">{guestKind(member.category)}</Badge></div>
+                        <p className="mt-0.5 truncate text-caption text-muted-foreground">{member.phone || member.email || member.notes || "No contact detail"}</p>
                       </div>
                     ))}
                   </div>

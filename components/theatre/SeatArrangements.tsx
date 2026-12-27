@@ -530,7 +530,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
         <div className="space-y-6">
           {grouped.map(group => (
             <div key={group.date}>
-              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="mb-2 flex items-center gap-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">
                 <CalendarDays className="h-4 w-4" aria-hidden="true" /> {formatLagosDate(group.date, group.date)}
               </p>
               <div className="space-y-4">
@@ -542,15 +542,15 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                           <div className="flex items-start justify-between gap-2">
                             <div className="min-w-0">
                               <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                                <Badge variant="secondary" className="gap-1 text-xs uppercase">
+                                <Badge variant="secondary" className="gap-1 text-caption uppercase">
                                   <ListOrdered className="h-3 w-3" /> Session {a.session_order}
                                 </Badge>
                                 <span>{a.session_name}</span>
                               </CardTitle>
                               <CardDescription className="mt-1 flex flex-wrap items-center gap-2">
-                                {a.programs?.name && <Badge variant="outline" className="text-xs">{a.programs.name}</Badge>}
+                                {a.programs?.name && <Badge variant="outline" className="text-caption">{a.programs.name}</Badge>}
                                 {a.theatres?.name && (
-                                  <span className="inline-flex items-center gap-1 text-xs">
+                                  <span className="inline-flex items-center gap-1 text-caption">
                                     <Landmark className="h-3 w-3" /> {a.theatres.name}
                                   </span>
                                 )}
@@ -574,7 +574,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                         </CardHeader>
                         <CardContent className="space-y-3">
                           {/* Stage marker */}
-                          <div className="mx-auto w-2/3 rounded-t-3xl border border-b-0 border-dashed border-primary/40 py-1 text-center text-xs uppercase tracking-[0.3em] text-primary">
+                          <div className="mx-auto w-2/3 rounded-t-3xl border border-b-0 border-dashed border-primary/40 py-1 text-center text-caption uppercase tracking-[0.3em] text-primary">
                             Mount Sinai (Stage)
                           </div>
                           {/* Seat map */}
@@ -584,7 +584,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                             ) : (
                               a.layout.rows.map((row, ri) => (
                                 <div key={ri} className="flex items-center gap-2">
-                                  <span className="sticky left-0 z-[1] w-14 shrink-0 break-words bg-card pr-1 text-right text-xs font-semibold text-muted-foreground">{row.label}</span>
+                                  <span className="sticky left-0 z-[1] w-14 shrink-0 break-words bg-card pr-1 text-right text-caption font-semibold text-muted-foreground">{row.label}</span>
                                   <div className="flex gap-1.5">
                                     {row.seats.map((seat, si) => {
                                       const seatLabel = String(si + 1)
@@ -599,7 +599,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                                         ? `${row.label} seat ${seatLabel} — ${occupant}${clash ? " (seated more than once)" : ""}`
                                         : `${row.label} seat ${seatLabel} — empty`
                                       const seatClasses = cn(
-                                        "flex h-11 min-w-[64px] max-w-[130px] sm:h-9 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium",
+                                        "flex h-11 min-w-[64px] max-w-[130px] sm:h-9 items-center justify-center gap-1 rounded-md border px-2 text-caption font-medium",
                                         clash
                                           ? "border-destructive/60 bg-destructive/10 text-foreground"
                                           : occupant
@@ -646,7 +646,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                             const clashes = assignments.filter(x => x.arrangement_id === a.id && isDoubleBooked(x)).length
                             if (total === 0) return null
                             return (
-                              <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-xs text-muted-foreground">
+                              <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-caption text-muted-foreground">
                                 <span className="tabular-nums">{taken} of {total} seats filled</span>
                                 {clashes > 0 && (
                                   <Badge variant="destructive" className="gap-1">
@@ -661,13 +661,13 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                             const off = guestsOffPlan(a.layout.rows, seatingOf(a.id).map(seatedGuest))
                             if (off.length === 0) return null
                             return (
-                              <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 p-2.5 text-xs">
+                              <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 p-2.5 text-caption">
                                 <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
                                 <span>No seat on this plan: {off.map(guest => guest.name).join(", ")}.{canEdit ? " Edit the plan and add their names to a row to seat them." : ""}</span>
                               </p>
                             )
                           })()}
-                          {a.notes && <p className="border-t pt-2 text-xs text-muted-foreground">{a.notes}</p>}
+                          {a.notes && <p className="border-t pt-2 text-caption text-muted-foreground">{a.notes}</p>}
                         </CardContent>
                       </Card>
                     </motion.div>
@@ -727,10 +727,10 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                       </SelectContent>
                     </Select>
                     {ministersQuery.isError && !ministersQuery.data && (
-                      <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The senior ministers could not be loaded.<Button type="button" size="sm" variant="outline" pending={ministersQuery.isFetching} onClick={() => void ministersQuery.refetch()}>Retry</Button></p>
+                      <p role="alert" className="flex flex-wrap items-center gap-2 text-caption text-destructive">The senior ministers could not be loaded.<Button type="button" size="sm" variant="outline" pending={ministersQuery.isFetching} onClick={() => void ministersQuery.refetch()}>Retry</Button></p>
                     )}
                     {ministersQuery.isSuccess && ministers.length === 0 && (
-                      <p className="text-xs text-muted-foreground">No senior ministers are recorded yet. Choose Other guest to type a name.</p>
+                      <p className="text-caption text-muted-foreground">No senior ministers are recorded yet. Choose Other guest to type a name.</p>
                     )}
                   </div>
                 )}
@@ -749,7 +749,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                       </SelectContent>
                     </Select>
                     {papasQuery.isError && !papasQuery.data && (
-                      <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The Papas could not be loaded.<Button type="button" size="sm" variant="outline" pending={papasQuery.isFetching} onClick={() => void papasQuery.refetch()}>Retry</Button></p>
+                      <p role="alert" className="flex flex-wrap items-center gap-2 text-caption text-destructive">The Papas could not be loaded.<Button type="button" size="sm" variant="outline" pending={papasQuery.isFetching} onClick={() => void papasQuery.refetch()}>Retry</Button></p>
                     )}
                   </div>
                 )}
@@ -832,7 +832,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                     {form.theatre_id && !theatres.some((t: any) => t.id === form.theatre_id) && <SelectItem value={form.theatre_id}>{editing?.theatres?.name ?? "Current theatre"}</SelectItem>}
                   </SelectContent>
                 </Select>
-                {theatresFailed && theatres.length === 0 && <p role="alert" className="text-xs text-destructive">The theatres could not be loaded.</p>}
+                {theatresFailed && theatres.length === 0 && <p role="alert" className="text-caption text-destructive">The theatres could not be loaded.</p>}
               </div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -857,7 +857,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                 value={form.rowsText}
                 onChange={(e) => setForm({ ...form, rowsText: e.target.value })}
                 placeholder={"Row A: Prof, Duchess, Papa Smith\nRow B: Pastor A, , Pastor B"}
-                className="font-mono text-base sm:text-xs"
+                className="font-mono text-base sm:text-caption"
                 required
               />
             </div>

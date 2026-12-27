@@ -128,7 +128,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
           My Den work
           {overdue > 0 && <Badge variant="destructive">{overdue} overdue</Badge>}
         </h2>
-        <Link href="/den?tab=work" className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary hover:underline">
+        <Link href="/den?tab=work" className="inline-flex min-h-11 items-center gap-1 text-caption font-medium text-primary hover:underline">
           Open the Den
           <ArrowRight className="h-3 w-3" aria-hidden="true" />
         </Link>
@@ -140,7 +140,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
             <li key={alert.tab}>
               <Link
                 href={`/den?tab=${alert.tab}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-medium text-warning hover:bg-warning/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-caption font-medium text-warning hover:bg-warning/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                 {alert.label}
@@ -158,7 +158,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
               <li key={task.id} className="flex items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{task.title}</p>
-                  <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive")}>
+                  <p className={cn("flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground", late && "font-medium text-destructive")}>
                     {late && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
                     {task.due_at ? `${late ? "Overdue: " : "Due "}${format(new Date(task.due_at), "EEE d MMM, HH:mm")}` : "No deadline"}
                     {task.project?.program?.name && <span className="font-normal text-muted-foreground">· {task.project.program.name}</span>}
@@ -188,11 +188,11 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
                 <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{row.shift!.title}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-caption text-muted-foreground">
                     {format(new Date(row.shift!.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(row.shift!.ends_at), "HH:mm")}
                     {row.shift!.program?.name && ` · ${row.shift!.program.name}`}
                   </p>
-                  {state !== "upcoming" && <p className={cn("mt-0.5 text-xs", state === "checked_in" && "font-medium text-success")}>{ATTENDANCE_LABEL[state]}</p>}
+                  {state !== "upcoming" && <p className={cn("mt-0.5 text-caption", state === "checked_in" && "font-medium text-success")}>{ATTENDANCE_LABEL[state]}</p>}
                 </div>
                 {(state === "open" || state === "checked_in") && (
                   <Button

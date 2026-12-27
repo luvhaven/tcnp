@@ -40,19 +40,17 @@ export function PWAInstallPrompt() {
 
   return (
     <>
-      {/* Phones only: from the `nav` breakpoint up the header carries a labelled
-          "Install App" button on every page, so a floating card repeats it.
+      {/* Phones only: from the `nav` breakpoint up the title strip carries a labelled
+          "Install app" button on every page, so a floating card repeats it.
           `.install-prompt` also yields to every other request in the column
           (components/layout/FloatingStack). */}
-      <div className="install-prompt pointer-events-auto w-full animate-in slide-in-from-bottom-4 duration-300 nav:hidden">
-        <div className="rounded-xl border bg-card shadow-xl shadow-black/20 py-2 pl-4 pr-1 flex items-center gap-3">
-          <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
-            <Download className="h-5 w-5 text-primary" aria-hidden="true" />
-          </div>
+      <div className="install-prompt pointer-events-auto w-full nav:hidden">
+        <div className="flex items-center gap-3 rounded-lg bg-popover py-2 pl-4 pr-1 text-popover-foreground shadow-elevation-lg">
+            <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
 
           <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold">Install TCNP</p>
-            <p className="text-xs text-muted-foreground mt-0.5">
+            <p className="text-row">Install TCNP</p>
+            <p className="text-caption text-muted-foreground mt-0.5">
               {platform === 'ios'
                 ? 'Add to your Home Screen for instant access.'
                 : 'Install for quick access and offline support.'}
@@ -62,7 +60,7 @@ export function PWAInstallPrompt() {
           {/* Full-size targets side by side: a bare 16px X beside a small Install
               opened the install dialog for officers who meant to dismiss it. */}
           <div className="flex shrink-0 items-center gap-1">
-            <Button type="button" onClick={handleClick}>Install</Button>
+            <Button type="button" variant="dark" onClick={handleClick}>Install</Button>
             <Button type="button" variant="ghost" size="icon" onClick={handleDismiss} aria-label="Dismiss install prompt">
               <X aria-hidden="true" />
             </Button>

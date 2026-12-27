@@ -365,7 +365,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Car className="h-12 w-12 text-muted-foreground/50" />
               <p className="mt-4 text-sm font-medium">No vehicles yet</p>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 {canAdd ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
               </p>
               {canAdd && (
@@ -401,11 +401,11 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                         <p className="truncate text-sm text-muted-foreground">
                           {cheetah.make} {cheetah.model} ({cheetah.year}) • {cheetah.registration_number}
                         </p>
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
+                        <p className="mt-1 truncate text-caption text-muted-foreground">
                           {cheetah.color} • Capacity: {cheetah.capacity} passengers
                         </p>
                         {cheetah.driver_name && (
-                          <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                          <p className="mt-1 flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
                             <UserRound className="h-3 w-3 shrink-0" aria-hidden="true" />
                             <span className="truncate">
                               {cheetah.default_driver_id ? 'Default driver' : 'Driver'}: {cheetah.driver_name}
@@ -417,16 +417,16 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                         {cheetah.mileage != null && (
                           <div className="mt-1.5 flex flex-wrap items-center gap-2">
                             <Gauge className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">{cheetah.mileage.toLocaleString()} mi</span>
+                            <span className="text-caption text-muted-foreground">{cheetah.mileage.toLocaleString()} mi</span>
                             {cheetah.mileage >= 35000 && (
                               // The limit is the vehicle's age in miles (SOP TCNP.01.05), so a
                               // service does not clear it: "Service Due" said the wrong thing.
-                              <Badge variant="destructive" className="gap-1 text-[11px]">
+                              <Badge variant="destructive" className="gap-1 text-caption">
                                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />Over the 35,000 mi limit
                               </Badge>
                             )}
                             {cheetah.mileage >= 30000 && cheetah.mileage < 35000 && (
-                              <Badge variant="outline" className="gap-1 border-warning/40 text-[11px] text-warning">
+                              <Badge variant="outline" className="gap-1 border-warning/40 text-caption text-warning">
                                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />Near the 35,000 mi limit
                               </Badge>
                             )}
@@ -535,7 +535,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                     )
                   })}
               </select>
-              <p className="text-xs text-muted-foreground">
+              <p className="text-caption text-muted-foreground">
                 {rosterQuery.isError
                   ? 'Drivers could not be loaded. You can save the vehicle and pick a driver later.'
                   : editingCheetah && !editingCheetah.default_driver_id && editingCheetah.driver_name && !formData.default_driver_id

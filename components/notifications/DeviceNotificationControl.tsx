@@ -91,10 +91,10 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
   }
 
   const Icon = status === 'on' ? CheckCircle2 : status === 'blocked' ? BellOff : support === 'ios-install' ? Smartphone : Bell
-  return <section className={compact ? 'space-y-3' : 'space-y-3 rounded-xl border p-4'} aria-label="Device notifications" data-status={status}>
+  return <section className={compact ? 'space-y-3' : 'space-y-3 rounded-lg bg-muted/60 p-4'} aria-label="Device notifications" data-status={status}>
     <div>
-      <h3 className="flex items-center gap-2 font-medium"><Icon className={`h-4 w-4 ${status === 'on' ? 'text-success' : ''}`} aria-hidden />Device notifications</h3>
-      <p className="mt-1 text-sm text-muted-foreground" role="status" aria-live="polite">{message}</p>
+      <h3 className="flex items-center gap-2 text-row"><Icon className={`h-5 w-5 shrink-0 ${status === 'on' ? 'text-success-text' : 'text-muted-foreground'}`} aria-hidden />Device notifications</h3>
+      <p className="mt-1 text-body text-muted-foreground" role="status" aria-live="polite">{message}</p>
     </div>
     <div className="flex flex-wrap gap-2">
       {status === 'on'
@@ -105,7 +105,7 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
         : status === 'blocked'
           ? <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>I’ve allowed it — check again</Button>
           : status !== 'unsupported' && status !== 'checking' &&
-            <Button type="button" size="sm" disabled={busy} pending={busy} onClick={enable}>{busy ? 'Enabling…' : 'Enable notifications'}</Button>}
+            <Button type="button" variant="dark" disabled={busy} pending={busy} onClick={enable}>{busy ? 'Enabling…' : 'Enable notifications'}</Button>}
     </div>
   </section>
 }

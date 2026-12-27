@@ -48,7 +48,7 @@ import { mustSave } from '@/lib/save-check'
 import { formatLagosDate, formatLagosDateTime } from '@/lib/lagos-date'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
-import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
+import { getCallSignLabel, resolveCallSignKey } from "@/lib/constants/tncpCallSigns"
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { isReportableCallSign, receiptTime, sendJourneyReport } from "@/lib/journey-report"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
@@ -88,11 +88,11 @@ const FALLBACK_STATUS_LABELS: Record<string, string> = {
 }
 
 const FALLBACK_STATUS_COLORS: Record<string, string> = {
-  planned: "bg-blue-500 text-white",
-  in_progress: "bg-yellow-500 text-white",
-  completed: "bg-green-500 text-white",
-  cancelled: "bg-red-500 text-white",
-  broken_arrow: "bg-red-600 text-white",
+  planned: "bg-info text-info-foreground",
+  in_progress: "bg-warning text-warning-foreground",
+  completed: "bg-success text-success-foreground",
+  cancelled: "bg-secondary text-secondary-foreground",
+  broken_arrow: "bg-destructive text-destructive-foreground",
 }
 
 const toTitleCase = (value: string) =>
@@ -104,15 +104,16 @@ const getStatusColor = (status: string): string => {
   const key = resolveCallSignKey(status)
 
   if (key) {
-    return TNCP_CALL_SIGN_COLORS[key]
+    // Red is for Broken Arrow alone; every other call sign is told by its word.
+    return key === "broken_arrow" ? "bg-destructive text-destructive-foreground" : "bg-secondary text-secondary-foreground"
   }
-  return FALLBACK_STATUS_COLORS[status] || "bg-gray-500 text-white"
+  return FALLBACK_STATUS_COLORS[status] || "bg-secondary text-secondary-foreground"
 }
 
 const getStatusIndicatorClass = (status: string): string => {
   const classes = getStatusColor(status)
   const background = classes.split(" ").find((className) => className.startsWith("bg-"))
-  return background || "bg-gray-500"
+  return background || "bg-input"
 }
 
 const getStatusLabel = (status: string): string =>
@@ -961,9 +962,9 @@ export default function JourneysClient({
     </>
   }
   const plannerListNote = plannerLists === 'loading'
-    ? <p className="text-xs text-muted-foreground" role="status">Loading Papas and Cheetahs…</p>
+    ? <p className="text-caption text-muted-foreground" role="status">Loading Papas and Cheetahs…</p>
     : plannerLists === 'failed'
-      ? <p className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
+      ? <p className="flex flex-wrap items-center gap-2 text-caption text-destructive" role="alert">
           Papas and Cheetahs could not be loaded.
           <Button type="button" variant="outline" size="sm" onClick={() => { void loadPlannerLists() }}>Try again</Button>
         </p>
@@ -973,7 +974,7 @@ export default function JourneysClient({
   const clashNote = (kind: 'papa' | 'cheetah', id: string) => {
     const other = otherJourneyFor(liveJourneys, kind, id, selectedJourney?.id)
     if (!other) return null
-    return <p className="text-xs text-warning" role="status">
+    return <p className="text-caption text-warning" role="status">
       Already on another journey: {kind === 'cheetah' && `${papaNameOf(other)}, `}{other.origin} to {other.destination}, {etdLine(other)}.
     </p>
   }
@@ -982,8 +983,8 @@ export default function JourneysClient({
     .map(id => [...programOfficers, ...journeyOfficers].find(officer => officer.id === id)?.full_name)
     .filter(Boolean)
   const officerNotes = <>
-    {teamCleared && <p className="text-xs text-warning" role="status">The Programme changed, so your duty officer choice was cleared. Choose again.</p>}
-    {busyOfficers.length > 0 && <p className="text-xs text-warning" role="status">Already on another journey: {busyOfficers.join(', ')}.</p>}
+    {teamCleared && <p className="text-caption text-warning" role="status">The Programme changed, so your duty officer choice was cleared. Choose again.</p>}
+    {busyOfficers.length > 0 && <p className="text-caption text-warning" role="status">Already on another journey: {busyOfficers.join(', ')}.</p>}
   </>
 
   // Older journeys can hold a place typed by hand; it stays in the list.
@@ -992,7 +993,7 @@ export default function JourneysClient({
     {JOURNEY_PLACES.map(place => <option key={place} value={place}>{place}</option>)}
   </>
   const errorNote = (id: string, message: string | undefined) => message
-    ? <p id={id} className="text-xs text-destructive" role="alert">{message}</p>
+    ? <p id={id} className="text-caption text-destructive" role="alert">{message}</p>
     : null
 
   if (loading) {
@@ -1211,7 +1212,7 @@ export default function JourneysClient({
                                   variant="secondary"
                                   className={cn(
                                     getStatusColor(journey.status),
-                                    "px-3 py-1 text-sm font-medium text-white"
+                                    "px-3 py-1 text-sm font-medium"
                                   )}
                                 >
                                   {getStatusLabel(journey.status)}
@@ -1238,7 +1239,7 @@ export default function JourneysClient({
                           </div>
 
                           <div className="flex items-center gap-3">
-                            <div className="hidden text-xs text-muted-foreground sm:block">
+                            <div className="hidden text-caption text-muted-foreground sm:block">
                               Updated {formatDistanceToNow(new Date(journey.updated_at ?? journey.created_at), { addSuffix: true })}
                             </div>
                             <Button
@@ -1291,25 +1292,25 @@ export default function JourneysClient({
                             </div>
                             <div>
                               <p className="break-words text-sm font-semibold">{papaNameOf(journey)}</p>
-                              <p className="text-xs text-muted-foreground">Papa</p>
+                              <p className="text-caption text-muted-foreground">Papa</p>
                             </div>
                           </div>
 
                           {/* Route */}
                           <div className="flex items-start gap-2">
-                            <div className="mt-1 p-1.5 bg-orange-100 dark:bg-orange-900/30 rounded-full">
-                              <MapPin className="h-4 w-4 text-orange-600 dark:text-orange-400" />
+                            <div className="mt-1 p-1.5 bg-primary-wash rounded-full">
+                              <MapPin className="h-4 w-4 text-primary-text" />
                             </div>
                             <div>
                               <p className="break-words text-sm font-medium">{routeOf(journey)}</p>
-                              <p className="text-xs text-muted-foreground">Route</p>
+                              <p className="text-caption text-muted-foreground">Route</p>
                             </div>
                           </div>
 
                           {/* DO & Cheetah */}
                           <div className="flex items-start gap-2">
-                            <div className="mt-1 p-1.5 bg-blue-100 dark:bg-blue-900/30 rounded-full">
-                              <Car className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                            <div className="mt-1 p-1.5 bg-info-wash rounded-full">
+                              <Car className="h-4 w-4 text-info-text" />
                             </div>
                             <div>
                               <p className="text-sm font-medium">
@@ -1319,7 +1320,7 @@ export default function JourneysClient({
                                 }
                                 {journey.cheetahs?.registration_number && ` (${journey.cheetahs.registration_number})`}
                               </p>
-                              <p className="text-xs text-muted-foreground">
+                              <p className="text-caption text-muted-foreground">
                                 DO: {journey.assigned_do?.full_name || 'Unassigned'}
                               </p>
                               {journey.cheetahs?.driver_phone && (
@@ -1343,7 +1344,7 @@ export default function JourneysClient({
                               </div>
                               <div>
                                 <p className="text-sm font-medium">{journey.nests?.name || journey.eagle_squares?.name}</p>
-                                <p className="text-xs text-muted-foreground">{journey.nests?.name ? 'Nest' : 'Eagle Square'}</p>
+                                <p className="text-caption text-muted-foreground">{journey.nests?.name ? 'Nest' : 'Eagle Square'}</p>
                               </div>
                             </div>
                           )}
@@ -1435,7 +1436,7 @@ export default function JourneysClient({
                             <span className="sr-only">Delete</span>
                           </Button>
                         )}
-                        <span className="text-xs text-muted-foreground">
+                        <span className="text-caption text-muted-foreground">
                           {formatLagosDate(journey.etd ?? journey.created_at)}
                         </span>
                       </div>
@@ -1506,7 +1507,7 @@ export default function JourneysClient({
 
               <div className="space-y-2 md:col-span-2" role="group" aria-labelledby="do-team-label">
                 <p id="do-team-label" className="text-sm font-medium leading-none">Duty Officer(s), DO Team</p>
-                <p className="text-xs text-muted-foreground">Only officers working or available for the selected Programme are eligible. They&apos;ll be notified and must accept before starting the journey.</p>
+                <p className="text-caption text-muted-foreground">Only officers working or available for the selected Programme are eligible. They&apos;ll be notified and must accept before starting the journey.</p>
                 <DutyOfficerPicker
                   key={formData.program_id}
                   idPrefix="do"
@@ -1604,7 +1605,7 @@ export default function JourneysClient({
                   onChange={(value) => changeForm({ etd: value })}
                   placeholder="Select estimated departure"
                 />
-                <p id="etd-hint" className="text-xs text-muted-foreground">When DO should depart</p>
+                <p id="etd-hint" className="text-caption text-muted-foreground">When DO should depart</p>
               </div>
 
               <div className="space-y-2">
@@ -1618,7 +1619,7 @@ export default function JourneysClient({
                   minDate={formData.etd ? new Date(formData.etd) : undefined}
                   placeholder="Select estimated arrival"
                 />
-                {errorNote('eta-error', formErrors.eta) ?? <p id="eta-hint" className="text-xs text-muted-foreground">When DO should arrive</p>}
+                {errorNote('eta-error', formErrors.eta) ?? <p id="eta-hint" className="text-caption text-muted-foreground">When DO should arrive</p>}
               </div>
             </div>
 
@@ -1730,7 +1731,7 @@ export default function JourneysClient({
                   {papaOptions()}
                 </select>
                 {!canChangePapa && (
-                  <p id="edit_papa_note" className="text-xs text-muted-foreground">Only an administrator or the Programme&apos;s HOP can change the Papa. For another Papa, create a new journey.</p>
+                  <p id="edit_papa_note" className="text-caption text-muted-foreground">Only an administrator or the Programme&apos;s HOP can change the Papa. For another Papa, create a new journey.</p>
                 )}
                 {formData.papa_id !== formBefore.papa_id && clashNote('papa', formData.papa_id)}
               </div>
@@ -1780,7 +1781,7 @@ export default function JourneysClient({
               <div className="space-y-2" role="group" aria-labelledby="edit-do-team-label">
                 <p id="edit-do-team-label" className="text-sm font-medium leading-none">Duty Officer(s), DO Team</p>
                 {teamState === 'failed' && selectedJourney ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-caption text-destructive" role="alert">
                     <span>The duty team of this journey could not be loaded, so it cannot be changed. Saving keeps it as it is.</span>
                     <Button type="button" variant="outline" size="sm" onClick={() => { void loadTeam(selectedJourney) }}>Try again</Button>
                   </div>

@@ -43,29 +43,29 @@ export function PocketModeScreen({ lastSentAt, screenHeld, onExit }: { lastSentA
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex select-none flex-col items-center justify-center gap-6 bg-black px-6 text-center text-neutral-500"
+      className="hood dark fixed inset-0 z-[200] flex select-none flex-col items-center justify-center gap-6 bg-black px-6 text-center text-muted-foreground"
       role="dialog"
       aria-modal="true"
       aria-label="Pocket mode: location sharing is running"
       style={{ touchAction: 'none' }}
       onContextMenu={event => event.preventDefault()}
     >
-      <p className="text-5xl font-light tabular-nums text-neutral-400">{clock}</p>
+      <p className="text-5xl font-light tabular-nums text-muted-foreground">{clock}</p>
       <div className="space-y-1">
-        <p className={`flex items-center justify-center gap-2 text-sm font-medium ${quiet ? 'text-amber-500' : 'text-emerald-600'}`}>
-          <span className={`inline-flex h-2 w-2 rounded-full ${quiet ? 'bg-amber-500' : 'bg-emerald-600 animate-pulse'}`} />
+        <p className={`flex items-center justify-center gap-2 text-sm font-medium ${quiet ? 'text-warning-text' : 'text-success-text'}`}>
+          <span className={`inline-flex h-2 w-2 rounded-full ${quiet ? 'bg-warning-edge' : 'bg-success animate-pulse'}`} />
           {quiet ? 'Waiting for a location' : 'Sharing your location'}
         </p>
-        <p className="text-xs" role="status">
+        <p className="text-caption" role="status">
           {sent ? `Last sent ${sent}` : 'Nothing sent yet'}
           {quiet && sent ? ' — check signal and that Location is on' : ''}
         </p>
-        {!screenHeld && <p className="text-xs text-amber-500">Tap once so the screen stays on</p>}
+        {!screenHeld && <p className="text-caption text-warning-text">Tap once so the screen stays on</p>}
       </div>
-      <p className="max-w-xs text-xs">Keep TCNP open like this and your location keeps sending. Do not lock the phone or switch apps.</p>
+      <p className="max-w-xs text-caption">Keep TCNP open like this and your location keeps sending. Do not lock the phone or switch apps.</p>
       <button
         type="button"
-        className={`min-h-14 rounded-full border px-6 text-sm font-medium transition-colors ${holding ? 'border-neutral-300 bg-neutral-800 text-neutral-200' : 'border-neutral-700 text-neutral-400'}`}
+        className={`min-h-14 rounded-full border px-6 text-sm font-medium transition-colors ${holding ? 'border-foreground bg-muted text-foreground' : 'border-border text-muted-foreground'}`}
         onPointerDown={startHold}
         onPointerUp={cancelHold}
         onPointerLeave={cancelHold}

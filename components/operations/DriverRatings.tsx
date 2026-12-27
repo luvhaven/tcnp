@@ -143,9 +143,9 @@ function DriverRatingRow({ journey, allocation, done, userId }: { journey: Compl
       </div>
       {/* The rest is optional, so it waits until the one star that is needed is given. */}
       {rating > 0 && <><div className="grid gap-2 sm:grid-cols-3">
-        <div className="space-y-1"><Label className="text-xs">Safety</Label><StarInput size="sm" value={safety} onChange={setSafety} label="Safety" /></div>
-        <div className="space-y-1"><Label className="text-xs">Punctuality</Label><StarInput size="sm" value={punctuality} onChange={setPunctuality} label="Punctuality" /></div>
-        <div className="space-y-1"><Label className="text-xs">Cleanliness</Label><StarInput size="sm" value={cleanliness} onChange={setCleanliness} label="Cleanliness" /></div>
+        <div className="space-y-1"><Label className="text-caption">Safety</Label><StarInput size="sm" value={safety} onChange={setSafety} label="Safety" /></div>
+        <div className="space-y-1"><Label className="text-caption">Punctuality</Label><StarInput size="sm" value={punctuality} onChange={setPunctuality} label="Punctuality" /></div>
+        <div className="space-y-1"><Label className="text-caption">Cleanliness</Label><StarInput size="sm" value={cleanliness} onChange={setCleanliness} label="Cleanliness" /></div>
       </div>
       <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Anything Tango should know (optional)" aria-label="Comment for Tango" />
       <div className="flex justify-end">

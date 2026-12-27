@@ -361,13 +361,13 @@ export default function AOArrivalTimeline({ access, initialProgrammeId = null, i
 
     return (
         <Card className="border-border/50 overflow-hidden">
-            <CardHeader className="pb-3 bg-gradient-to-r from-sky-500/5 to-transparent">
+            <CardHeader className="pb-3">
                 <CardTitle className="flex flex-wrap items-center gap-2 text-base font-semibold">
-                    <Plane className="h-4 w-4 text-sky-500" aria-hidden="true" />
+                    <Plane className="h-4 w-4 text-info-text" aria-hidden="true" />
                     Pre-arrival timelines
-                    <Badge variant="secondary" className="text-[11px] font-mono">TCNP.01.04</Badge>
+                    <Badge variant="secondary" className="text-caption font-mono">TCNP.01.04</Badge>
                 </CardTitle>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                     One timeline per Papa, counted back from the ETA: {milestoneSummary()}.
                 </p>
             </CardHeader>
@@ -435,7 +435,7 @@ export default function AOArrivalTimeline({ access, initialProgrammeId = null, i
                 )}
 
                 {blockReason && !papa && programmeId && board.length > 0 && (
-                    <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground" role="note">{blockReason}</p>
+                    <p className="rounded-lg border border-dashed p-3 text-caption text-muted-foreground" role="note">{blockReason}</p>
                 )}
             </CardContent>
         </Card>
@@ -458,7 +458,7 @@ function PapaPicker({ board, now, onPick }: { board: BoardRow[]; now: Date; onPi
                         >
                             <div className="min-w-0 flex-1">
                                 <p className="truncate text-sm font-semibold">{name}</p>
-                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
                                     <Clock className="h-3 w-3" aria-hidden="true" />
                                     {etaSummary(row, now)}
                                     {row.flight_number && <span className="font-mono">{row.flight_number}</span>}
@@ -466,12 +466,12 @@ function PapaPicker({ board, now, onPick }: { board: BoardRow[]; now: Date; onPi
                             </div>
                             <div className="flex shrink-0 flex-col items-end gap-1">
                                 {row.timeline_id ? (
-                                    <Badge variant="secondary" className="font-mono text-[11px]">{row.items_done}/{row.items_total} · {pct}%</Badge>
+                                    <Badge variant="secondary" className="font-mono text-caption">{row.items_done}/{row.items_total} · {pct}%</Badge>
                                 ) : (
-                                    <Badge variant="outline" className="text-[11px]">Not started</Badge>
+                                    <Badge variant="outline" className="text-caption">Not started</Badge>
                                 )}
                                 {row.items_overdue > 0 && (
-                                    <Badge className="border-red-500/30 bg-red-500/15 text-[11px] text-red-600 dark:text-red-400">{row.items_overdue} overdue</Badge>
+                                    <Badge className="border-destructive-text/30 bg-destructive-wash text-caption text-destructive-text">{row.items_overdue} overdue</Badge>
                                 )}
                             </div>
                         </button>
@@ -663,32 +663,32 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
 
             <div>
                 <h3 className="text-base font-semibold">{name}</h3>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                     {papa.eta ? <><span className="font-medium text-foreground">{etaSummary(papa, now)}</span> · {etaSourceLabel(papa.eta_source)}</> : 'No ETA yet. Due times appear once the flight is entered or the Alpha head sets the ETA.'}
                     {papa.flight_number && <> · <span className="font-mono">{papa.flight_number}</span></>}
                     {papa.arrival_city && <> · {papa.arrival_city}</>}
                 </p>
                 {squareName && (
-                    <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+                    <p className="mt-0.5 flex items-center gap-1 text-caption text-muted-foreground">
                         <MapPin className="h-3 w-3" aria-hidden="true" /> Eagle Square: <span className="font-medium text-foreground">{squareName}</span>
                     </p>
                 )}
                 {detailQuery.data?.timeline?.notes && (
-                    <p className="mt-1 whitespace-pre-wrap text-xs text-muted-foreground">{detailQuery.data.timeline.notes}</p>
+                    <p className="mt-1 whitespace-pre-wrap text-caption text-muted-foreground">{detailQuery.data.timeline.notes}</p>
                 )}
             </div>
 
             {!timelineId ? (
                 <div className="rounded-xl border border-dashed p-5 text-center">
-                    <PlayCircle className="mx-auto h-8 w-8 text-sky-500/70" aria-hidden="true" />
+                    <PlayCircle className="mx-auto h-8 w-8 text-info-text" aria-hidden="true" />
                     <p className="mt-2 text-sm font-medium">No timeline for {name} yet</p>
-                    <p className="mt-1 text-xs text-muted-foreground">Starting it adds the {SEEDED_TASK_COUNT} SOP arrival tasks, each due relative to the ETA.</p>
+                    <p className="mt-1 text-caption text-muted-foreground">Starting it adds the {SEEDED_TASK_COUNT} SOP arrival tasks, each due relative to the ETA.</p>
                     {canTick ? (
                         <Button className="mt-3 min-h-11" onClick={() => start.mutate()} pending={start.isPending}>
                             Start timeline
                         </Button>
                     ) : (
-                        blockReason && <p className="mt-3 text-xs text-muted-foreground" role="note">{blockReason}</p>
+                        blockReason && <p className="mt-3 text-caption text-muted-foreground" role="note">{blockReason}</p>
                     )}
                 </div>
             ) : detailQuery.isError && !detailQuery.data ? (
@@ -705,13 +705,13 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                 <>
                     <div className="flex items-center gap-2">
                         <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Timeline progress">
-                            <div className={cn('h-full rounded-full transition-all', pct === 100 ? 'bg-green-500' : 'bg-sky-500')} style={{ width: `${pct}%` }} />
+                            <div className={cn('h-full rounded-full transition-all', pct === 100 ? 'bg-success' : 'bg-info')} style={{ width: `${pct}%` }} />
                         </div>
-                        <span className="font-mono text-xs text-muted-foreground">{done}/{items.length}</span>
+                        <span className="font-mono text-caption text-muted-foreground">{done}/{items.length}</span>
                     </div>
 
                     {blockReason && (
-                        <p className="rounded-lg border border-dashed p-3 text-xs text-muted-foreground" role="note">{blockReason}</p>
+                        <p className="rounded-lg border border-dashed p-3 text-caption text-muted-foreground" role="note">{blockReason}</p>
                     )}
 
                     {groups.length === 0 && (
@@ -722,7 +722,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                         const isOpen = openKeys.has(group.key)
                         const panelId = `alpha-milestone-${group.key}`
                         return (
-                            <section key={group.key} className={cn('overflow-hidden rounded-xl border', group.complete ? 'border-green-500/30' : group.overdue > 0 ? 'border-red-500/30' : 'border-border/40')}>
+                            <section key={group.key} className={cn('overflow-hidden rounded-xl border', group.complete ? 'border-success-text/30' : group.overdue > 0 ? 'border-destructive-text/30' : 'border-border/40')}>
                                 <button
                                     type="button"
                                     onClick={() => toggleOpen(group.key)}
@@ -733,16 +733,16 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                                     <div className="min-w-0 flex-1">
                                         <div className="flex flex-wrap items-center gap-2">
                                             <span className="text-sm font-semibold">{group.label}</span>
-                                            {group.complete && <CheckCircle2 className="h-3.5 w-3.5 text-green-500" aria-label="Complete" />}
+                                            {group.complete && <CheckCircle2 className="h-3.5 w-3.5 text-success-text" aria-label="Complete" />}
                                             {group.overdue > 0 && (
-                                                <Badge className="border-red-500/30 bg-red-500/15 text-[11px] text-red-600 dark:text-red-400">{group.overdue} overdue</Badge>
+                                                <Badge className="border-destructive-text/30 bg-destructive-wash text-caption text-destructive-text">{group.overdue} overdue</Badge>
                                             )}
                                         </div>
-                                        <p className="mt-0.5 text-xs text-muted-foreground">
+                                        <p className="mt-0.5 text-caption text-muted-foreground">
                                             {group.dueAt ? `Due ${formatTime(group.dueAt)} (${relativeDue(group.dueAt, now)})` : 'Due time needs an ETA'}
                                         </p>
                                     </div>
-                                    <span className="font-mono text-xs text-muted-foreground">{group.done}/{group.items.length}</span>
+                                    <span className="font-mono text-caption text-muted-foreground">{group.done}/{group.items.length}</span>
                                     <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180')} aria-hidden="true" />
                                 </button>
                                 {isOpen && (
@@ -752,7 +752,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                                             const isDone = state === 'done'
                                             const editingNote = noteFor === item.id
                                             return (
-                                                <li key={item.id} className={cn('rounded-lg border p-2', isDone ? 'border-green-500/20 bg-green-500/5' : state === 'overdue' ? 'border-red-500/30 bg-red-500/5' : 'border-border/30 bg-muted/20')}>
+                                                <li key={item.id} className={cn('rounded-lg border p-2', isDone ? 'border-success-text/20 bg-success-wash' : state === 'overdue' ? 'border-destructive-text/30 bg-destructive-wash' : 'border-border/30 bg-muted/20')}>
                                                     <div className="flex items-start gap-2">
                                                         <button
                                                             type="button"
@@ -763,26 +763,26 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                                                             className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-60"
                                                         >
                                                             {isDone
-                                                                ? <CheckCircle2 className="h-5 w-5 text-green-500" aria-hidden="true" />
+                                                                ? <CheckCircle2 className="h-5 w-5 text-success-text" aria-hidden="true" />
                                                                 : <Circle className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
                                                         </button>
                                                         <div className="min-w-0 flex-1 py-1.5">
                                                             <p className={cn('text-sm leading-snug', isDone && 'text-muted-foreground line-through')}>{item.label}</p>
-                                                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-muted-foreground">
+                                                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
                                                                 {item.owner && <span>{item.owner}</span>}
                                                                 {item.sop_ref && <span className="font-mono">{item.sop_ref}</span>}
-                                                                {state === 'overdue' && <Badge className="border-red-500/30 bg-red-500/15 px-1.5 py-0 text-[10px] text-red-600 dark:text-red-400">Overdue</Badge>}
-                                                                {state === 'due_soon' && <Badge className="border-amber-500/30 bg-amber-500/15 px-1.5 py-0 text-[10px] text-amber-700 dark:text-amber-400">Due soon</Badge>}
+                                                                {state === 'overdue' && <Badge className="border-destructive-text/30 bg-destructive-wash px-1.5 py-0 text-caption text-destructive-text">Overdue</Badge>}
+                                                                {state === 'due_soon' && <Badge className="border-warning-edge/30 bg-warning-wash px-1.5 py-0 text-caption text-warning-text">Due soon</Badge>}
                                                             </p>
                                                             {isDone && (
-                                                                <p className="mt-1 text-[11px] text-green-700 dark:text-green-400">
+                                                                <p className="mt-1 text-caption text-success-text">
                                                                     Ticked by {item.done_by_user?.full_name || 'an officer'} · {formatTime(item.done_at)}
                                                                 </p>
                                                             )}
                                                             {item.note && !editingNote && (
-                                                                <p className="mt-1 whitespace-pre-wrap rounded bg-background/60 px-2 py-1 text-xs">
+                                                                <p className="mt-1 whitespace-pre-wrap rounded bg-background/60 px-2 py-1 text-caption">
                                                                     {item.note}
-                                                                    <span className="block text-[10px] text-muted-foreground">{item.note_by_user?.full_name || 'An officer'} · {formatTime(item.note_at)}</span>
+                                                                    <span className="block text-caption text-muted-foreground">{item.note_by_user?.full_name || 'An officer'} · {formatTime(item.note_at)}</span>
                                                                 </p>
                                                             )}
                                                         </div>
@@ -824,7 +824,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                     })}
 
                     {groups.some(group => group.overdue > 0) && (
-                        <p className="flex items-center gap-1.5 text-xs text-red-600 dark:text-red-400" role="status">
+                        <p className="flex items-center gap-1.5 text-caption text-destructive-text" role="status">
                             <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> Some tasks are past their due time.
                         </p>
                     )}

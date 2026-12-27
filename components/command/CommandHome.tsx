@@ -60,7 +60,7 @@ const ICON_TINT: Record<CommandIcon, Tint> = {
 }
 
 const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-const HEADING = "text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground"
+const HEADING = "text-caption font-semibold uppercase tracking-[0.1em] text-muted-foreground"
 const CARD = "rounded-2xl border bg-card shadow-xs"
 // Lift only where a pointer can hover: a tapped card on a phone would stay lifted.
 const LIFT = "transition-[border-color,box-shadow,transform] duration-base ease-out [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-primary/40 [@media(hover:hover)]:hover:shadow-elevation-md active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none"
@@ -95,11 +95,11 @@ function StatBody({ label, value, hint, icon: Icon, tint, tone, dot, linked }: {
         )}
       </span>
       <Figure value={value} className={cn("mt-3", tone)} />
-      <span className="mt-1 flex items-start gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
+      <span className="mt-1 flex items-start gap-1.5 text-caption font-medium text-muted-foreground">
         {dot && <span className="mt-[0.4rem] h-1.5 w-1.5 shrink-0 sm:mt-[0.45rem] rounded-full bg-success" aria-hidden="true" />}
         {label}
       </span>
-      {hint && <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>}
+      {hint && <span className="mt-0.5 block text-caption text-muted-foreground">{hint}</span>}
     </>
   )
 }
@@ -153,7 +153,7 @@ export default function CommandHome({
       <section aria-labelledby="command-now">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 id="command-now" className={cn("shrink-0", HEADING)}>Right now</h2>
-          <p className={cn("text-right text-xs", statsStale ? "text-warning" : "text-muted-foreground")}>
+          <p className={cn("text-right text-caption", statsStale ? "text-warning" : "text-muted-foreground")}>
             {statsStale
               ? stats ? "Couldn't refresh. Showing the last figures." : "Couldn't load. Trying again."
               : updatedAt
@@ -241,7 +241,7 @@ export default function CommandHome({
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block text-sm font-semibold text-foreground">{item.title}</span>
-                        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground sm:text-sm">{item.detail}</span>
+                        <span className="mt-0.5 block text-caption leading-snug text-muted-foreground">{item.detail}</span>
                       </span>
                       <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" aria-hidden="true" />
                     </Link>
