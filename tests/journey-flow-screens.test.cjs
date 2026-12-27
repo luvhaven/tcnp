@@ -62,13 +62,13 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
 }
 
 // ── Journeys ─────────────────────────────────────────────────────────────────
-async function openJourneys(t, { papas, journeys = [] }) {
+async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, latestProgrammes = programmes }) {
   const writes = [], errors = []
   const db = {
     auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) }, removeChannel() {},
     channel: () => { const channel = { on: () => channel, subscribe: () => channel }; return channel },
     from: table => {
-      const data = { papas_basic: papas, journeys, programs: PROGRAMMES, cheetahs: CHEETAHS }[table] ?? []
+      const data = { papas_basic: papas, journeys, programs: latestProgrammes, cheetahs: CHEETAHS }[table] ?? []
       const chain = new Proxy({}, { get: (_, name) => {
         if (name === 'then') return (resolve, reject) => Promise.resolve({ data, error: null, count: data.length }).then(resolve, reject)
         if (name === 'single' || name === 'maybeSingle') return async () => ({ data: { id: 'made', role: 'admin' }, error: null })
@@ -77,7 +77,7 @@ async function openJourneys(t, { papas, journeys = [] }) {
       return chain
     },
   }
-  const page = await open(t, 'app/(dashboard)/journeys/JourneysClient.tsx', { initialJourneys: journeys, initialPapas: papas, initialCheetahs: CHEETAHS, initialPrograms: PROGRAMMES, initialOfficers: [], initialNests: [], initialEagleSquares: [] }, (h, nothing) => ({
+  const page = await open(t, 'app/(dashboard)/journeys/JourneysClient.tsx', { initialJourneys: journeys, initialPapas: papas, initialCheetahs: CHEETAHS, initialPrograms: programmes, initialOfficers: [], initialNests: [], initialEagleSquares: [] }, (h, nothing) => ({
     'next/navigation': { useSearchParams: () => new URLSearchParams() }, 'next/link': { default: () => null },
     sonner: { toast: { success() {}, warning: message => errors.push(message), error: message => errors.push(message) } },
     '@/lib/supabase/client': { createClient: () => db }, '@/lib/notify': { notifyError: error => errors.push(error.message), UserFacingError: Error },
@@ -104,6 +104,22 @@ test('a Papa, music minister or not, is chosen by name and can have journey afte
   for (const papa of ['tolu', 'tolu', 'grace']) { await fill(page, 'p1', papa); await page.submit() }
   assert.deepEqual(journeyWrites().map(([, action, rows]) => [action, rows[0].papa_id, rows[0].status]), [['insert', 'tolu', 'planned'], ['insert', 'tolu', 'planned'], ['insert', 'grace', 'planned']])
   assert.deepEqual(errors, [])
+})
+
+test('a completed programme takes no new journeys, but a journey already on it keeps it', { skip: !JSDOM }, async t => {
+  const closed = [{ id: 'p3', name: 'Finished', status: 'completed', theatre_id: null }, { id: 'p4', name: 'Shelved', status: 'archived', theatre_id: null }]
+  const { page } = await openJourneys(t, {
+    papas: PAPAS, programmes: [...PROGRAMMES, ...closed],
+    // Crusade was completed after this page was loaded.
+    latestProgrammes: [PROGRAMMES[0], { ...PROGRAMMES[1], status: 'completed' }, ...closed],
+    journeys: [{ id: 'old', status: 'planned', created_at: '2026-12-01T10:00:00Z', program_id: 'p3', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', programs: { name: 'Finished', status: 'completed' } }],
+  })
+  const choices = id => [...page.doc.getElementById(id).options].map(option => option.value).filter(Boolean)
+  await page.click('Create Journey')
+  assert.deepEqual(choices('program_id'), ['p1'])
+  await page.click('Cancel')
+  await page.click('Edit')
+  assert.equal(page.doc.getElementById('edit_program_id').value, 'p3')
 })
 
 // ── My Operations ────────────────────────────────────────────────────────────
