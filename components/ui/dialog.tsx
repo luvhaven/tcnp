@@ -4,6 +4,7 @@ import * as React from "react"
 import { createPortal } from "react-dom"
 import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
+import { Button } from "@/components/ui/button"
 
 /**
  * Hand-rolled dialog (not Radix). The visual shell was already here; what it was
@@ -17,7 +18,8 @@ import { cn } from "@/lib/utils"
  *  - No role, no aria-modal, no accessible name, so it announced as a plain group.
  *  - The page behind it scrolled.
  *
- * The component API is unchanged — all 34 call sites keep working as written.
+ * Unsaved work: pass `dirty` while the form holds something the officer would
+ * lose. Escape, the backdrop, Close and <DialogClose> then ask before closing.
  */
 
 type DialogContextValue = {
@@ -25,6 +27,7 @@ type DialogContextValue = {
   descriptionId: string
   hasDescription: boolean
   registerDescription: () => void
+  /** Closes, or asks first when there is unsaved work. */
   onClose: () => void
 }
 
@@ -36,6 +39,8 @@ const DialogContext = React.createContext<DialogContextValue | null>(null)
  * Escape and Tab, so Escape closes the top dialog and not both.
  */
 const openDialogs: object[] = []
+/** The page's own overflow, put back when the last dialog closes. */
+let pageOverflow = ""
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
@@ -43,15 +48,19 @@ const FOCUSABLE =
 interface DialogProps {
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** True while closing would lose something the officer typed or chose. */
+  dirty?: boolean
   children: React.ReactNode
 }
 
-const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
+const Dialog = ({ open, onOpenChange, dirty = false, children }: DialogProps) => {
   const reactId = React.useId()
   const containerRef = React.useRef<HTMLDivElement>(null)
   const [hasDescription, setHasDescription] = React.useState(false)
   const [mounted, setMounted] = React.useState(false)
+  const [askingToDiscard, setAskingToDiscard] = React.useState(false)
   const onOpenChangeRef = React.useRef(onOpenChange)
+  const dirtyRef = React.useRef(dirty)
 
   // Render overlays under document.body so fixed positioning is not captured
   // by animated/scrolling page containers (which otherwise clip tall dialogs).
@@ -60,7 +69,13 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
   // Form parents often pass inline guards. Keep their latest callback without
   // treating each keystroke as a new dialog lifecycle (which reclaims focus).
   React.useEffect(() => { onOpenChangeRef.current = onOpenChange }, [onOpenChange])
-  const close = React.useCallback(() => onOpenChangeRef.current?.(false), [])
+  React.useEffect(() => { dirtyRef.current = dirty }, [dirty])
+  const close = React.useCallback(() => {
+    if (dirtyRef.current) setAskingToDiscard(true)
+    else onOpenChangeRef.current?.(false)
+  }, [])
+  // A save that finishes while the question is up closes the form itself.
+  React.useEffect(() => { if (!open) setAskingToDiscard(false) }, [open])
 
   // A DialogDescription tells us it exists on mount, so aria-describedby only
   // points at an element that is actually on the page.
@@ -74,19 +89,25 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
     const previouslyFocused = document.activeElement as HTMLElement | null
 
     // Move focus into the dialog: the first control if there is one, otherwise
-    // the panel itself, which carries tabIndex={-1} for exactly this.
+    // the panel itself, which carries tabIndex={-1} for exactly this. The
+    // panel, not the wrapper around it: the wrapper has no role or name, so on
+    // a phone nothing was announced and the next swipe read the page behind.
     const container = containerRef.current
+    const panel = container?.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]') ?? container
     const first = container?.querySelector<HTMLElement>(FOCUSABLE)
     // On a phone, focusing a text field raises the keyboard over half the
     // sheet before the officer has read it; focus the panel there instead.
     const touch = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches
-    ;(touch ? container : first ?? container)?.focus()
+    ;(touch ? panel : first ?? panel)?.focus()
 
     const self = {}
     openDialogs.push(self)
 
     const onKeyDown = (event: KeyboardEvent) => {
       if (openDialogs[openDialogs.length - 1] !== self) return
+      // An open menu, list or calendar inside the dialog has already used this
+      // key to close itself (Radix prevents the default when it does).
+      if (event.defaultPrevented) return
       if (event.key === "Escape") {
         event.stopPropagation()
         close()
@@ -111,7 +132,7 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
       const lastEl = focusable[focusable.length - 1]
       const active = document.activeElement
 
-      if (event.shiftKey && (active === firstEl || active === container)) {
+      if (event.shiftKey && (active === firstEl || active === panel || active === container)) {
         event.preventDefault()
         lastEl.focus()
       } else if (!event.shiftKey && active === lastEl) {
@@ -122,15 +143,22 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
 
     document.addEventListener("keydown", onKeyDown)
 
-    // Hold the page still behind the overlay.
-    const previousOverflow = document.body.style.overflow
+    // Hold the page still behind the overlay, and tell globals.css a dialog is
+    // up (it hides the install card; not every phone has :has()).
+    if (openDialogs.length === 1) pageOverflow = document.body.style.overflow
     document.body.style.overflow = "hidden"
+    document.documentElement.setAttribute("data-dialog-open", "")
 
     return () => {
       document.removeEventListener("keydown", onKeyDown)
       const at = openDialogs.indexOf(self)
       if (at !== -1) openDialogs.splice(at, 1)
-      document.body.style.overflow = previousOverflow
+      // Only the last one out: two dialogs removed together clean up parent
+      // first, and the child then put "hidden" back on the page for good.
+      if (openDialogs.length === 0) {
+        document.body.style.overflow = pageOverflow
+        document.documentElement.removeAttribute("data-dialog-open")
+      }
       previouslyFocused?.focus?.()
     }
   }, [open, close, mounted])
@@ -157,11 +185,37 @@ const Dialog = ({ open, onOpenChange, children }: DialogProps) => {
         />
         <div
           ref={containerRef}
-          className="dialog-content-in relative z-50 flex max-h-[calc(100dvh-2.5rem)] w-full max-w-full justify-center overscroll-contain sm:w-auto sm:max-h-[calc(100dvh-2rem)]"
+          tabIndex={-1}
+          className="dialog-content-in relative outline-none z-50 flex max-h-[calc(100dvh-2.5rem)] w-full max-w-full justify-center overscroll-contain sm:w-auto sm:max-h-[calc(100dvh-2rem)]"
         >
           {children}
         </div>
       </div>
+      {askingToDiscard && (
+        <Dialog open onOpenChange={() => setAskingToDiscard(false)}>
+          <DialogContent role="alertdialog" showClose={false} className="max-w-sm">
+            <DialogHeader>
+              <DialogTitle>Leave without saving?</DialogTitle>
+              <DialogDescription>What you entered here has not been saved and will be lost.</DialogDescription>
+            </DialogHeader>
+            <DialogFooter className="mt-4">
+              <Button type="button" variant="outline" onClick={() => setAskingToDiscard(false)}>
+                Keep editing
+              </Button>
+              <Button
+                type="button"
+                variant="destructive"
+                onClick={() => {
+                  setAskingToDiscard(false)
+                  onOpenChangeRef.current?.(false)
+                }}
+              >
+                Leave without saving
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+      )}
     </DialogContext.Provider>,
     document.body,
   )
@@ -214,6 +268,26 @@ const DialogContent = React.forwardRef<
 })
 DialogContent.displayName = "DialogContent"
 
+/**
+ * A Cancel button for a footer. It closes the way Escape does, so it also asks
+ * first when the dialog is `dirty`.
+ */
+const DialogClose = ({ onClick, ...props }: React.ComponentProps<typeof Button>) => {
+  const ctx = React.useContext(DialogContext)
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      onClick={(event) => {
+        onClick?.(event)
+        if (!event.defaultPrevented) ctx?.onClose()
+      }}
+      {...props}
+    />
+  )
+}
+DialogClose.displayName = "DialogClose"
+
 const DialogHeader = ({
   className,
   ...props
@@ -234,7 +308,7 @@ const DialogTitle = React.forwardRef<
     <h2
       ref={ref}
       id={id ?? ctx?.titleId}
-      className={cn("text-title-sm leading-tight tracking-tight", className)}
+      className={cn("text-title-sm font-semibold leading-tight tracking-tight", className)}
       {...props}
     />
   )
@@ -292,4 +366,4 @@ const DialogFooter = ({
 )
 DialogFooter.displayName = "DialogFooter"
 
-export { Dialog, DialogTrigger, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter }
+export { Dialog, DialogTrigger, DialogContent, DialogClose, DialogHeader, DialogTitle, DialogDescription, DialogFooter }

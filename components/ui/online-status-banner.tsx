@@ -1,67 +1,51 @@
 "use client"
 
-import { useEffect, useState } from 'react'
-import { cn } from '@/lib/utils'
+import { useEffect, useRef, useState } from 'react'
 import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
-import { Wifi, WifiOff, RefreshCw } from 'lucide-react'
+import { Wifi, WifiOff } from 'lucide-react'
 
+/**
+ * Tells the officer the phone has no connection and what still works. It sits in
+ * the page above the header (it used to cover the header) and takes the notch
+ * space itself: see .offline-strip in globals.css.
+ *
+ * Only reads the browser's online state, so it is safe on every device. The
+ * sentence lists exactly what the outbox saves (lib/offline-queue).
+ */
 export function OnlineStatusBanner() {
     const isOnline = useOnlineStatus()
-    const [wasOffline, setWasOffline] = useState(false)
-    const [showReconnected, setShowReconnected] = useState(false)
+    const wasOffline = useRef(false)
+    const [justBack, setJustBack] = useState(false)
 
     useEffect(() => {
-        // Check initial status
-
-        const handleOnline = () => {
-            if (wasOffline) {
-                setShowReconnected(true)
-                // Auto-hide "reconnected" message after 3 seconds
-                setTimeout(() => setShowReconnected(false), 3000)
-            }
-            setWasOffline(false)
+        if (!isOnline) {
+            wasOffline.current = true
+            return
         }
+        if (!wasOffline.current) return
+        wasOffline.current = false
+        setJustBack(true)
+        const timer = setTimeout(() => setJustBack(false), 3000)
+        return () => clearTimeout(timer)
+    }, [isOnline])
 
-        const handleOffline = () => {
-            setWasOffline(true)
-            setShowReconnected(false)
-        }
-
-        window.addEventListener('online', handleOnline)
-        window.addEventListener('offline', handleOffline)
-
-        return () => {
-            window.removeEventListener('online', handleOnline)
-            window.removeEventListener('offline', handleOffline)
-        }
-    }, [wasOffline])
-
-    // Don't show anything if online and never was offline
-    if (isOnline && !showReconnected) return null
-
+    // The live region stays on the page so a screen reader hears it change.
     return (
-        <div
-            className={cn(
-                "fixed top-0 left-0 right-0 z-50 transition-all duration-300",
-                isOnline ? "translate-y-0" : "translate-y-0"
-            )}
-        >
-            {!isOnline && (
-                <div className="bg-yellow-500 text-white px-4 py-2 text-sm flex items-center justify-center gap-2 shadow-lg">
-                    <WifiOff className="h-4 w-4" />
-                    <span className="font-medium">You&apos;re offline</span>
-                    <span className="hidden sm:inline">- App running in offline mode. Changes will sync when reconnected.</span>
-                </div>
-            )}
-
-            {showReconnected && (
-                <div className="bg-green-500 text-white px-4 py-2 text-sm flex items-center justify-center gap-2 shadow-lg animate-in slide-in-from-top">
-                    <Wifi className="h-4 w-4" />
-                    <span className="font-medium">Back online!</span>
-                    <RefreshCw className="h-3 w-3 animate-spin" />
-                    <span className="hidden sm:inline">Syncing updates...</span>
-                </div>
-            )}
+        <div role="status" className={!isOnline || justBack ? 'offline-strip shrink-0' : undefined}>
+            {!isOnline ? (
+                <p className="flex items-start justify-center gap-2 bg-warning px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] text-sm leading-snug text-warning-foreground">
+                    <WifiOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>
+                        <strong className="font-semibold">You are offline.</strong>{' '}
+                        Call signs, check-ins and incident reports are saved on this phone and sent when you are back. Anything else needs a connection.
+                    </span>
+                </p>
+            ) : justBack ? (
+                <p className="flex items-center justify-center gap-2 bg-success px-4 pb-2 pt-[calc(0.5rem+var(--safe-top))] text-sm font-medium text-success-foreground">
+                    <Wifi className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    Back online
+                </p>
+            ) : null}
         </div>
     )
 }

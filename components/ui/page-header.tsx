@@ -3,12 +3,7 @@ import { cn } from "@/lib/utils"
 
 const TONES = {
   primary: { tile: "bg-primary/10 text-primary", badge: "border-primary/20 bg-primary/10 text-primary" },
-  // The dark theme's --destructive is a deep fill colour (it carries white
-  // text), so as *text* on a dark ground it all but disappears. Lift it there.
-  destructive: {
-    tile: "bg-destructive/10 text-destructive dark:bg-red-400/15 dark:text-red-400",
-    badge: "border-destructive/20 bg-destructive/10 text-destructive dark:border-red-400/30 dark:bg-red-400/15 dark:text-red-400",
-  },
+  destructive: { tile: "bg-destructive/10 text-destructive", badge: "border-destructive/20 bg-destructive/10 text-destructive" },
   neutral: { tile: "bg-muted text-muted-foreground", badge: "border-border bg-muted text-muted-foreground" },
 } as const
 

@@ -81,7 +81,7 @@ test('#8 availability: one send overload with the opt-in, gap count, late recipi
   assert.match(FIXES, /DROP FUNCTION IF EXISTS public\.send_mission_availability_request\(uuid, text, text, timestamptz, uuid, text, text\);/)
   const send = functionBody(FIXES, 'send_mission_availability_request')
   assert.match(send, /WHEN 'male' THEN gender = 'male' OR \(coalesce\(include_unset_gender, false\) AND gender IS NULL\)/)
-  assert.match(FIXES, /include_unset_gender boolean DEFAULT false\n\)\nRETURNS TABLE \(request_id uuid, recipients integer\)/)
+  assert.match(FIXES, /include_unset_gender boolean DEFAULT false\r?\n\)\r?\nRETURNS TABLE \(request_id uuid, recipients integer\)/)
   assert.match(FIXES, /FUNCTION public\.get_mission_audience_gaps\(program uuid, audience text\)\s+RETURNS TABLE \(recipients integer, no_gender integer\)/)
   const late = functionBody(FIXES, 'add_mission_request_recipients')
   assert.match(late, /request\.status IS DISTINCT FROM 'open' OR request\.deadline <= now\(\)/)

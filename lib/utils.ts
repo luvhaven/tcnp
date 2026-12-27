@@ -1,5 +1,23 @@
 import { clsx, type ClassValue } from "clsx"
-import { twMerge } from "tailwind-merge"
+import { extendTailwindMerge } from "tailwind-merge"
+
+/**
+ * tailwind-merge only knows Tailwind's own class names. Without the names this
+ * app adds in tailwind.config.ts it read `text-body` and `text-overline` as text
+ * colours and dropped them as soon as a real colour followed, and it kept
+ * `text-title-sm` next to a caller's `text-lg`. Add a name here when one is
+ * added there.
+ */
+const twMerge = extendTailwindMerge({
+  extend: {
+    classGroups: {
+      "font-size": [{ text: ["display", "title-lg", "title", "title-sm", "body-lg", "body", "label", "caption", "overline"] }],
+      shadow: [{ shadow: ["xs", "elevation", "elevation-xs", "elevation-sm", "elevation-md", "elevation-lg", "elevation-xl", "glow"] }],
+      duration: [{ duration: ["instant", "fast", "base", "slow"] }],
+      ease: [{ ease: ["spring"] }],
+    },
+  },
+})
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))

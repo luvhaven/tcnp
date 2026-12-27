@@ -7,6 +7,9 @@
  * language, falls back to a caller-supplied sentence for everything else, and
  * reports the unexpected ones to Sentry so the raw text reaches us instead of
  * the user.
+ *
+ * Our own database functions refuse with a sentence written for officers ("This
+ * journey is already closed"). Those are shown as written: see databaseRefusal.
  */
 
 import { toast } from 'sonner'
@@ -57,6 +60,53 @@ export function isUserFacingError(err: unknown): err is Error {
     typeof status === 'number' && status >= 400 && status < 500 && status !== 401
 }
 
+/** The codes our database functions raise a refusal with. */
+const REFUSAL_CODES = new Set(['P0001', 'P0002', '22004', '22023', '23505', '23514', '40001', '42501', '55000'])
+
+/**
+ * Refusals that were written for us, not for officers. A string is what to say
+ * instead; null means say nothing specific (the caller's sentence, or "no
+ * permission" for 42501). Add a line here when a new RAISE is not fit to show;
+ * tests/foundation-refusals.test.cjs reads every migration and fails otherwise.
+ */
+const REWORDED_REFUSALS: [RegExp, string | null][] = [
+  [/^Unauthorized|^Not authorized/, FRIENDLY_MESSAGES.permission],
+  [/^Authentication required/, FRIENDLY_MESSAGES['session-expired']],
+  [/^Feedback (?:Papa|Cheetah) /, 'That Papa or Cheetah is not on this journey. Refresh and choose again.'],
+  [/^You already see every test record/, 'You already see every test record.'],
+  [/^(?:Account unavailable|Account is not active)/, 'This account is not active.'],
+  [/^Item ownership|^Issue ownership|^A programme grant cannot be changed/, 'That part of the record cannot be changed after it is created.'],
+  [/^The permanent platform owner/, "The platform owner's account cannot be changed or deleted."],
+  // Set-up faults and broken requests: ours to fix, so they are reported.
+  [/^(?:Apply \d|Push keys|Permanent platform owner \S+@|Title .* not found|Training unit is not|Training session has no|Which report|Unknown |Only the server )/, null],
+  [/^A (?:SITREP|report) needs its id|^That report id belongs|^Say who, and whether|^Presentation path must/, null],
+  [/^Invalid |immutable|metadata|moderation fields|Privileged account fields|Completion attribution/, null],
+]
+
+/**
+ * The refusal in `err` as an error made for the officer, or null when the
+ * database said something technical (a broken constraint, a missing table).
+ *
+ * Postgres starts its own messages with a small letter and our functions start
+ * theirs with a capital, so a constraint message is never mistaken for one.
+ *
+ *   if (error) throw databaseRefusal(error) ?? error
+ */
+export function databaseRefusal(err: unknown): UserFacingError | null {
+  const message = field(err, 'message').trim()
+  if (!REFUSAL_CODES.has(field(err, 'code')) || !/^[A-Z\d]/.test(message) || message.includes('@')) return null
+  const reworded = REWORDED_REFUSALS.find(([pattern]) => pattern.test(message))
+  if (reworded) return reworded[1] === null ? null : new UserFacingError(reworded[1])
+  const sentence = message.replace(/\bprogram(s?)\b/g, 'programme$1')
+  return new UserFacingError(/[.!?]$/.test(sentence) ? sentence : `${sentence}.`)
+}
+
+/** The sentence `err` already carries for the officer, if it has one. */
+function ownSentence(err: unknown): string | null {
+  if (isUserFacingError(err) && err.message) return err.message
+  return databaseRefusal(err)?.message ?? null
+}
+
 const NETWORK_PATTERNS = [/failed to fetch/i, /load failed/i, /networkerror/i, /network request failed/i]
 const JWT_PATTERNS = [/jwt expired/i, /invalid jwt/i, /refresh token/i, /session.*expired/i]
 
@@ -101,7 +151,8 @@ export function classifyError(err: unknown): ErrorKind {
 
 /** The sentence the user should see for `err`. Never the raw error text. */
 export function friendlyErrorMessage(err: unknown, fallback: string): string {
-  if (isUserFacingError(err) && err.message) return err.message
+  const own = ownSentence(err)
+  if (own) return own
   const kind = classifyError(err)
   return kind === 'unknown' ? fallback : FRIENDLY_MESSAGES[kind]
 }
@@ -125,17 +176,17 @@ export interface NotifyErrorOptions {
  * Returns the message shown, which is handy for inline error text too.
  */
 export function notifyError(err: unknown, fallback: string, opts: NotifyErrorOptions = {}): string {
-  const userFacing = isUserFacingError(err) && !!err.message
-  const kind = userFacing ? 'unknown' : classifyError(err)
-  const message = userFacing ? (err as Error).message : kind === 'unknown' ? fallback : FRIENDLY_MESSAGES[kind]
+  const own = ownSentence(err)
+  const kind = own ? 'unknown' : classifyError(err)
+  const message = own ? own : kind === 'unknown' ? fallback : FRIENDLY_MESSAGES[kind]
 
   if (process.env.NODE_ENV !== 'production') {
     console.error(`[notifyError] ${fallback}`, err)
   }
 
-  // Duplicates, missing permissions, offline and expired sessions are expected
+  // Refusals, duplicates, missing permissions, offline and expired sessions are expected
   // outcomes of normal use; only the unexplained ones are worth an event.
-  if (kind === 'unknown' && !userFacing && opts.report !== false) {
+  if (kind === 'unknown' && !own && opts.report !== false) {
     try {
       const error = err instanceof Error ? err : new Error(field(err, 'message') || fallback)
       reportError(error, {

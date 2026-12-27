@@ -1,29 +1,40 @@
 "use client"
 
-import { useEffect, useRef } from "react"
-import { useInView, useMotionValue, useSpring } from "framer-motion"
+import { useLayoutEffect, useRef } from "react"
+import { cn } from "@/lib/utils"
+
+const COUNT_MS = 500
 
 /**
- * Animated number — springs from 0 to `value` when scrolled into view,
- * and re-springs whenever `value` changes (e.g. realtime stat updates).
- * Renders tabular-nums so layout never shifts as digits change.
+ * A figure that counts to its new value when it changes (a live update).
+ *
+ * The page always holds the real number: it used to start at 0 and wait until
+ * it was scrolled into view, so a figure near the bottom of a phone screen read
+ * "0" for as long as it stayed there, and with reduced motion too.
  */
 export function CountUp({ value, className }: { value: number; className?: string }) {
   const ref = useRef<HTMLSpanElement>(null)
-  const motionValue = useMotionValue(0)
-  const spring = useSpring(motionValue, { damping: 28, stiffness: 120 })
-  const inView = useInView(ref, { once: true, margin: "-10% 0px" })
+  const shown = useRef(value)
 
-  useEffect(() => {
-    if (inView) motionValue.set(value)
-  }, [inView, value, motionValue])
+  useLayoutEffect(() => {
+    const from = shown.current
+    const element = ref.current
+    if (from === value || !element) return
+    const settle = () => { shown.current = value; element.textContent = value.toLocaleString() }
+    if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) { settle(); return }
 
-  useEffect(() => {
-    const unsubscribe = spring.on("change", (latest) => {
-      if (ref.current) ref.current.textContent = Math.round(latest).toLocaleString()
-    })
-    return unsubscribe
-  }, [spring])
+    let frame = 0
+    const started = performance.now()
+    const step = (now: number) => {
+      const done = Math.min(1, Math.max(0, (now - started) / COUNT_MS))
+      if (done === 1) { settle(); return }
+      shown.current = Math.round(from + (value - from) * (1 - (1 - done) ** 3))
+      element.textContent = shown.current.toLocaleString()
+      frame = requestAnimationFrame(step)
+    }
+    step(started)
+    return () => cancelAnimationFrame(frame)
+  }, [value])
 
-  return <span ref={ref} className={`stat-figure ${className ?? ""}`}>0</span>
+  return <span ref={ref} className={cn("stat-figure", className)}>{value.toLocaleString()}</span>
 }

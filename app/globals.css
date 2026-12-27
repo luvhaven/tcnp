@@ -3,9 +3,22 @@
 @tailwind utilities;
 
 .chat-workspace {
-  height: calc(var(--chat-available-height, calc(100dvh - 11rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom) - 1rem);
+  height: calc(var(--chat-available-height, calc(var(--app-h) - 11rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom) - 1rem);
   min-height: 18rem;
   max-height: 58rem;
+}
+
+/* The height of the screen the app may use. dvh arrived in iOS 15.4 and the
+   support list starts at 15.0; there an unknown unit drops the whole rule, which
+   left the shell and dialogs with no height at all. Use var(--app-h), not
+   100dvh, for anything that must fit the screen. */
+:root {
+  --app-h: 100vh;
+}
+@supports (height: 100dvh) {
+  :root {
+    --app-h: 100dvh;
+  }
 }
 
 :root.chat-keyboard-open { --bottom-nav-h: 0px; }
@@ -25,20 +38,20 @@
     --card-foreground: 222.2 84% 4.9%;
     --popover: 0 0% 100%;
     --popover-foreground: 222.2 84% 4.9%;
-    /* TCNP Brand Orange — the vivid fill colour, used for buttons/backgrounds */
+    /* TCNP brand fill: the burnt orange (#a5400d) behind white text on buttons
+       and badges, 6.29:1. Orange words and icons use --primary-text. */
     --primary: 20 85% 35%;
     --primary-foreground: 0 0% 100%;
-    /* Brand orange is NOT legible as text: rgb(255,102,0) on white measures
-       2.94:1, well under the 4.5:1 WCAG AA needs. Measured on the live
-       dashboard it was failing on the active nav item and the role badge.
-       This darker cut hits 5.26:1 on white and 4.73:1 on the tinted badge
-       while staying unmistakably the same brand hue. Use it for orange TEXT
-       and icons; keep --primary for fills. */
+    /* Orange TEXT and icons. The vivid rgb(255,102,0) on white measures only
+       2.94:1 against the 4.5:1 WCAG AA needs; this darker cut of the same hue
+       is 5.26:1 on white and 4.52:1 on its own 10% tint. Every text-primary
+       class resolves to it (textColor in tailwind.config.ts). */
     --primary-text: 24 100% 36%;
     --secondary: 210 40% 96.1%;
     --secondary-foreground: 222.2 47.4% 11.2%;
     --muted: 210 40% 96.1%;
-    --muted-foreground: 215.4 16.3% 46.9%;
+    /* 46.9% measured 4.34:1 on --muted; 40% gives 5.58:1 there. */
+    --muted-foreground: 215.4 16.3% 40%;
     --accent: 210 40% 96.1%;
     --accent-foreground: 222.2 47.4% 11.2%;
     /* Was 60.2% lightness, which put white text on it at only 3.78:1 — measured
@@ -48,8 +61,11 @@
     --destructive: 0 84.2% 48%;
     --destructive-foreground: 210 40% 98%;
     --border: 214.3 31.8% 91.4%;
-    --input: 214.3 31.8% 91.4%;
-    --ring: 24 100% 50%;
+    /* Edges of fields and of an off switch. Kept apart from --border, which only
+       separates surfaces: a control's own edge needs 3:1 to be found in sunlight
+       (3.55:1 on white; the shared value measured 1.23:1). */
+    --input: 214 18% 55%;
+    --ring: 24 100% 45%;
     --radius: 0.5rem;
     --chart-1: 12 76% 61%;
     --chart-2: 173 58% 39%;
@@ -73,6 +89,17 @@
     --warning-foreground: 44 100% 8%;
     --info: 213 84% 45%;
     --info-foreground: 0 0% 100%;
+
+    /* The same four statuses as TEXT and icons. The values above are fills that
+       sit under a label; as words they were too light in one theme or too dark in
+       the other. text-destructive, text-success, text-warning and text-info all
+       resolve to these (textColor in tailwind.config.ts), so call sites do not
+       change. Each clears 4.5:1 on card, page, muted and its own tint up to 15%
+       in both themes; tests/foundation-tokens.test.cjs measures it. */
+    --destructive-text: 0 80% 40%;
+    --success-text: 142 75% 24%;
+    --warning-text: 36 95% 27%;
+    --info-text: 213 85% 37%;
 
     /* Elevation scale — soft, low-opacity, slightly warm-tinted shadows instead of
        flat black, layered (ambient + direct) the way modern SaaS surfaces do it */
@@ -111,27 +138,29 @@
     /* TCNP Dark Theme - Warm Navy/Slate with Orange Accents (Elevated Depth) */
     --background: 224 20% 6%;
     --foreground: 210 40% 98%;
+    /* Each surface is a visible step above the one it sits on. They were all the
+       same value, so a highlighted menu row, a hover, a tab track or a separator
+       could not be seen on a card. */
     --card: 224 18% 10%;
     --card-elevated: 224 16% 13%;
     --card-foreground: 210 40% 98%;
-    --popover: 224 18% 10%;
+    --popover: 224 18% 12%;
     --popover-foreground: 210 40% 98%;
-    /* TCNP Brand Orange for dark mode */
     --primary: 20 85% 35%;
     --primary-foreground: 0 0% 100%;
     /* On the dark ground the full-strength orange already measures 6.58:1,
        so text keeps the vivid value here — darkening it would hurt. */
     --primary-text: 24 100% 50%;
-    --secondary: 224 18% 10%;
+    --secondary: 224 16% 14%;
     --secondary-foreground: 210 40% 98%;
-    --muted: 224 18% 10%;
+    --muted: 224 16% 14%;
     --muted-foreground: 215 20.2% 65.1%;
-    --accent: 224 18% 10%;
+    --accent: 224 16% 17%;
     --accent-foreground: 210 40% 98%;
     --destructive: 0 62.8% 30.6%;
     --destructive-foreground: 210 40% 98%;
-    --border: 224 14% 16%;
-    --input: 224 14% 16%;
+    --border: 224 14% 20%;
+    --input: 224 10% 46%;
     --ring: 24 100% 50%;
     --chart-1: 220 70% 50%;
     --chart-2: 160 60% 45%;
@@ -146,6 +175,12 @@
     --warning-foreground: 224 20% 6%;
     --info: 213 90% 45%;
     --info-foreground: 0 0% 100%;
+
+    /* Status text on dark. Red measured 1.78:1 when it used the fill. */
+    --destructive-text: 0 90% 72%;
+    --success-text: 142 60% 56%;
+    --warning-text: 44 96% 56%;
+    --info-text: 213 94% 70%;
 
     /* Dark surfaces need deeper, more opaque shadows to read against a dark background */
     --shadow-color: 0 0% 0%;
@@ -219,18 +254,6 @@
   /* Disabled controls should read as untouchable everywhere */
   :disabled {
     cursor: not-allowed;
-  }
-}
-
-/* ─── Accessible brand text ───────────────────────────────────────────────── */
-/* `text-primary` appears in 126 places. Rather than rewrite every call site,
-   redirect the utility itself to the legible cut of the brand orange. Same
-   layer as Tailwind's own utility, so this wins purely on source order — no
-   !important, and `bg-primary` keeps the vivid fill it was designed for.
-   Verified on the live dashboard: 2.94:1 → 5.26:1 on white. */
-@layer utilities {
-  .text-primary {
-    color: hsl(var(--primary-text));
   }
 }
 
@@ -429,9 +452,14 @@ h1 {
    only, where WCAG's 24px floor is genuinely uncomfortable.
 
    The pseudo-element is centred on the control and sits behind it, so it never
-   overlaps a neighbouring target as long as controls are >=44px apart. */
+   overlaps a neighbouring target as long as controls are >=44px apart.
+
+   :where() gives the position rule no weight, so a control that is already
+   absolute or fixed stays so. This file comes after Tailwind's utilities, and
+   as a plain class it pulled the dialog's Close button out of its corner and
+   dropped it under the last button on every touch screen. */
 @media (pointer: coarse) {
-  .hit-area {
+  :where(.hit-area) {
     position: relative;
   }
 
@@ -817,6 +845,11 @@ html[data-tcnp-native] {
   --safe-top: var(--native-safe-top, 0px);
   --safe-bottom: var(--native-safe-bottom, 0px);
 }
+/* The same figure for panels fixed to the screen: it stays when the offline
+   strip takes the notch space from everything below it. */
+html {
+  --screen-top: var(--safe-top);
+}
 
 /* ─── Full-screen screens on phones (chat, live map) ──────────────────────── */
 
@@ -841,7 +874,7 @@ html[data-tcnp-native] {
   }
   :is([data-immersive], [data-headerless]) .app-header .notification-panel {
     visibility: visible;
-    top: calc(var(--safe-top) + 0.5rem);
+    top: calc(var(--screen-top) + 0.5rem);
   }
   [data-immersive] #main-content {
     padding: var(--safe-top) 0 calc(var(--bottom-nav-h) + var(--safe-bottom));
@@ -851,13 +884,13 @@ html[data-tcnp-native] {
     max-width: none;
   }
   [data-immersive] .chat-workspace {
-    height: calc(var(--chat-available-height, 100dvh) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
+    height: calc(var(--chat-available-height, var(--app-h)) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
     max-height: none;
     border: 0;
     border-radius: 0;
   }
   [data-immersive] .live-tracking-frame {
-    height: calc(100dvh - var(--safe-top) - var(--bottom-nav-h) - var(--safe-bottom));
+    height: calc(var(--app-h) - var(--safe-top) - var(--bottom-nav-h) - var(--safe-bottom));
     margin: 0;
   }
 }
@@ -897,13 +930,15 @@ html[data-tcnp-native] {
    but an explicit height switches that off. On a touch phone those same
    controls are raised to a thumb-sized floor here, in one place, instead of
    in a hundred call sites. Only the exact utility class is matched, so a
-   control already written as "h-11 sm:h-9" is left alone. */
+   control already written as "h-11 sm:h-9" is left alone. A control that looks
+   after its own tap size (a reaction pill, an item in a fixed-height track)
+   opts out with data-compact. */
 @media (pointer: coarse) and (max-width: 639px) {
-  :is(button, a, input:not([type="checkbox"]):not([type="radio"]), select, summary, [role="combobox"], [role="tab"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"], [class~="min-h-8"], [class~="min-h-9"]) {
+  :is(button, a, input:not([type="checkbox"]):not([type="radio"]), select, summary, [role="combobox"], [role="tab"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"], [class~="min-h-8"], [class~="min-h-9"]):not([data-compact]) {
     min-height: 2.75rem;
   }
   /* Square icon buttons stay square. */
-  :is(button, a):is([class~="w-9"], [class~="w-8"], [class~="w-7"], [class~="w-6"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"]) {
+  :is(button, a):is([class~="w-9"], [class~="w-8"], [class~="w-7"], [class~="w-6"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"]):not([data-compact]) {
     min-width: 2.75rem;
   }
   /* Nothing an officer has to read in the field is set below 11px. */
@@ -993,12 +1028,59 @@ body:has(.mission-assignment-alert) .install-prompt {
   display: none;
 }
 
+/* The same rules for phones without :has() (iOS before 15.4). They are separate
+   because one unknown selector drops the whole rule it is in. The shared Dialog,
+   the More menu and the distress bar mark <html> while they are up. */
+html[data-dialog-open] .install-prompt,
+html[data-mission-alert] .install-prompt {
+  display: none;
+}
+
+/* The open More menu owns the screen: a floating notice would cover its lower
+   rows. The notices stay mounted (location sharing lives in one of them). */
+@media (max-width: 859px) {
+  html[data-menu-open] .floating-stack {
+    visibility: hidden;
+  }
+}
+
 /* On phones, keep floating notices above the My Operations distress bar
    (components/operations/DistressButton) rather than over it. */
 @media (max-width: 767px) {
   body:has(.distress-bar) .floating-stack {
     bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 6rem);
   }
+  html[data-distress-bar] .floating-stack {
+    bottom: calc(var(--bottom-nav-h) + var(--safe-bottom) + 6rem);
+  }
+}
+
+/* Phones without dvh drop every class written with it. These stand in, with no
+   weight of their own (:where), so any size the browser does understand still
+   wins: the app frame, full-height pages, and dialogs (their panel is the only
+   role="dialog" with a tabindex; the More menu fills the screen on purpose). */
+@supports not (height: 100dvh) {
+  :where(.h-dvh) {
+    height: 100vh;
+  }
+  :where(.min-h-dvh) {
+    min-height: 100vh;
+  }
+  :where([role="dialog"][tabindex="-1"], [role="alertdialog"][tabindex="-1"]) {
+    max-height: calc(100vh - 2.5rem);
+  }
+  /* Without a height the inbox list ran off the screen and could not scroll. */
+  @media (max-width: 639px) {
+    .notification-panel {
+      max-height: calc(100vh - 80px - var(--bottom-nav-h, 0px) - var(--safe-bottom));
+    }
+  }
+}
+
+/* The offline strip (components/ui/online-status-banner) sits above the header
+   and takes the notch space itself, so what follows must not reserve it again. */
+.offline-strip ~ * {
+  --safe-top: 0px;
 }
 
 /* ─── Installed-app (standalone) native feel ─────────────────────────────── */
@@ -1107,8 +1189,11 @@ main,
 /* ─── Premium button sheen ────────────────────────────────────────────────── */
 /* A faint top-edge highlight that gives filled buttons a subtle sense of depth,
    the way Linear/Stripe/Vercel primary buttons read as "raised" rather than flat */
-.btn-sheen {
+/* No weight on position, for the same reason as .hit-area. */
+:where(.btn-sheen) {
   position: relative;
+}
+.btn-sheen {
   isolation: isolate;
 }
 
