@@ -8,10 +8,12 @@ import { createClient } from "@/lib/supabase/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { ErrorState } from "@/components/ui/error-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { looksLikeImage, photoToBlob, uploadErrorForUser } from "@/lib/headshot-image"
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension } from "@/lib/photo-upload"
 import { notifyError, UserFacingError } from "@/lib/notify"
+import { mustSave } from "@/lib/save-check"
 
 type Driver = { id: string; full_name: string; phone?: string | null }
 
@@ -53,6 +55,11 @@ export function useDriverProfileSummaries(enabled: boolean) {
 const day = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" }) : "—"
 const time = (value: string | null | undefined) => value ? new Date(value).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" }) : null
 
+/** The trip went ahead with this driver: started, and neither the trip nor the booking was cancelled. */
+export function wasDriven(row: { status?: string | null; journeys?: { status?: string | null } | null }): boolean {
+  return row.status !== "cancelled" && !["planned", "scheduled", "planning", "cancelled"].includes(row.journeys?.status ?? "planned")
+}
+
 export function Stars({ value, label }: { value: number | null; label?: string }) {
   if (value == null) return <span className="text-xs text-muted-foreground">No ratings yet</span>
   return (
@@ -76,8 +83,8 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
     queryFn: async () => {
       const [photo, roster, driven, feedback] = await Promise.all([
         (supabase as any).from("tango_drivers").select("photo_url, created_at").eq("id", driverId).maybeSingle(),
-        (supabase as any).from("tango_driver_assignments").select("id, program_id, cheetah_id, role, starts_at, ends_at, status").eq("driver_id", driverId).order("starts_at", { ascending: false }).limit(100),
-        (supabase as any).from("journey_cheetahs").select("id, cheetah_id, status, created_at, journeys(id, origin, destination, status, etd, scheduled_departure, completed_at, program_id)").eq("driver_id", driverId).order("created_at", { ascending: false }).limit(100),
+        (supabase as any).from("tango_driver_assignments").select("id, program_id, cheetah_id, role, starts_at, ends_at, status, programs(name)").eq("driver_id", driverId).order("starts_at", { ascending: false }).limit(100),
+        (supabase as any).from("journey_cheetahs").select("id, cheetah_id, status, created_at, journeys(id, origin, destination, status, etd, scheduled_departure, completed_at, program_id, programs(name))").eq("driver_id", driverId).order("created_at", { ascending: false }).limit(100),
         (supabase as any).from("driver_feedback").select("id, rating, safety_rating, punctuality_rating, cleanliness_rating, notes, created_at, journey_id").eq("driver_id", driverId).order("created_at", { ascending: false }).limit(100),
       ])
       if (roster.error) throw roster.error
@@ -104,10 +111,12 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
     return { overall: avg("rating"), safety: avg("safety_rating"), punctuality: avg("punctuality_rating"), cleanliness: avg("cleanliness_rating"), count: rows.length }
   }, [profile.data])
 
+  // A planned or cancelled trip is listed below but is not one the driver drove.
+  const drivenCount = (profile.data?.driven ?? []).filter(wasDriven).length
   const programmesServed = useMemo(() => {
     const ids = new Set<string>()
-    for (const row of profile.data?.roster ?? []) if (row.program_id) ids.add(row.program_id)
-    for (const row of profile.data?.driven ?? []) if (row.journeys?.program_id) ids.add(row.journeys.program_id)
+    for (const row of profile.data?.roster ?? []) if (row.program_id && row.status !== "cancelled") ids.add(row.program_id)
+    for (const row of profile.data?.driven ?? []) if (row.journeys?.program_id && wasDriven(row)) ids.add(row.journeys.program_id)
     return [...ids]
   }, [profile.data])
 
@@ -121,8 +130,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
       const { error: uploadError } = await supabase.storage.from("tango-driver-photos").upload(path, photo, { contentType: photo.type, cacheControl: PHOTO_CACHE_SECONDS })
       if (uploadError) throw uploadErrorForUser(uploadError)
       const { data } = supabase.storage.from("tango-driver-photos").getPublicUrl(path)
-      const { error } = await (supabase as any).from("tango_drivers").update({ photo_url: data.publicUrl }).eq("id", driverId)
-      if (error) throw error
+      await mustSave((supabase as any).from("tango_drivers").update({ photo_url: data.publicUrl }).eq("id", driverId).select("id"))
     },
     onSuccess: () => {
       toast.success("Driver photo saved")
@@ -142,8 +150,8 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
 
         {profile.isPending ? (
           <div className="space-y-3"><Skeleton className="h-24 w-full" /><Skeleton className="h-40 w-full" /></div>
-        ) : profile.isError ? (
-          <p className="text-sm text-destructive">The driver profile could not be loaded. Close it and try again.</p>
+        ) : profile.data === undefined ? (
+          <ErrorState title="The driver profile could not be loaded" onRetry={() => void profile.refetch()} retrying={profile.isFetching} className="py-8" />
         ) : (
           <div className="space-y-6">
             <section className="flex flex-col gap-4 sm:flex-row sm:items-center">
@@ -155,7 +163,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
               <div className="min-w-0 space-y-1.5">
                 <Stars value={averages.overall} label="Overall rating" />
                 <p className="text-sm text-muted-foreground">
-                  {averages.count} rating{averages.count === 1 ? "" : "s"} · {profile.data.driven.length} journey{profile.data.driven.length === 1 ? "" : "s"} driven · {programmesServed.length} programme{programmesServed.length === 1 ? "" : "s"}
+                  {averages.count} rating{averages.count === 1 ? "" : "s"} · {drivenCount} journey{drivenCount === 1 ? "" : "s"} driven · {programmesServed.length} programme{programmesServed.length === 1 ? "" : "s"}
                   {profile.data.since ? ` · with us since ${day(profile.data.since)}` : ""}
                 </p>
                 {canEdit && (
@@ -191,7 +199,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
                 <ul className="divide-y rounded-xl border text-sm">
                   {profile.data.roster.map((row: any) => (
                     <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                      <span className="font-medium">{programName.get(row.program_id) ?? "Programme"}</span>
+                      <span className="font-medium">{row.programs?.name ?? programName.get(row.program_id) ?? "Programme"}</span>
                       <span className="text-xs text-muted-foreground">{day(row.starts_at)} – {day(row.ends_at)}{row.cheetah_id ? ` · ${vehicleName.get(row.cheetah_id) ?? "Cheetah"}` : ""} · {row.role}</span>
                     </li>
                   ))}
@@ -200,7 +208,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
             </section>
 
             <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Journeys driven</h3>
+              <h3 className="text-sm font-semibold">Journeys</h3>
               {profile.data.driven.length === 0 ? <p className="text-sm text-muted-foreground">No journeys yet.</p> : (
                 <ul className="divide-y rounded-xl border text-sm">
                   {profile.data.driven.map((row: any) => (
@@ -208,7 +216,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
                       <span className="flex items-center gap-2"><Car className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{row.journeys.origin} → {row.journeys.destination}</span>
                       <span className="flex items-center gap-2 text-xs text-muted-foreground">
                         {time(row.journeys.etd || row.journeys.scheduled_departure) ?? day(row.created_at)}
-                        {row.journeys.program_id ? ` · ${programName.get(row.journeys.program_id) ?? "Programme"}` : ""}
+                        {row.journeys.program_id ? ` · ${row.journeys.programs?.name ?? programName.get(row.journeys.program_id) ?? "Programme"}` : ""}
                         <Badge variant={row.journeys.status === "completed" ? "outline" : "secondary"}>{String(row.journeys.status).replace(/_/g, " ")}</Badge>
                       </span>
                     </li>
