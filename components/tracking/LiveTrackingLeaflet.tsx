@@ -570,7 +570,7 @@ export default function LiveTrackingLeaflet({
           Fires on explicit tile errors AND on silent/hung requests that never
           fire an event at all (the classic "blank map, no warning" case). */}
       {tilesFailing && (
-        <div className="pointer-events-none absolute inset-x-0 top-2 z-[500] flex justify-center px-3">
+        <div className="pointer-events-none absolute inset-x-0 top-2 z-[500] flex justify-center pl-3 pr-16">
           <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-warning/40 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-lg">
             <WifiOff className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
             <span>The map picture could not load. Check your connection.</span>

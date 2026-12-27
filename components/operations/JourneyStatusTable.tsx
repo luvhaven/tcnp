@@ -1269,7 +1269,7 @@ export default function JourneyStatusTable() {
                                             <p className="break-words font-medium">{journey.papas?.full_name || 'Unknown Papa'}</p>
                                             {(journey.papas?.title || journey.cheetahs?.call_sign) && (
                                                 <p className="truncate text-xs text-muted-foreground">
-                                                    {[journey.papas?.title, journey.cheetahs?.call_sign && `Cheetah ${journey.cheetahs.call_sign}`].filter(Boolean).join(' · ')}
+                                                    {[journey.papas?.title, journey.cheetahs?.call_sign && (/^cheetah/i.test(journey.cheetahs.call_sign) ? journey.cheetahs.call_sign : `Cheetah ${journey.cheetahs.call_sign}`)].filter(Boolean).join(' · ')}
                                                 </p>
                                             )}
                                         </div>
