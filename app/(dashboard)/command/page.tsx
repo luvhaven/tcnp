@@ -10,6 +10,7 @@ import { createClient } from "@/lib/supabase/client"
 import { canAccessCommandCentre, canViewLiveTracking, isPlatformAdministrator } from "@/lib/utils"
 import { OFFICER_ONLINE_WINDOW_MS, OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { summariseActiveJourneys } from "@/lib/ops-monitor"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -36,14 +37,14 @@ export default function CommandPage() {
       try {
         const onlineSince = new Date(Date.now() - OFFICER_ONLINE_WINDOW_MS).toISOString()
         const [journeys, officers, incidents] = await Promise.all([
-          supabase.from("journeys").select("id", { count: "exact", head: true }).not("status", "in", "(completed,cancelled)").or("is_deleted.is.null,is_deleted.eq.false"),
+          supabase.from("journeys").select("id, status, papas:papa_id(full_name)").not("status", "in", "(completed,cancelled)").or("is_deleted.is.null,is_deleted.eq.false"),
           supabase.from("users").select("id", { count: "exact", head: true }).gte("last_seen", onlineSince).eq("is_online", true).eq("is_active", true).eq("activation_status", "active").eq("is_directory_hidden", false),
           supabase.from("incidents").select("id", { count: "exact", head: true }).not("status", "in", "(resolved,closed)"),
         ])
         const failed = journeys.error || officers.error || incidents.error
         if (failed) throw failed
         setStats({
-          activeJourneys: journeys.count ?? 0,
+          journeys: summariseActiveJourneys((journeys.data ?? []) as any[]),
           onlineOfficers: officers.count ?? 0,
           openIncidents: incidents.count ?? 0,
         })
@@ -83,8 +84,9 @@ export default function CommandPage() {
   }
 
   // Same reasoning as Live Tracking: a profile read that never answered is
-  // not a clearance decision, so do not render one.
-  if (clearanceUnknown) {
+  // not a clearance decision, so do not render one. A failed refresh keeps the
+  // profile already held, and the page with it.
+  if (clearanceUnknown && !currentUser) {
     return (
       <ErrorState
         className="h-[60vh]"

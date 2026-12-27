@@ -7,6 +7,9 @@ import { AlertCircle, Clock3, Loader2, Plane, Radar, RefreshCw, Signal, SignalLo
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ErrorState } from "@/components/ui/error-state"
+import { formatLagosDateTime } from "@/lib/lagos-date"
+import { friendlyErrorMessage, UserFacingError } from "@/lib/notify"
 import { cn } from "@/lib/utils"
 import { OSM_ATTRIBUTION_HTML, OSM_TILE_URL } from "@/lib/maps/basemap-sources"
 
@@ -51,12 +54,6 @@ type FlightWatch = {
 
 const EMPTY_FLIGHTS: TrackedFlight[] = []
 
-function formatTimestamp(value: string | null) {
-  if (!value) return "No provider timestamp"
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? "Unknown" : date.toLocaleString([], { dateStyle: "medium", timeStyle: "short" })
-}
-
 function formatAge(ageSeconds: number | null | undefined) {
   if (ageSeconds == null) return "Position time unavailable"
   if (ageSeconds < 60) return `${ageSeconds}s ago`
@@ -96,14 +93,14 @@ export default function CommandFlightMap() {
     try {
       const response = await fetch("/api/flights/watch", { cache: "no-store" })
       const result = await response.json()
-      if (!response.ok) throw new Error(result?.error || "Could not load live flights")
+      if (!response.ok) throw new UserFacingError(result?.error || "Live flights could not be loaded.")
       setWatch(result as FlightWatch)
       setSelectedId((current) => current && result.flights.some((flight: TrackedFlight) => flight.id === current)
         ? current
         : result.flights[0]?.id ?? null)
       setError(null)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Flight tracking is temporarily unavailable")
+      setError(friendlyErrorMessage(cause, "Live flights could not be loaded."))
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -137,7 +134,7 @@ export default function CommandFlightMap() {
       <CardHeader className="gap-4 border-b bg-muted/20 pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="space-y-1">
           <CardTitle className="flex items-center gap-2 text-lg tracking-tight">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400">
+            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-info/10 text-info">
               <Radar className="h-[18px] w-[18px]" />
             </span>
             Live Papa flight map
@@ -148,10 +145,10 @@ export default function CommandFlightMap() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline" className="h-7 gap-1.5 bg-background text-xs font-semibold uppercase tracking-wider">
-            <Plane className="h-3 w-3" /> {flights.length} tracked
+            <Plane className="h-3 w-3" /> {watch ? flights.length : "–"} tracked
           </Badge>
-          <Badge variant="outline" className="h-7 gap-1.5 border-emerald-500/30 bg-emerald-500/10 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
-            <Signal className="h-3 w-3" /> {liveFlights.length} fresh positions
+          <Badge variant="outline" className="h-7 gap-1.5 border-success/30 bg-success/10 text-xs font-semibold text-success">
+            <Signal className="h-3 w-3" /> {watch ? liveFlights.length : "–"} live now
           </Badge>
           <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => void refresh(true)} disabled={refreshing}>
             {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
@@ -160,10 +157,10 @@ export default function CommandFlightMap() {
         </div>
       </CardHeader>
 
-      {error && (
-        <div role="status" className="flex items-start gap-2 border-b border-amber-500/20 bg-amber-500/5 px-4 py-3 text-xs text-amber-800 dark:text-amber-300">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-          <span>{error}{watch ? " Showing the last successful positions." : ""}</span>
+      {error && watch && (
+        <div role="status" className="flex items-start gap-2 border-b border-warning/30 bg-warning/10 px-4 py-3 text-xs">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+          <span>{error} Showing the last positions received.</span>
         </div>
       )}
 
@@ -224,7 +221,9 @@ export default function CommandFlightMap() {
               </p>
             </div>
             <div className="flex-1 space-y-2 p-3 lg:max-h-[21rem] lg:overflow-y-auto">
-              {flights.length === 0 && !loading ? (
+              {error && !watch ? (
+                <ErrorState title="We couldn't load Papa flights" description={error} onRetry={() => void refresh(true)} retrying={refreshing} />
+              ) : flights.length === 0 && !loading ? (
                 <div className="flex h-full min-h-40 flex-col items-center justify-center px-4 text-center">
                   <SignalLow className="h-7 w-7 text-muted-foreground/50" />
                   <p className="mt-2 text-xs font-semibold">No Papa flights to display</p>
@@ -242,7 +241,7 @@ export default function CommandFlightMap() {
                     onClick={() => setSelectedId(flight.id)}
                     className={cn(
                       "w-full rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected ? "border-sky-500/40 bg-sky-500/5" : "border-border/60 hover:bg-muted/40"
+                      selected ? "border-primary/50 bg-primary/5" : "border-border/60 hover:bg-muted/40"
                     )}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -250,7 +249,7 @@ export default function CommandFlightMap() {
                         <p className="truncate text-xs font-semibold">{flight.papaTitle ? `${flight.papaTitle} ` : ""}{flight.papaName}</p>
                         <p className="mt-1 font-mono text-[11px] font-semibold">{flight.flightNumber}</p>
                       </div>
-                      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold", positioned && !stale ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" : "bg-muted text-muted-foreground")}>
+                      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[11px] font-semibold", positioned && !stale ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}>
                         {positioned && !stale ? <Signal className="h-3 w-3" /> : <SignalLow className="h-3 w-3" />}
                         {positioned ? (stale ? "Last known" : state.onGround ? "On ground" : "Live") : "No contact"}
                       </span>
@@ -272,7 +271,7 @@ export default function CommandFlightMap() {
             </div>
             <div className="border-t px-4 py-3 text-xs leading-relaxed text-muted-foreground">
               <p>Sources: <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://adsb.lol/" target="_blank" rel="noreferrer">ADSB.lol</a> live feed, with <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a> as fallback. Flight numbers are matched to the code the aircraft broadcasts (BA 75 → BAW75). ADS-B coverage varies by route; positions are informational.</p>
-              <p className="mt-1">Provider snapshot: {formatTimestamp(watch?.providerDataAt ?? null)}</p>
+              {watch?.providerDataAt && <p className="mt-1">Positions as of {formatLagosDateTime(watch.providerDataAt)}</p>}
             </div>
           </aside>
         </div>

@@ -38,6 +38,8 @@ export interface SnapshotJourney {
 export interface OpsSnapshot {
   /** Server time of the snapshot. */
   at: string
+  /** Add to this device's clock to get the server's; 0 when the two agree. */
+  clockOffsetMs: number
   /** There are more active journeys than the snapshot returns. */
   truncated: boolean
   journeys: SnapshotJourney[]
@@ -54,6 +56,7 @@ export async function fetchOpsSnapshot(): Promise<OpsSnapshot | null> {
   const supabase = createClient() as any
   const controller = typeof AbortController !== 'undefined' ? new AbortController() : null
   const timer = controller ? setTimeout(() => controller.abort(), SNAPSHOT_TIMEOUT_MS) : null
+  const sentAt = Date.now()
   try {
     let request = supabase.rpc('ops_monitor_snapshot', {})
     if (controller) request = request.abortSignal(controller.signal)
@@ -65,12 +68,47 @@ export async function fetchOpsSnapshot(): Promise<OpsSnapshot | null> {
     if (!data || !Array.isArray(data.journeys)) throw new Error('The monitor snapshot came back empty')
     return {
       at: data.at ?? new Date().toISOString(),
+      clockOffsetMs: clockOffset(data.at, sentAt, Date.now()),
       truncated: Boolean(data.truncated),
       journeys: data.journeys as SnapshotJourney[],
     }
   } finally {
     if (timer) clearTimeout(timer)
   }
+}
+
+const NOT_STARTED = new Set(['planned', 'scheduled', 'planning'])
+
+export interface ActiveJourneySummary {
+  underWay: number
+  planned: number
+  /** Papas in a running Broken Arrow, by name. */
+  brokenArrow: string[]
+}
+
+/** Command's "right now" figures, from the active journeys alone. */
+export function summariseActiveJourneys(
+  journeys: readonly { status: string | null; papas?: { full_name?: string | null } | null }[],
+): ActiveJourneySummary {
+  const planned = journeys.filter(journey => !journey.status || NOT_STARTED.has(journey.status)).length
+  return {
+    underWay: journeys.length - planned,
+    planned,
+    brokenArrow: journeys.filter(journey => journey.status === 'broken_arrow').map(journey => journey.papas?.full_name || 'a Papa'),
+  }
+}
+
+/**
+ * How far this device's clock is from the server's. Report times come from the
+ * server, so a laptop a few minutes fast would show every journey as overdue.
+ * The snapshot was made some time between asking and hearing back; only a time
+ * outside that is a clock error, so a slow answer is never mistaken for one.
+ */
+export function clockOffset(serverAt: string | null | undefined, sentAt: number, receivedAt: number): number {
+  const server = serverAt ? Date.parse(serverAt) : NaN
+  if (!Number.isFinite(server)) return 0
+  if (server < sentAt) return server - sentAt
+  return server > receivedAt ? server - receivedAt : 0
 }
 
 /** "confirmed 14:32:05", and how stale that is. */

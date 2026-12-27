@@ -5,9 +5,11 @@ import L from 'leaflet'
 import { detachTileLayer } from '@/lib/maps/tile-layer-detach'
 import { DARK_TILE_FILTER, STREET_TILE_SOURCES, type TileSource } from '@/lib/maps/basemap-sources'
 import 'leaflet/dist/leaflet.css'
+import { toast } from 'sonner'
 import { Layers, Locate, Maximize, Minimize, WifiOff } from 'lucide-react'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
 import { createLocationSharingGuard } from '@/lib/location-sharing'
+import { updatePin, type PinView } from './pin-updates'
 
 export type LiveTrackingLeafletLocation = {
   user_id: string
@@ -37,6 +39,10 @@ export type LiveTrackingLeafletProps = {
   showTraffic?: boolean
   /** Same-origin traffic tile URL; the TomTom key remains server-side. */
   trafficTileUrl?: string
+  /** Officers on a journey in Broken Arrow; their pins carry a red ring. */
+  emergencyUserIds?: ReadonlySet<string>
+  /** Go to this officer's pin and open it. A new object asks again. */
+  focus?: { userId: string } | null
 }
 
 // Using completely native SVG DivIcons to guarantee offline/PWA rendering without cross-origin image blockades.
@@ -53,7 +59,8 @@ const escapeHtml = (value: string) =>
 const buildPopupContent = (
   location: LiveTrackingLeafletLocation,
   status: PinStatus,
-  roleDisplay: { label: string; color: string }
+  roleDisplay: { label: string; color: string },
+  inEmergency: boolean
 ) => {
   const name = escapeHtml(location.full_name)
   const oscar = escapeHtml(location.oscar || 'Unknown')
@@ -65,21 +72,21 @@ const buildPopupContent = (
   // their own unit or Oscar is.
   const titleDisplay = papaName ? `${name} - ${papaName}` : name
   const papaLine = papaName
-    ? `<p style="font-size:11px;color:#2563EB;font-weight:600;margin:2px 0 6px">📋 DO for ${papaName}</p>`
+    ? `<p style="font-size:11px;color:#2563EB;font-weight:600;margin:2px 0 6px">DO for ${papaName}</p>`
     : ''
 
   const speedLine =
     location.speed !== null && location.speed !== undefined
-      ? `<p style="font-size:11px;color:#666;margin:4px 0 0">🚗 Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
-      : `<p style="font-size:11px;color:#999;margin:4px 0 0">🚗 Speed: N/A</p>`
+      ? `<p style="font-size:11px;color:#666;margin:4px 0 0">Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
+      : `<p style="font-size:11px;color:#999;margin:4px 0 0">Speed: N/A</p>`
 
   let batteryLine = ''
   if (location.battery_level !== null && location.battery_level !== undefined) {
     const lvl = location.battery_level
     const col = lvl <= 20 ? '#EF4444' : lvl <= 50 ? '#F59E0B' : '#22C55E'
-    batteryLine = `<p style="font-size:12px;font-weight:600;color:${col};margin:6px 0 0">🔋 Battery: ${lvl}%</p>`
+    batteryLine = `<p style="font-size:12px;font-weight:600;color:${col};margin:6px 0 0">Battery: ${lvl}%</p>`
   } else {
-    batteryLine = `<p style="font-size:11px;color:#999;margin:6px 0 0">🔋 Battery: N/A</p>`
+    batteryLine = `<p style="font-size:11px;color:#999;margin:6px 0 0">Battery: N/A</p>`
   }
 
   const latNum = Number(location.latitude)
@@ -93,12 +100,13 @@ const buildPopupContent = (
       <p style="font-weight:700;font-size:14px;margin-bottom:2px">${titleDisplay}</p>
       <p style="font-size:12px;color:#444;margin:0 0 4px">${oscar}</p>
       ${papaLine}
+      ${inEmergency ? '<p style="font-size:12px;font-weight:700;color:#b91c1c;margin:0 0 6px">Broken Arrow</p>' : ''}
       <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${roleDisplay.color};margin-right:4px;margin-bottom:6px">${roleLabel}</span>
       <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
       ${batteryLine}
       ${speedLine}
       <p style="font-size:11px;color:${status.fresh ? '#666' : '#b91c1c'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
-      <p style="font-size:10px;color:#999;margin:4px 0 0">📍 ${latDisplay}, ${lngDisplay}</p>
+      <p style="font-size:10px;color:#999;margin:4px 0 0">${latDisplay}, ${lngDisplay}</p>
     </div>`
 }
 
@@ -127,9 +135,13 @@ export default function LiveTrackingLeaflet({
   getRoleDisplay,
   showTraffic = false,
   trafficTileUrl,
+  emergencyUserIds,
+  focus = null,
 }: LiveTrackingLeafletProps) {
   const mapRef = useRef<L.Map | null>(null)
   const markersRef = useRef<Record<string, L.Marker>>({})
+  const pinViewsRef = useRef<Record<string, PinView>>({})
+  const layerMenuRef = useRef<HTMLDivElement>(null)
   const trafficRef = useRef<L.TileLayer | null>(null)
   const baseLayerRef = useRef<L.TileLayer | null>(null)
   const containerRef = useRef<HTMLDivElement>(null)
@@ -272,17 +284,8 @@ export default function LiveTrackingLeaflet({
     L.control.zoom({ position: 'bottomright' }).addTo(map)
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map)
 
-    const style = document.createElement('style')
-    style.innerHTML = `
-      @keyframes pulse-red {
-        0%   { box-shadow: 0 0 0 0   rgba(239,68,68,0.7); }
-        70%  { box-shadow: 0 0 0 10px rgba(239,68,68,0);   }
-        100% { box-shadow: 0 0 0 0   rgba(239,68,68,0);   }
-      }`
-    document.head.appendChild(style)
-
-    applyBasemap(map, basemap)
-
+    // The basemap effect below attaches the tiles; doing it here as well
+    // asked for the first screen of the map twice.
     mapRef.current = map
 
     // Guard against the classic "grey map" bug: if the container's height
@@ -295,7 +298,6 @@ export default function LiveTrackingLeaflet({
     return () => {
       clearTimeout(t1)
       clearTimeout(t2)
-      style.remove()
 
       // Ensure the map cleans up its DOM event listeners and state
       // so it can safely re-initialize immediately if Strict Mode remounts it.
@@ -307,6 +309,7 @@ export default function LiveTrackingLeaflet({
         mapRef.current = null
         baseLayerRef.current = null
         markersRef.current = {}
+        pinViewsRef.current = {}
         trafficRef.current = null
         hasFitBoundsRef.current = false
       }
@@ -428,7 +431,11 @@ export default function LiveTrackingLeaflet({
           }
         } catch { /* ignore */ }
       },
-      () => { /* silent — user may have denied, banner elsewhere already covers this */ },
+      (error) => {
+        toast.error(error.code === error.PERMISSION_DENIED
+          ? 'Location is blocked for TCNP on this device. Allow it in your settings to find yourself on the map.'
+          : 'Your position could not be found. Try again with a clearer view of the sky.')
+      },
       { enableHighAccuracy: true, timeout: 8000 }
     )
   }
@@ -463,6 +470,7 @@ export default function LiveTrackingLeaflet({
           markers[uid].remove()
         } catch { /* ignore */ }
         delete markers[uid]
+        delete pinViewsRef.current[uid]
       }
     })
 
@@ -472,12 +480,12 @@ export default function LiveTrackingLeaflet({
       if (!Number.isFinite(lat) || !Number.isFinite(lng)) return
       if (lat < -90 || lat > 90 || lng < -180 || lng > 180) return
 
-      const position: L.LatLngExpression = [lat, lng]
       // The same rule as the list and the legend decides when a pin stops being live.
       const status = getUserStatus(location)
       const isStale = !status.fresh
       const roleDisplay = getRoleDisplay(location.role)
-      const popupContent = buildPopupContent(location, status, roleDisplay)
+      const inEmergency = Boolean(emergencyUserIds?.has(location.user_id))
+      const popup = buildPopupContent(location, status, roleDisplay, inEmergency)
 
       // Use highly stylized inline SVG rather than L.Icon.Default() (which fails in NextJS PWA)
       const svgMarker = `
@@ -487,30 +495,28 @@ export default function LiveTrackingLeaflet({
         </svg>
       `
 
-      let icon: L.Icon | L.DivIcon = L.divIcon({
+      // A Broken Arrow is ringed whatever the pin's age, so it is found at a glance.
+      const ring = '<span style="position:absolute;inset:-7px;border-radius:9999px;border:3px solid #dc2626;box-shadow:0 0 0 2px #fff,0 0 8px 2px rgba(220,38,38,.6)"></span>'
+      const html = isStale
+        ? `<div title="${escapeHtml(status.label)}" style="position:relative;background:${status.color};width:12px;height:12px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 4px ${status.color}55">${inEmergency ? ring : ''}</div>`
+        : `<div style="position:relative;width:28px;height:28px;margin-top:-14px;margin-left:-14px;">${inEmergency ? ring : ''}${svgMarker}</div>`
+      const makeIcon = () => L.divIcon({
         className: 'custom-div-icon',
-        html: `<div style="width:28px;height:28px;margin-top:-14px;margin-left:-14px;">${svgMarker}</div>`,
-        iconSize: [28, 28],
-        iconAnchor: [14, 28],
-        popupAnchor: [0, -28],
+        html,
+        iconSize: isStale ? [12, 12] : [28, 28],
+        iconAnchor: isStale ? [6, 6] : [14, 28],
+        popupAnchor: isStale ? [0, -6] : [0, -28],
       })
 
-      if (isStale) {
-        icon = L.divIcon({
-          className: 'custom-div-icon',
-          html: `<div title="${escapeHtml(status.label)}" style="background:${status.color};width:12px;height:12px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 4px ${status.color}55"></div>`,
-          iconSize: [12, 12],
-          iconAnchor: [6, 6],
-          popupAnchor: [0, -6],
-        })
-      }
-
+      const next: PinView = { lat, lng, icon: html, popup }
+      const before = pinViewsRef.current[location.user_id]
       try {
-        if (markers[location.user_id]) {
-          markers[location.user_id].setLatLng(position).setPopupContent(popupContent).setIcon(icon)
+        if (markers[location.user_id] && before) {
+          updatePin(markers[location.user_id], before, next, makeIcon)
         } else {
-          markers[location.user_id] = L.marker(position, { icon }).addTo(map).bindPopup(popupContent)
+          markers[location.user_id] = L.marker([lat, lng], { icon: makeIcon(), title: location.full_name }).addTo(map).bindPopup(popup)
         }
+        pinViewsRef.current[location.user_id] = next
       } catch { /* ignore marker update error during fast zoom/pan */ }
     })
 
@@ -530,7 +536,31 @@ export default function LiveTrackingLeaflet({
         } catch { /* ignore */ }
       }
     }
-  }, [locations, getUserStatus])
+  }, [locations, getUserStatus, getRoleDisplay, emergencyUserIds])
+
+  // After the pins, so an officer who was filtered out a moment ago is there.
+  useEffect(() => {
+    const map = mapRef.current
+    const marker = focus && markersRef.current[focus.userId]
+    if (!map || !marker) return
+    map.setView(marker.getLatLng(), Math.max(map.getZoom() || 12, 15))
+    marker.openPopup()
+  }, [focus])
+
+  // The style menu closes on Escape or a tap anywhere else.
+  useEffect(() => {
+    if (!layerMenuOpen) return
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setLayerMenuOpen(false) }
+    const onPress = (event: PointerEvent) => {
+      if (!layerMenuRef.current?.contains(event.target as Node)) setLayerMenuOpen(false)
+    }
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('pointerdown', onPress)
+    return () => {
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('pointerdown', onPress)
+    }
+  }, [layerMenuOpen])
 
   return (
     <div className="relative h-full w-full">
@@ -541,13 +571,13 @@ export default function LiveTrackingLeaflet({
           fire an event at all (the classic "blank map, no warning" case). */}
       {tilesFailing && (
         <div className="pointer-events-none absolute inset-x-0 top-2 z-[500] flex justify-center px-3">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-amber-500/40 bg-amber-500/95 px-3 py-1.5 text-xs font-medium text-white shadow-lg">
-            <WifiOff className="h-3.5 w-3.5 shrink-0" />
-            <span>Map tiles couldn&apos;t load — check your internet or firewall</span>
+          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-warning/40 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-lg">
+            <WifiOff className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+            <span>The map picture could not load. Check your connection.</span>
             <button
               type="button"
               onClick={retryTiles}
-              className="ml-1 shrink-0 rounded-full bg-white/20 px-2 py-0.5 font-semibold hover:bg-white/30"
+              className="ml-1 shrink-0 rounded-full bg-muted px-2 py-0.5 font-semibold hover:bg-muted/70"
             >
               Retry
             </button>
@@ -557,18 +587,19 @@ export default function LiveTrackingLeaflet({
 
       {/* Top-right control cluster: layers, locate, fit-all, fullscreen */}
       <div className="absolute right-2.5 top-2.5 z-[500] flex flex-col items-end gap-1.5">
-        <div className="relative">
+        <div className="relative" ref={layerMenuRef}>
           <button
             type="button"
+            aria-expanded={layerMenuOpen}
             onClick={() => setLayerMenuOpen((v) => !v)}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-black/10 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
             aria-label="Change map style"
             title={activeStyleLabel ? `Map style: ${activeStyleLabel}` : 'Map style'}
           >
             <Layers className="h-4 w-4" />
           </button>
           {layerMenuOpen && (
-            <div className="absolute right-0 top-11 w-36 overflow-hidden rounded-md border border-black/10 bg-white shadow-lg dark:border-white/10 dark:bg-slate-900">
+            <div className="absolute right-0 top-11 w-36 overflow-hidden rounded-md border border-border bg-card shadow-lg">
               {([
                 { id: 'auto' as BasemapId, label: 'Auto (theme)' },
                 { id: 'streets' as BasemapId, label: 'Streets' },
@@ -577,8 +608,9 @@ export default function LiveTrackingLeaflet({
                 <button
                   key={opt.id}
                   type="button"
+                  aria-pressed={basemap === opt.id}
                   onClick={() => { setBasemap(opt.id); setLayerMenuOpen(false) }}
-                  className={`block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-slate-100 dark:hover:bg-slate-800 ${basemap === opt.id ? 'bg-primary/10 font-semibold text-primary' : 'text-slate-700 dark:text-slate-200'
+                  className={`block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${basemap === opt.id ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground'
                     }`}
                 >
                   {opt.label}
@@ -592,7 +624,7 @@ export default function LiveTrackingLeaflet({
           type="button"
           onClick={locateMe}
           disabled={!sharingEnabled}
-          className="flex h-9 w-9 items-center justify-center rounded-md border border-black/10 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           aria-label="Center on my location"
           title={sharingEnabled ? "Locate me" : "Turn on location sharing to locate yourself"}
         >
@@ -603,21 +635,24 @@ export default function LiveTrackingLeaflet({
           type="button"
           onClick={fitAllMarkers}
           disabled={locations.length === 0}
-          className="flex h-9 items-center justify-center rounded-md border border-black/10 bg-white px-2 text-xs font-semibold text-slate-700 shadow-md transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          className="flex h-9 items-center justify-center rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground shadow-md transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
           title="Fit all markers in view"
         >
           FIT ALL
         </button>
 
-        <button
-          type="button"
-          onClick={toggleFullscreen}
-          className="flex h-9 w-9 items-center justify-center rounded-md border border-black/10 bg-white text-slate-700 shadow-md transition-colors hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
-          aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
-          title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
-        >
-          {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
-        </button>
+        {/* iPhone Safari cannot show part of a page full screen, so it is not offered. */}
+        {document.fullscreenEnabled && (
+          <button
+            type="button"
+            onClick={toggleFullscreen}
+            className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
+            aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
+            title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
+          >
+            {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
+          </button>
+        )}
       </div>
     </div>
   )

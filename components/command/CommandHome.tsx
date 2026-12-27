@@ -11,6 +11,7 @@ import {
   Plus,
   Radar,
   Route,
+  ShieldAlert,
   Users,
   Volume2,
   type LucideIcon,
@@ -19,9 +20,11 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { cn } from "@/lib/utils"
 import { commandGroups, type CommandIcon } from "@/lib/command-destinations"
+import { formatLagosTime } from "@/lib/lagos-date"
+import type { ActiveJourneySummary } from "@/lib/ops-monitor"
 
 export type CommandStats = {
-  activeJourneys: number
+  journeys: ActiveJourneySummary
   onlineOfficers: number
   openIncidents: number
 }
@@ -40,9 +43,9 @@ const ICONS: Record<CommandIcon, LucideIcon> = {
 const TINTS = {
   neutral: "bg-muted text-muted-foreground",
   primary: "bg-primary/10 text-primary",
-  info: "bg-sky-500/10 text-sky-600 dark:text-sky-400",
-  success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
-  warning: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  info: "bg-info/10 text-info",
+  success: "bg-success/10 text-success",
+  warning: "bg-warning/10 text-warning",
 } as const
 type Tint = keyof typeof TINTS
 
@@ -70,9 +73,10 @@ function Figure({ value, className }: { value: number | undefined; className?: s
   )
 }
 
-function StatBody({ label, value, icon: Icon, tint, tone, dot, linked }: {
+function StatBody({ label, value, hint, icon: Icon, tint, tone, dot, linked }: {
   label: string
   value: number | undefined
+  hint?: string
   icon: LucideIcon
   tint: Tint
   tone?: string
@@ -92,9 +96,10 @@ function StatBody({ label, value, icon: Icon, tint, tone, dot, linked }: {
       </span>
       <Figure value={value} className={cn("mt-3", tone)} />
       <span className="mt-1 flex items-start gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
-        {dot && <span className="mt-[0.4rem] h-1.5 w-1.5 shrink-0 sm:mt-[0.45rem] rounded-full bg-emerald-500" aria-hidden="true" />}
+        {dot && <span className="mt-[0.4rem] h-1.5 w-1.5 shrink-0 sm:mt-[0.45rem] rounded-full bg-success" aria-hidden="true" />}
         {label}
       </span>
+      {hint && <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>}
     </>
   )
 }
@@ -125,6 +130,8 @@ export default function CommandHome({
   canOpenOfficers: boolean
 }) {
   const groups = commandGroups(canOpenLiveMap)
+  const brokenArrow = stats?.journeys.brokenArrow ?? []
+  const planned = stats?.journeys.planned ?? 0
   const openIncidents = stats?.openIncidents ?? 0
   const say = (value: number | undefined) => (value == null ? "loading" : String(value))
 
@@ -146,34 +153,52 @@ export default function CommandHome({
       <section aria-labelledby="command-now">
         <div className="mb-3 flex items-baseline justify-between gap-3">
           <h2 id="command-now" className={cn("shrink-0", HEADING)}>Right now</h2>
-          <p className={cn("text-right text-xs", statsStale ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")} role="status">
+          <p className={cn("text-right text-xs", statsStale ? "text-warning" : "text-muted-foreground")}>
             {statsStale
               ? stats ? "Couldn't refresh. Showing the last figures." : "Couldn't load. Trying again."
               : updatedAt
-                ? `Updated ${updatedAt.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                ? `Updated ${formatLagosTime(updatedAt)}`
                 : "Loading…"}
           </p>
+          {/* Spoken only when a refresh fails: the time above changes every minute. */}
+          <span className="sr-only" role="status">{statsStale ? "These figures could not be refreshed." : ""}</span>
+        </div>
+        {/* A live emergency is not one of the open incidents below: it comes first. */}
+        <div role="alert">
+          {brokenArrow.length > 0 && (
+            <Link
+              href="/operations-monitor"
+              className={cn("mb-3 flex min-h-14 items-center gap-3 rounded-2xl bg-destructive px-4 py-3 text-destructive-foreground", FOCUS)}
+            >
+              <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <span className="block font-semibold">Broken Arrow</span>
+                <span className="block break-words text-sm">{brokenArrow.join(", ")}</span>
+              </span>
+              <span className="flex shrink-0 items-center gap-0.5 text-sm font-medium">Open monitor<ChevronRight className="h-4 w-4" aria-hidden="true" /></span>
+            </Link>
+          )}
         </div>
         <div className="grid grid-cols-3 gap-2 sm:gap-4">
-          <Link href="/journeys" className={cn(STAT_LINK, statsStale && "border-amber-500/40")} aria-label={`Active journeys: ${say(stats?.activeJourneys)}. Open Journeys`}>
-            <StatBody label="Active journeys" value={stats?.activeJourneys} icon={Route} tint="primary" linked />
+          <Link href="/journeys" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Journeys under way: ${say(stats?.journeys.underWay)}, and ${say(stats?.journeys.planned)} planned. Open Journeys`}>
+            <StatBody label="Journeys under way" value={stats?.journeys.underWay} hint={planned > 0 ? `and ${planned} planned` : undefined} icon={Route} tint="primary" linked />
           </Link>
           {canOpenOfficers ? (
-            <Link href="/officers?status=online" className={cn(STAT_LINK, statsStale && "border-amber-500/40")} aria-label={`Officers online: ${say(stats?.onlineOfficers)}. View online officers`}>
+            <Link href="/officers?status=online" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Officers online: ${say(stats?.onlineOfficers)}. View online officers`}>
               <StatBody label="Officers online" value={stats?.onlineOfficers} icon={Users} tint="success" dot linked />
             </Link>
           ) : (
-            <div className={cn(STAT, statsStale && "border-amber-500/40")}>
+            <div className={cn(STAT, statsStale && "border-warning/40")}>
               <StatBody label="Officers online" value={stats?.onlineOfficers} icon={Users} tint="success" dot />
             </div>
           )}
-          <Link href="/incidents?status=open" className={cn(STAT_LINK, statsStale && "border-amber-500/40")} aria-label={`Open incidents: ${say(stats?.openIncidents)}. Open Incidents`}>
+          <Link href="/incidents?status=open" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Open incidents: ${say(stats?.openIncidents)}. Open Incidents`}>
             <StatBody
               label="Open incidents"
               value={stats?.openIncidents}
               icon={AlertTriangle}
               tint={openIncidents > 0 ? "warning" : "neutral"}
-              tone={openIncidents > 0 ? "text-amber-600 dark:text-amber-400" : undefined}
+              tone={openIncidents > 0 ? "text-warning" : undefined}
               linked
             />
           </Link>
@@ -183,15 +208,15 @@ export default function CommandHome({
           <Link
             href="/incidents?status=open"
             className={cn(
-              "mt-3 flex min-h-12 items-center gap-3 rounded-2xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm transition-colors hover:bg-amber-500/15",
+              "mt-3 flex min-h-12 items-center gap-3 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm transition-colors hover:bg-warning/15",
               FOCUS,
             )}
           >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
             <span className="min-w-0 flex-1 font-medium text-foreground">
               {openIncidents === 1 ? "1 incident is open" : `${openIncidents} incidents are open`}
             </span>
-            <span className="flex shrink-0 items-center gap-0.5 font-medium text-amber-700 dark:text-amber-300">
+            <span className="flex shrink-0 items-center gap-0.5 font-medium text-warning">
               Review<ChevronRight className="h-4 w-4" aria-hidden="true" />
             </span>
           </Link>
