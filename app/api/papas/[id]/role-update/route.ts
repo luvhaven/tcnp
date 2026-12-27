@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ROLE_BRIEFING_CONFIG, briefingConfigFor, type RoleBriefingConfig } from '@/lib/constants/papaBriefingFields'
+import { checkBriefingValue, withOneEntourage } from '@/components/papas/briefing-values'
 import { withMusicMinisterMark } from '@/lib/music-ministers'
 import { fetchActiveUnitMemberships, isPlatformAdminAuthority, unitAccess } from '@/lib/unit-access'
 
@@ -89,25 +90,33 @@ export async function PATCH(
       .map(slug => ROLE_BRIEFING_CONFIG[BRIEFING_UNITS[slug]])
       .filter((config): config is RoleBriefingConfig => Boolean(config) && config.editableFields.length > 0)
       // A music minister's briefing has no speaker-only fields to edit.
-      .map(config => briefingConfigFor(config, targetPapa))
+      .map(config => withOneEntourage(briefingConfigFor(config, targetPapa)))
 
     if (configs.length === 0) {
       return NextResponse.json(
-        { error: 'You do not have authority for this Papa or program.' },
+        { error: 'You do not have authority for this Papa or Programme.' },
         { status: 403 }
       )
     }
 
-    const body = await req.json()
+    const body = await req.json().catch(() => null)
+    if (!body || typeof body !== 'object' || Array.isArray(body)) {
+      return NextResponse.json({ error: 'No permitted fields in request' }, { status: 400 })
+    }
 
     // Strictly filter: only allow keys the caller's units may edit
     const allowedKeys = new Set(configs.flatMap(config => config.editableFields))
+    const fields = new Map(configs.flatMap(config => config.viewFields.map(field => [field.key, field] as const)))
     const filteredUpdate: Record<string, any> = {}
 
     for (const [key, value] of Object.entries(body)) {
-      if (allowedKeys.has(key)) {
-        filteredUpdate[key] = value === '' ? null : value
-      }
+      const field = fields.get(key)
+      if (!field || !allowedKeys.has(key)) continue
+      // Saved with the service role, so a wrong type is stopped here: text over
+      // the speaking list once broke that Papa's form for everyone.
+      const checked = checkBriefingValue(field, value)
+      if ('problem' in checked) return NextResponse.json({ error: checked.problem }, { status: 400 })
+      filteredUpdate[key] = checked.value
     }
 
     if (Object.keys(filteredUpdate).length === 0) {
@@ -117,7 +126,12 @@ export async function PATCH(
     // Apply update via admin client (bypasses RLS for audit-safe write)
     const { error: updateError } = await (adminClient as any)
       .from('papas')
-      .update({ ...filteredUpdate, updated_at: new Date().toISOString() })
+      .update({
+        ...filteredUpdate,
+        // The older column is kept the same, so the two can no longer disagree.
+        ...('entourage_count' in filteredUpdate ? { entourage_size: filteredUpdate.entourage_count } : {}),
+        updated_at: new Date().toISOString(),
+      })
       .eq('id', papaId)
 
     if (updateError) throw updateError
@@ -142,8 +156,8 @@ export async function PATCH(
     })
 
     return NextResponse.json({ success: true, updated: Object.keys(filteredUpdate) })
-  } catch (err: any) {
+  } catch (err) {
     console.error('role-update error:', err)
-    return NextResponse.json({ error: err.message || 'Internal error' }, { status: 500 })
+    return NextResponse.json({ error: 'We could not save this briefing. Try again.' }, { status: 500 })
   }
 }

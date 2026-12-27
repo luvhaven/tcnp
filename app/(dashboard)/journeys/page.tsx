@@ -1,5 +1,6 @@
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
+import { FINISHED_STATUS_LIST, JOURNEY_LIST_SELECT, LIVE_JOURNEY_LIMIT, NOT_DELETED_JOURNEYS, PLANNER_PROGRAMME_COLUMNS } from '@/components/journeys/journey-query'
 import JourneysClient from './JourneysClient'
 
 export default async function JourneysPage() {
@@ -16,38 +17,24 @@ export default async function JourneysPage() {
     }
   )
 
-  // Fetch initial journeys (first 50)
-  const { data: initialJourneys, error: initialJourneysError } = await supabase.from('journeys').select(`
-    *,
-    papas!journeys_papa_id_fkey(title, full_name),
-    cheetahs (call_sign, registration_number, driver_name, driver_phone),
-    assigned_do:users!journeys_assigned_duty_officer_id_fkey (full_name),
-    nests (name),
-    eagle_squares (name, code),
-    programs (name, status)
-  `)
-  .order('created_at', { ascending: false })
-  .range(0, 49)
-
-  // Fetch lookups concurrently
-  const [papasRes, cheetahsRes, programsRes, officersResult, nestsResult, eagleResult] = await Promise.all([
-    supabase.from('papas_basic').select('*').order('full_name'),
-    supabase.from('cheetahs').select('*').order('registration_number'),
-    supabase.from('programs').select('*').order('name'),
-    supabase.from('users').select('id, full_name, role').eq('role', 'delta_oscar').order('full_name'),
-    supabase.from('nests').select('*').order('name', { ascending: true }),
-    supabase.from('eagle_squares').select('*').order('name', { ascending: true })
+  // Only what every officer needs to see the page, read together. Papas and
+  // Cheetahs are for planners, who load them when they open the form.
+  const [journeys, programmes] = await Promise.all([
+    supabase.from('journeys').select(JOURNEY_LIST_SELECT)
+      .or(NOT_DELETED_JOURNEYS)
+      .not('status', 'in', FINISHED_STATUS_LIST)
+      .order('etd', { ascending: true, nullsFirst: false })
+      .order('created_at', { ascending: false })
+      .limit(LIVE_JOURNEY_LIMIT),
+    supabase.from('programs').select(PLANNER_PROGRAMME_COLUMNS).order('name'),
   ])
 
+  // null means "could not be read", so the page loads it itself instead of
+  // showing an empty list.
   return (
-    <JourneysClient 
-      initialJourneys={initialJourneysError ? null : initialJourneys || []} 
-      initialPapas={papasRes.data || []}
-      initialCheetahs={cheetahsRes.data || []}
-      initialPrograms={programsRes.data || []}
-      initialOfficers={officersResult.data || []}
-      initialNests={nestsResult.data || []}
-      initialEagleSquares={eagleResult.data || []}
+    <JourneysClient
+      initialJourneys={journeys.error ? null : (journeys.data ?? []) as any}
+      initialPrograms={programmes.error ? null : programmes.data ?? []}
     />
   )
 }
