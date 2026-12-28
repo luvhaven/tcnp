@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
+import { AlertTriangle, Check } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { INSPECTION_CHECKS, inspectionResult, type InspectionAnswers, type InspectionKey } from "@/components/nests/room-state"
@@ -32,7 +33,7 @@ export default function InspectionDialog({ inspectionId, ...props }: Props) {
   const [touched, setTouched] = useState<string | null>(null)
   return (
     <Dialog open={Boolean(inspectionId)} dirty={inspectionId !== null && touched === inspectionId} onOpenChange={(open) => { if (!open) { setTouched(null); props.onClose() } }}>
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Inspect {props.roomName}</DialogTitle>
           <DialogDescription>Answer each check in the room. A problem takes an empty room out of service until a later inspection passes.</DialogDescription>
@@ -50,6 +51,8 @@ function InspectionForm({ canReportIssue, saving, onSave, onTouched }: Omit<Prop
   const [problem, setProblem] = useState<string | null>(null)
   const anyFailed = INSPECTION_CHECKS.some((check) => answers[check.key] === false)
 
+  const allPassed = INSPECTION_CHECKS.every((check) => answers[check.key] === true)
+
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     const result = inspectionResult(answers, note)
@@ -59,11 +62,11 @@ function InspectionForm({ canReportIssue, saving, onSave, onTouched }: Omit<Prop
   }
 
   return (
-    <form onSubmit={submit} className="mt-2 space-y-4">
-      <ul className="space-y-2">
+    <form onSubmit={submit} className="mt-3 space-y-4">
+      <ul className="divide-y divide-border">
         {INSPECTION_CHECKS.map((check) => (
-          <li key={check.key} role="group" aria-label={check.label} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-2 pl-3">
-            <span className="min-w-0 flex-1 text-sm">{check.label}</span>
+          <li key={check.key} role="group" aria-label={check.label} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-2.5">
+            <span className="min-w-0 flex-[1_1_11rem] break-words text-body">{check.label}</span>
             <span className="flex shrink-0 gap-2">
               {([[true, "Passed"], [false, "Problem"]] as const).map(([value, label]) => {
                 const chosen = answers[check.key] === value
@@ -74,11 +77,12 @@ function InspectionForm({ canReportIssue, saving, onSave, onTouched }: Omit<Prop
                     aria-pressed={chosen}
                     onClick={() => { setAnswers((current) => ({ ...current, [check.key]: value })); setProblem(null); onTouched() }}
                     className={cn(
-                      "min-h-11 rounded-md border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      !chosen && "hover:bg-muted",
-                      chosen && (value ? "border-success/50 bg-success/10 text-success" : "border-destructive/50 bg-destructive/10 text-destructive"),
+                      "inline-flex min-h-11 items-center gap-1.5 rounded-md border-[1.5px] px-3 text-row",
+                      !chosen && "border-input hover:bg-muted",
+                      chosen && (value ? "border-foreground bg-foreground text-card" : "border-warning-edge bg-warning-wash text-warning-text"),
                     )}
                   >
+                    {chosen && value && <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />}
                     {label}
                   </button>
                 )
@@ -87,20 +91,20 @@ function InspectionForm({ canReportIssue, saving, onSave, onTouched }: Omit<Prop
           </li>
         ))}
       </ul>
-      <Field label={anyFailed ? "What is wrong" : "Note (optional)"} required={anyFailed}>
+      <Field label={anyFailed ? "What is wrong" : "Note"} required={anyFailed}>
         {(control) => <Textarea {...control} rows={3} value={note} onChange={(event) => { setNote(event.target.value); setProblem(null); onTouched() }} />}
       </Field>
       {anyFailed && canReportIssue && (
-        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-sm">
-          <input type="checkbox" className="h-5 w-5 accent-primary" checked={reportIssue} onChange={(event) => setReportIssue(event.target.checked)} />
+        <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body">
+          <input type="checkbox" className="h-6 w-6 shrink-0 accent-[hsl(var(--foreground))]" checked={reportIssue} onChange={(event) => setReportIssue(event.target.checked)} />
           Report this as a room issue next
         </label>
       )}
-      {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
-      <div className="flex justify-end gap-2">
-        <DialogClose>Cancel</DialogClose>
-        <Button type="submit" pending={saving}>{anyFailed ? "Save, needs attention" : "Save, room passed"}</Button>
-      </div>
+      {problem && <p role="alert" className="flex items-start gap-1.5 text-body font-semibold text-warning-text"><AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />{problem}</p>}
+      <DialogFooter>
+        <DialogClose size="lg">Cancel</DialogClose>
+        <Button type="submit" size="lg" pending={saving}>{anyFailed ? "Save, needs attention" : allPassed ? "Save, room passed" : "Save inspection"}</Button>
+      </DialogFooter>
     </form>
   )
 }

@@ -2,39 +2,33 @@
 
 import { useQuery } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, BarChart3, Boxes, CheckCircle2, ClipboardList, FileText, FolderOpen, TrendingDown, TrendingUp, Users } from "lucide-react"
+import { ChevronRight } from "lucide-react"
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts"
-import { Badge } from "@/components/ui/badge"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
-import { StatCard } from "@/components/ui/stat-card"
 import type { DenTab } from "@/lib/den"
 import { DEN_ANALYTICS_KEY, percentLabel, teamWorkload, usageSeries, usageTrend, type DenAnalytics } from "@/lib/den-analytics"
 import { formatQuantity } from "@/lib/den-inventory"
-import { DEN_PLAN_STATUS_LABEL, readinessChecks, readinessScore, readinessTone, type DenPlanStatus } from "@/lib/den-plan"
+import { DEN_PLAN_STATUS_LABEL, readinessChecks, readinessScore, type DenPlanStatus } from "@/lib/den-plan"
 import { friendlyErrorMessage, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
+import { Fact, Facts, Row, Rows, Section } from "@/components/route/PageParts"
+import { Button } from "@/components/ui/button"
 
 type Props = { onNavigate: (tab: DenTab) => void }
 
-const TONE_BAR = { success: "bg-success", warning: "bg-warning-edge", destructive: "bg-destructive" } as const
-const CHART = { done: "hsl(var(--chart-5))", open: "hsl(var(--chart-3))", used: "hsl(var(--chart-1))" }
-const tooltipStyle = { borderRadius: 12, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: 14 }
+const CHART = { done: "hsl(var(--chart-2))", open: "hsl(var(--chart-3))", used: "hsl(var(--chart-2))" }
+const tooltipStyle = { borderRadius: 10, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: 14 }
 
-function Section({ icon: Icon, title, description, children }: { icon: typeof Users; title: string; description: string; children: React.ReactNode }) {
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base"><Icon className="h-5 w-5" aria-hidden="true" />{title}</CardTitle>
-        <CardDescription>{description}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">{children}</CardContent>
-    </Card>
-  )
-}
+const CHEVRON = <ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
+
+/** A figure at the end of a row. */
+const Figure = ({ children, late = false }: { children: React.ReactNode; late?: boolean }) => (
+  <span className={cn("text-title font-extrabold tabular-nums", late && "text-warning-text")}>{children}</span>
+)
 
 /**
  * The Den at a glance, for the team and for Protocol Leadership: how
@@ -79,8 +73,8 @@ export default function DenDashboard({ onNavigate }: Props) {
         errorTitle={friendlyErrorMessage(analytics.error, "Could not load the Den dashboard")}
         skeleton={
           <div className="space-y-4" aria-hidden="true">
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-2xl" />)}</div>
-            <Skeleton className="h-64 rounded-2xl" />
+            <Skeleton className="h-60 rounded-xl" />
+            <Skeleton className="h-64 rounded-xl" />
           </div>
         }
       >{null}</ListState>
@@ -93,185 +87,171 @@ export default function DenDashboard({ onNavigate }: Props) {
   const trend = usageTrend(inventory.weekly_usage)
   const anyUsage = usage.some(point => point.used > 0)
 
+  const tasksAll = operational.tasks_done + operational.open_tasks
+  const day = (value: string) => format(new Date(`${value}T00:00:00`), "d MMM yyyy")
+
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <StatCard label="Active programmes" value={operational.programmes_active} hint={`${operational.programmes_completed} completed`} icon={BarChart3} tone="primary" onClick={() => onNavigate("plan")} />
-        <StatCard label="Open tasks" value={operational.open_tasks} hint={`${operational.tasks_done} done`} icon={ClipboardList} tone="info" onClick={() => onNavigate("work")} />
-        <StatCard label="Overdue tasks" value={operational.overdue_tasks} hint={operational.overdue_tasks ? "Past their deadline" : "None"} icon={AlertTriangle} tone={operational.overdue_tasks ? "destructive" : "neutral"} onClick={() => onNavigate("work")} />
-        <StatCard label="Reports outstanding" value={reporting.outstanding.length} hint={reporting.outstanding.length ? "Programmes ended, not reported" : "None"} icon={FileText} tone={reporting.outstanding.length ? "warning" : "neutral"} onClick={() => onNavigate("reports")} />
-      </div>
+      <Section title="Now">
+        <Rows>
+          <Row title="Overdue tasks" detail={operational.overdue_tasks ? "Past their deadline" : "None"} onOpen={() => onNavigate("work")} trailing={<Figure late={operational.overdue_tasks > 0}>{operational.overdue_tasks}</Figure>} />
+          <Row title="Reports outstanding" detail={reporting.outstanding.length ? "Programmes ended and not reported" : "None"} onOpen={() => onNavigate("reports")} trailing={<Figure late={reporting.outstanding.length > 0}>{reporting.outstanding.length}</Figure>} />
+          <Row title="Open tasks" detail={`${operational.tasks_done} done`} onOpen={() => onNavigate("work")} trailing={<Figure>{operational.open_tasks}</Figure>} />
+          <Row title="Active programmes" detail={`${operational.programmes_completed} completed`} onOpen={() => onNavigate("plan")} trailing={<Figure>{operational.programmes_active}</Figure>} />
+        </Rows>
+      </Section>
 
-      <Section icon={BarChart3} title="Operations" description="Every programme the Den has a plan for, and how ready each one is.">
+      <Section title="Programmes" count={operational.programmes.length}>
         {operational.programmes.length === 0 ? (
-          <EmptyState icon={BarChart3} title="No Den plans yet" description="Open a plan for a programme on the Programme plan tab and it will appear here." className="py-8" />
+          <EmptyState title="No Den plans yet" description="Open a plan for a programme under Today, Programme plan, and it will appear here." />
         ) : (
-          <ul className="divide-y rounded-xl border">
+          <Rows>
             {operational.programmes.map(programme => {
               const score = programme.summary ? readinessScore(readinessChecks(programme.summary)) : 0
               const overdue = programme.summary?.tasks_overdue ?? 0
               return (
-                <li key={programme.id} className="flex flex-wrap items-center gap-3 p-3">
-                  <div className="min-w-0 flex-1 basis-56">
-                    <p className="truncate text-sm font-medium">{programme.name}</p>
-                    <p className="text-caption text-muted-foreground">
-                      {programme.start_date ? format(new Date(`${programme.start_date}T00:00:00`), "d MMM yyyy") : "No date"}
-                      {programme.summary && ` · ${programme.summary.guests} guests · ${programme.summary.team_on_programme} officers`}
-                      {overdue > 0 && <span className="font-medium text-destructive"> · {overdue} overdue</span>}
-                    </p>
-                  </div>
-                  <Badge variant="outline" className="shrink-0">{DEN_PLAN_STATUS_LABEL[programme.plan_status as DenPlanStatus] ?? programme.plan_status}</Badge>
-                  <div className="flex w-full shrink-0 items-center gap-2 sm:w-40" role="img" aria-label={`${score} percent ready`}>
-                    <div className="h-2 flex-1 overflow-hidden rounded-full bg-muted">
-                      <div className={cn("h-full rounded-full transition-[width] duration-500", TONE_BAR[readinessTone(score)])} style={{ width: `${score}%` }} />
-                    </div>
-                    <span className="w-10 text-right text-sm font-semibold tabular-nums">{score}%</span>
-                  </div>
-                </li>
+                <Row
+                  key={programme.id}
+                  title={programme.name}
+                  detail={<>
+                    <span className="block">
+                      {[
+                        programme.start_date ? day(programme.start_date) : "No date",
+                        DEN_PLAN_STATUS_LABEL[programme.plan_status as DenPlanStatus] ?? programme.plan_status,
+                        programme.summary && `${programme.summary.guests} guests`,
+                        programme.summary && `${programme.summary.team_on_programme} officers`,
+                      ].filter(Boolean).join(", ")}
+                    </span>
+                    {overdue > 0 && <span className="block font-semibold text-warning-text">{overdue} overdue</span>}
+                  </>}
+                  trailing={<span className="text-row tabular-nums">{score}% ready</span>}
+                />
               )
             })}
-          </ul>
+          </Rows>
         )}
       </Section>
 
-      <Section icon={Users} title="Team" description="Who is carrying the work. Participation counts officers added to at least one Den programme.">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Officers" value={team.members} icon={Users} />
-          <StatCard
-            label="Attendance"
-            value={attendance ? percentLabel(attendedShifts, pastShifts) : "—"}
-            hint={attendance ? (pastShifts ? `${attendedShifts} of ${pastShifts} past shifts checked in` : "No shifts have ended yet") : "Not available"}
-            tone="success"
-          />
-          <StatCard label="Participation" value={percentLabel(team.participating, team.members)} hint={`${team.participating} of ${team.members} on a programme`} tone="info" />
-          <StatCard label="Tasks completed" value={percentLabel(operational.tasks_done, operational.tasks_done + operational.open_tasks)} hint={`${operational.tasks_done} of ${operational.tasks_done + operational.open_tasks}`} icon={CheckCircle2} tone="success" />
-        </div>
-        {workload.length === 0 ? (
-          <p className="text-sm text-muted-foreground">No tasks or shifts have been given to anyone yet.</p>
-        ) : (
-          <>
-            <div className="h-64 w-full" role="img" aria-label="Tasks done and open for each officer">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={workload.slice(0, 12)} layout="vertical" margin={{ left: 0, right: 12 }}>
-                  <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="hsl(var(--border))" />
-                  <XAxis type="number" allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
-                  <YAxis
-                    type="category" dataKey="name" width={124}
-                    tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
-                    // Long names would squeeze the bars off a phone; the table below has them in full.
-                    tickFormatter={(name: string) => (name.length > 15 ? `${name.slice(0, 14)}…` : name)}
-                  />
-                  <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 14 }} />
-                  <Bar dataKey="done" name="Done" stackId="tasks" fill={CHART.done} radius={[0, 0, 0, 0]} />
-                  <Bar dataKey="open" name="Open" stackId="tasks" fill={CHART.open} radius={[0, 4, 4, 0]} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-            {/* The same figures as a table, for screen readers and for anyone who wants the numbers. */}
-            <div className="overflow-x-auto rounded-xl border">
-              <table className="w-full text-sm">
-                <thead className="bg-muted/50 text-left text-caption text-muted-foreground">
-                  <tr><th className="p-2 font-medium">Officer</th><th className="p-2 text-right font-medium">Done</th><th className="p-2 text-right font-medium">Open</th><th className="p-2 text-right font-medium">Overdue</th><th className="p-2 text-right font-medium">Shifts</th></tr>
-                </thead>
-                <tbody className="divide-y">
-                  {workload.map(row => (
-                    <tr key={row.name}>
-                      <td className="p-2">{row.name}</td>
-                      <td className="p-2 text-right tabular-nums">{row.done}</td>
-                      <td className="p-2 text-right tabular-nums">{row.open}</td>
-                      <td className={cn("p-2 text-right tabular-nums", row.overdue > 0 && "font-medium text-destructive")}>{row.overdue}</td>
-                      <td className="p-2 text-right tabular-nums">{row.shifts}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+      <Section title="Team">
+        <Card className="space-y-4 px-3.5 py-1">
+          <Facts>
+            <Fact name="Officers" detail={`${team.participating} of ${team.members} on a programme, ${percentLabel(team.participating, team.members)}`}>{team.members}</Fact>
+            <Fact name="Attendance" detail={attendance ? (pastShifts ? `${attendedShifts} of ${pastShifts} past shifts checked in` : "No shifts have ended yet") : undefined}>{attendance ? percentLabel(attendedShifts, pastShifts) : "Not available"}</Fact>
+            <Fact name="Tasks done" detail={`${operational.tasks_done} of ${tasksAll}`}>{percentLabel(operational.tasks_done, tasksAll)}</Fact>
+          </Facts>
+          {workload.length === 0 ? (
+            <p className="pb-3 text-body text-muted-foreground">No tasks or shifts have been given to anyone yet.</p>
+          ) : (
+            <>
+              <div className="h-64 w-full" role="img" aria-label="Tasks done and open for each officer">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={workload.slice(0, 12)} layout="vertical" margin={{ left: 0, right: 12 }}>
+                    <CartesianGrid horizontal={false} stroke="hsl(var(--border))" />
+                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis
+                      type="category" dataKey="name" width={124}
+                      tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
+                      // Long names would squeeze the bars off a phone; the table below has them in full.
+                      tickFormatter={(name: string) => (name.length > 15 ? `${name.slice(0, 14)}…` : name)}
+                    />
+                    <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
+                    <Legend wrapperStyle={{ fontSize: 14 }} />
+                    <Bar dataKey="done" name="Done" stackId="tasks" fill={CHART.done} radius={[0, 0, 0, 0]} isAnimationActive={false} />
+                    <Bar dataKey="open" name="Open" stackId="tasks" fill={CHART.open} radius={[0, 4, 4, 0]} isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+              {/* The same figures as a table, for screen readers and for anyone who wants the numbers. */}
+              <div className="overflow-x-auto" tabIndex={0} role="group" aria-label="Work of each officer">
+                <table className="w-full text-body">
+                  <thead className="text-left text-caption text-muted-foreground">
+                    <tr>{["Officer", "Done", "Open", "Overdue", "Shifts"].map((name, index) => <th key={name} scope="col" className={cn("py-2 pr-3 font-semibold last:pr-0", index > 0 && "text-right")}>{name}</th>)}</tr>
+                  </thead>
+                  <tbody className="divide-y divide-border border-t border-border">
+                    {workload.map(row => (
+                      <tr key={row.name}>
+                        <th scope="row" className="py-3 pr-3 text-left font-semibold">{row.name}</th>
+                        <td className="py-3 pr-3 text-right tabular-nums">{row.done}</td>
+                        <td className="py-3 pr-3 text-right tabular-nums">{row.open}</td>
+                        <td className={cn("py-3 pr-3 text-right tabular-nums", row.overdue > 0 && "font-bold text-warning-text")}>{row.overdue}</td>
+                        <td className="py-3 text-right tabular-nums">{row.shifts}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
+        </Card>
       </Section>
 
-      <Section icon={Boxes} title="Inventory" description="Stock levels, what needs reordering, and how fast stock is being used.">
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
-          <StatCard label="Items" value={inventory.items} icon={Boxes} onClick={() => onNavigate("inventory")} />
-          <StatCard label="Low stock" value={inventory.low_stock} tone={inventory.low_stock ? "warning" : "neutral"} onClick={() => onNavigate("inventory")} />
-          <StatCard label="Out of stock" value={inventory.out_of_stock} tone={inventory.out_of_stock ? "destructive" : "neutral"} onClick={() => onNavigate("inventory")} />
-        </div>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <div>
-            <h3 className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold">
-              Used per week
-              {trend && trend.direction !== "flat" && (
-                <Badge variant="outline" className="font-normal">
-                  {trend.direction === "up" ? <TrendingUp className="mr-1 h-3 w-3" aria-hidden="true" /> : <TrendingDown className="mr-1 h-3 w-3" aria-hidden="true" />}
-                  {trend.change == null ? "Usage has started" : `${Math.abs(trend.change)}% ${trend.direction === "up" ? "more" : "less"} than the four weeks before`}
-                </Badge>
-              )}
-            </h3>
+      <Section title="Stock" actions={<Button type="button" variant="outline" size="sm" onClick={() => onNavigate("inventory")}>Open stock</Button>}>
+        <div className="grid items-start gap-3 min-[1100px]:grid-cols-2">
+          <Card className="min-w-0 px-3.5 py-3">
+            <h3 className="text-title-sm">Used each week</h3>
+            {trend && trend.direction !== "flat" && (
+              <p className="text-caption text-muted-foreground">{trend.change == null ? "Usage has started" : `${Math.abs(trend.change)}% ${trend.direction === "up" ? "more" : "less"} than the four weeks before`}</p>
+            )}
             {!anyUsage ? (
-              <p className="text-sm text-muted-foreground">No usage recorded in the last eight weeks.</p>
+              <p className="mt-1 text-body text-muted-foreground">No usage recorded in the last eight weeks.</p>
             ) : (
-              <div className="h-52 w-full" role="img" aria-label={`Stock used per week: ${usage.map(point => `${point.label} ${formatQuantity(point.used)}`).join(", ")}`}>
+              <div className="mt-3 h-52 w-full" role="img" aria-label={`Stock used per week: ${usage.map(point => `${point.label} ${formatQuantity(point.used)}`).join(", ")}`}>
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={usage} margin={{ left: -16, right: 8 }}>
-                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                    <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
                     <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
                     <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Bar dataKey="used" name="Units used" fill={CHART.used} radius={[4, 4, 0, 0]} />
+                    <Bar dataKey="used" name="Units used" fill={CHART.used} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                   </BarChart>
                 </ResponsiveContainer>
               </div>
             )}
             {inventory.top_used.length > 0 && (
-              <p className="mt-2 text-caption text-muted-foreground">
+              <p className="mt-2 break-words text-caption text-muted-foreground">
                 Most used in 30 days: {inventory.top_used.map(row => `${row.name} (${formatQuantity(row.used)} ${row.unit})`).join(", ")}
               </p>
             )}
-          </div>
-          <div>
-            <h3 className="mb-2 text-sm font-semibold">To reorder</h3>
+          </Card>
+          <Card className="min-w-0 px-3.5 py-3">
+            <h3 className="text-title-sm">To reorder</h3>
+            <p className="text-caption text-muted-foreground">{inventory.items} items kept, {inventory.low_stock} low, {inventory.out_of_stock} out of stock</p>
             {inventory.reorder.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Nothing is at or below its reorder level.</p>
+              <p className="mt-1 text-body text-muted-foreground">Nothing is at or below its reorder level.</p>
             ) : (
-              <ul className="divide-y rounded-xl border">
+              <ul className="mt-1 divide-y divide-border">
                 {inventory.reorder.map(row => (
-                  <li key={row.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                    <span className="min-w-0 truncate">{row.name}</span>
-                    <span className={cn("shrink-0 tabular-nums", Number(row.quantity) <= 0 ? "font-medium text-destructive" : "text-warning-text")}>
-                      {formatQuantity(row.quantity)} {row.unit}
-                      {Number(row.reorder_level) > 0 && <span className="text-muted-foreground"> / reorder at {formatQuantity(row.reorder_level)}</span>}
+                  <li key={row.id} className="flex min-h-12 items-center justify-between gap-3 py-2">
+                    <span className="min-w-0 break-words text-row">
+                      {row.name}
+                      {Number(row.reorder_level) > 0 && <span className="block text-caption font-normal text-muted-foreground">Reorder at {formatQuantity(row.reorder_level)}</span>}
                     </span>
+                    <span className="shrink-0 text-row tabular-nums text-warning-text">{Number(row.quantity) <= 0 ? "None left" : `${formatQuantity(row.quantity)} ${row.unit}`}</span>
                   </li>
                 ))}
               </ul>
             )}
-          </div>
+          </Card>
         </div>
       </Section>
 
-      <Section icon={FileText} title="Reporting and knowledge" description="What has been written down so the next team does not start from scratch.">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Programmes reported" value={reporting.programmes_reported} icon={FileText} tone="success" onClick={() => onNavigate("reports")} />
-          <StatCard label="Field reports" value={reporting.field_reports} onClick={() => onNavigate("reports")} />
-          <StatCard label="Lessons logged" value={reporting.lessons_logged} hint="In reports and guest notes" tone="info" />
-          <StatCard label="In the repository" value={reporting.repository_items} icon={FolderOpen} onClick={() => onNavigate("repository")} />
-        </div>
-        {reporting.outstanding.length > 0 && (
-          <ul className="divide-y rounded-xl border border-warning-edge/40">
-            {reporting.outstanding.map(row => (
-              <li key={row.program_id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                <span className="min-w-0 truncate">{row.program_name}</span>
-                <span className="shrink-0 text-caption text-muted-foreground">
-                  {row.end_date ? `Ended ${format(new Date(`${row.end_date}T00:00:00`), "d MMM yyyy")}` : "Ended"} · {row.has_draft ? "draft started" : "not started"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
+      <Section title="Reports and knowledge">
+        <Rows>
+          {reporting.outstanding.map(row => (
+            <Row
+              key={row.program_id}
+              title={row.program_name}
+              detail={<>
+                {row.end_date ? `Ended ${day(row.end_date)}` : "Ended"}, <span className="font-semibold text-warning-text">{row.has_draft ? "report started" : "report not started"}</span>
+              </>}
+            />
+          ))}
+          <Row title="Reports" detail={`${reporting.programmes_reported} ${reporting.programmes_reported === 1 ? "Programme" : "Programmes"} reported, ${reporting.field_reports} field reports`} onOpen={() => onNavigate("reports")} trailing={CHEVRON} />
+          <Row title="Repository" detail={`${reporting.repository_items} kept, ${reporting.lessons_logged} lessons in reports and guest notes`} onOpen={() => onNavigate("repository")} trailing={CHEVRON} />
+        </Rows>
       </Section>
 
-      <p className="text-right text-caption text-muted-foreground">As at {format(new Date(data.generated_at), "d MMM yyyy, HH:mm")}</p>
+      <p className="px-2 text-caption text-muted-foreground nav:px-0">As at {format(new Date(data.generated_at), "d MMM yyyy, HH:mm")}</p>
     </div>
   )
 }

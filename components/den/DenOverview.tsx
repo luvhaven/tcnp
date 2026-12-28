@@ -1,13 +1,10 @@
 "use client"
 
 import { useQuery } from "@tanstack/react-query"
-import { ClipboardList, Home, Store, Users, UtensilsCrossed } from "lucide-react"
-import { CountUp } from "@/components/ui/count-up"
-import { StatCard } from "@/components/ui/stat-card"
-import DenFloorAccess from "@/components/den/DenFloorAccess"
-import DenTeam from "@/components/den/DenTeam"
+import { ChevronRight } from "lucide-react"
 import MyDenWork from "@/components/den/MyDenWork"
-import { useDenTeam, type DenTeamMember } from "@/hooks/useDenTeam"
+import { Row, Rows, Section } from "@/components/route/PageParts"
+import { useDenTeam } from "@/hooks/useDenTeam"
 import type { DenTab } from "@/lib/den"
 import { createClient } from "@/lib/supabase/client"
 import { todayInLagos } from "@/lib/lagos-date"
@@ -17,10 +14,7 @@ type Props = {
   dens: any[] | undefined
   densFailed: boolean
   selectedProgram: string // 'all' or a program id
-  programName: string | null
-  canManageTeam: boolean
   onNavigate: (tab: DenTab) => void
-  onOpenProfile: (member: DenTeamMember) => void
   currentUserId: string | null
 }
 
@@ -31,12 +25,12 @@ async function countRows(build: () => PromiseLike<{ count: number | null; error:
 }
 
 /**
- * Where the Den stands right now. Each tile opens the tab behind its number.
+ * Where the Den stands right now. Each line opens the tab behind its number.
  * The count keys start with the same prefix the owning tab invalidates
  * ("program-menus", "papa-meal-orders", "vendors"), so a change made in a tab
- * refreshes its tile without any wiring between the two.
+ * refreshes its line without any wiring between the two.
  */
-export default function DenOverview({ dens, densFailed, selectedProgram, programName, canManageTeam, onNavigate, onOpenProfile, currentUserId }: Props) {
+export default function DenOverview({ dens, densFailed, selectedProgram, onNavigate, currentUserId }: Props) {
   const supabase = createClient()
   const db = supabase as any
   const today = todayInLagos()
@@ -75,63 +69,38 @@ export default function DenOverview({ dens, densFailed, selectedProgram, program
   const leads = members.filter(member => member.level !== "member").length
 
   // Until the first answer there is no figure: a 0 would read as real information.
-  const figure = (query: { data?: number; isError: boolean }) =>
-    query.data !== undefined ? <CountUp value={query.data} />
-      : query.isError ? "—"
-        : <><span className="skeleton inline-block h-7 w-10 rounded-md" aria-hidden="true" /><span className="sr-only">Loading</span></>
+  const line = (query: { data?: number; isError: boolean }, words: (count: number) => React.ReactNode) =>
+    query.data !== undefined ? words(query.data) : query.isError ? "Could not be checked" : "Checking"
+  const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`
+
+  const lines: { title: string; tab: DenTab; detail: React.ReactNode }[] = [
+    {
+      title: "Meal orders", tab: "service",
+      detail: line(openOrders, count => count > 0
+        ? <span className="font-semibold text-foreground">{plural(count, "order", "orders")} today not served yet</span>
+        : "Nothing waiting today"),
+    },
+    { title: "Menus", tab: "service", detail: line(menusToday, count => count > 0 ? `${plural(count, "menu", "menus")} for today` : "No menu for today yet") },
+    {
+      title: "Officers", tab: "team",
+      detail: line({ data: teamQuery.data?.members.length, isError: teamQuery.isError }, count => count > 0 ? `${count} in the Den, ${leads} leading` : "No officers yet"),
+    },
+    { title: "Vendors", tab: "vendors", detail: line(activeVendors, count => `${plural(count, "caterer", "caterers")} on file`) },
+    { title: "Dens", tab: "locations", detail: line({ data: locationCount, isError: densFailed }, count => plural(count, "location", "locations")) },
+  ]
 
   return (
     <div className="space-y-6">
       {/* The officer's own shift (with Check in) and tasks come before the counts. */}
-      <MyDenWork currentUserId={currentUserId} />
+      <MyDenWork currentUserId={currentUserId} inDen />
 
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
-        <StatCard
-          label="Team"
-          value={figure({ data: teamQuery.data?.members.length, isError: teamQuery.isError })}
-          hint={teamQuery.data ? (members.length ? `${leads} leading` : "No officers yet") : teamQuery.isError ? "Could not check" : undefined}
-          icon={Users}
-          tone="primary"
-        />
-        <StatCard
-          label="Menus today"
-          value={figure(menusToday)}
-          hint={menusToday.isError && menusToday.data === undefined ? "Could not check" : programName ?? "All programmes"}
-          icon={UtensilsCrossed}
-          tone="info"
-          onClick={() => onNavigate("service")}
-        />
-        <StatCard
-          label="Open meal orders"
-          value={figure(openOrders)}
-          hint={openOrders.isError && openOrders.data === undefined ? "Could not check" : "Today, not yet served"}
-          icon={ClipboardList}
-          tone={openOrders.data ? "warning" : "neutral"}
-          onClick={() => onNavigate("service")}
-        />
-        <StatCard
-          label="Active vendors"
-          value={figure(activeVendors)}
-          hint={activeVendors.isError && activeVendors.data === undefined ? "Could not check" : "Caterers on file"}
-          icon={Store}
-          tone="success"
-          onClick={() => onNavigate("vendors")}
-        />
-        <StatCard
-          label="Den locations"
-          value={figure({ data: locationCount, isError: densFailed })}
-          hint={locationCount === undefined && densFailed ? "Could not check" : programName ?? "All programmes"}
-          icon={Home}
-          onClick={() => onNavigate("locations")}
-          className="col-span-2 lg:col-span-1"
-        />
-      </div>
-
-      <DenTeam canManage={canManageTeam} onOpenProfile={onOpenProfile} />
-
-      {canManageTeam && (
-        <DenFloorAccess selectedProgram={selectedProgram} programName={programName} currentUserId={currentUserId} />
-      )}
+      <Section title="The Den today">
+        <Rows>
+          {lines.map(({ title, tab, detail }) => (
+            <Row key={title} title={title} detail={detail} onOpen={() => onNavigate(tab)} trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />} />
+          ))}
+        </Rows>
+      </Section>
     </div>
   )
 }

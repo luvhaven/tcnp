@@ -100,11 +100,26 @@ test('room wording: every database status has a name, dates carry no made-up hou
   ])), ['first', 'later', 'done-new', 'done'])
 })
 
+test('an inspection is late only while it is still to do', () => {
+  const now = Date.parse('2026-12-27T12:00:00Z')
+  assert.equal(rooms.isLateInspection({ status: 'assigned', due_at: '2026-12-27T11:00:00Z' }, now), true)
+  assert.equal(rooms.isLateInspection({ status: 'assigned', due_at: '2026-12-27T13:00:00Z' }, now), false)
+  assert.equal(rooms.isLateInspection({ status: 'assigned', due_at: null }, now), false)
+  assert.equal(rooms.isLateInspection({ status: 'passed', due_at: '2026-12-27T11:00:00Z' }, now), false)
+})
+
 test('the arrivals page folds the past away and shows the room and its state', () => {
   const React = require('react')
   const { renderToStaticMarkup } = require('react-dom/server')
   const NestArrivals = load('components/nests/NestArrivals.tsx', {
-    '@/components/ui/badge': { Badge: ({ children }) => React.createElement('span', null, children) },
+    '@/components/nests/parts': {
+      PanelRow: ({ children }) => React.createElement('li', null, children),
+      StateBadge: ({ children }) => React.createElement('span', null, children),
+    },
+    '@/components/route/PageParts': {
+      Section: ({ title, children }) => React.createElement('section', null, React.createElement('h2', null, title), children),
+      Rows: ({ children }) => React.createElement('ul', null, children),
+    },
     '@/components/nests/room-state': rooms,
     '@/lib/lagos-date': lagos,
     '@/lib/papa-meal-orders': load('lib/papa-meal-orders.ts'),
@@ -186,7 +201,7 @@ test('the comfort checklist starts blank, even while the last check is still loa
   assert.ok(document.body.textContent.includes('Last checked by Nest Officer'))
   assert.ok(document.body.textContent.includes('1 not ticked last time'))
 
-  await click([...document.querySelectorAll('button')].find(node => node.textContent.includes('Log Comfort Check')))
+  await click([...document.querySelectorAll('button')].find(node => node.textContent.includes('Log comfort check')))
   assert.deepEqual(inserts[0].checks, Array(17).fill(false).fill(true, 2, 3))
   assert.equal(ticked(), 0, 'blank again for the next guest')
 })

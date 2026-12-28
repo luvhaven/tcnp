@@ -2,26 +2,26 @@
 
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
-import { notifyError, UserFacingError } from '@/lib/notify'
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog"
+import { cn } from "@/lib/utils"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Store, Plus, Pencil, Trash2, Phone, Mail, User, AlertCircle } from "lucide-react"
-import VendorDetails, { Stars } from "@/components/den/VendorDetails"
+import { Check, MoreHorizontal, Phone } from "lucide-react"
+import VendorDetails from "@/components/den/VendorDetails"
 import { VENDOR_SERVICE_CATEGORIES, ratingLabel, timesUsed, type VendorSummary } from "@/lib/den-inventory"
 import { mustSave } from "@/lib/save-check"
+import { FormWindow, Notice, Pair } from "@/components/nests/parts"
+import { Row, Rows, Section } from "@/components/route/PageParts"
+import { useHoodAction } from "@/components/den/hood-action"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -188,247 +188,131 @@ export default function VendorDirectory({ canEdit, canDelete = canEdit, currentU
     setDialogOpen(true)
   }
 
+  useHoodAction(canEdit ? "Add vendor" : null, openCreate)
+
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="flex items-center gap-2 text-lg font-semibold">
-            <Store className="h-5 w-5 text-primary" /> Vendors
-          </h3>
-          <p className="text-sm text-muted-foreground">
-            Who supplies each menu. Retire a vendor instead of deleting it to keep past menus readable.
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          {retiredCount > 0 && (
-            <div className="flex items-center gap-2">
-              <Switch id="show-retired-vendors" checked={showRetired} onCheckedChange={setShowRetired} />
-              <Label htmlFor="show-retired-vendors" className="text-caption text-muted-foreground">
-                Show retired ({retiredCount})
-              </Label>
-            </div>
-          )}
-          {canEdit && (
-            <Button size="sm" onClick={openCreate} className="gap-1">
-              <Plus className="h-4 w-4" /> Add Vendor
-            </Button>
-          )}
-        </div>
-      </div>
-
       {notInstalled && !vendorsQuery.data ? (
-        <div role="alert" className="flex items-start gap-3 rounded-xl border border-destructive/30 p-4 text-sm">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" />
-          <div>
-            <p className="font-medium">Vendor directory is unavailable</p>
-            <p className="text-muted-foreground">
-              The vendor database migration has not been applied yet. Existing menu data remains available.
-            </p>
-          </div>
-        </div>
+        <Notice>The vendor list is not set up here yet. Menus already published stay available.</Notice>
       ) : (
-        <ListState
-          query={vendorsQuery}
-          isEmpty={visible.length === 0}
-          errorTitle="We couldn't load the vendors"
-          skeleton={
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-              {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-32 rounded-xl" />)}
-            </div>
-          }
-          empty={
-            <div className="empty-state rounded-xl border">
-              <Store className="h-10 w-10" aria-hidden="true" />
-              <p className="font-medium">{retiredCount > 0 ? "Every vendor is retired" : "No vendors yet"}</p>
-              <p className="text-sm text-muted-foreground">
-                Add the caterers November orders from, then pick one when publishing a menu.
-              </p>
-            </div>
-          }
+        <Section
+          title="Vendors"
+          count={vendorsQuery.data ? visible.length : undefined}
+          actions={retiredCount > 0 && (
+            <label htmlFor="show-retired-vendors" className="flex min-h-11 cursor-pointer items-center gap-2.5 text-caption">
+              Show {retiredCount} retired
+              <Switch id="show-retired-vendors" checked={showRetired} onCheckedChange={setShowRetired} />
+            </label>
+          )}
         >
-        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-          <AnimatePresence>
-            {visible.map(vendor => (
-              <motion.div key={vendor.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                <Card className={`card-hover h-full ${vendor.is_active ? "" : "opacity-60"}`}>
-                  <CardHeader className="pb-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <CardTitle className="truncate text-base">{vendor.name}</CardTitle>
-                        <CardDescription className="mt-1 flex flex-wrap items-center gap-1">
-                          {!vendor.is_active && <Badge variant="outline" className="text-caption uppercase">Retired</Badge>}
-                          {vendor.cuisine_note && (
-                            <span className="text-caption text-muted-foreground">{vendor.cuisine_note}</span>
-                          )}
-                        </CardDescription>
-                      </div>
-                      {(canEdit || canDelete) && (
-                        <div className="flex shrink-0 gap-1">
-                          {canEdit && (
-                            <Button variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" aria-label={`Edit ${vendor.name}`} onClick={() => openEdit(vendor)}>
-                              <Pencil className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                          {canDelete && (
-                            <Button
-                              variant="ghost" size="icon" className="h-11 w-11 text-destructive sm:h-8 sm:w-8" aria-label={`Delete ${vendor.name}`}
-                              onClick={async () => {
-                                const ok = await confirm({
-                                  title: "Delete vendor?",
-                                  message: `"${vendor.name}" will be removed. Menus that used it stay, with no vendor set. Retire it instead if you may order from them again.`,
-                                  confirmText: "Delete vendor",
-                                  variant: "destructive",
-                                })
-                                if (ok) deleteMutation.mutate(vendor.id)
-                              }}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  </CardHeader>
-                  <CardContent className="space-y-1 pt-0 text-sm">
-                    {vendor.contact_name && (
-                      <p className="flex items-center gap-2 text-muted-foreground">
-                        <User className="h-3.5 w-3.5 shrink-0" />{vendor.contact_name}
-                      </p>
+          <ListState
+            query={vendorsQuery}
+            isEmpty={visible.length === 0}
+            errorTitle="The vendors did not load"
+            empty={<EmptyState title={retiredCount > 0 ? "Every vendor is retired" : "No vendors yet"} description="Add the caterers the Den orders from, then pick one when publishing a menu." />}
+          >
+            <Rows>
+              {visible.map(vendor => {
+                const summary = summaries?.get(vendor.id)
+                const used = timesUsed(summary)
+                return (
+                  <Row
+                    key={vendor.id}
+                    title={<>{vendor.name}{!vendor.is_active && <span className="font-normal text-muted-foreground"> (retired)</span>}</>}
+                    detail={<>
+                      {vendor.cuisine_note && <span className="block">{vendor.cuisine_note}</span>}
+                      <span className="block">{[ratingLabel(summary), used > 0 && `used ${used} ${used === 1 ? "time" : "times"}`].filter(Boolean).join(", ")}</span>
+                    </>}
+                    onOpen={() => setDetailsOf(vendor)}
+                    menu={(
+                      <>
+                        {vendor.phone && (
+                          <a href={`tel:${vendor.phone}`} aria-label={`Call ${vendor.name} on ${vendor.phone}`} className="grid h-11 w-11 place-items-center rounded-md hover:bg-muted">
+                            <Phone className="h-5 w-5" aria-hidden="true" />
+                          </a>
+                        )}
+                        {(canEdit || canDelete) && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button type="button" variant="ghost" size="icon" aria-label={`More for ${vendor.name}`}><MoreHorizontal aria-hidden="true" /></Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              {canEdit && <DropdownMenuItem onSelect={() => openEdit(vendor)}>Edit vendor</DropdownMenuItem>}
+                              {canDelete && (
+                                <DropdownMenuItem
+                                  className="text-destructive-text"
+                                  onSelect={async () => {
+                                    const ok = await confirm({
+                                      title: "Delete vendor?",
+                                      message: `"${vendor.name}" will be removed. Menus that used it stay, with no vendor set. Retire it instead if you may order from them again.`,
+                                      confirmText: "Delete vendor",
+                                      variant: "destructive",
+                                    })
+                                    if (ok) deleteMutation.mutate(vendor.id)
+                                  }}
+                                >
+                                  Delete vendor
+                                </DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </>
                     )}
-                    {vendor.phone && (
-                      <p className="flex items-center gap-2">
-                        <Phone className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <a href={`tel:${vendor.phone}`} className="hover:underline">{vendor.phone}</a>
-                      </p>
-                    )}
-                    {vendor.email && (
-                      <p className="flex items-center gap-2">
-                        <Mail className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                        <a href={`mailto:${vendor.email}`} className="truncate hover:underline">{vendor.email}</a>
-                      </p>
-                    )}
-                    {!vendor.contact_name && !vendor.phone && !vendor.email && (
-                      <p className="text-muted-foreground">No contact details recorded.</p>
-                    )}
-                    {(vendor.service_categories ?? []).length > 0 && (
-                      <div className="flex flex-wrap gap-1 pt-1">
-                        {(vendor.service_categories ?? []).map(category => <Badge key={category} variant="secondary" className="font-normal">{category}</Badge>)}
-                      </div>
-                    )}
-                    <div className="flex items-center justify-between gap-2 pt-2">
-                      <span className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
-                        <Stars value={summaries?.get(vendor.id)?.average_rating ?? 0} size="h-3.5 w-3.5" />
-                        <span className="truncate">
-                          {ratingLabel(summaries?.get(vendor.id))}
-                          {timesUsed(summaries?.get(vendor.id)) > 0 && ` · used ${timesUsed(summaries?.get(vendor.id))}×`}
-                        </span>
-                      </span>
-                      <Button variant="outline" size="sm" className="h-7 shrink-0 text-caption" onClick={() => setDetailsOf(vendor)}>
-                        Prices, SLA & ratings
-                      </Button>
-                    </div>
-                  </CardContent>
-                </Card>
-              </motion.div>
-            ))}
-          </AnimatePresence>
-        </div>
-        </ListState>
+                  />
+                )
+              })}
+            </Rows>
+          </ListState>
+        </Section>
       )}
 
-      {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
-        <DialogContent className="max-h-[90vh] max-w-md overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit Vendor" : "Add Vendor"}</DialogTitle>
-            <DialogDescription>Vendors can be picked when publishing a menu.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }} className="mt-2 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="vendor-name">Name *</Label>
-              <Input
-                id="vendor-name" value={form.name} required
-                onChange={(e) => setForm({ ...form, name: e.target.value })}
-                placeholder="e.g. Mama Put Kitchen"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="vendor-contact">Contact person</Label>
-              <Input
-                id="vendor-contact" value={form.contact_name}
-                onChange={(e) => setForm({ ...form, contact_name: e.target.value })}
-                placeholder="Who November calls"
-              />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="vendor-phone">Phone</Label>
-                <Input
-                  id="vendor-phone" type="tel" value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                  placeholder="0800 000 0000"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="vendor-email">Email</Label>
-                <Input
-                  id="vendor-email" type="email" value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="orders@vendor.com"
-                />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="vendor-cuisine">What they supply</Label>
-              <Textarea
-                id="vendor-cuisine" rows={2} value={form.cuisine_note}
-                onChange={(e) => setForm({ ...form, cuisine_note: e.target.value })}
-                placeholder="Continental, small chops, drinks…"
-              />
-            </div>
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-medium">Service categories</legend>
-              <div className="flex flex-wrap gap-1.5">
-                {VENDOR_SERVICE_CATEGORIES.map(category => {
-                  const selected = form.service_categories.includes(category)
-                  return (
-                    <button
-                      key={category}
-                      type="button"
-                      aria-pressed={selected}
-                      onClick={() => setForm({ ...form, service_categories: selected ? form.service_categories.filter(value => value !== category) : [...form.service_categories, category] })}
-                      className={`rounded-full border px-2.5 py-1 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? "border-primary bg-primary/10 text-primary" : "text-muted-foreground hover:text-foreground"}`}
-                    >
-                      {category}
-                    </button>
-                  )
-                })}
-              </div>
-            </fieldset>
-            <div className="space-y-2">
-              <Label htmlFor="vendor-sla">Service level agreed</Label>
-              <Textarea
-                id="vendor-sla" rows={3} value={form.sla_notes}
-                onChange={(e) => setForm({ ...form, sla_notes: e.target.value })}
-                placeholder="Delivery time, minimum notice, what happens if an order is late…"
-              />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border p-3">
-              <div>
-                <Label htmlFor="vendor-active">Active</Label>
-                <p className="text-caption text-muted-foreground">Retired vendors stay on past menus but cannot be picked.</p>
-              </div>
-              <Switch id="vendor-active" checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <DialogClose className="flex-1">Cancel</DialogClose>
-              <Button type="submit" className="flex-1" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Add Vendor"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        title={editing ? "Edit vendor" : "Add a vendor"}
+        description="Vendors can be picked when publishing a menu."
+        dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}
+        onSubmit={() => saveMutation.mutate()}
+        pending={saveMutation.isPending}
+        submitLabel={editing ? "Save changes" : "Add vendor"}
+      >
+        <Field id="vendor-name" label="Name" required>{control => <Input {...control} value={form.name} required onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Mama Put Kitchen" />}</Field>
+        <Field id="vendor-contact" label="Contact person">{control => <Input {...control} value={form.contact_name} onChange={(e) => setForm({ ...form, contact_name: e.target.value })} />}</Field>
+        <Pair>
+          <Field id="vendor-phone" label="Phone">{control => <Input {...control} type="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} placeholder="0800 000 0000" />}</Field>
+          <Field id="vendor-email" label="Email">{control => <Input {...control} type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="orders@vendor.com" />}</Field>
+        </Pair>
+        <Field id="vendor-cuisine" label="What they supply">{control => <Textarea {...control} rows={2} value={form.cuisine_note} onChange={(e) => setForm({ ...form, cuisine_note: e.target.value })} placeholder="Continental, small chops, drinks" />}</Field>
+        <fieldset>
+          <legend className="text-row">Service categories</legend>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {VENDOR_SERVICE_CATEGORIES.map(category => {
+              const selected = form.service_categories.includes(category)
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => setForm({ ...form, service_categories: selected ? form.service_categories.filter(value => value !== category) : [...form.service_categories, category] })}
+                  className={cn("inline-flex min-h-11 items-center gap-1.5 rounded-md border-[1.5px] px-3 text-body", selected ? "border-foreground bg-foreground font-semibold text-card" : "border-input hover:bg-muted")}
+                >
+                  {selected && <Check className="h-4 w-4" strokeWidth={3} aria-hidden="true" />}
+                  {category}
+                </button>
+              )
+            })}
+          </div>
+        </fieldset>
+        <Field id="vendor-sla" label="Service level agreed">{control => <Textarea {...control} rows={3} value={form.sla_notes} onChange={(e) => setForm({ ...form, sla_notes: e.target.value })} placeholder="Delivery time, minimum notice, what happens if an order is late" />}</Field>
+        <label htmlFor="vendor-active" className="flex min-h-12 cursor-pointer items-center justify-between gap-3">
+          <span className="min-w-0">
+            <span className="block text-row">Active</span>
+            <span className="block text-caption text-muted-foreground">Retired vendors stay on past menus but cannot be picked.</span>
+          </span>
+          <Switch id="vendor-active" checked={form.is_active} onCheckedChange={(v) => setForm({ ...form, is_active: v })} />
+        </label>
+      </FormWindow>
 
       <VendorDetails
         vendor={detailsOf}

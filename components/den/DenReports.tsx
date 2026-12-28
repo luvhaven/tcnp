@@ -3,39 +3,26 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, Download, FileText, ImagePlus, Plus, Trash2, Video } from "lucide-react"
+import { Download, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { readReportDraft, reportDraftKey, sameDraft, writeReportDraft } from "@/lib/den-report-draft"
 import { downloadReportPdf, loadPdfImage, type ReportPdfImage } from "@/lib/den-report-pdf"
-import {
-  DEN_BUCKET,
-  DEN_REPORTS_KEY,
-  DEN_REPORT_SECTIONS,
-  DEN_REPORT_TYPE_LABEL,
-  DEN_REPOSITORY_KEY,
-  fileRejection,
-  formatBytes,
-  kindForMime,
-  reportGaps,
-  storagePathFor,
-  type DenReport,
-  type DenReportSectionKey,
-  type DenReportType,
-} from "@/lib/den-repository"
+import { DEN_BUCKET, DEN_REPORTS_KEY, DEN_REPORT_SECTIONS, DEN_REPORT_TYPE_LABEL, DEN_REPOSITORY_KEY, fileRejection, formatBytes, kindForMime, reportGaps, storagePathFor, type DenReport, type DenReportSectionKey, type DenReportType } from "@/lib/den-repository"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { mustSave } from "@/lib/save-check"
 import { createClient } from "@/lib/supabase/client"
+import { Row, Rows, Section } from "@/components/route/PageParts"
+import { useHoodAction } from "@/components/den/hood-action"
+import { Field } from "@/components/ui/field"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
@@ -45,7 +32,7 @@ type Props = {
   canCoordinate: boolean
   /** Head or platform admin: deletes reports and media. */
   canManage: boolean
-  /** A Den member (may write a field report for a programme they are on). */
+  /** A Den member (may write a field report for a Programme they are on). */
   isMember: boolean
   currentUserId: string | null
 }
@@ -295,132 +282,105 @@ export default function DenReports({ selectedProgram, programName, programs, can
   const owed = (outstanding.data ?? []).filter(row => !scoped || row.program_id === selectedProgram)
   const officialExists = scoped && list.some(row => row.report_type === "post_operation")
 
+  const mayOpenOfficial = scoped && canCoordinate && reports.data !== undefined && !officialExists
+  useHoodAction(
+    mayOpenOfficial ? "Post-operation report" : scoped && isMember ? "Field report" : null,
+    () => openNew(mayOpenOfficial ? "post_operation" : "field", selectedProgram),
+  )
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {owed.length > 0 && (
-        <div role="status" className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
-            <div>
-              <p className="text-sm font-medium">{owed.length === 1 ? "A post-operation report is outstanding" : `${owed.length} post-operation reports are outstanding`}</p>
-              <p className="text-sm text-muted-foreground">{owed.map(row => row.program_name).join(", ")}</p>
-            </div>
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2.5 rounded-lg bg-warning-wash px-3.5 py-3">
+          <div className="min-w-0 flex-1 basis-56 break-words">
+            <p className="text-row">{owed.length === 1 ? "A post-operation report is outstanding" : `${owed.length} post-operation reports are outstanding`}</p>
+            <p className="text-body">{owed.map(row => row.program_name).join(", ")}</p>
           </div>
           {canCoordinate && owed.length === 1 && !owed[0].has_draft && (
-            <Button size="sm" className="shrink-0" onClick={() => openNew("post_operation", owed[0].program_id)}>Write it now</Button>
+            <Button type="button" variant="dark" onClick={() => openNew("post_operation", owed[0].program_id)}>Write it now</Button>
           )}
         </div>
       )}
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <FileText className="h-5 w-5" aria-hidden="true" />
-              Reports
-              {programName && <Badge variant="outline">{programName}</Badge>}
-            </CardTitle>
-            <CardDescription>What happened, what to change, and what the next team should know. A submitted report is filed in the repository automatically.</CardDescription>
-          </div>
-          {scoped && (canCoordinate || isMember) && (
-            <div className="flex shrink-0 flex-wrap gap-2">
-              {isMember && (
-                <Button size="sm" variant="outline" onClick={() => openNew("field", selectedProgram)}>
-                  <Plus aria-hidden="true" />
-                  Field report
-                </Button>
-              )}
-              {canCoordinate && !officialExists && (
-                <Button size="sm" onClick={() => openNew("post_operation", selectedProgram)}>
-                  <Plus aria-hidden="true" />
-                  Post-operation report
-                </Button>
-              )}
-            </div>
+      <Section
+        title="Reports"
+        count={reports.data ? list.length : undefined}
+        actions={mayOpenOfficial && isMember && <Button type="button" variant="outline" onClick={() => openNew("field", selectedProgram)}><Plus aria-hidden="true" />Field report</Button>}
+      >
+        <ListState
+          query={reports}
+          isEmpty={list.length === 0}
+          errorTitle="The reports did not load"
+          empty={(
+            <EmptyState
+              title={scoped ? "No reports for this programme yet" : "No reports yet"}
+              description={scoped ? "The post-operation report is written once the programme ends. Officers can add field reports at any time." : "Choose a programme above to write one."}
+            />
           )}
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={reports}
-            isEmpty={list.length === 0}
-            errorTitle="Could not load reports"
-            empty={
-              <EmptyState
-                icon={FileText}
-                title={scoped ? "No reports for this programme yet" : "No reports yet"}
-                description={scoped ? "The post-operation report is written once the programme ends. Officers can add field reports at any time." : "Choose a programme above to write one."}
-                className="py-8"
+        >
+          <Rows>
+            {list.map(row => (
+              <Row
+                key={row.id}
+                onOpen={() => openExisting(row)}
+                title={row.title}
+                detail={[
+                  DEN_REPORT_TYPE_LABEL[row.report_type],
+                  !scoped && nameOfProgram(row.program_id),
+                  row.author?.full_name,
+                  format(new Date(row.submitted_at ?? row.created_at), "d MMM yyyy"),
+                ].filter(Boolean).join(", ")}
+                trailing={<Badge variant={row.status === "submitted" ? "success" : "secondary"}>{row.status === "submitted" ? "Submitted" : "Draft"}</Badge>}
               />
-            }
-          >
-            <ul className="divide-y rounded-xl border">
-              {list.map(row => (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    onClick={() => openExisting(row)}
-                    className="flex w-full flex-wrap items-center gap-3 p-3 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                  >
-                    <span className="min-w-0 flex-1 basis-56">
-                      <span className="block truncate text-sm font-medium">{row.title}</span>
-                      <span className="block text-caption text-muted-foreground">
-                        {DEN_REPORT_TYPE_LABEL[row.report_type]}
-                        {!scoped && nameOfProgram(row.program_id) ? ` · ${nameOfProgram(row.program_id)}` : ""}
-                        {row.author?.full_name ? ` · ${row.author.full_name}` : ""}
-                        {` · ${format(new Date(row.submitted_at ?? row.created_at), "d MMM yyyy")}`}
-                      </span>
-                    </span>
-                    <Badge variant={row.status === "submitted" ? "secondary" : "outline"} className="shrink-0">
-                      {row.status === "submitted" ? "Submitted" : "Draft"}
-                    </Badge>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </ListState>
-        </CardContent>
-      </Card>
+            ))}
+          </Rows>
+        </ListState>
+      </Section>
 
       <Dialog open={Boolean(editor)} dirty={dirty} onOpenChange={(open) => { if (!open) closeEditor() }}>
-        <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
+        <DialogContent className="max-w-3xl">
           {editor && (
             <>
               <DialogHeader>
-                <DialogTitle className="flex flex-wrap items-center gap-2">
+                <DialogTitle className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   {DEN_REPORT_TYPE_LABEL[editor.type]}
-                  {report && <Badge variant={submitted ? "secondary" : "outline"}>{submitted ? "Submitted" : "Draft"}</Badge>}
+                  {report && <Badge variant={submitted ? "success" : "secondary"}>{submitted ? "Submitted" : "Draft"}</Badge>}
                 </DialogTitle>
                 <DialogDescription>
-                  {nameOfProgram(editor.programId) ?? "Programme"}
-                  {report?.author?.full_name ? ` · written by ${report.author.full_name}` : ""}
-                  {report?.submitted_at ? ` · submitted ${format(new Date(report.submitted_at), "d MMM yyyy")}` : ""}
+                  {[
+                    nameOfProgram(editor.programId) ?? "Programme",
+                    report?.author?.full_name && `written by ${report.author.full_name}`,
+                    report?.submitted_at && `submitted ${format(new Date(report.submitted_at), "d MMM yyyy")}`,
+                  ].filter(Boolean).join(", ")}
                 </DialogDescription>
               </DialogHeader>
 
-              <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (!readOnly && draft.title.trim() && !save.isPending) save.mutate(false) }}>
+              <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (!readOnly && draft.title.trim() && !save.isPending) save.mutate(false) }}>
                 {restored && (
-                  <div role="status" className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
-                    <p>
+                  <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-info-wash px-3.5 py-2.5 text-body">
+                    <p className="min-w-0 flex-1 basis-56">
                       Your unsaved writing on this device has been put back.
                       {restored === "changed" && " The saved report has changed since then: saving yours will replace it."}
                     </p>
-                    <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => { write(savedDraft); setRestored(null) }}>
-                      Use the saved version
-                    </Button>
+                    <Button type="button" variant="outline" size="sm" onClick={() => { write(savedDraft); setRestored(null) }}>Use the saved version</Button>
                   </div>
                 )}
-                <div className="space-y-2">
-                  <Label htmlFor="den-report-title">Title *</Label>
-                  <Input id="den-report-title" required maxLength={200} readOnly={readOnly} value={draft.title} onChange={(event) => write({ ...draft, title: event.target.value })} />
-                </div>
-                {DEN_REPORT_SECTIONS.map(section => (
-                  <div key={section.key} className="space-y-1.5">
-                    <Label htmlFor={`den-report-${section.key}`}>{section.label}</Label>
-                    {readOnly ? (
-                      <p className="whitespace-pre-line rounded-md border bg-muted/40 p-3 text-sm">{draft[section.key] || <span className="text-muted-foreground">Nothing recorded.</span>}</p>
-                    ) : (
+                {!readOnly && (
+                  <Field id="den-report-title" label="Title" required>
+                    {control => <Input {...control} required maxLength={200} value={draft.title} onChange={(event) => write({ ...draft, title: event.target.value })} />}
+                  </Field>
+                )}
+                {readOnly && <h3 className="break-words text-title">{draft.title}</h3>}
+                {DEN_REPORT_SECTIONS.map(section => readOnly ? (
+                  <section key={section.key} className="border-t border-border pt-3">
+                    <h4 className="text-title-sm">{section.label}</h4>
+                    <p className="mt-1 whitespace-pre-line break-words text-body-lg">{draft[section.key] || <span className="text-muted-foreground">Nothing recorded.</span>}</p>
+                  </section>
+                ) : (
+                  <Field key={section.key} id={`den-report-${section.key}`} label={section.label}>
+                    {control => (
                       <Textarea
-                        id={`den-report-${section.key}`}
+                        {...control}
                         rows={section.key === "summary" ? 3 : 4}
                         maxLength={6000}
                         placeholder={section.hint}
@@ -428,16 +388,15 @@ export default function DenReports({ selectedProgram, programName, programs, can
                         onChange={(event) => write({ ...draft, [section.key]: event.target.value })}
                       />
                     )}
-                  </div>
+                  </Field>
                 ))}
 
-                <section className="space-y-3 rounded-xl border p-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold">Photos and videos</h3>
+                <section className="border-t border-border pt-4">
+                  <div className="flex min-h-11 items-center justify-between gap-2">
+                    <h3 className="text-title-sm">Photos and videos</h3>
                     {report && !readOnly && (
-                      <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm font-medium hover:bg-muted focus-within:ring-2 focus-within:ring-ring">
-                        <ImagePlus className="h-4 w-4" aria-hidden="true" />
-                        {upload.isPending ? "Uploading…" : "Add"}
+                      <label className="relative inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md border-[1.5px] border-input px-4 text-row hover:bg-muted focus-within:outline focus-within:outline-2 focus-within:outline-offset-2">
+                        {upload.isPending ? "Uploading" : <><Plus className="h-5 w-5" aria-hidden="true" />Add files</>}
                         <input
                           type="file"
                           multiple
@@ -454,89 +413,70 @@ export default function DenReports({ selectedProgram, programName, programs, can
                     )}
                   </div>
                   {!report ? (
-                    <p className="text-sm text-muted-foreground">Save the draft first, then add photos and videos (up to 50 MB each).</p>
+                    <p className="text-body text-muted-foreground">Save the draft first, then add photos and videos (up to 50 MB each).</p>
                   ) : (
                     <ListState
                       query={media}
                       isEmpty={(media.data ?? []).length === 0}
-                      errorTitle="Could not load the photos and videos"
+                      errorTitle="The photos and videos did not load"
                       skeleton={<Skeleton className="h-24 rounded-lg" />}
-                      empty={<p className="text-sm text-muted-foreground">No media attached.</p>}
+                      empty={<p className="text-body text-muted-foreground">No photos or videos yet.</p>}
                     >
-                    <ul className="grid gap-3 sm:grid-cols-2">
-                      {(media.data ?? []).map(item => {
-                        const kind = kindForMime(item.mime_type)
-                        return (
-                          <li key={item.id} className="space-y-2 rounded-lg border p-2">
-                            {item.url && kind === "image" ? (
-                              // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket; the image optimiser cannot fetch it
-                              <img src={item.url} alt={item.caption ?? item.file_name} className="h-40 w-full rounded-md object-cover" />
-                            ) : item.url && kind === "video" ? (
-                              <video src={item.url} controls preload="metadata" className="h-40 w-full rounded-md bg-black object-contain" />
-                            ) : (
-                              <div className="flex h-40 items-center justify-center rounded-md bg-muted text-muted-foreground"><Video className="h-6 w-6" aria-hidden="true" /></div>
-                            )}
-                            <div className="flex items-center gap-2">
-                              {readOnly ? (
-                                <p className="min-w-0 flex-1 truncate text-caption text-muted-foreground">{item.caption ?? item.file_name}</p>
+                      <ul className="mt-2 grid gap-x-3 gap-y-5 sm:grid-cols-2">
+                        {(media.data ?? []).map(item => {
+                          const kind = kindForMime(item.mime_type)
+                          return (
+                            <li key={item.id} className="min-w-0">
+                              {item.url && kind === "image" ? (
+                                // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket; the image optimiser cannot fetch it
+                                <img src={item.url} alt={item.caption ?? item.file_name} className="h-44 w-full rounded-lg object-cover" />
+                              ) : item.url && kind === "video" ? (
+                                <video src={item.url} controls preload="metadata" className="h-44 w-full rounded-lg bg-black object-contain" />
                               ) : (
-                                <Input
-                                  aria-label={`Caption for ${item.file_name}`}
-                                  placeholder="Caption"
-                                  className="h-8 text-base sm:text-caption"
-                                  maxLength={200}
-                                  defaultValue={item.caption ?? ""}
-                                  onBlur={(event) => { if (event.target.value.trim() !== (item.caption ?? "")) setCaption.mutate({ id: item.id, caption: event.target.value }) }}
-                                />
+                                <div className="flex h-44 items-center justify-center rounded-lg bg-muted px-3 text-center text-caption text-muted-foreground">This file did not load</div>
                               )}
-                              {(canManage || item.uploaded_by === currentUserId) && (
-                                <Button
-                                  type="button"
-                                  aria-label={`Remove ${item.file_name}`}
-                                  variant="ghost" size="icon" className="h-8 w-8 shrink-0"
-                                  onClick={async () => { if (await confirm({ message: `Remove ${item.file_name}? This cannot be undone.`, variant: "destructive" })) removeMedia.mutate(item) }}
-                                >
-                                  <Trash2 className="h-4 w-4 text-destructive" />
-                                </Button>
-                              )}
-                            </div>
-                            <p className="text-caption text-muted-foreground">{formatBytes(item.size_bytes)}</p>
-                          </li>
-                        )
-                      })}
-                    </ul>
+                              <div className="mt-2 flex items-center gap-1">
+                                {readOnly ? (
+                                  <p className="min-w-0 flex-1 break-words text-caption">{item.caption ?? item.file_name}</p>
+                                ) : (
+                                  <Input
+                                    aria-label={`Caption for ${item.file_name}`}
+                                    placeholder="Caption"
+                                    className="h-11"
+                                    maxLength={200}
+                                    defaultValue={item.caption ?? ""}
+                                    onBlur={(event) => { if (event.target.value.trim() !== (item.caption ?? "")) setCaption.mutate({ id: item.id, caption: event.target.value }) }}
+                                  />
+                                )}
+                                {(canManage || item.uploaded_by === currentUserId) && (
+                                  <Button
+                                    type="button"
+                                    aria-label={`Remove ${item.file_name}`}
+                                    variant="ghost" size="icon" className="shrink-0 text-destructive-text"
+                                    onClick={async () => { if (await confirm({ message: `Remove ${item.file_name}? This cannot be undone.`, variant: "destructive" })) removeMedia.mutate(item) }}
+                                  >
+                                    <Trash2 aria-hidden="true" />
+                                  </Button>
+                                )}
+                              </div>
+                              <p className="text-caption text-muted-foreground">{formatBytes(item.size_bytes)}</p>
+                            </li>
+                          )
+                        })}
+                      </ul>
                     </ListState>
                   )}
                 </section>
 
                 {!readOnly && !submitted && gaps.length > 0 && (
-                  <p className="text-sm text-muted-foreground">Still needed before submitting: {gaps.join(", ")}.</p>
+                  <p className="text-caption text-muted-foreground">Still needed before submitting: {gaps.join(", ")}.</p>
                 )}
 
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex gap-2">
-                    {report && (
-                      <Button type="button" variant="outline" pending={exporting} onClick={exportPdf}>
-                        {!exporting && <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />}
-                        PDF
-                      </Button>
-                    )}
-                    {report && (canManage || (report.created_by === currentUserId && !submitted)) && (
-                      <Button
-                        type="button" variant="ghost" className="text-destructive hover:text-destructive"
-                        onClick={async () => { if (await confirm({ message: `Delete "${report.title}" and its media? This cannot be undone.`, variant: "destructive" })) removeReport.mutate(report) }}
-                      >
-                        Delete
-                      </Button>
-                    )}
-                  </div>
+                <div className="flex flex-wrap items-center gap-2 border-t border-border pt-4">
                   {readOnly ? (
                     <Button type="button" variant="outline" onClick={() => setEditor(null)}>Close</Button>
                   ) : (
-                    <div className="flex gap-2">
-                      <Button type="submit" variant={submitted ? "default" : "outline"} pending={save.isPending && save.variables === false} disabled={!draft.title.trim() || save.isPending}>
-                        {submitted ? "Save changes" : "Save draft"}
-                      </Button>
+                    <>
                       {!submitted && (
                         <Button
                           type="button"
@@ -549,7 +489,23 @@ export default function DenReports({ selectedProgram, programName, programs, can
                           Submit report
                         </Button>
                       )}
-                    </div>
+                      <Button type="submit" variant={submitted ? "default" : "outline"} pending={save.isPending && save.variables === false} disabled={!draft.title.trim() || save.isPending}>
+                        {submitted ? "Save changes" : "Save draft"}
+                      </Button>
+                    </>
+                  )}
+                  {report && (
+                    <Button type="button" variant="outline" pending={exporting} onClick={exportPdf}>
+                      {!exporting && <Download aria-hidden="true" />}PDF
+                    </Button>
+                  )}
+                  {report && (canManage || (report.created_by === currentUserId && !submitted)) && (
+                    <Button
+                      type="button" variant="destructive" className="ml-auto"
+                      onClick={async () => { if (await confirm({ message: `Delete "${report.title}" and its media? This cannot be undone.`, variant: "destructive" })) removeReport.mutate(report) }}
+                    >
+                      Delete
+                    </Button>
                   )}
                 </div>
               </form>

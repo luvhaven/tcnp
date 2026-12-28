@@ -2,10 +2,8 @@
 
 import { useState, useEffect } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { CheckCircle2, Circle, ClipboardCheck, AlertTriangle, Hotel } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { cn } from '@/lib/utils'
@@ -43,7 +41,13 @@ type LastCheck = { performed_at: string; officer_name: string; all_passed: boole
  * the last guest let a check be logged without looking. Everyone else sees the
  * last check read-only.
  */
-export default function ComfortChecklist({ nestId, nestName, canLog = true }: { nestId: string; nestName: string; canLog?: boolean }) {
+export default function ComfortChecklist({ nestId, nestName, canLog = true, onTouched }: {
+    nestId: string
+    nestName: string
+    canLog?: boolean
+    /** Told whether something is ticked and not logged yet, so its window can ask before it closes. */
+    onTouched?: (touched: boolean) => void
+}) {
     const supabase = createClient()
     const [checks, setChecks] = useState<boolean[]>(blankChecks)
     const [saving, setSaving] = useState(false)
@@ -81,7 +85,9 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
     const allChecked = checkedCount === COMFORT_ITEMS.length
 
     const handleToggle = (idx: number) => {
-        setChecks(prev => prev.map((v, i) => i === idx ? !v : v))
+        const next = checks.map((v, i) => i === idx ? !v : v)
+        setChecks(next)
+        onTouched?.(next.some(Boolean))
     }
 
     const handleSubmit = async () => {
@@ -106,6 +112,7 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
             setLastFailed(false)
             // Blank again for the next guest.
             setChecks(blankChecks())
+            onTouched?.(false)
             toast.success(`Comfort checklist logged for ${nestName}`, { description: allChecked ? 'All 17 checks passed' : `${checkedCount} of 17 checks passed` })
         } catch (err: any) {
             notifyError(err, 'Failed to save checklist')
@@ -115,96 +122,52 @@ export default function ComfortChecklist({ nestId, nestName, canLog = true }: { 
     }
 
     return (
-        <Card className="border-border/50 overflow-hidden">
-            <CardHeader className="pb-3">
-                <div className="flex items-center justify-between">
-                    <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                        <Hotel className="h-4 w-4 text-info-text" />
-                        Cave Comfort Checklist
-                        <Badge variant="secondary" className="text-caption font-mono">TCNP.01.07</Badge>
-                    </CardTitle>
-                    <div className="flex items-center gap-2">
-                        <span className="text-caption text-muted-foreground font-mono">{checkedCount}/{COMFORT_ITEMS.length}</span>
-                        {allChecked ? (
-                            <Badge className="bg-success-wash text-success-text border-success-text/30 text-caption">
-                                <CheckCircle2 className="h-3 w-3 mr-1" />Cave Ready
-                            </Badge>
-                        ) : (
-                            <Badge variant="outline" className="text-caption text-warning-text border-warning-edge/40">
-                                <AlertTriangle className="h-3 w-3 mr-1" />Pending
-                            </Badge>
-                        )}
-                    </div>
+        <div className="space-y-4">
+            {lastLog && (
+                <div className="text-caption text-muted-foreground">
+                    <p>
+                        Last checked by <span className="font-semibold text-foreground">{lastLog.officer_name}</span>, {LAGOS_TIME.format(new Date(lastLog.performed_at))}
+                        {lastLog.all_passed && <span className="ml-1.5 inline-flex items-center gap-1 text-foreground"><Check className="h-4 w-4 text-success-text" aria-hidden="true" />All passed</span>}
+                    </p>
+                    {canLog && !lastLog.all_passed && lastMissed.length > 0 && (
+                        <details>
+                            <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-warning-text">{lastMissed.length} not ticked last time</summary>
+                            <ul className="list-disc space-y-1 pl-5">{lastMissed.map(item => <li key={item}>{item}</li>)}</ul>
+                        </details>
+                    )}
                 </div>
-                {lastLog && (
-                    <div className="mt-1 text-caption text-muted-foreground">
-                        <p>
-                            Last checked by <span className="font-medium text-foreground">{lastLog.officer_name}</span> · {LAGOS_TIME.format(new Date(lastLog.performed_at))}
-                            {lastLog.all_passed && <span className="ml-1 text-success">All passed</span>}
-                        </p>
-                        {canLog && !lastLog.all_passed && lastMissed.length > 0 && (
-                            <details>
-                                <summary className="flex min-h-11 cursor-pointer items-center sm:min-h-0">{lastMissed.length} not ticked last time</summary>
-                                <ul className="list-disc space-y-1 pl-4">{lastMissed.map(item => <li key={item}>{item}</li>)}</ul>
-                            </details>
-                        )}
-                    </div>
-                )}
-                {lastFailed && !lastLog && <p role="alert" className="mt-1 text-caption text-destructive">The last check could not be loaded.</p>}
-            </CardHeader>
-            <CardContent className="p-4 space-y-2">
-                <div className="max-h-72 overflow-y-auto space-y-1.5 pr-1 [&::-webkit-scrollbar]:w-1 [&::-webkit-scrollbar-thumb]:bg-border/40 [&::-webkit-scrollbar-thumb]:rounded">
-                    {COMFORT_ITEMS.map((item, idx) => {
-                        const checked = shown[idx]
-                        return (
+            )}
+            {lastFailed && !lastLog && <p role="alert" className="rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">The last check could not be loaded.</p>}
+
+            <ul className="divide-y divide-border">
+                {COMFORT_ITEMS.map((item, idx) => {
+                    const checked = Boolean(shown[idx])
+                    return (
+                        <li key={idx}>
                             <button
-                                key={idx}
                                 type="button"
                                 onClick={() => handleToggle(idx)}
                                 disabled={!canLog}
-                                aria-pressed={Boolean(checked)}
-                                className={cn(
-                                    'disabled:cursor-default',
-                                    'w-full min-h-11 flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-caption transition-all',
-                                    checked
-                                        ? 'bg-success-wash border-success-text/20 text-foreground'
-                                        : 'bg-muted/20 border-border/30 hover:bg-muted/50'
-                                )}
+                                aria-pressed={checked}
+                                className="flex min-h-[3.25rem] w-full items-center gap-3 py-2 text-left text-body focus-visible:outline-offset-[-3px] disabled:cursor-default"
                             >
-                                {checked
-                                    ? <CheckCircle2 className="h-3.5 w-3.5 text-success-text flex-shrink-0 mt-0.5" />
-                                    : <Circle className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0 mt-0.5" />
-                                }
-                                <span className={cn('leading-snug', checked ? 'text-muted-foreground' : 'text-foreground')}>{item}</span>
+                                <span className={cn('grid h-7 w-7 shrink-0 place-items-center rounded-sm border-[1.5px]', checked ? 'border-foreground bg-foreground text-card' : 'border-input')} aria-hidden="true">
+                                    {checked && <Check className="h-5 w-5" strokeWidth={3} />}
+                                </span>
+                                <span className="min-w-0 flex-1 break-words">{item}</span>
                             </button>
-                        )
-                    })}
-                </div>
+                        </li>
+                    )
+                })}
+            </ul>
 
-                {/* Progress bar */}
-                <div className="pt-2">
-                    <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                        <div
-                            className={cn('h-full rounded-full transition-all duration-500', allChecked ? 'bg-success' : 'bg-primary')}
-                            style={{ width: `${(checkedCount / COMFORT_ITEMS.length) * 100}%` }}
-                        />
-                    </div>
-                </div>
-
-                {canLog ? (
-                    <Button
-                        size="sm"
-                        onClick={handleSubmit}
-                        disabled={saving || checkedCount === 0}
-                        className={cn('w-full gap-1 text-caption mt-1 min-h-11 sm:min-h-9', allChecked ? 'bg-success text-success-foreground hover:bg-success/90' : '')}
-                    >
-                        <ClipboardCheck className="h-3 w-3" />
-                        {saving ? 'Saving…' : `Log Comfort Check (${checkedCount}/${COMFORT_ITEMS.length})`}
-                    </Button>
-                ) : (
-                    <p className="mt-1 text-caption text-muted-foreground">Only November (Nest) officers log comfort checks.</p>
-                )}
-            </CardContent>
-        </Card>
+            {canLog ? (
+                <Button size="lg" variant="dark" onClick={handleSubmit} pending={saving} disabled={checkedCount === 0} className="w-full">
+                    Log comfort check ({checkedCount} of {COMFORT_ITEMS.length})
+                </Button>
+            ) : (
+                <p className="text-caption text-muted-foreground">Only November (Nest) officers log comfort checks.</p>
+            )}
+        </div>
     )
 }

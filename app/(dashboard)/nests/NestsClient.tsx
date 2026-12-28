@@ -6,43 +6,43 @@ import { useNestETAReminder } from "@/hooks/useNestETAReminder"
 import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
-import { Badge } from "@/components/ui/badge"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Switch } from "@/components/ui/switch"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
+import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Hotel, Plus, Edit, Trash2, Building, Users, UserPlus, UserCheck, ChevronDown, ClipboardList, UsersRound, Phone } from "lucide-react"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Switch } from "@/components/ui/switch"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
+import { Textarea } from "@/components/ui/textarea"
+import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Fact, Facts, Row, Rows, Section, SidePanel, Toolbar, WithSidePanel } from "@/components/route/PageParts"
+import { Phone, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { isPlatformAdministrator } from "@/lib/utils"
 import {
-  briefingConfigKey, canDeleteAccommodations, canEditAccommodations, canLogComfortCheck, canManageHotels,
+  briefingConfigKey, canDeleteAccommodations, canEditAccommodations, canLogComfortCheck, canEditGuestExperiences, canManageHotels,
   canManagePostings, programmeWorkNotice,
 } from "@/lib/site-unit-permissions"
 import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
-import { ErrorState } from "@/components/ui/error-state"
 import { ListState } from "@/components/ui/list-state"
 import { mustSave } from "@/lib/save-check"
 import { useProgrammes } from "@/lib/use-programmes"
 import { resolveDenProgramme } from "@/lib/den"
 import { showsOnProgramme } from "@/components/nests/room-state"
 import { useAddressParam } from "@/components/nests/use-address-param"
-import { motion, AnimatePresence } from "framer-motion"
 import PapaAccommodations from "@/components/nests/PapaAccommodations"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useCanWorkUnitProgramme, useUnitAccess } from "@/hooks/useUnitAccess"
 import { OfficerProfileDialog, type OfficerProfileData } from "@/components/officers/OfficerProfileDialog"
-import RoomOperations from "@/components/nests/RoomOperations"
+import { Choice, FormWindow, Notice, Pair } from "@/components/nests/parts"
+import RoomOperations, { ROOM_TABS, type RoomAdding } from "@/components/nests/RoomOperations"
 import GuestExperiences from "@/components/nests/GuestExperiences"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
@@ -79,7 +79,7 @@ const POSTING_EXTRA_ROLES = [
   'november_oscar', 'noscar_nest', 'head_noscar_nest',
 ]
 
-const SECTIONS = ['rooms', 'stays', 'experiences', 'locations'] as const
+const SECTIONS = ['rooms', 'stays', 'briefings', 'experiences', 'locations'] as const
 const EMPTY_HOTEL = {
   name: '', address: '', city: '', phone: '', email: '', rating: 5, amenities: '', type: 'nest', program_id: '',
 }
@@ -95,11 +95,14 @@ export default function NestsClient({ initialNests, initialNestsError = false }:
 
 function NestsSkeleton() {
   return (
-    <div className="space-y-6" role="status" aria-label="Loading November (Nest)">
-      <Skeleton className="h-8 w-56 max-w-full" />
-      <Skeleton className="h-11 w-full max-w-md" />
-      <Skeleton className="h-40 w-full" />
-    </div>
+    <>
+      <PageHood title="Nest" />
+      <div className="space-y-4" role="status" aria-label="Loading the Nest">
+        <Skeleton className="h-11 w-64 max-w-full" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+        <Skeleton className="h-36 w-full rounded-xl" />
+      </div>
+    </>
   )
 }
 
@@ -115,7 +118,11 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   const [selectedNest, setSelectedNest] = useState<any>(null)
   // null = nobody has chosen: the only open programme is then picked, as in the Den.
   const [chosenProgram, setSelectedProgram] = useState<string | null>(null)
-  const [expandedComfort, setExpandedComfort] = useState<string | null>(null)
+  const [openHotel, setOpenHotel] = useState<string | null>(null)
+  const [checkingComfort, setCheckingComfort] = useState<{ id: string; name: string } | null>(null)
+  const [comfortTicked, setComfortTicked] = useState(false)
+  // One window at a time: the hood's button says which.
+  const [adding, setAdding] = useState<Exclude<RoomAdding, null> | 'papa-stay' | 'place' | null>(null)
   const [formData, setFormData] = useState(EMPTY_HOTEL)
   // What the form opened with, to tell whether closing it would lose anything.
   const [openedForm, setOpenedForm] = useState(EMPTY_HOTEL)
@@ -128,7 +135,8 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   // Tasks and Programme team: Nest members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(nestAccess)
   const [pageTab, selectPageTab] = useAddressTab(canSeeWork ? ['nests', 'tasks', 'team'] as const : ['nests'] as const)
-  const [section, selectSection] = useAddressParam('section', SECTIONS)
+  const [askedSection, selectSection] = useAddressParam('section', SECTIONS)
+  const [roomTab, selectRoomTab] = useAddressParam('room', ROOM_TABS)
 
   // A failed server read is not a fresh empty list: it seeds nothing, so
   // the client fetches and an error shows instead of "No nests".
@@ -215,6 +223,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   const canPostOfficersFor = (programId: string | null) =>
     canManagePostings(currentUser?.role, nestAccess, Boolean(programId) && programId === programmeId && work.nest)
   const briefingKey = briefingConfigKey('november_nest', nestAccess)
+  const section = askedSection === 'briefings' && !briefingKey ? 'rooms' : askedSection
   const programmeNotice = programmeWorkNotice({
     access: nestAccess,
     programmeSelected: Boolean(programmeId),
@@ -237,7 +246,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['nests'] })
-      toast.success(variables.isEdit ? 'Nest location updated!' : 'Nest location added!')
+      toast.success(variables.isEdit ? 'Hotel updated' : 'Hotel added')
       setDialogOpen(false)
       setEditing(null)
       resetForm()
@@ -265,7 +274,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
       notifyError(err, 'Failed to delete')
     },
     onSuccess: () => {
-      toast.success('Location deleted!')
+      toast.success('Hotel deleted')
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['nests'] })
@@ -279,7 +288,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['noscar_assignments'] })
-      toast.success('Officer assigned!')
+      toast.success('Officer posted')
       setOfficerDialogOpen(false)
       setOfficerFormData({ user_id: '', assignment_type: 'nest' })
     },
@@ -309,15 +318,14 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['noscar_assignments'] })
-      toast.success('Officer removed from location')
+      toast.success('Officer removed from the hotel')
     },
     onError: (error: any) => {
       notifyError(error, 'Failed to remove')
     }
   })
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleSubmit = () => {
     if (!canManage) {
       toast.error('You are not authorized to manage hotels')
       return
@@ -368,8 +376,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
     setOpenedForm(EMPTY_HOTEL)
   }
 
-  const handleAssignOfficer = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const handleAssignOfficer = () => {
     if (!officerFormData.user_id || !selectedNest) {
       toast.error('Please select an officer')
       return
@@ -410,481 +417,321 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   const nestLocations = nests.filter((n: any) => n.type === 'nest' || !n.type)
   const filteredNests = nestLocations.filter((n: any) => showsOnProgramme(n, selectedProgram))
 
+  const programName = programmeId ? programs.find(program => program.id === programmeId)?.name ?? null : null
+  const programNameOf = (nest: any) => programs.find(program => program.id === nest.program_id)?.name ?? nest.programs?.name ?? null
+  const hotel = openHotel ? filteredNests.find((nest: any) => nest.id === openHotel) : null
+
+  // The hood holds one row of tabs. Its first two are the same rooms: who is coming, then everything about the rooms.
+  const roomsOpen = pageTab === 'nests' && section === 'rooms'
+  const hoodTab = pageTab !== 'nests' ? pageTab : section !== 'rooms' ? section : roomTab === 'arrivals' ? 'arrivals' : 'rooms'
+  const selectHoodTab = (next: string) => {
+    setAdding(null)
+    if (next === 'tasks' || next === 'team') { selectPageTab(next); return }
+    selectPageTab('nests')
+    selectSection(next === 'arrivals' ? 'rooms' : next)
+    if (next === 'arrivals' || next === 'rooms') selectRoomTab(next)
+  }
+
+  const openHotelForm = () => { setEditing(null); resetForm(); setDialogOpen(true) }
+  // One orange button: the next thing to do on the open tab.
+  const canContribute = nestAccess.canManage || nestAccess.isMember
+  const next = hoodTab === 'locations' ? canManage && { label: 'Add hotel', open: openHotelForm }
+    : hoodTab === 'stays' ? canEditAccommodation && { label: 'Add Papa stay', open: () => setAdding('papa-stay') }
+    : hoodTab === 'experiences' ? canEditGuestExperiences(nestAccess) && { label: 'Add place', open: () => setAdding('place') }
+    : hoodTab !== 'rooms' ? false
+    : roomTab === 'rooms' ? nestAccess.canManage && { label: 'Add room', open: () => setAdding('room') }
+    : roomTab === 'stays' ? nestAccess.canManage && { label: 'Assign room', open: () => setAdding('stay') }
+    : roomTab === 'inspections' ? nestAccess.canManage && { label: 'Assign inspection', open: () => setAdding('inspection') }
+    : roomTab === 'contents' ? canContribute && { label: 'Add item', open: () => setAdding('item') }
+    : roomTab === 'issues' ? canContribute && { label: 'Report issue', open: () => setAdding('issue') }
+    : false
+
+  const programmeFilter = (
+    <Select value={selectedProgram} onValueChange={setSelectedProgram}>
+      <SelectTrigger aria-label="Programme" className="h-11 w-full nav:w-[19rem]"><SelectValue placeholder="All programmes" /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="all">All programmes</SelectItem>
+        {programs.map(program => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
+
+  const postedLine = (nest: any) => {
+    const posted = getOfficersForNest(nest.id)
+    if (!assignmentsRead && posted.length === 0) return assignmentsFailed ? 'Officers could not be checked' : 'Checking who is posted here'
+    if (posted.length === 0) return <span className="font-semibold text-warning-text">No officer posted</span>
+    return `${posted.length} ${posted.length === 1 ? 'officer' : 'officers'} posted`
+  }
+
+  const openOfficer = (assignment: NoscarAssignment) => {
+    if (!assignment.user) return
+    setSelectedOfficer({
+      id: assignment.user.id,
+      email: assignment.user.email || '',
+      full_name: assignment.user.full_name || null,
+      phone: null,
+      oscar: assignment.user.oscar || null,
+      role: assignment.user.role || 'officer',
+      unit: null,
+      current_title_id: null,
+      is_active: assignment.is_active,
+      activation_status: assignment.is_active ? 'active' : 'inactive',
+      created_at: new Date().toISOString()
+    })
+  }
+
+  const hotelPanel = hotel && (() => {
+    const posted = getOfficersForNest(hotel.id)
+    const mayPost = canPostOfficersFor(hotel.program_id ?? null)
+    return (
+      <SidePanel
+        title={hotel.name}
+        detail={hotel.city}
+        onClose={() => setOpenHotel(null)}
+        actions={(
+          <>
+            <Button type="button" variant="dark" onClick={() => { setComfortTicked(false); setCheckingComfort({ id: hotel.id, name: hotel.name }) }}>Comfort check</Button>
+            {canManage && <Button type="button" variant="outline" onClick={() => handleEdit(hotel)}>Edit</Button>}
+            {canManage && <Button type="button" variant="destructive" onClick={() => handleDelete(hotel)}>Delete</Button>}
+          </>
+        )}
+      >
+        <Facts>
+          <Fact name="Programme">{programNameOf(hotel) ?? 'Any programme'}</Fact>
+          <Fact name="Address">{hotel.address}</Fact>
+          {hotel.phone && (
+            <Fact name="Phone">
+              <a href={`tel:${hotel.phone.replace(/[^\d+]/g, '')}`} aria-label={`Call ${hotel.name} on ${hotel.phone}`} className="-my-2 inline-flex min-h-11 items-center gap-2 tabular-nums underline underline-offset-4"><Phone className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />{hotel.phone}</a>
+            </Fact>
+          )}
+        </Facts>
+        <div className="mt-3 border-t border-border pt-3">
+          <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+            <h3 className="text-title-sm">Officers{assignmentsRead && <span className="font-semibold tabular-nums text-muted-foreground"> {posted.length}</span>}</h3>
+            {mayPost && (
+              <Button type="button" variant="outline" size="sm" aria-label={`Post an officer to ${hotel.name}`} onClick={() => {
+                setSelectedNest(hotel)
+                setOfficerFormData({ ...officerFormData, assignment_type: 'nest' })
+                setOfficerDialogOpen(true)
+              }}>
+                <Plus aria-hidden="true" />Post officer
+              </Button>
+            )}
+          </div>
+          {assignmentsFailed && !assignmentsRead && posted.length === 0 ? (
+            <Notice className="mt-1" onRetry={() => { void refetchAssignments() }}>Could not check who is posted here.</Notice>
+          ) : posted.length === 0 ? (
+            <p className="text-caption text-muted-foreground">{assignmentsRead ? 'No officer is posted here yet.' : 'Checking who is posted here'}</p>
+          ) : (
+            <ul className="divide-y divide-border">
+              {posted.map(assignment => {
+                const name = assignment.user?.full_name || 'Officer'
+                return (
+                  <li key={assignment.id} className="flex items-center gap-1 py-1">
+                    <button
+                      type="button" aria-label={`View profile of ${name}`} onClick={() => openOfficer(assignment)}
+                      className="flex min-h-[3.25rem] min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-offset-[-3px]"
+                    >
+                      <Avatar><AvatarFallback>{getInitials(name)}</AvatarFallback></Avatar>
+                      <span className="min-w-0">
+                        <span className="block break-words text-row">{name}</span>
+                        <span className="block break-words text-caption text-muted-foreground">{[assignment.user?.oscar, !assignment.is_active && 'off duty'].filter(Boolean).join(', ')}</span>
+                      </span>
+                    </button>
+                    {canPostOfficersFor(assignment.program_id ?? null) && (
+                      <>
+                        <Switch checked={assignment.is_active} onCheckedChange={() => toggleOfficerActive(assignment)} aria-label={`${name} on duty`} />
+                        <Button type="button" variant="ghost" size="icon" className="text-destructive-text" aria-label={`Remove ${name} from ${hotel.name}`} onClick={() => removeAssignment(assignment, hotel.name)}><Trash2 aria-hidden="true" /></Button>
+                      </>
+                    )}
+                  </li>
+                )
+              })}
+            </ul>
+          )}
+        </div>
+      </SidePanel>
+    )
+  })()
+
+  const setField = (change: Partial<typeof EMPTY_HOTEL>) => setFormData(current => ({ ...current, ...change }))
+
   return (
-    <div className="space-y-6 page-enter">
-      <PageHeader
-        icon={Hotel}
-        title="November (Nest)"
-        badge="Hotel & Accommodations"
-        description="Papa accommodation, room readiness, guest experiences, and assigned Nest officers."
-        actions={canManage && (
-          <Button onClick={() => {
-            setEditing(null)
-            resetForm()
-            setDialogOpen(true)
-          }}>
-            <Plus aria-hidden="true" />
-            Add Nest
-          </Button>
+    <Tabs value={hoodTab} onValueChange={selectHoodTab} className="space-y-4">
+      <PageHood
+        title="Nest"
+        description={[programName ?? 'All programmes', nestsQuery.data !== undefined && `${filteredNests.length} ${filteredNests.length === 1 ? 'hotel' : 'hotels'}`].filter(Boolean).join(', ')}
+        actions={next && <Button type="button" onClick={next.open}><Plus aria-hidden="true" />{next.label}</Button>}
+        quick={next && <Button type="button" size="icon" aria-label={next.label} onClick={next.open}><Plus aria-hidden="true" /></Button>}
+        tabs={(
+          <HoodTabsList aria-label="Nest sections">
+            <HoodTab value="arrivals">Arrivals</HoodTab>
+            <HoodTab value="rooms">Rooms</HoodTab>
+            <HoodTab value="stays">Papa stays</HoodTab>
+            {briefingKey && <HoodTab value="briefings">Briefings</HoodTab>}
+            <HoodTab value="locations" count={nestsQuery.data === undefined ? undefined : filteredNests.length}>Hotels</HoodTab>
+            <HoodTab value="experiences">Places to go</HoodTab>
+            {canSeeWork && (
+              <>
+                <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                <TabsTrigger value="team">Programme team</TabsTrigger>
+              </>
+            )}
+          </HoodTabsList>
         )}
       />
 
-      <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
-        {canSeeWork && (
-          <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1">
-            <TabsTrigger value="nests" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><Hotel className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Nests</TabsTrigger>
-            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
-          </TabsList>
-        )}
-
-        <TabsContent value="nests" className="space-y-6">
-      {/* Programme filter */}
-      <motion.div layout className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
-        <Label htmlFor="nests-program-filter">Programme</Label>
-        <Select value={selectedProgram} onValueChange={setSelectedProgram}>
-          <SelectTrigger id="nests-program-filter" className="w-full sm:w-[250px]">
-            <SelectValue placeholder="All programmes" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All programmes</SelectItem>
-            {programs.map(program => (
-              <SelectItem key={program.id} value={program.id}>
-                {program.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {programmes.isError && programmes.data === undefined && (
-          <p role="alert" className="flex items-center gap-2 text-sm text-destructive">
-            The programmes could not be loaded.
-            <Button type="button" variant="outline" size="sm" onClick={() => { void programmes.refetch() }}>Retry</Button>
-          </p>
-        )}
-      </motion.div>
-
-      {myNestIds.length > 0 && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {reminderFailed
-            ? 'Arrival times could not be checked just now, so a reminder may be late. The next check is in two minutes.'
-            : 'Keep this page open to be reminded 30 minutes before a Papa reaches your hotel.'}
-        </p>
-      )}
-
       {nestAccess.loadFailed && (
-        <ErrorState
-          title="Could not check your unit access"
-          description="Nest controls stay hidden until your membership loads."
-          onRetry={() => { void queryClient.invalidateQueries({ queryKey: ['unit-access'] }) }}
-          className="rounded-2xl border"
-        />
+        <Notice onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}>
+          Your unit access could not be checked. Nest controls stay hidden until it loads.
+        </Notice>
       )}
 
-      {programmeNotice && (
-        <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
-          {programmeNotice}
-        </p>
-      )}
+      {/* On every tab: the officer may be reading another one when a reminder is missed. */}
+      {myNestIds.length > 0 && reminderFailed && <Notice>Arrival times could not be checked just now, so a reminder may be late. The next check is in two minutes.</Notice>}
 
-      {/* ── Papa Briefings, by level in the Nest (coordinators may edit) ── */}
-      {briefingKey && (
-        <div className="border rounded-xl p-4 bg-muted/30">
-          <PapaBriefingsSection role={briefingKey} />
+      {pageTab === 'nests' && section !== 'experiences' && section !== 'briefings' && (
+        <div className="space-y-3">
+          <Toolbar>{programmeFilter}</Toolbar>
+          {programmes.isError && programmes.data === undefined && <Notice onRetry={() => { void programmes.refetch() }}>The programmes could not be loaded.</Notice>}
+          {programmeNotice && <Notice>{programmeNotice}</Notice>}
+          {myNestIds.length > 0 && hoodTab === 'arrivals' && !reminderFailed && (
+            <p role="status" className="px-2 text-caption text-muted-foreground nav:px-0">Keep this page open to be reminded 30 minutes before a Papa reaches your hotel.</p>
+          )}
         </div>
       )}
 
-      {/* Four long sections used to be stacked on one page, which put the
-          Nest locations many screens down on a phone. One at a time now. */}
-      <Tabs value={section} onValueChange={selectSection} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:inline-flex sm:w-auto">
-          <TabsTrigger value="rooms" className="min-h-11 sm:min-h-0">Rooms</TabsTrigger>
-          <TabsTrigger value="stays" className="min-h-11 sm:min-h-0">Papa stays</TabsTrigger>
-          <TabsTrigger value="experiences" className="min-h-11 sm:min-h-0">Experiences</TabsTrigger>
-          <TabsTrigger value="locations" className="min-h-11 sm:min-h-0">Locations</TabsTrigger>
-        </TabsList>
-        <TabsContent value="rooms">
-      {/* Without the hotels every room would read as "no rooms". */}
-      <ListState query={nestsQuery} isEmpty={false} empty={null} errorTitle="Could not load the hotels" skeleton={<Skeleton className="h-64 w-full" />}>
-        <RoomOperations
-          nests={filteredNests}
-          selectedProgram={selectedProgram}
-          programmeReady={programmeReady}
-        />
-      </ListState>
-        </TabsContent>
-        <TabsContent value="stays">
-      <PapaAccommodations
-        canEdit={canEditAccommodation}
-        canDelete={canRemoveAccommodation}
-        selectedProgram={selectedProgram}
-        currentUserId={currentUser?.id ?? null}
-      />
-        </TabsContent>
-        <TabsContent value="experiences">
-      <GuestExperiences />
-        </TabsContent>
-        <TabsContent value="locations">
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Building className="h-5 w-5" />
-            <span>Nest Locations</span>
-          </CardTitle>
-          <CardDescription>Hotels and public accommodation</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={nestsQuery}
-            isEmpty={filteredNests.length === 0}
-            errorTitle="Could not load the hotels"
-            empty={
-              <div className="flex flex-col items-center justify-center py-12 text-center">
-                <Hotel className="h-12 w-12 text-muted-foreground/50" aria-hidden="true" />
-                <p className="mt-4 text-sm font-medium">No hotels for this view</p>
-              </div>
-            }
-          >
-            <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              <AnimatePresence>
-                {filteredNests.map((nest: any) => {
-                  const nestOfficers = getOfficersForNest(nest.id)
-                  const programName = programs.find(p => p.id === nest.program_id)?.name
-
-                  return (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
-                      key={nest.id}
-                    >
-                      <Card className="overflow-hidden hover:shadow-lg transition-shadow h-full flex flex-col">
-                        <CardHeader className="pb-2">
-                          <div className="flex justify-between items-start">
-                            <div className="min-w-0 flex-1">
-                              <CardTitle className="break-words text-lg">{nest.name}</CardTitle>
-                              {programName && (
-                                <Badge variant="outline" className="mt-1 max-w-full truncate">{programName}</Badge>
-                              )}
-                            </div>
-                            {(canManage || canPostOfficersFor(nest.program_id ?? null)) && (
-                              <div className="flex gap-1 shrink-0">
-                                {canPostOfficersFor(nest.program_id ?? null) && (
-                                  <Button aria-label={`Assign an officer to ${nest.name}`} variant="ghost" size="icon" className="h-11 w-11 hover:bg-primary/10 sm:h-8 sm:w-8" onClick={() => {
-                                    setSelectedNest(nest)
-                                    setOfficerFormData({ ...officerFormData, assignment_type: 'nest' })
-                                    setOfficerDialogOpen(true)
-                                  }}>
-                                    <UserPlus className="h-4 w-4" />
-                                  </Button>
-                                )}
-                                {canManage && (
-                                  <>
-                                    <Button aria-label={`Edit ${nest.name}`} variant="ghost" size="icon" className="h-11 w-11 hover:bg-primary/10 sm:h-8 sm:w-8" onClick={() => handleEdit(nest)}>
-                                      <Edit className="h-4 w-4" />
-                                    </Button>
-                                    <Button aria-label={`Delete ${nest.name}`} variant="ghost" size="icon" className="h-11 w-11 text-destructive hover:bg-destructive/10 sm:h-8 sm:w-8" onClick={() => handleDelete(nest)}>
-                                      <Trash2 className="h-4 w-4" />
-                                    </Button>
-                                  </>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                          <CardDescription>{nest.city}</CardDescription>
-                        </CardHeader>
-                        <CardContent className="flex-1 flex flex-col">
-                          <div className="space-y-3 text-sm flex-1">
-                            <p className="text-muted-foreground">{nest.address}</p>
-                            {nest.phone && <p><a href={`tel:${nest.phone.replace(/[^\d+]/g, '')}`} aria-label={`Call ${nest.name} on ${nest.phone}`} className="inline-flex min-h-11 items-center gap-2 text-primary hover:underline sm:min-h-0"><Phone className="h-4 w-4" aria-hidden="true" />{nest.phone}</a></p>}
-
-                            {/* Officers Section */}
-                            <div className="border-t pt-3 mt-3">
-                              <div className="flex items-center gap-2 mb-2">
-                                <Users className="h-4 w-4 text-muted-foreground" />
-                                <span className="font-medium text-caption">Assigned officers{assignmentsRead ? ` (${nestOfficers.length})` : ''}</span>
-                              </div>
-                              {assignmentsFailed && !assignmentsRead && nestOfficers.length === 0 ? (
-                                <p className="flex flex-wrap items-center gap-2 text-caption text-destructive">
-                                  Could not check who is posted here.
-                                  <Button type="button" variant="outline" size="sm" onClick={() => { void refetchAssignments() }}>Retry</Button>
-                                </p>
-                              ) : !assignmentsRead && nestOfficers.length === 0 ? (
-                                <p className="text-caption text-muted-foreground">Checking who is posted here</p>
-                              ) : nestOfficers.length === 0 ? (
-                                <p className="text-caption text-muted-foreground">No officers assigned</p>
-                              ) : (
-                                <div className="space-y-2">
-                                  {nestOfficers.map(assignment => (
-                                    <div key={assignment.id} className="flex items-center justify-between gap-2 p-2 rounded-md bg-muted/50 transition-colors hover:bg-muted group">
-                                      <button
-                                        type="button"
-                                        className="flex min-w-0 flex-1 items-center gap-2 rounded-md text-left cursor-pointer hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1"
-                                        aria-label={`View profile of ${assignment.user?.full_name || 'officer'}`}
-                                        onClick={() => {
-                                          if (!assignment.user) return
-                                          setSelectedOfficer({
-                                            id: assignment.user.id,
-                                            email: assignment.user.email || '',
-                                            full_name: assignment.user.full_name || null,
-                                            phone: null,
-                                            oscar: assignment.user.oscar || null,
-                                            role: assignment.user.role || 'officer',
-                                            unit: null,
-                                            current_title_id: null,
-                                            is_active: assignment.is_active,
-                                            activation_status: assignment.is_active ? 'active' : 'inactive',
-                                            created_at: new Date().toISOString()
-                                          })
-                                        }}
-                                        title="View Full Profile"
-                                      >
-                                        <Avatar className="h-6 w-6 group-hover:ring-1 group-hover:ring-primary/40 transition">
-                                          <AvatarFallback className="text-caption">
-                                            {getInitials(assignment.user?.full_name || '')}
-                                          </AvatarFallback>
-                                        </Avatar>
-                                        <div className="min-w-0">
-                                          <p className="truncate text-caption font-medium group-hover:underline">{assignment.user?.full_name}</p>
-                                          <p className="truncate text-caption text-muted-foreground">{assignment.user?.oscar}</p>
-                                        </div>
-                                      </button>
-                                      {canPostOfficersFor(assignment.program_id ?? null) && (
-                                        <div className="flex shrink-0 items-center gap-1">
-                                          <Switch
-                                            checked={assignment.is_active}
-                                            onCheckedChange={() => toggleOfficerActive(assignment)}
-                                            aria-label={`${assignment.user?.full_name || 'Officer'} on duty`}
-                                          />
-                                          <Button aria-label={`Remove ${assignment.user?.full_name || 'officer'} from ${nest.name}`}
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-8 w-8"
-                                            onClick={() => removeAssignment(assignment, nest.name)}
-                                          >
-                                            <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
-                                          </Button>
-                                        </div>
-                                      )}
-                                    </div>
-                                  ))}
-                                </div>
-                              )}
-                            </div>
-                          </div>
-                        </CardContent>
-                        {/* Comfort Checklist Toggle */}
-                        <div className="border-t px-4 pb-3 pt-2">
-                          <button
-                            type="button"
-                            onClick={() => setExpandedComfort(expandedComfort === nest.id ? null : nest.id)}
-                            aria-expanded={expandedComfort === nest.id}
-                            className="w-full min-h-11 flex items-center justify-between text-caption text-muted-foreground hover:text-foreground transition-colors"
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <ChevronDown className={`h-3 w-3 transition-transform ${expandedComfort === nest.id ? 'rotate-180' : ''}`} />
-                              Comfort Checklist
-                            </span>
-                            <span className="text-caption font-mono text-muted-foreground">TCNP.01.07</span>
-                          </button>
-                          {expandedComfort === nest.id && (
-                            <div className="mt-2">
-                              <ComfortChecklist nestId={nest.id} nestName={nest.name} canLog={canLogComfort} />
-                            </div>
-                          )}
-                        </div>
-                      </Card>
-                    </motion.div>
-                  )
-                })}
-              </AnimatePresence>
-            </motion.div>
+      {/* One panel for Arrivals and Rooms: they share what they have read, and stay subscribed when the tab changes. */}
+      <TabsContent value={hoodTab === 'rooms' ? 'rooms' : 'arrivals'}>
+        {roomsOpen && (
+          // Without the hotels every room would read as "no rooms".
+          <ListState query={nestsQuery} isEmpty={false} empty={null} errorTitle="The hotels did not load">
+            <RoomOperations
+              nests={filteredNests}
+              selectedProgram={selectedProgram}
+              programmeReady={programmeReady}
+              tab={roomTab}
+              onTab={selectRoomTab}
+              adding={adding === 'papa-stay' || adding === 'place' ? null : adding}
+              onAdding={setAdding}
+            />
           </ListState>
-        </CardContent>
-      </Card>
-        </TabsContent>
-      </Tabs>
-        </TabsContent>
-
-        {canSeeWork && (
-          <>
-            <TabsContent value="tasks" className="space-y-6">
-              <UnitTasks unitSlug="november_nest" />
-            </TabsContent>
-            <TabsContent value="team" className="space-y-6">
-              <UnitProgrammeTeam unitSlug="november_nest" />
-            </TabsContent>
-          </>
         )}
-      </Tabs>
+      </TabsContent>
 
-      {/* Add/Edit Location Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+      <TabsContent value="stays">
+        <PapaAccommodations
+          canEdit={canEditAccommodation}
+          canDelete={canRemoveAccommodation}
+          selectedProgram={selectedProgram}
+          currentUserId={currentUser?.id ?? null}
+          adding={adding === 'papa-stay'}
+          onAdding={open => setAdding(open ? 'papa-stay' : null)}
+        />
+      </TabsContent>
+
+      {/* Papa briefings, by level in the Nest (coordinators may edit). */}
+      {briefingKey && <TabsContent value="briefings"><PapaBriefingsSection role={briefingKey} /></TabsContent>}
+
+      <TabsContent value="experiences">
+        <GuestExperiences adding={adding === 'place'} onAdding={open => setAdding(open ? 'place' : null)} />
+      </TabsContent>
+
+      <TabsContent value="locations">
+        <ListState
+          query={nestsQuery}
+          isEmpty={filteredNests.length === 0}
+          errorTitle="The hotels did not load"
+          empty={<EmptyState title={selectedProgram === 'all' ? 'No hotels yet' : 'No hotels for this programme'} description={canManage ? 'Add each hotel, then its rooms and officers.' : 'The Nest head adds the hotels.'} />}
+        >
+          <WithSidePanel panel={hotelPanel || undefined}>
+            <Section title="Hotels" count={filteredNests.length}>
+              <Rows>
+                {filteredNests.map((nest: any) => (
+                  <Row
+                    key={nest.id}
+                    title={nest.name}
+                    detail={<>
+                      <span className="block">{[nest.city, programNameOf(nest)].filter(Boolean).join(', ')}</span>
+                      <span className="mt-0.5 block">{postedLine(nest)}</span>
+                    </>}
+                    selected={openHotel === nest.id}
+                    onOpen={() => setOpenHotel(nest.id)}
+                  />
+                ))}
+              </Rows>
+            </Section>
+          </WithSidePanel>
+        </ListState>
+      </TabsContent>
+
+      {canSeeWork && (
+        <>
+          <TabsContent value="tasks">
+            <UnitTasks unitSlug="november_nest" />
+          </TabsContent>
+          <TabsContent value="team">
+            <UnitProgrammeTeam unitSlug="november_nest" />
+          </TabsContent>
+        </>
+      )}
+
+      <Dialog open={checkingComfort !== null} dirty={comfortTicked} onOpenChange={open => { if (!open) { setCheckingComfort(null); setComfortTicked(false) } }}>
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Nest Location' : 'Add Nest Location'}</DialogTitle>
-            <DialogDescription>
-              {editing ? 'Update location information' : 'Add a new hotel/Nest location'}
-            </DialogDescription>
+            <DialogTitle>Comfort check</DialogTitle>
+            <DialogDescription>{checkingComfort?.name}, TCNP.01.07</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="name">Name *</Label>
-                <Input
-                  id="name"
-                  required
-                  placeholder="e.g., Transcorp Hilton"
-                  value={formData.name}
-                  onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="program_id">Programme</Label>
-                <Select
-                  value={formData.program_id || 'unassigned'}
-                  onValueChange={(value) => setFormData({ ...formData, program_id: value === 'unassigned' ? '' : value })}
-                >
-                  <SelectTrigger id="program_id">
-                    <SelectValue placeholder="Choose a programme (optional)" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned">No programme</SelectItem>
-                    {programs.map(program => (
-                      <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
+          {checkingComfort && (
+            <div className="mt-3">
+              <ComfortChecklist key={checkingComfort.id} nestId={checkingComfort.id} nestName={checkingComfort.name} canLog={canLogComfort} onTouched={setComfortTicked} />
             </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="address">Address *</Label>
-                <Input
-                  id="address"
-                  required
-                  placeholder="e.g., 1 Aguiyi Ironsi Street"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="city">City *</Label>
-                <Input
-                  id="city"
-                  required
-                  placeholder="e.g., Abuja"
-                  value={formData.city}
-                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone</Label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  placeholder="+234 xxx xxx xxxx"
-                  value={formData.phone}
-                  onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="email">Email</Label>
-                <Input
-                  id="email"
-                  type="email"
-                  placeholder="info@hotel.com"
-                  value={formData.email}
-                  onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="rating">Rating</Label>
-                <Input
-                  id="rating"
-                  type="number"
-                  min="1"
-                  max="5"
-                  value={formData.rating}
-                  onChange={(e) => setFormData({ ...formData, rating: parseInt(e.target.value) })}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="amenities">Amenities (comma separated)</Label>
-              <Textarea
-                id="amenities"
-                placeholder="e.g., Pool, Gym, Spa, Restaurant..."
-                value={formData.amenities}
-                onChange={(e) => setFormData({ ...formData, amenities: e.target.value })}
-              />
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveNestMutation.isPending}>
-                {editing ? 'Update' : 'Add'} Nest
-              </Button>
-            </div>
-          </form>
+          )}
         </DialogContent>
       </Dialog>
 
-      {/* Assign Officer Dialog */}
-      <Dialog open={officerDialogOpen} onOpenChange={setOfficerDialogOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Assign Officer to {selectedNest?.name}</DialogTitle>
-            <DialogDescription>
-              Select an officer to assign to this nest
-            </DialogDescription>
-          </DialogHeader>
-          <form onSubmit={handleAssignOfficer} className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="nest-officer">Officer</Label>
-              <Select value={officerFormData.user_id} onValueChange={(value) => setOfficerFormData({ ...officerFormData, user_id: value })}>
-                <SelectTrigger id="nest-officer">
-                  <SelectValue placeholder={officersPending ? "Loading officers" : "Choose an officer"} />
-                </SelectTrigger>
-                <SelectContent>
-                  {officers.map(officer => (
-                    <SelectItem key={officer.id} value={officer.id}>
-                      <div className="flex items-center gap-2">
-                        <span>{officer.full_name}</span>
-                        {officer.oscar && <span className="text-muted-foreground text-caption">({officer.oscar})</span>}
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {officersFailed && officers.length === 0 && (
-                <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
-                  The officers could not be loaded.
-                  <Button type="button" variant="outline" size="sm" onClick={() => { void refetchOfficers() }}>Retry</Button>
-                </p>
-              )}
-            </div>
+      <FormWindow
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        className="max-w-2xl"
+        title={editing ? 'Edit hotel' : 'Add a hotel'}
+        dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}
+        onSubmit={handleSubmit}
+        pending={saveNestMutation.isPending}
+        submitLabel={editing ? 'Save changes' : 'Add hotel'}
+      >
+        <Pair>
+          <Field label="Name" required>{control => <Input {...control} required placeholder="Transcorp Hilton" value={formData.name} onChange={event => setField({ name: event.target.value })} />}</Field>
+          <Choice label="Programme" value={formData.program_id} onChange={program_id => setField({ program_id })} options={programs.map(program => ({ value: program.id, label: program.name }))} none="Any programme" />
+        </Pair>
+        <Pair>
+          <Field label="Address" required>{control => <Input {...control} required placeholder="1 Aguiyi Ironsi Street" value={formData.address} onChange={event => setField({ address: event.target.value })} />}</Field>
+          <Field label="City" required>{control => <Input {...control} required placeholder="Abuja" value={formData.city} onChange={event => setField({ city: event.target.value })} />}</Field>
+        </Pair>
+        <Pair>
+          <Field label="Phone">{control => <Input {...control} type="tel" placeholder="+234 800 000 0000" value={formData.phone} onChange={event => setField({ phone: event.target.value })} />}</Field>
+          <Field label="Email">{control => <Input {...control} type="email" placeholder="info@hotel.com" value={formData.email} onChange={event => setField({ email: event.target.value })} />}</Field>
+        </Pair>
+        <Field label="Rating, 1 to 5">{control => <Input {...control} type="number" inputMode="numeric" min="1" max="5" value={formData.rating} onChange={event => setField({ rating: parseInt(event.target.value) })} />}</Field>
+        <Field label="Amenities" hint="Put a comma between them.">{control => <Textarea {...control} placeholder="Pool, gym, restaurant" value={formData.amenities} onChange={event => setField({ amenities: event.target.value })} />}</Field>
+      </FormWindow>
 
-            <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setOfficerDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" pending={assignOfficerMutation.isPending}>
-                {!assignOfficerMutation.isPending && <UserCheck className="mr-2 h-4 w-4" />}
-                Assign Officer
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={officerDialogOpen}
+        onClose={() => setOfficerDialogOpen(false)}
+        title={`Post an officer to ${selectedNest?.name ?? 'the hotel'}`}
+        onSubmit={handleAssignOfficer}
+        pending={assignOfficerMutation.isPending}
+        submitLabel="Post officer"
+      >
+        {officersFailed && officers.length === 0 && <Notice onRetry={() => { void refetchOfficers() }}>The officers could not be loaded.</Notice>}
+        <Choice
+          label="Officer" required value={officerFormData.user_id} onChange={user_id => setOfficerFormData({ ...officerFormData, user_id })}
+          placeholder={officersPending ? 'Loading officers' : 'Choose an officer'}
+          options={officers.map(officer => ({ value: officer.id, label: officer.oscar ? `${officer.full_name}, ${officer.oscar}` : officer.full_name }))}
+        />
+      </FormWindow>
 
-      {/* Full Officer Profile Dialog */}
       <OfficerProfileDialog
         officer={selectedOfficer}
         open={!!selectedOfficer}
@@ -893,6 +740,6 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
         }}
         canManage={Boolean(currentUser && isPlatformAdministrator(currentUser.role, currentUser.has_admin_access))}
       />
-    </div>
+    </Tabs>
   )
 }

@@ -54,9 +54,26 @@ export function compareDenMembers(
     || (a.full_name ?? '').localeCompare(b.full_name ?? '')
 }
 
-export const DEN_TABS = ['overview', 'dashboard', 'plan', 'work', 'roster', 'guests', 'service', 'vendors', 'inventory', 'locations', 'repository', 'reports'] as const
+export const DEN_TABS = ['overview', 'dashboard', 'plan', 'work', 'roster', 'team', 'guests', 'service', 'vendors', 'inventory', 'locations', 'repository', 'reports'] as const
 
 export type DenTab = (typeof DEN_TABS)[number]
+
+/**
+ * The five places in the Den's hood. Each holds one or more tabs, so every
+ * `?tab=` link and notification still opens exactly the same work.
+ */
+export const DEN_GROUPS: readonly { value: string; label: string; tabs: readonly { value: DenTab; label: string }[] }[] = [
+  { value: 'today', label: 'Today', tabs: [{ value: 'overview', label: 'Overview' }, { value: 'work', label: 'Tasks' }, { value: 'plan', label: 'Programme plan' }, { value: 'dashboard', label: 'Figures' }] },
+  { value: 'guests', label: 'Guests', tabs: [{ value: 'guests', label: 'Guests' }] },
+  { value: 'meals', label: 'Meals', tabs: [{ value: 'service', label: 'Orders and menus' }, { value: 'vendors', label: 'Vendors' }] },
+  { value: 'people', label: 'Team', tabs: [{ value: 'roster', label: 'Roster' }, { value: 'team', label: 'Officers' }] },
+  { value: 'more', label: 'More', tabs: [{ value: 'inventory', label: 'Stock' }, { value: 'locations', label: 'Dens' }, { value: 'reports', label: 'Reports' }, { value: 'repository', label: 'Repository' }] },
+]
+
+/** The place in the hood a tab belongs to. */
+export function denGroupOf(tab: DenTab) {
+  return DEN_GROUPS.find(group => group.tabs.some(entry => entry.value === tab)) ?? DEN_GROUPS[0]
+}
 
 /** Any unknown or unavailable `?tab=` value lands on the overview. */
 export function resolveDenTab(value: string | string[] | null | undefined, available: readonly DenTab[] = DEN_TABS): DenTab {

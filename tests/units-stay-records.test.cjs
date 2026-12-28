@@ -61,6 +61,9 @@ async function setup(t) {
       },
     }),
     '@/components/ui/list-state': { ListState: ({ isEmpty, empty, children }) => isEmpty ? empty : children },
+    '@/components/route/PageParts': parts({
+      Row: ({ title, detail, onOpen }) => React.createElement('li', null, React.createElement('button', { type: 'button', onClick: onOpen }, title, detail)),
+    }),
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/components/den/ChooseProgramme': { __esModule: true, default: box('div') },
     '@/components/den/DenTeam': { initialsOf: () => 'XX' },

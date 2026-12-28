@@ -49,7 +49,7 @@ export type DenProgrammeSummary = {
   shifts?: number
   shifts_covered?: number
   shifts_attended?: number
-  /** Vendor spend recorded against the programme, in naira. */
+  /** Vendor spend recorded against the Programme, in naira. */
   spend?: number
   plan: DenPlan | null
 }
@@ -62,7 +62,7 @@ export type ReadinessCheck = {
   detail: string
   weight: number
   /** The Den tab where this is fixed. */
-  tab: 'plan' | 'overview' | 'locations' | 'service' | 'guests' | 'work' | 'roster'
+  tab: 'plan' | 'team' | 'locations' | 'service' | 'guests' | 'work' | 'roster'
 }
 
 const ratio = (done: number, total: number) => (total > 0 ? Math.min(1, Math.max(0, done / total)) : 0)
@@ -89,7 +89,7 @@ export function readinessChecks(summary: DenProgrammeSummary): ReadinessCheck[] 
       detail: summary.plan ? 'The plan for this programme is open' : 'No Den plan for this programme yet',
     },
     {
-      key: 'team', weight: 15, tab: 'overview',
+      key: 'team', weight: 15, tab: 'team',
       label: 'Officers on the programme',
       progress: summary.team_on_programme > 0 ? 1 : 0,
       detail: summary.team_on_programme > 0
@@ -100,7 +100,7 @@ export function readinessChecks(summary: DenProgrammeSummary): ReadinessCheck[] 
           : 'No Den officer has been added to this programme',
     },
     {
-      key: 'floor', weight: 5, tab: 'overview',
+      key: 'floor', weight: 5, tab: 'team',
       label: 'Floor access given',
       progress: summary.floor_access > 0 ? 1 : 0,
       detail: summary.floor_access > 0

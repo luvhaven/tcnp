@@ -2,19 +2,13 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { AnimatePresence, motion } from "framer-motion"
-import { Edit, Home, Phone, Plus, Trash2, UserCheck, UserPlus, Users } from "lucide-react"
+import { Phone, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState, type ListStateQuery } from "@/components/ui/list-state"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
@@ -25,6 +19,10 @@ import { notifyError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { todayInLagos } from "@/lib/lagos-date"
 import { mustSave } from "@/lib/save-check"
+import { Choice, FormWindow, Notice, Pair } from "@/components/nests/parts"
+import { Fact, Facts, Row, Rows, Section, SidePanel, WithSidePanel } from "@/components/route/PageParts"
+import { useHoodAction } from "@/components/den/hood-action"
+import { Field } from "@/components/ui/field"
 
 export type DenProgram = { id: string; name: string; status: string | null }
 
@@ -71,6 +69,7 @@ export default function DenLocations({ densQuery, programs, selectedProgram, can
   // What the form opened with, to tell whether closing it would lose anything.
   const [openedForm, setOpenedForm] = useState(EMPTY_FORM)
   const formDirty = JSON.stringify(form) !== JSON.stringify(openedForm)
+  const [openDen, setOpenDen] = useState<string | null>(null)
   const [assignTo, setAssignTo] = useState<any>(null)
   const [officerId, setOfficerId] = useState("")
 
@@ -224,303 +223,206 @@ export default function DenLocations({ densQuery, programs, selectedProgram, can
     ? members.filter(member => !postedTo(assignTo.id).some(assignment => assignment.user_id === member.id))
     : []
 
+  useHoodAction(canManage ? "Add Den" : null, openAdd)
+
+  const programmeOf = (den: any) => programs.find(program => program.id === den.program_id)?.name
+  const postedLine = (den: any) => {
+    if (assignmentsQuery.data === undefined) return assignmentsQuery.isError ? "Officers could not be checked" : "Checking who is posted here"
+    const count = postedTo(den.id).length
+    return count === 0 ? <span className="font-semibold text-warning-text">No officer posted</span> : `${count} ${count === 1 ? "officer" : "officers"} posted`
+  }
+
+  const den = openDen ? visibleDens.find(row => row.id === openDen) : null
+  const posted = den ? postedTo(den.id) : []
+
+  const panel = den && (
+    <SidePanel
+      title={den.name}
+      detail={den.city}
+      onClose={() => setOpenDen(null)}
+      actions={canManage && (
+        <>
+          <Button type="button" variant="outline" aria-label={`Edit ${den.name}`} onClick={() => openEdit(den)}>Edit</Button>
+          <Button
+            type="button" variant="destructive" aria-label={`Delete ${den.name}`}
+            onClick={async () => {
+              if (await confirm({
+                title: `Delete ${den.name}?`,
+                message: "The location and its officer postings will be removed. This cannot be undone.",
+                confirmText: "Delete location",
+                variant: "destructive",
+              })) deleteDen.mutate(den.id)
+            }}
+          >
+            Delete
+          </Button>
+        </>
+      )}
+    >
+      <Facts>
+        <Fact name="Programme">{programmeOf(den) ?? "No programme"}</Fact>
+        {den.address && <Fact name="Address">{den.address}</Fact>}
+        {den.phone && (
+          <Fact name="Phone">
+            <a href={`tel:${den.phone}`} aria-label={`Call ${den.name} on ${den.phone}`} className="-my-2 inline-flex min-h-11 items-center gap-2 tabular-nums underline underline-offset-4">
+              <Phone className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />{den.phone}
+            </a>
+          </Fact>
+        )}
+      </Facts>
+      <div className="mt-3 border-t border-border pt-3">
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+          <h3 className="text-title-sm">Officers{assignmentsQuery.data && <span className="font-semibold tabular-nums text-muted-foreground"> {posted.length}</span>}</h3>
+          {canPost(den) && <Button type="button" variant="outline" size="sm" aria-label={`Post an officer to ${den.name}`} onClick={() => { setAssignTo(den); setOfficerId("") }}><Plus aria-hidden="true" />Post officer</Button>}
+        </div>
+        {assignmentsQuery.data === undefined ? (
+          assignmentsQuery.isError
+            ? <Notice className="mt-1" retrying={assignmentsQuery.isFetching} onRetry={() => void assignmentsQuery.refetch()}>Could not check who is posted here.</Notice>
+            : <p className="text-caption text-muted-foreground">Checking who is posted here</p>
+        ) : posted.length === 0 ? (
+          <p className="text-caption text-muted-foreground">No officer is posted here yet.</p>
+        ) : (
+          <ul className="divide-y divide-border">
+            {posted.map(assignment => {
+              const member = memberById.get(assignment.user_id)
+              const name = member?.full_name ?? (team ? "Former Den officer" : "Officer")
+              return (
+                <li key={assignment.id} className="flex items-center gap-1 py-1">
+                  <button
+                    type="button"
+                    disabled={!member}
+                    onClick={() => member && onOpenProfile(member)}
+                    className="flex min-h-[3.25rem] min-w-0 flex-1 items-center gap-3 rounded-md text-left focus-visible:outline-offset-[-3px] disabled:cursor-default"
+                  >
+                    <Avatar>
+                      {member?.photo_url && <AvatarImage src={member.photo_url} alt="" />}
+                      <AvatarFallback>{initialsOf(member?.full_name)}</AvatarFallback>
+                    </Avatar>
+                    <span className="min-w-0">
+                      <span className="block break-words text-row">{name}</span>
+                      <span className="block text-caption text-muted-foreground">{assignment.is_active ? "On duty" : "Off duty"}</span>
+                    </span>
+                  </button>
+                  {postingAllowed(assignment.program_id) && (
+                    <>
+                      <Switch
+                        aria-label={`${member?.full_name ?? "Officer"} on duty`}
+                        checked={assignment.is_active}
+                        onCheckedChange={() => toggleAssignment.mutate(assignment)}
+                      />
+                      <Button
+                        type="button" variant="ghost" size="icon" className="text-destructive-text"
+                        aria-label={`Remove ${member?.full_name ?? "officer"} from ${den.name}`}
+                        onClick={async () => {
+                          if (await confirm({
+                            title: "Remove this officer?",
+                            message: `${member?.full_name ?? "This officer"} will no longer be posted to ${den.name}.`,
+                            confirmText: "Remove",
+                            variant: "destructive",
+                          })) {
+                            removeAssignment.mutate(assignment.id)
+                          }
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </SidePanel>
+  )
+
   return (
     <>
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Home className="h-5 w-5" aria-hidden="true" />
-              Den locations
-            </CardTitle>
-            <CardDescription>Private lounges and the officers posted to each one.</CardDescription>
-          </div>
-          {canManage && visibleDens.length > 0 && (
-            <Button size="sm" className="shrink-0" onClick={openAdd}>
-              <Plus aria-hidden="true" />
-              Add Den
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={densQuery}
-            isEmpty={visibleDens.length === 0}
-            errorTitle="Could not load Den locations"
-            empty={<EmptyState
-              icon={Home}
-              title={selectedProgram === "all" ? "No Den locations yet" : "No Den locations for this programme"}
-              description={canManage ? "Add the lounge where guests will be hosted, then post officers to it." : undefined}
-              action={canManage ? (
-                <Button onClick={openAdd}>
-                  <Plus aria-hidden="true" />
-                  Add Den
-                </Button>
-              ) : undefined}
-            />}
-          >
-            <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              <AnimatePresence>
-                {visibleDens.map(den => {
-                  const posted = postedTo(den.id)
-                  const programName = programs.find(program => program.id === den.program_id)?.name
-                  return (
-                    <motion.div
-                      layout
-                      key={den.id}
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
-                    >
-                      <Card className="flex h-full flex-col overflow-hidden">
-                        <CardHeader className="pb-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <CardTitle className="truncate text-lg">{den.name}</CardTitle>
-                              {programName && <Badge variant="outline" className="mt-1">{programName}</Badge>}
-                            </div>
-                            {(canManage || canPost(den)) && (
-                              <div className="flex shrink-0 gap-1">
-                                {canPost(den) && (
-                                  <Button aria-label={`Assign an officer to ${den.name}`} variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => { setAssignTo(den); setOfficerId("") }}>
-                                    <UserPlus className="h-4 w-4" />
-                                  </Button>
-                                )}
-                                {canManage && (<>
-                                <Button aria-label={`Edit ${den.name}`} variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => openEdit(den)}>
-                                  <Edit className="h-4 w-4" />
-                                </Button>
-                                <Button
-                                  aria-label={`Delete ${den.name}`}
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-11 w-11 sm:h-8 sm:w-8 text-destructive hover:bg-destructive/10"
-                                  onClick={async () => {
-                                    if (await confirm({
-                                      title: `Delete ${den.name}?`,
-                                      message: "The location and its officer postings will be removed. This cannot be undone.",
-                                      confirmText: "Delete location",
-                                      variant: "destructive",
-                                    })) deleteDen.mutate(den.id)
-                                  }}
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                </Button>
-                                </>)}
-                              </div>
-                            )}
-                          </div>
-                          <CardDescription>{den.city}</CardDescription>
-                        </CardHeader>
-                        <CardContent className="flex flex-1 flex-col gap-3 text-sm">
-                          <p className="text-muted-foreground">{den.address}</p>
-                          {den.phone && (
-                            <a href={`tel:${den.phone}`} className="inline-flex items-center gap-1.5 hover:underline">
-                              <Phone className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
-                              {den.phone}
-                            </a>
-                          )}
-                          <div className="mt-auto border-t pt-3">
-                            <p className="mb-2 flex items-center gap-2 text-caption font-medium">
-                              <Users className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                              Posted officers{assignmentsQuery.data && ` (${posted.length})`}
-                            </p>
-                            {assignmentsQuery.data === undefined ? (
-                              assignmentsQuery.isError ? (
-                                <p className="text-caption">
-                                  Could not check who is posted.{" "}
-                                  <button type="button" className="font-medium underline" onClick={() => void assignmentsQuery.refetch()}>Try again</button>
-                                </p>
-                              ) : <p className="text-caption text-muted-foreground">Checking who is posted…</p>
-                            ) : posted.length === 0 ? (
-                              <p className="text-caption text-muted-foreground">No officers posted yet.</p>
-                            ) : (
-                              <ul className="space-y-2">
-                                {posted.map(assignment => {
-                                  const member = memberById.get(assignment.user_id)
-                                  return (
-                                    <li key={assignment.id} className="flex items-center justify-between gap-2 rounded-md bg-muted/50 p-2">
-                                      <button
-                                        type="button"
-                                        disabled={!member}
-                                        onClick={() => member && onOpenProfile(member)}
-                                        className="group flex min-w-0 flex-1 items-center gap-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default"
-                                      >
-                                        <Avatar className="h-6 w-6 shrink-0">
-                                          {member?.photo_url && <AvatarImage src={member.photo_url} alt="" />}
-                                          <AvatarFallback className="text-caption">{initialsOf(member?.full_name)}</AvatarFallback>
-                                        </Avatar>
-                                        <span className="min-w-0">
-                                          <span className="block truncate text-caption font-medium group-enabled:group-hover:underline">
-                                            {member?.full_name ?? (team ? "Former Den officer" : "Officer")}
-                                          </span>
-                                          <span className="block text-caption text-muted-foreground">
-                                            {assignment.is_active ? "On duty" : "Off duty"}
-                                          </span>
-                                        </span>
-                                      </button>
-                                      {postingAllowed(assignment.program_id) && (
-                                        <div className="flex shrink-0 items-center gap-1">
-                                          <Switch
-                                            aria-label={`${member?.full_name ?? "Officer"} on duty`}
-                                            checked={assignment.is_active}
-                                            onCheckedChange={() => toggleAssignment.mutate(assignment)}
-                                          />
-                                          <Button
-                                            aria-label={`Remove ${member?.full_name ?? "officer"} from ${den.name}`}
-                                            variant="ghost"
-                                            size="icon"
-                                            className="h-6 w-6"
-                                            onClick={async () => {
-                                              if (await confirm({
-                                                title: "Remove this officer?",
-                                                message: `${member?.full_name ?? "This officer"} will no longer be posted to ${den.name}.`,
-                                                confirmText: "Remove",
-                                                variant: "destructive",
-                                              })) {
-                                                removeAssignment.mutate(assignment.id)
-                                              }
-                                            }}
-                                          >
-                                            <Trash2 className="h-3 w-3 text-destructive" />
-                                          </Button>
-                                        </div>
-                                      )}
-                                    </li>
-                                  )
-                                })}
-                              </ul>
-                            )}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </motion.div>
-                  )
-                })}
-              </AnimatePresence>
-            </motion.div>
-          </ListState>
-        </CardContent>
-      </Card>
+      <ListState
+        query={densQuery}
+        isEmpty={visibleDens.length === 0}
+        errorTitle="The Dens did not load"
+        empty={<EmptyState
+          title={selectedProgram === "all" ? "No Dens yet" : "No Dens for this programme"}
+          description={canManage ? "Add the lounge where guests will be hosted, then post officers to it." : undefined}
+        />}
+      >
+        <WithSidePanel panel={panel || undefined}>
+          <Section title="Dens" count={visibleDens.length}>
+            <Rows>
+              {visibleDens.map(row => (
+                <Row
+                  key={row.id}
+                  title={row.name}
+                  detail={<>
+                    <span className="block">{[row.city, programmeOf(row)].filter(Boolean).join(", ")}</span>
+                    <span className="mt-0.5 block">{postedLine(row)}</span>
+                  </>}
+                  selected={openDen === row.id}
+                  onOpen={() => setOpenDen(row.id)}
+                />
+              ))}
+            </Rows>
+          </Section>
+        </WithSidePanel>
+      </ListState>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={formDirty}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit Den location" : "Add Den location"}</DialogTitle>
-            <DialogDescription>
-              {editing ? "Update this lounge's details." : "Add a private Den or lounge where guests are hosted."}
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="mt-4 space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!canManage) {
-                toast.error("You are not authorised to manage Den locations")
-                return
-              }
-              if (!saveDen.isPending) saveDen.mutate()
-            }}
-          >
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="den-name">Name *</Label>
-                <Input id="den-name" required placeholder="e.g., Main Church Den" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-program">Programme</Label>
-                <Select value={form.program_id || "unassigned"} onValueChange={value => setForm({ ...form, program_id: value === "unassigned" ? "" : value })}>
-                  <SelectTrigger id="den-program"><SelectValue placeholder="Select a programme (optional)" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned">No programme</SelectItem>
-                    {programs.map(program => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="den-address">Address *</Label>
-                <Input id="den-address" required placeholder="e.g., 1 Aguiyi Ironsi Street" value={form.address} onChange={event => setForm({ ...form, address: event.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-city">City *</Label>
-                <Input id="den-city" required placeholder="e.g., Abuja" value={form.city} onChange={event => setForm({ ...form, city: event.target.value })} />
-              </div>
-            </div>
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2">
-                <Label htmlFor="den-phone">Phone</Label>
-                <Input id="den-phone" type="tel" placeholder="+234 xxx xxx xxxx" value={form.phone} onChange={event => setForm({ ...form, phone: event.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-email">Email</Label>
-                <Input id="den-email" type="email" placeholder="info@den.com" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-rating">Rating (1 to 5)</Label>
-                <Input id="den-rating" type="number" min="1" max="5" value={form.rating} onChange={event => setForm({ ...form, rating: parseInt(event.target.value, 10) })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-amenities">Amenities (comma separated)</Label>
-              <Textarea id="den-amenities" placeholder="e.g., Sound system, Seating, Refreshments..." value={form.amenities} onChange={event => setForm({ ...form, amenities: event.target.value })} />
-            </div>
-            <div className="flex justify-end gap-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveDen.isPending}>{editing ? "Update Den" : "Add Den"}</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        className="max-w-2xl"
+        title={editing ? "Edit Den" : "Add a Den"}
+        description={editing ? undefined : "A private lounge where guests are hosted."}
+        dirty={formDirty}
+        onSubmit={() => {
+          if (!canManage) {
+            toast.error("You are not authorised to manage Den locations")
+            return
+          }
+          saveDen.mutate()
+        }}
+        pending={saveDen.isPending}
+        submitLabel={editing ? "Save changes" : "Add Den"}
+      >
+        <Pair>
+          <Field id="den-name" label="Name" required>{control => <Input {...control} required placeholder="Main Church Den" value={form.name} onChange={event => setForm({ ...form, name: event.target.value })} />}</Field>
+          <Choice id="den-program" label="Programme" value={form.program_id} onChange={program_id => setForm({ ...form, program_id })} none="No programme" options={programs.map(program => ({ value: program.id, label: program.name }))} />
+        </Pair>
+        <Pair>
+          <Field id="den-address" label="Address" required>{control => <Input {...control} required placeholder="1 Aguiyi Ironsi Street" value={form.address} onChange={event => setForm({ ...form, address: event.target.value })} />}</Field>
+          <Field id="den-city" label="City" required>{control => <Input {...control} required placeholder="Abuja" value={form.city} onChange={event => setForm({ ...form, city: event.target.value })} />}</Field>
+        </Pair>
+        <Pair>
+          <Field id="den-phone" label="Phone">{control => <Input {...control} type="tel" placeholder="+234 800 000 0000" value={form.phone} onChange={event => setForm({ ...form, phone: event.target.value })} />}</Field>
+          <Field id="den-email" label="Email">{control => <Input {...control} type="email" placeholder="info@den.com" value={form.email} onChange={event => setForm({ ...form, email: event.target.value })} />}</Field>
+        </Pair>
+        <Field id="den-rating" label="Rating, 1 to 5">{control => <Input {...control} type="number" inputMode="numeric" min="1" max="5" value={form.rating} onChange={event => setForm({ ...form, rating: parseInt(event.target.value, 10) })} />}</Field>
+        <Field id="den-amenities" label="Amenities" hint="Put a comma between them.">{control => <Textarea {...control} placeholder="Sound system, seating, refreshments" value={form.amenities} onChange={event => setForm({ ...form, amenities: event.target.value })} />}</Field>
+      </FormWindow>
 
-      <Dialog open={Boolean(assignTo)} onOpenChange={open => { if (!open) setAssignTo(null) }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Assign an officer to {assignTo?.name}</DialogTitle>
-            <DialogDescription>Any officer serving in November (Den) can be posted here.</DialogDescription>
-          </DialogHeader>
-          <form
-            className="mt-4 space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (!officerId) {
-                toast.error("Please select an officer")
-                return
-              }
-              if (!assignOfficer.isPending) assignOfficer.mutate()
-            }}
-          >
-            <div className="space-y-2">
-              <Label htmlFor="den-assign-officer">Officer</Label>
-              <Select value={officerId} onValueChange={setOfficerId}>
-                <SelectTrigger id="den-assign-officer"><SelectValue placeholder="Choose an officer" /></SelectTrigger>
-                <SelectContent>
-                  {assignable.length === 0 && (
-                    <p className="px-2 py-3 text-sm text-muted-foreground">
-                      {team ? "Every Den officer is already posted here." : "The Den team has not loaded. Close this and try again."}
-                    </p>
-                  )}
-                  {assignable.map(member => (
-                    <SelectItem key={member.id} value={member.id}>
-                      {member.full_name ?? member.email}
-                      <span className="ml-2 text-caption text-muted-foreground">{DEN_ACCESS_LABEL[member.level]}</span>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setAssignTo(null)}>Cancel</Button>
-              <Button type="submit" pending={assignOfficer.isPending} disabled={!officerId}>
-                {!assignOfficer.isPending && <UserCheck className="mr-2 h-4 w-4" aria-hidden="true" />}
-                Assign officer
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={Boolean(assignTo)}
+        onClose={() => setAssignTo(null)}
+        title={`Post an officer to ${assignTo?.name ?? "this Den"}`}
+        description="Any officer serving in November (Den) can be posted here."
+        onSubmit={() => {
+          if (!officerId) {
+            toast.error("Please select an officer")
+            return
+          }
+          assignOfficer.mutate()
+        }}
+        pending={assignOfficer.isPending}
+        disabled={!officerId}
+        submitLabel="Post officer"
+      >
+        {assignable.length === 0 ? (
+          <p className="text-body text-muted-foreground">{team ? "Every Den officer is already posted here." : "The Den team has not loaded. Close this and try again."}</p>
+        ) : (
+          <Choice id="den-assign-officer" label="Officer" required value={officerId} onChange={setOfficerId} placeholder="Choose an officer" options={assignable.map(member => ({ value: member.id, label: `${member.full_name ?? member.email}, ${DEN_ACCESS_LABEL[member.level]}` }))} />
+        )}
+      </FormWindow>
     </>
   )
 }

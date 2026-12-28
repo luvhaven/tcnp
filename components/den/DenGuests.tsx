@@ -3,12 +3,10 @@
 import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, History, NotebookPen, Trash2, Users, UtensilsCrossed } from "lucide-react"
+import { ChevronRight, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Label } from "@/components/ui/label"
@@ -19,22 +17,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { initialsOf } from "@/components/den/DenTeam"
-import {
-  DEN_GUESTS_KEY,
-  DEN_GUEST_NOTE_CATEGORIES,
-  DEN_GUEST_NOTE_LABEL,
-  DEN_PLAN_KEY,
-  hasHospitalityProfile,
-  isReturningGuest,
-  type DenGuest,
-  type DenGuestNoteCategory,
-} from "@/lib/den-plan"
+import { DEN_GUESTS_KEY, DEN_GUEST_NOTE_CATEGORIES, DEN_GUEST_NOTE_LABEL, DEN_PLAN_KEY, hasHospitalityProfile, isReturningGuest, type DenGuest, type DenGuestNoteCategory } from "@/lib/den-plan"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
+import { Row, Rows, Section } from "@/components/route/PageParts"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
-  programName: string | null
   currentUserId: string | null
   /** Head or platform admin: may remove anyone's note. */
   canManage: boolean
@@ -80,7 +69,7 @@ const day = (value: string | null) => (value ? format(new Date(`${value.slice(0,
  * are read-only here; the Den's own knowledge is kept as notes that stay with
  * the guest for every future visit.
  */
-export default function DenGuests({ selectedProgram, programName, currentUserId, canManage }: Props) {
+export default function DenGuests({ selectedProgram, currentUserId, canManage }: Props) {
   const supabase = createClient()
   const db = supabase as any
   const scoped = selectedProgram !== "all"
@@ -101,91 +90,60 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-            <Users className="h-5 w-5" aria-hidden="true" />
-            Guests
-            {programName && <Badge variant="outline">{programName}</Badge>}
-          </CardTitle>
-          <CardDescription>
-            {scoped && list.length > 0
-              ? `${profiled} of ${list.length} have dietary or preference details. Select a guest for their history and the Den's notes.`
-              : "Ministers and special guests the Den is hosting, with what the Den knows about hosting them."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!scoped ? (
-            <ChooseProgramme icon={Users} description="Guests are shown one programme at a time." className="py-8" />
-          ) : (
-            <ListState
-              query={guests}
-              isEmpty={list.length === 0}
-              errorTitle="Could not load guests"
-              skeleton={
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
-                  {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
-                </div>
-              }
-              empty={
-                <EmptyState
-                  icon={Users}
-                  title="No guests to show"
-                  description="Guests appear here once leadership adds them to this programme, and once you have been added to it yourself."
-                  className="py-8"
-                />
-              }
-            >
-            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {list.map(guest => (
-                <li key={guest.id}>
-                  <button
-                    type="button"
-                    onClick={() => setOpenGuest(guest)}
-                    className="flex h-full w-full flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-elevation-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="flex items-center gap-3">
-                      <Avatar className="h-11 w-11 shrink-0">
-                        {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
-                        <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
-                      </Avatar>
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{guestName(guest)}</span>
-                        <span className="block truncate text-caption text-muted-foreground">
-                          {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="flex flex-wrap gap-1.5">
-                      <Badge variant={isReturningGuest(guest) ? "secondary" : "outline"}>
-                        {isReturningGuest(guest) ? "Returning guest" : "First visit"}
-                      </Badge>
-                      {guest.entourage > 0 && <Badge variant="outline">Entourage of {guest.entourage}</Badge>}
-                      {guest.note_count > 0 && <Badge variant="outline">{guest.note_count} Den {guest.note_count === 1 ? "note" : "notes"}</Badge>}
-                    </span>
-                    {guest.dietary_restrictions ? (
-                      <span className="flex items-start gap-1.5 text-sm text-warning">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        {/* In full: the end of a shortened list can be the allergy. */}
-                        <span className="min-w-0 break-words">{guest.dietary_restrictions}</span>
-                      </span>
-                    ) : !hasHospitalityProfile(guest) ? (
-                      <span className="text-sm text-muted-foreground">
-                        {guest.water_temperature || guest.special_requirements
-                          ? [guest.water_temperature && `Water: ${guest.water_temperature}`, guest.special_requirements].filter(Boolean).join(" · ")
-                          : "Nothing recorded about hosting this guest yet."}
-                      </span>
-                    ) : (
-                      <span className="line-clamp-2 text-sm text-muted-foreground">{guest.food_preferences ?? "See the Den's notes."}</span>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-            </ListState>
+      {!scoped ? (
+        <ChooseProgramme description="Guests are shown one programme at a time." className="rounded-xl bg-card" />
+      ) : (
+        <Section title="Guests" count={guests.data ? list.length : undefined}>
+          {list.length > 0 && (
+            <p className="mb-2 px-2 text-caption text-muted-foreground nav:px-0">{profiled} of {list.length} have food or preference details.</p>
           )}
-        </CardContent>
-      </Card>
+          <ListState
+            query={guests}
+            isEmpty={list.length === 0}
+            errorTitle="The guests did not load"
+            empty={<EmptyState title="No guests to show" description="Guests appear here once leadership adds them to this programme, and once you have been added to it yourself." />}
+          >
+            <Rows>
+              {list.map(guest => (
+                <Row
+                  key={guest.id}
+                  onOpen={() => setOpenGuest(guest)}
+                  leading={(
+                    <Avatar>
+                      {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
+                      <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
+                    </Avatar>
+                  )}
+                  title={guestName(guest)}
+                  detail={(
+                    <>
+                      <span className="block">{[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}</span>
+                      <span className="block">
+                        {[
+                          isReturningGuest(guest) ? "Returning guest" : "First visit",
+                          guest.entourage > 0 && `entourage of ${guest.entourage}`,
+                          guest.note_count > 0 && `${guest.note_count} Den ${guest.note_count === 1 ? "note" : "notes"}`,
+                        ].filter(Boolean).join(", ")}
+                      </span>
+                      {/* In full: the end of a shortened list can be the allergy. */}
+                      {guest.dietary_restrictions
+                        ? <span className="block font-semibold text-foreground">Food needs: {guest.dietary_restrictions}</span>
+                        : !hasHospitalityProfile(guest)
+                          ? <span className="block">
+                              {guest.water_temperature || guest.special_requirements
+                                ? [guest.water_temperature && `Water: ${guest.water_temperature}`, guest.special_requirements].filter(Boolean).join(", ")
+                                : "Nothing recorded about hosting this guest yet."}
+                            </span>
+                          : <span className="block">{guest.food_preferences ?? "See the Den's notes."}</span>}
+                    </>
+                  )}
+                  trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+                />
+              ))}
+            </Rows>
+          </ListState>
+        </Section>
+      )}
 
       <GuestDialog
         guest={openGuest}
@@ -198,14 +156,17 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
   )
 }
 
-function Field({ label, value }: { label: string; value: string | null }) {
+function Known({ label, value }: { label: string; value: string | null }) {
   return (
-    <div>
-      <dt className="text-caption font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-line text-sm">{value ?? <span className="text-muted-foreground">Not recorded</span>}</dd>
+    <div className="flex min-h-12 items-center gap-3 py-2">
+      <dt className="w-28 shrink-0 text-caption text-muted-foreground">{label}</dt>
+      <dd className="min-w-0 flex-1 whitespace-pre-line break-words text-body font-semibold">{value ?? <span className="font-normal text-muted-foreground">Not recorded</span>}</dd>
     </div>
   )
 }
+
+/** One part of the record, with a line above it. */
+const PART = "mt-5 border-t border-border pt-4"
 
 type GuestRecordProps = {
   programId: string | null
@@ -217,7 +178,7 @@ function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: D
   const [dirty, setDirty] = useState(false)
   return (
     <Dialog open={Boolean(guest)} dirty={dirty} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-w-2xl">
         {/* A fresh copy per guest: a note typed for one must never be waiting on the next. */}
         {guest && <GuestRecord key={guest.id} guest={guest} onDirtyChange={setDirty} {...props} />}
       </DialogContent>
@@ -309,179 +270,165 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
   const earlierDishes = [...new Set(earlierRows.flatMap(row => row.dishes ?? []))]
 
   return (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-3">
-                <Avatar className="h-12 w-12">
-                  {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
-                  <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
-                </Avatar>
-                <span className="min-w-0">
-                  <span className="block truncate">{guestName(guest)}</span>
-                  <span className="block truncate text-sm font-normal text-muted-foreground">
-                    {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
-                  </span>
-                </span>
-              </DialogTitle>
-              <DialogDescription>
-                {isReturningGuest(guest, visits.length) ? "Returning guest" : "First visit"}
-                {guest.entourage > 0 && ` · entourage of ${guest.entourage}`}
-                {guest.arrival_date && ` · ${day(guest.arrival_date)}${guest.departure_date ? ` to ${day(guest.departure_date)}` : ""}`}
-              </DialogDescription>
-            </DialogHeader>
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-3">
+          <Avatar className="h-14 w-14">
+            {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
+            <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
+          </Avatar>
+          <span className="min-w-0 break-words">
+            <span className="block">{guestName(guest)}</span>
+            <span className="block text-caption font-normal text-muted-foreground">
+              {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
+            </span>
+          </span>
+        </DialogTitle>
+        <DialogDescription>
+          {[
+            isReturningGuest(guest, visits.length) ? "Returning guest" : "First visit",
+            guest.entourage > 0 && `entourage of ${guest.entourage}`,
+            guest.arrival_date && `${day(guest.arrival_date)}${guest.departure_date ? ` to ${day(guest.departure_date)}` : ""}`,
+          ].filter(Boolean).join(", ")}
+        </DialogDescription>
+      </DialogHeader>
 
-            <section className="mt-2 space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
-                Hospitality profile
-              </h3>
-              <dl className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2">
-                <Field label="Dietary needs" value={guest.dietary_restrictions} />
-                <Field label="Food preferences" value={guest.food_preferences} />
-                <Field label="Water" value={guest.water_temperature} />
-                <Field label="Special requirements" value={guest.special_requirements} />
-              </dl>
-              <p className="text-caption text-muted-foreground">These details come from the guest&apos;s profile, which leadership maintains. Add what the Den learns as a note below.</p>
-            </section>
+      {earlier.isError && earlier.data === undefined && (
+        <p role="alert" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+          <span className="min-w-0 flex-1 basis-52">Records from earlier visits could not be loaded, so an allergy noted then may be missing here.</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void earlier.refetch()}>Try again</Button>
+        </p>
+      )}
 
-            {earlier.isError && earlier.data === undefined && (
-              <p role="alert" className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
-                Records from earlier visits could not be loaded, so an allergy noted then may be missing here.{" "}
-                <button type="button" className="font-medium underline" onClick={() => void earlier.refetch()}>Try again</button>
-              </p>
-            )}
+      <section className="mt-3">
+        <h3 className="sr-only">Hosting this guest</h3>
+        <dl className="divide-y divide-border">
+          <Known label="Food needs" value={guest.dietary_restrictions} />
+          <Known label="Likes" value={guest.food_preferences} />
+          <Known label="Water" value={guest.water_temperature} />
+          <Known label="Also needed" value={guest.special_requirements} />
+        </dl>
+        <p className="mt-1 text-caption text-muted-foreground">Leadership keeps these details. Add what the Den learns as a note below.</p>
+      </section>
 
-            {earlierProgrammes.length > 0 && (
-              <section className="mt-4 space-y-2 rounded-xl border border-info/40 bg-info/10 p-3">
-                <h3 className="text-sm font-semibold">Earlier visits under the same name</h3>
-                <p className="text-caption text-muted-foreground">
-                  Recorded for a guest named {guest.full_name} at {earlierProgrammes.join(", ")}. Check it is the same person before relying on it.
+      {earlierProgrammes.length > 0 && (
+        <section className={PART}>
+          <h3 className="text-title-sm">Earlier visits under the same name</h3>
+          <p className="mt-0.5 text-caption text-muted-foreground">
+            Recorded for a guest named {guest.full_name} at {earlierProgrammes.join(", ")}. Check it is the same person before relying on it.
+          </p>
+          {earlierDishes.length > 0 && <p className="mt-2 text-body">Ordered then: {earlierDishes.join(", ")}</p>}
+          {earlierNotes.length > 0 ? (
+            <ul className="divide-y divide-border">
+              {earlierNotes.map((row, index) => (
+                <li key={`${row.papa_id}-${index}`} className="break-words py-3">
+                  <p className="whitespace-pre-line text-body">
+                    <span className="font-bold">{DEN_GUEST_NOTE_LABEL[row.note_category as DenGuestNoteCategory] ?? row.note_category}: </span>{row.note}
+                  </p>
+                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    {[row.note_author ?? "A Den officer", row.note_created_at && format(new Date(row.note_created_at), "d MMM yyyy"), row.program_name].filter(Boolean).join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-1 text-body text-muted-foreground">No notes were written then.</p>}
+        </section>
+      )}
+
+      <section className={PART}>
+        <h3 className="text-title-sm">Den notes</h3>
+        <ListState
+          query={notes}
+          isEmpty={(notes.data ?? []).length === 0}
+          errorTitle="The notes did not load"
+          skeleton={<Skeleton className="mt-2 h-14 rounded-lg" />}
+          empty={<p className="mt-1 text-body text-muted-foreground">No notes yet. The first one starts this guest&apos;s record with the Den.</p>}
+        >
+          <ul className="divide-y divide-border">
+            {(notes.data ?? []).map(note => (
+              <li key={note.id} className="flex items-start gap-2 py-3">
+                <div className="min-w-0 flex-1 break-words">
+                  <p className="whitespace-pre-line text-body"><span className="font-bold">{DEN_GUEST_NOTE_LABEL[note.category] ?? note.category}: </span>{note.note}</p>
+                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    {[note.author?.full_name ?? "A Den officer", format(new Date(note.created_at), "d MMM yyyy"), note.program?.name].filter(Boolean).join(", ")}
+                  </p>
+                </div>
+                {(canManage || note.created_by === currentUserId) && (
+                  <Button
+                    type="button"
+                    aria-label="Remove this note"
+                    variant="ghost"
+                    size="icon"
+                    className="-mt-2 text-destructive-text"
+                    disabled={removeNote.isPending}
+                    onClick={async () => {
+                      if (await confirm({ message: "Remove this note from the guest's record?", variant: "destructive" })) removeNote.mutate(note.id)
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListState>
+        <form
+          className="mt-3 space-y-3 rounded-lg bg-muted p-3.5 [--sf:var(--muted)]"
+          onSubmit={(event) => { event.preventDefault(); if (text.trim() && !addNote.isPending) addNote.mutate() }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="den-note-text">What should the next team know?</Label>
+            <Textarea
+              id="den-note-text"
+              rows={2}
+              maxLength={1000}
+              placeholder="Prefers warm water served before he speaks, not during."
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_11rem] space-y-1.5 sm:max-w-[14rem]">
+              <Label htmlFor="den-note-category">Kind</Label>
+              <Select value={category} onValueChange={(value) => setCategory(value as DenGuestNoteCategory)}>
+                <SelectTrigger id="den-note-category" className="h-11"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {DEN_GUEST_NOTE_CATEGORIES.map(value => (
+                    <SelectItem key={value} value={value}>{DEN_GUEST_NOTE_LABEL[value]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="submit" pending={addNote.isPending} disabled={!text.trim()}>Save note</Button>
+          </div>
+        </form>
+      </section>
+
+      <section className={PART}>
+        <h3 className="text-title-sm">Visits</h3>
+        <ListState
+          query={history}
+          isEmpty={visits.length === 0}
+          errorTitle="The visits did not load"
+          skeleton={<Skeleton className="mt-2 h-14 rounded-lg" />}
+          empty={<p className="mt-1 text-body text-muted-foreground">No visits recorded yet.</p>}
+        >
+          <ul className="divide-y divide-border">
+            {visits.map(visit => (
+              <li key={visit.program_id} className="break-words py-3">
+                <p className="text-row">
+                  {visit.program_name}
+                  {visit.start_date && <span className="font-normal text-muted-foreground">, {day(visit.start_date)}</span>}
                 </p>
-                {earlierDishes.length > 0 && <p className="text-sm">Ordered then: {earlierDishes.join(", ")}</p>}
-                {earlierNotes.length > 0 ? (
-                  <ul className="space-y-2">
-                    {earlierNotes.map((row, index) => (
-                      <li key={`${row.papa_id}-${index}`} className="rounded-lg border bg-background p-2">
-                        <Badge variant={row.note_category === "allergy" ? "destructive" : "secondary"}>
-                          {DEN_GUEST_NOTE_LABEL[row.note_category as DenGuestNoteCategory] ?? row.note_category}
-                        </Badge>
-                        <p className="mt-1 whitespace-pre-line text-sm">{row.note}</p>
-                        <p className="mt-0.5 text-caption text-muted-foreground">
-                          {row.note_author ?? "A Den officer"}{row.note_created_at && ` · ${format(new Date(row.note_created_at), "d MMM yyyy")}`}{row.program_name && ` · ${row.program_name}`}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : <p className="text-sm text-muted-foreground">No notes were written then.</p>}
-              </section>
-            )}
-
-            <section className="mt-4 space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <History className="h-4 w-4" aria-hidden="true" />
-                Visits
-              </h3>
-              <ListState
-                query={history}
-                isEmpty={visits.length === 0}
-                errorTitle="Could not load visits"
-                skeleton={<Skeleton className="h-14 rounded-xl" />}
-                empty={<p className="text-sm text-muted-foreground">No visits recorded yet.</p>}
-              >
-                <ul className="divide-y rounded-xl border">
-                  {visits.map(visit => (
-                    <li key={visit.program_id} className="p-3">
-                      <p className="text-sm font-medium">
-                        {visit.program_name}
-                        {visit.start_date && <span className="font-normal text-muted-foreground"> · {day(visit.start_date)}</span>}
-                      </p>
-                      <p className="text-caption text-muted-foreground">
-                        {visit.meal_orders} meal {visit.meal_orders === 1 ? "order" : "orders"} · {visit.notes} {visit.notes === 1 ? "note" : "notes"}
-                      </p>
-                      {visit.dishes.length > 0 && (
-                        <p className="mt-1 text-sm">Ordered: {visit.dishes.join(", ")}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </ListState>
-            </section>
-
-            <section className="mt-4 space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <NotebookPen className="h-4 w-4" aria-hidden="true" />
-                Den notes
-              </h3>
-              <form
-                className="space-y-2 rounded-xl border p-3"
-                onSubmit={(event) => { event.preventDefault(); if (text.trim() && !addNote.isPending) addNote.mutate() }}
-              >
-                <div className="grid gap-2 sm:grid-cols-[180px_1fr]">
-                  <div className="space-y-1">
-                    <Label htmlFor="den-note-category" className="text-caption">Kind</Label>
-                    <Select value={category} onValueChange={(value) => setCategory(value as DenGuestNoteCategory)}>
-                      <SelectTrigger id="den-note-category"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {DEN_GUEST_NOTE_CATEGORIES.map(value => (
-                          <SelectItem key={value} value={value}>{DEN_GUEST_NOTE_LABEL[value]}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="den-note-text" className="text-caption">What should the next team know?</Label>
-                    <Textarea
-                      id="den-note-text"
-                      rows={2}
-                      maxLength={1000}
-                      placeholder="e.g., Prefers warm water served before he speaks, not during."
-                      value={text}
-                      onChange={(event) => setText(event.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <Button type="submit" size="sm" pending={addNote.isPending} disabled={!text.trim()}>Save note</Button>
-                </div>
-              </form>
-
-              <ListState
-                query={notes}
-                isEmpty={(notes.data ?? []).length === 0}
-                errorTitle="Could not load notes"
-                skeleton={<Skeleton className="h-14 rounded-xl" />}
-                empty={<p className="text-sm text-muted-foreground">No notes yet. The first one starts this guest&apos;s record with the Den.</p>}
-              >
-                <ul className="space-y-2">
-                  {(notes.data ?? []).map(note => (
-                    <li key={note.id} className="rounded-xl border p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <Badge variant={note.category === "allergy" ? "destructive" : "secondary"}>{DEN_GUEST_NOTE_LABEL[note.category] ?? note.category}</Badge>
-                        {(canManage || note.created_by === currentUserId) && (
-                          <Button
-                            aria-label="Remove this note"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 shrink-0"
-                            disabled={removeNote.isPending}
-                            onClick={async () => {
-                              if (await confirm({ message: "Remove this note from the guest's record?", variant: "destructive" })) removeNote.mutate(note.id)
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                      <p className="mt-2 whitespace-pre-line text-sm">{note.note}</p>
-                      <p className="mt-1 text-caption text-muted-foreground">
-                        {note.author?.full_name ?? "A Den officer"} · {format(new Date(note.created_at), "d MMM yyyy")}
-                        {note.program?.name && ` · ${note.program.name}`}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </ListState>
-            </section>
-          </>
+                <p className="text-caption text-muted-foreground">
+                  {visit.meal_orders} meal {visit.meal_orders === 1 ? "order" : "orders"}, {visit.notes} {visit.notes === 1 ? "note" : "notes"}
+                </p>
+                {visit.dishes.length > 0 && <p className="mt-0.5 text-body">Ordered: {visit.dishes.join(", ")}</p>}
+              </li>
+            ))}
+          </ul>
+        </ListState>
+      </section>
+    </>
   )
 }

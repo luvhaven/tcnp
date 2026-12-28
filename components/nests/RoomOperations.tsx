@@ -2,97 +2,83 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  AlertTriangle,
-  BedDouble,
-  ClipboardCheck,
-  Gift,
-  ImageIcon,
-  LogIn,
-  LogOut,
-  PackageCheck,
-  Plane,
-  Plus,
-  RefreshCw,
-  ShieldAlert,
-  UserRoundCheck,
-  UsersRound,
-  Wrench,
-} from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
+import { Notice, RecordRow, StateBadge, Choice, FormWindow } from "@/components/nests/parts"
+import {
+  AssignInspectionWindow, BLANK_INSPECTION, BLANK_ISSUE, BLANK_ITEM, BLANK_ROOM, BLANK_STAY, IssueWindow, ItemWindow, RoomWindow, StayWindow,
+} from "@/components/nests/RoomForms"
+import { HoodTabs } from "@/components/route/HoodTabs"
+import { Fact, Facts, Row, Rows, Section, SidePanel, WithSidePanel } from "@/components/route/PageParts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Card } from "@/components/ui/card"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { ListState } from "@/components/ui/list-state"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Switch } from "@/components/ui/switch"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { uploadErrorForUser } from "@/lib/headshot-image"
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from "@/lib/photo-upload"
-import { PHOTO_INPUT_ACCEPT, UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
+import { UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
 import { mustSave } from "@/lib/save-check"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import InspectionDialog, { type InspectionOutcome } from "@/components/nests/InspectionDialog"
 import NestArrivals from "@/components/nests/NestArrivals"
 import {
-  currentStay, formatRoomDate as fmtDate, INSPECTION_CHECKS, isOpenInspection, isOpenIssue, lagosInputToIso as toIso,
+  currentStay, formatRoomDate as fmtDate, INSPECTION_CHECKS, isLateInspection, isOpenInspection, isOpenIssue, lagosInputToIso as toIso,
   orderInspections, orderStays, ROOM_STATUSES, showsOnProgramme, statusLabel,
 } from "@/components/nests/room-state"
-import { useAddressParam } from "@/components/nests/use-address-param"
 import { nestPapaName, useNestPapas, type NestPapa } from "@/components/nests/use-nest-papas"
+
+export const ROOM_TABS = ["arrivals", "rooms", "stays", "inspections", "contents", "issues"] as const
+export type RoomTab = (typeof ROOM_TABS)[number]
+/** The window that is open: the page's one orange button opens it. */
+export type RoomAdding = "room" | "stay" | "inspection" | "item" | "issue" | null
 
 type RoomOperationsProps = {
   nests: any[]
   selectedProgram: string
   /** False until the page knows which programme to show, so the arrivals are read once. */
   programmeReady?: boolean
+  /** The page keeps the tab in the address bar; Arrivals has its own place in the hood. */
+  tab: RoomTab
+  onTab: (tab: RoomTab) => void
+  adding: RoomAdding
+  onAdding: (next: RoomAdding) => void
 }
 
-const ROOM_TABS = ["arrivals", "rooms", "stays", "inspections", "contents", "issues"] as const
+const INNER_TABS = [
+  { value: "rooms", label: "Rooms" }, { value: "stays", label: "Room stays" }, { value: "inspections", label: "Inspections" },
+  { value: "contents", label: "Gifts and items" }, { value: "issues", label: "Issues" },
+]
 
-const badgeForStatus = (status?: string | null): "success" | "warning" | "destructive" | "secondary" | "outline" => {
-  if (["ready", "passed", "resolved", "verified", "closed", "checked_in", "delivered"].includes(status || "")) return "success"
-  if (["preparing", "assigned", "planned", "attention", "in_progress", "inspection_due", "reinspection_required"].includes(status || "")) return "warning"
-  if (["out_of_service", "failed", "critical", "cancelled"].includes(status || "")) return "destructive"
-  return "secondary"
-}
+const FINISHED_STAY = ["checked_out", "cancelled"]
+const MAY_CHECK_IN = ["planned", "reserved", "preparing", "ready"]
+const pictures = <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" aria-hidden="true">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-44 rounded-xl" />)}</div>
 
-function QueryNotice({ title, onRetry }: { title: string; onRetry: () => void }) {
-  return (
-    <div role="alert" className="flex flex-col items-start gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
-      <p className="font-medium">{title}</p>
-      <Button type="button" variant="outline" size="sm" onClick={onRetry} className="gap-2"><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />Retry</Button>
-    </div>
-  )
-}
-
-const nothing = (text: string) => <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">{text}</p>
-
-export default function RoomOperations({ nests, selectedProgram, programmeReady = true }: RoomOperationsProps) {
+export default function RoomOperations({ nests, selectedProgram, programmeReady = true, tab, onTab, adding, onAdding }: RoomOperationsProps) {
   const supabase = createClient()
   const queryClient = useQueryClient()
 
-  const [roomForm, setRoomForm] = useState({ nest_id: "", room_number: "", name: "", room_type: "suite", floor: "", notes: "" })
-  const [stayForm, setStayForm] = useState({ room_id: "", papa_id: "", program_id: "", planned_check_in: "", planned_check_out: "", special_requests: "", guest_names: "" })
-  const [inspectionForm, setInspectionForm] = useState({ room_id: "", stay_id: "", assigned_to: "", due_at: "", notes: "" })
-  const [itemForm, setItemForm] = useState({ room_id: "", stay_id: "", item_name: "", quantity: 1, category: "gift", notes: "" })
+  const [roomForm, setRoomForm] = useState(BLANK_ROOM)
+  const [stayForm, setStayForm] = useState(BLANK_STAY)
+  const [inspectionForm, setInspectionForm] = useState(BLANK_INSPECTION)
+  const [itemForm, setItemForm] = useState(BLANK_ITEM)
   const [itemPhoto, setItemPhoto] = useState<File | null>(null)
-  const [issueForm, setIssueForm] = useState({ room_id: "", stay_id: "", title: "", description: "", severity: "medium", assigned_to: "", next_use_blocked: false })
+  const [issueForm, setIssueForm] = useState(BLANK_ISSUE)
   const [resolutionDrafts, setResolutionDrafts] = useState<Record<string, string>>({})
 
   const [inspecting, setInspecting] = useState<string | null>(null)
+  const [openRoom, setOpenRoom] = useState<string | null>(null)
+  const [resolving, setResolving] = useState<string | null>(null)
   // Empties the browser's own file box too, which kept the last photo's name.
   const [photoInputKey, setPhotoInputKey] = useState(0)
 
   // Unit access is already on the page; asking the database again cost three requests.
   const access = useUnitAccess("november_nest")
-  const [tab, selectTab] = useAddressParam("room", ROOM_TABS)
   // Each read waits for a tab that shows it.
   const on = (...tabs: (typeof ROOM_TABS)[number][]) => tabs.includes(tab)
   const refresh = useCallback((...keys: string[]) => {
@@ -224,14 +210,14 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
   const userId = access.currentUser?.id ?? null
   const canManage = access.canManage
   const canContribute = canManage || access.isMember
-  const rooms = roomsQuery.data || []
+  const rooms = useMemo(() => roomsQuery.data ?? [], [roomsQuery.data])
   const stays = useMemo(() => staysQuery.data ?? [], [staysQuery.data])
   const guests = guestsQuery.data || []
   const inspections = inspectionsQuery.data || []
   const items = itemsQuery.data || []
   const issues = issuesQuery.data || []
   const unresolvedIssues = blockingIssuesQuery.data || []
-  const people = peopleQuery.data || []
+  const people = useMemo(() => peopleQuery.data ?? [], [peopleQuery.data])
 
   const visibleNests = nests.filter((nest: any) => showsOnProgramme(nest, selectedProgram))
   const visibleNestIds = useMemo(() => new Set(visibleNests.map((nest: any) => nest.id)), [visibleNests])
@@ -250,11 +236,11 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
   const inHouse = useMemo(() => new Set<string>(stays.filter((stay: any) => stay.status === "checked_in" && stay.papa_id).map((stay: any) => stay.papa_id as string)), [stays])
   const personById = useMemo(() => new Map<string, any>(people.map((person: any) => [person.id, person] as [string, any])), [people])
 
-  const resetRoomForm = () => setRoomForm({ nest_id: "", room_number: "", name: "", room_type: "suite", floor: "", notes: "" })
-  const resetStayForm = () => setStayForm({ room_id: "", papa_id: "", program_id: selectedProgram === "all" ? "" : selectedProgram, planned_check_in: "", planned_check_out: "", special_requests: "", guest_names: "" })
-  const resetInspectionForm = () => setInspectionForm({ room_id: "", stay_id: "", assigned_to: "", due_at: "", notes: "" })
-  const resetItemForm = () => { setItemForm({ room_id: "", stay_id: "", item_name: "", quantity: 1, category: "gift", notes: "" }); setItemPhoto(null); setPhotoInputKey((key) => key + 1) }
-  const resetIssueForm = () => setIssueForm({ room_id: "", stay_id: "", title: "", description: "", severity: "medium", assigned_to: "", next_use_blocked: false })
+  const resetRoomForm = () => setRoomForm(BLANK_ROOM)
+  const resetStayForm = () => setStayForm({ ...BLANK_STAY, program_id: selectedProgram === "all" ? "" : selectedProgram })
+  const resetInspectionForm = () => setInspectionForm(BLANK_INSPECTION)
+  const resetItemForm = () => { setItemForm(BLANK_ITEM); setItemPhoto(null); setPhotoInputKey((key) => key + 1) }
+  const resetIssueForm = () => setIssueForm(BLANK_ISSUE)
 
   const createRoom = useMutation({
     mutationFn: async () => {
@@ -272,7 +258,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
       })
       if (error) throw error
     },
-    onSuccess: () => { toast.success("Room added to Nest"); resetRoomForm(); refresh("nest-rooms") },
+    onSuccess: () => { toast.success("Room added to Nest"); onAdding(null); resetRoomForm(); refresh("nest-rooms") },
     onError: (error: any) => notifyError(error, "Room could not be added"),
   })
 
@@ -345,7 +331,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
         throw guestResult.error
       }
     },
-    onSuccess: () => { toast.success("Room stay and guests assigned"); resetStayForm(); refresh("nest-rooms", "nest-room-stays", "nest-room-guests") },
+    onSuccess: () => { toast.success("Room stay and guests assigned"); onAdding(null); resetStayForm(); refresh("nest-rooms", "nest-room-stays", "nest-room-guests") },
     onError: (error: any) => notifyError(error, "Room stay could not be created"),
   })
 
@@ -372,7 +358,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
       })
       if (error) throw error
     },
-    onSuccess: () => { toast.success("Room inspection assigned"); resetInspectionForm(); refresh("nest-rooms", "nest-room-inspections") },
+    onSuccess: () => { toast.success("Room inspection assigned"); onAdding(null); resetInspectionForm(); refresh("nest-rooms", "nest-room-inspections") },
     onError: (error: any) => notifyError(error, "Inspection could not be assigned"),
   })
 
@@ -394,7 +380,8 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
       refresh("nest-rooms", "nest-room-inspections")
       if (outcome.reportIssue) {
         setIssueForm({ room_id: inspection.room_id, stay_id: inspection.stay_id || "", title: outcome.failed.join(", "), description: outcome.note, severity: "medium", assigned_to: "", next_use_blocked: false })
-        selectTab("issues")
+        onTab("issues")
+        onAdding("issue")
       }
     },
     onError: (error: any) => notifyError(error, "Inspection could not be completed"),
@@ -431,7 +418,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
         throw error
       }
     },
-    onSuccess: () => { toast.success("Room contents recorded"); resetItemForm(); refresh("nest-room-items") },
+    onSuccess: () => { toast.success("Room contents recorded"); onAdding(null); resetItemForm(); refresh("nest-room-items") },
     onError: (error: any) => notifyError(error, "Room contents could not be saved"),
   })
 
@@ -452,7 +439,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
       })
       if (error) throw error
     },
-    onSuccess: () => { toast.success("Room issue reported"); resetIssueForm(); refresh("nest-rooms", "nest-room-issues", "nest-room-blocking-issues") },
+    onSuccess: () => { toast.success("Room issue reported"); onAdding(null); resetIssueForm(); refresh("nest-rooms", "nest-room-issues", "nest-room-blocking-issues") },
     onError: (error: any) => notifyError(error, "Room issue could not be reported"),
   })
 
@@ -462,7 +449,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
       if (!notes) throw new UserFacingError("Add resolution notes before closing the issue")
       await mustSave((supabase as any).from("nest_room_issues").update({ status: "resolved", resolved_at: new Date().toISOString(), resolution_notes: notes, next_use_blocked: false }).eq("id", id).select("id"))
     },
-    onSuccess: (_, id) => { toast.success("Issue resolved and room history updated"); setResolutionDrafts((current) => ({ ...current, [id]: "" })); refresh("nest-rooms", "nest-room-issues", "nest-room-blocking-issues") },
+    onSuccess: (_, id) => { toast.success("Issue resolved and room history updated"); setResolving(null); setResolutionDrafts((current) => ({ ...current, [id]: "" })); refresh("nest-rooms", "nest-room-issues", "nest-room-blocking-issues") },
     onError: (error: any) => notifyError(error, "Issue could not be resolved"),
   })
 
@@ -490,80 +477,292 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
   const roomTitle = (room: any) => `${nestById.get(room?.nest_id)?.name ?? "Hotel"}, room ${room?.room_number ?? ""}`.trim()
   const inspectionOpen: any = inspecting ? inspections.find((inspection: any) => inspection.id === inspecting) : null
 
-  const roomReadiness = visibleRooms.length
-    ? Math.round((visibleRooms.filter((room: any) => room.status === "ready" && !blockedRoomIds.has(room.id)).length / visibleRooms.length) * 100)
-    : 0
+  const roomPicks = (list: any[]) => list.map((room: any) => ({ value: room.id as string, label: roomTitle(room) }))
+  const personPicks = people.map((person: any) => ({ value: person.id as string, label: (person.full_name || "Officer") as string }))
+  const stayName = (stay: any) => nestPapaName(papaById.get(stay.papa_id)) || "Guest stay"
+  const readyRooms = visibleRooms.filter((room: any) => room.status === "ready" && !blockedRoomIds.has(room.id)).length
+  const issuesNow = (count: number) => `${count} open ${count === 1 ? "issue" : "issues"}`
+  const roomOpen: any = openRoom ? visibleRooms.find((room: any) => room.id === openRoom) : null
+  const resolvingIssue: any = resolving ? issues.find((issue: any) => issue.id === resolving) : null
+
+  const lastInspection = (roomId: string) => {
+    if (inspectionsQuery.data === undefined) return inspectionsQuery.isError ? "Could not be checked" : "Checking"
+    const latest: any = visibleInspections.filter((inspection: any) => inspection.room_id === roomId)
+      .sort((a: any, b: any) => new Date(b.inspected_at || b.due_at || 0).getTime() - new Date(a.inspected_at || a.due_at || 0).getTime())[0]
+    return latest ? statusLabel(latest.status, "Assigned") : "Not inspected"
+  }
+  const roomIssues = (roomId: string) => openIssues.filter((issue: any) => issue.room_id === roomId).length
+  const reportOn = (roomId: string) => { setOpenRoom(null); setIssueForm({ ...BLANK_ISSUE, room_id: roomId }); onTab("issues"); onAdding("issue") }
+
+  const stayGroups = [
+    { title: "In the house", stays: visibleStays.filter((stay) => stay.status === "checked_in") },
+    { title: "Coming", stays: visibleStays.filter((stay) => stay.status !== "checked_in" && !FINISHED_STAY.includes(stay.status)) },
+    { title: "Finished", stays: visibleStays.filter((stay) => FINISHED_STAY.includes(stay.status)) },
+  ]
+
+  const stayRow = (stay: any) => {
+    const names = guests.filter((guest: any) => guest.stay_id === stay.id).sort((a: any, b: any) => Number(b.is_primary) - Number(a.is_primary)).map((guest: any) => guest.full_name).join(", ")
+    return (
+      <RecordRow
+        key={stay.id}
+        title={stayName(stay)}
+        state={stay.status && stay.status !== "planned" ? <StateBadge status={stay.status}>{statusLabel(stay.status)}</StateBadge> : undefined}
+        actions={canManage && (
+          <>
+            {MAY_CHECK_IN.includes(stay.status || "planned") && <Button type="button" size="sm" variant="outline" disabled={updateStayStatus.isPending} pending={updateStayStatus.isPending && updateStayStatus.variables?.stayId === stay.id} onClick={() => updateStayStatus.mutate({ stayId: stay.id, status: "checked_in" })}>Check in</Button>}
+            {stay.status === "checked_in" && <Button type="button" size="sm" variant="outline" disabled={updateStayStatus.isPending} pending={updateStayStatus.isPending && updateStayStatus.variables?.stayId === stay.id} onClick={() => updateStayStatus.mutate({ stayId: stay.id, status: "checked_out" })}>Check out</Button>}
+          </>
+        )}
+      >
+        <p className="font-semibold text-foreground">{roomTitle(roomById.get(stay.room_id))}</p>
+        <p className="tabular-nums">Planned {fmtDate(stay.planned_check_in)} to {fmtDate(stay.planned_check_out)}</p>
+        {(stay.actual_check_in || stay.actual_check_out) && (
+          <p className="tabular-nums">
+            {stay.actual_check_in && `Checked in ${fmtDate(stay.actual_check_in)}`}
+            {stay.actual_check_in && stay.actual_check_out && ", "}
+            {stay.actual_check_out && `${stay.actual_check_in ? "out" : "Checked out"} ${fmtDate(stay.actual_check_out)}`}
+          </p>
+        )}
+        <p>In the room: {names || (guestsQuery.data !== undefined ? "names not given yet" : guestsQuery.isError ? "names could not be loaded" : "loading names")}</p>
+      </RecordRow>
+    )
+  }
+
+  const inspectionRow = (inspection: any) => {
+    const inspector = personById.get(inspection.assigned_to)
+    const completedBy = personById.get(inspection.inspected_by)
+    const mine = inspection.assigned_to === userId
+    const done = !isOpenInspection(inspection)
+    const failed = done && inspection.checklist ? INSPECTION_CHECKS.filter((check) => inspection.checklist[check.key] === false).map((check) => statusLabel(check.key)) : []
+    return (
+      <RecordRow
+        key={inspection.id}
+        title={roomTitle(roomById.get(inspection.room_id))}
+        state={done ? <StateBadge status={inspection.status}>{statusLabel(inspection.status)}</StateBadge> : isLateInspection(inspection) ? <Badge variant="warning">Overdue</Badge> : undefined}
+        actions={!done && (canManage || mine) && <Button type="button" size="sm" variant={mine ? "dark" : "outline"} onClick={() => setInspecting(inspection.id)}>Do the inspection</Button>}
+      >
+        <p>{mine ? "Assigned to you" : `Assigned to ${inspector?.full_name || "a Nest officer"}`}, due {fmtDate(inspection.due_at, "at no set time")}</p>
+        {inspection.inspected_at && <p>Confirmed by {completedBy?.full_name || "a Nest officer"}, {fmtDate(inspection.inspected_at)}</p>}
+        {/* Older results marked all six without looking and gave no reason, so they name no problem. */}
+        {failed.length > 0 && (inspection.notes || failed.length < INSPECTION_CHECKS.length) && <p className="font-semibold text-warning-text">Problems: {failed.join(", ")}</p>}
+        {inspection.notes && <p className="whitespace-pre-line">{inspection.notes}</p>}
+      </RecordRow>
+    )
+  }
+
+  const issueRow = (issue: any) => {
+    const assignee = personById.get(issue.assigned_to)
+    const open = isOpenIssue(issue)
+    const serious = issue.severity === "critical" || issue.severity === "high"
+    return (
+      <RecordRow
+        key={issue.id}
+        title={issue.title}
+        state={open
+          ? <>
+              {issue.next_use_blocked && <Badge variant="warning">Room closed</Badge>}
+              <Badge variant={serious ? "warning" : "secondary"}>{statusLabel(issue.severity)}</Badge>
+              {issue.status && issue.status !== "open" && <StateBadge status={issue.status}>{statusLabel(issue.status)}</StateBadge>}
+            </>
+          : <StateBadge status={issue.status}>{statusLabel(issue.status)}</StateBadge>}
+        actions={open && (canManage || issue.assigned_to === userId) && <Button type="button" size="sm" variant="outline" onClick={() => setResolving(issue.id)}>Mark as put right</Button>}
+      >
+        <p className="font-semibold text-foreground">{roomTitle(roomById.get(issue.room_id))}{assignee?.full_name && <span className="font-normal text-muted-foreground">, with {assignee.full_name}</span>}</p>
+        <p className="whitespace-pre-line text-body text-foreground">{issue.description}</p>
+        {!open && <p className="whitespace-pre-line">{[issue.resolved_at && fmtDate(issue.resolved_at, ""), issue.resolution_notes].filter(Boolean).join(": ")}</p>}
+      </RecordRow>
+    )
+  }
+
+  const doInspections = visibleInspections.filter(isOpenInspection)
+  const doneInspections = visibleInspections.filter((inspection) => !isOpenInspection(inspection))
+  const openList = visibleIssues.filter(isOpenIssue)
+  const closedList = visibleIssues.filter((issue: any) => !isOpenIssue(issue))
+  const hotels = visibleNests.map((nest: any) => ({ nest, rooms: visibleRooms.filter((room: any) => room.nest_id === nest.id) })).filter((group: any) => group.rooms.length > 0)
+
+  const roomPanel = roomOpen && (
+    <SidePanel
+      title={`Room ${roomOpen.room_number}`}
+      detail={nestById.get(roomOpen.nest_id)?.name || "Hotel"}
+      onClose={() => setOpenRoom(null)}
+      actions={canContribute && <Button type="button" variant="outline" onClick={() => reportOn(roomOpen.id)}>Report an issue</Button>}
+    >
+      {canManage && (
+        <Choice
+          label="State"
+          value={roomOpen.status || "preparing"}
+          onChange={(status) => updateRoomStatus.mutate({ roomId: roomOpen.id, status })}
+          disabled={updateRoomStatus.isPending}
+          options={ROOM_STATUSES.map((status) => ({ value: status, label: statusLabel(status) }))}
+          hint="Check-ins, inspections and issues set this by themselves. What you pick here lasts until the next one."
+        />
+      )}
+      <Facts className={canManage ? "mt-3" : undefined}>
+        {(!canManage || blockedRoomIds.has(roomOpen.id)) && <Fact name={canManage ? "Now" : "State"}>{blockedRoomIds.has(roomOpen.id) ? <span className="text-warning-text">Closed by an open issue</span> : statusLabel(roomOpen.status || "preparing")}</Fact>}
+        <Fact name="Room" detail={roomOpen.floor ? `Floor ${roomOpen.floor}` : undefined}>{roomOpen.name || statusLabel(roomOpen.room_type, "Room")}</Fact>
+        <Fact name="Last inspection">{lastInspection(roomOpen.id)}</Fact>
+        <Fact name="Open issues">{blockingIssuesQuery.data === undefined ? "Not known" : roomIssues(roomOpen.id) || "None"}</Fact>
+        {roomOpen.notes && <Fact name="Notes"><span className="whitespace-pre-line font-normal">{roomOpen.notes}</span></Fact>}
+      </Facts>
+    </SidePanel>
+  )
+
+  const readiness = visibleRooms.length > 0 && (
+    <p className="flex flex-wrap items-center gap-x-1.5 px-2 text-body text-muted-foreground nav:px-0">
+      <span className="tabular-nums">{blockingIssuesQuery.data === undefined ? `${visibleRooms.length} rooms.` : `${readyRooms} of ${visibleRooms.length} ${visibleRooms.length === 1 ? "room" : "rooms"} ready.`}</span>
+      {openIssues.length > 0 && tab !== "issues" && (
+        <button type="button" className="hit-area relative inline-flex min-h-11 items-center font-semibold text-warning-text underline underline-offset-4" onClick={() => onTab("issues")}>{issuesNow(openIssues.length)}</button>
+      )}
+    </p>
+  )
 
   return (
-    <section className="space-y-4" aria-labelledby="room-operations-title">
-      <div className="overflow-hidden rounded-2xl border bg-card">
-        <div className="grid gap-5 p-5 lg:grid-cols-[1fr_auto] lg:items-center">
-          <div className="max-w-2xl"><div className="flex items-center gap-2"><BedDouble className="h-4 w-4 text-primary" /><p className="text-caption font-semibold tracking-[0.16em] text-primary">ROOM OPERATIONS</p></div><h2 id="room-operations-title" className="mt-2 text-xl font-semibold tracking-tight">Guest readiness and Nest history</h2><p className="mt-1 text-sm leading-relaxed text-muted-foreground">Prepare rooms, assign shared stays, confirm inspections, photograph gifts and close defects before the next guest arrives.</p></div>
-          <div className="flex items-center gap-4 rounded-xl bg-primary/5 px-4 py-3"><div><p className="text-3xl font-semibold tabular-nums">{roomsQuery.data === undefined || blockingIssuesQuery.data === undefined ? "—" : `${roomReadiness}%`}</p><p className="text-caption text-muted-foreground">rooms ready</p></div><div className="h-10 w-px bg-border" /><div className="space-y-1 text-caption"><p><strong>{roomsQuery.data === undefined ? "—" : visibleRooms.length}</strong> rooms tracked</p><p className={openIssues.length ? "text-warning" : "text-muted-foreground"}><strong>{blockingIssuesQuery.data === undefined || roomsQuery.data === undefined ? "—" : openIssues.length}</strong> open issues</p></div></div>
-        </div>
-      </div>
-
-      <Tabs value={tab} onValueChange={selectTab} className="w-full">
-        <TabsList className="h-auto w-full justify-start overflow-x-auto p-1">
-          <TabsTrigger value="arrivals" className="gap-2"><Plane className="h-3.5 w-3.5" />Arrivals</TabsTrigger>
-          <TabsTrigger value="rooms" className="gap-2"><BedDouble className="h-3.5 w-3.5" />Rooms</TabsTrigger>
-          <TabsTrigger value="stays" className="gap-2"><UsersRound className="h-3.5 w-3.5" />Stays</TabsTrigger>
-          <TabsTrigger value="inspections" className="gap-2"><ClipboardCheck className="h-3.5 w-3.5" />Inspections</TabsTrigger>
-          <TabsTrigger value="contents" className="gap-2"><Gift className="h-3.5 w-3.5" />Contents</TabsTrigger>
-          <TabsTrigger value="issues" className="gap-2"><Wrench className="h-3.5 w-3.5" />Issues</TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="arrivals" className="space-y-3">
+    <div className="space-y-4">
+      {tab === "arrivals" ? (
+        <div className="space-y-4">
+          {readiness}
           <ListState
             query={papasQuery}
             isEmpty={arrivals.length === 0}
-            errorTitle="Papa arrival details could not be loaded"
-            skeleton={<div className="space-y-3" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-44 rounded-xl" />)}</div>}
-            empty={<div className="rounded-xl border border-dashed py-14 text-center"><Plane className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" /><p className="mt-3 text-sm font-medium">No Papa arrivals for this programme</p></div>}
+            errorTitle="The arrivals did not load"
+            skeleton={<div className="space-y-3" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}</div>}
+            empty={<EmptyState title="No arrivals for this programme" description="Papas appear here once their stay or their journey to the Nest is planned." />}
           >
             <NestArrivals papas={arrivals} inHouse={inHouse} roomFor={roomFor} />
           </ListState>
-          {roomOnly.length > 0 && <p className="rounded-xl border bg-muted/30 p-3 text-sm">Also booked into a room: {roomOnly.join(", ")}. Their arrival details open to the Nest once a Papa stay is recorded for them.</p>}
-        </TabsContent>
+          {roomOnly.length > 0 && <p className="rounded-xl bg-card px-3.5 py-3.5 text-body">Also booked into a room: {roomOnly.join(", ")}. <span className="text-muted-foreground">Their arrival details open to the Nest once a Papa stay is recorded for them.</span></p>}
+        </div>
+      ) : (
+        <Tabs value={tab} onValueChange={(next) => onTab(next as RoomTab)}>
+          <HoodTabs flush label="Rooms" items={INNER_TABS.map((item) => item.value === "issues" && blockingIssuesQuery.data !== undefined && roomsQuery.data !== undefined ? { ...item, count: openIssues.length } : item)} />
 
-        <TabsContent value="rooms" className="space-y-4">
-          {canManage && <form onSubmit={(event) => { event.preventDefault(); createRoom.mutate() }} className="grid gap-3 rounded-xl border bg-muted/20 p-4 lg:grid-cols-[1.2fr_.65fr_1fr_.7fr_.7fr_auto] lg:items-end"><div className="space-y-2"><Label htmlFor="room-nest">Nest</Label><Select value={roomForm.nest_id || "none"} onValueChange={(value) => setRoomForm((current) => ({ ...current, nest_id: value === "none" ? "" : value }))}><SelectTrigger id="room-nest"><SelectValue placeholder="Choose Nest" /></SelectTrigger><SelectContent><SelectItem value="none">Choose Nest</SelectItem>{visibleNests.map((nest: any) => <SelectItem key={nest.id} value={nest.id}>{nest.name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="room-number">Room</Label><Input id="room-number" required value={roomForm.room_number} onChange={(event) => setRoomForm((current) => ({ ...current, room_number: event.target.value }))} placeholder="1204" /></div><div className="space-y-2"><Label htmlFor="room-name">Name</Label><Input id="room-name" value={roomForm.name} onChange={(event) => setRoomForm((current) => ({ ...current, name: event.target.value }))} placeholder="Executive suite" /></div><div className="space-y-2"><Label htmlFor="room-type">Type</Label><Select value={roomForm.room_type} onValueChange={(value) => setRoomForm((current) => ({ ...current, room_type: value }))}><SelectTrigger id="room-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="suite">Suite</SelectItem><SelectItem value="standard">Standard</SelectItem><SelectItem value="apartment">Apartment</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="room-floor">Floor</Label><Input id="room-floor" value={roomForm.floor} onChange={(event) => setRoomForm((current) => ({ ...current, floor: event.target.value }))} /></div><Button type="submit" disabled={createRoom.isPending} className="gap-2"><Plus className="h-4 w-4" />Add room</Button></form>}
-          {blockingIssuesQuery.isError && <QueryNotice title="Open room issues could not be checked, so a blocked room may not be marked" onRetry={() => void blockingIssuesQuery.refetch()} />}
-          <ListState
-            query={roomsQuery}
-            isEmpty={visibleRooms.length === 0}
-            errorTitle="Could not load rooms"
-            skeleton={<div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3" aria-hidden="true">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-44 rounded-xl" />)}</div>}
-            empty={<div className="rounded-xl border border-dashed py-14 text-center"><BedDouble className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" /><p className="mt-3 text-sm font-medium">No rooms tracked for this view</p></div>}
-          >
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{visibleRooms.map((room: any) => { const roomIssues = openIssues.filter((issue: any) => issue.room_id === room.id); const latestInspection = visibleInspections.filter((inspection: any) => inspection.room_id === room.id).sort((a: any, b: any) => new Date(b.inspected_at || b.due_at || 0).getTime() - new Date(a.inspected_at || a.due_at || 0).getTime())[0]; return <article key={room.id} className={`rounded-xl border p-4 ${blockedRoomIds.has(room.id) ? "border-destructive/35 bg-destructive/5" : "bg-card"}`}><div className="flex items-start justify-between gap-3"><div><p className="text-caption text-muted-foreground">{nestById.get(room.nest_id)?.name || "Nest"}</p><h3 className="mt-0.5 text-lg font-semibold">{room.name || `Room ${room.room_number}`}</h3><p className="text-caption text-muted-foreground">{room.room_type || "Room"}{room.floor ? ` · Floor ${room.floor}` : ""}</p></div><Badge variant={badgeForStatus(blockedRoomIds.has(room.id) ? "out_of_service" : room.status)}>{blockedRoomIds.has(room.id) ? "Blocked" : statusLabel(room.status || "preparing")}</Badge></div><div className="mt-4 grid grid-cols-2 gap-2 text-caption"><div className="rounded-lg bg-muted/40 p-2"><p className="text-muted-foreground">Last inspection</p><p className="mt-1 font-medium">{inspectionsQuery.data === undefined ? (inspectionsQuery.isError ? "Could not check" : "Checking") : latestInspection ? statusLabel(latestInspection.status) : "Not inspected"}</p></div><div className="rounded-lg bg-muted/40 p-2"><p className="text-muted-foreground">Open issues</p><p className="mt-1 font-medium tabular-nums">{blockingIssuesQuery.data === undefined ? "—" : roomIssues.length}</p></div></div>{canManage && <div className="mt-3 space-y-1.5"><Select value={room.status || "preparing"} onValueChange={(status) => updateRoomStatus.mutate({ roomId: room.id, status })}><SelectTrigger className="min-h-11 sm:min-h-9" aria-label={`Status of ${roomTitle(room)}`}><SelectValue /></SelectTrigger><SelectContent>{ROOM_STATUSES.map((status) => <SelectItem key={status} value={status}>{statusLabel(status)}</SelectItem>)}</SelectContent></Select><p className="text-caption text-muted-foreground">Set automatically by check-ins, inspections and issues. A status picked here lasts until the next one.</p></div>}</article> })}</div>
-          </ListState>
-        </TabsContent>
+          <TabsContent value="rooms" className="space-y-4">
+            {blockingIssuesQuery.isError && <Notice retrying={blockingIssuesQuery.isFetching} onRetry={() => void blockingIssuesQuery.refetch()}>Open room issues could not be checked, so a closed room may not be marked.</Notice>}
+            <ListState
+              query={roomsQuery}
+              isEmpty={visibleRooms.length === 0}
+              errorTitle="The rooms did not load"
+              empty={<EmptyState title="No rooms here yet" description={canManage ? "Add the rooms of each hotel, then inspect them before the guests come." : "The Nest head adds the rooms of each hotel."} />}
+            >
+              <WithSidePanel panel={roomPanel || undefined}>
+                <div className="space-y-5">
+                  {readiness}
+                  {hotels.map(({ nest, rooms: hotelRooms }: any) => (
+                    <Section key={nest.id} title={nest.name} count={hotelRooms.length}>
+                      <Rows>
+                        {hotelRooms.map((room: any) => {
+                          const blocked = blockedRoomIds.has(room.id)
+                          const count = roomIssues(room.id)
+                          return (
+                            <Row
+                              key={room.id}
+                              title={`Room ${room.room_number}`}
+                              detail={<>
+                                {[room.name, statusLabel(room.room_type, "Room"), room.floor && `floor ${room.floor}`].filter(Boolean).join(", ")}
+                                {count > 0 && <span className="block font-semibold text-warning-text">{issuesNow(count)}</span>}
+                              </>}
+                              trailing={<StateBadge status={blocked ? "out_of_service" : room.status}>{blocked ? "Closed" : statusLabel(room.status || "preparing")}</StateBadge>}
+                              selected={openRoom === room.id}
+                              onOpen={() => setOpenRoom(room.id)}
+                            />
+                          )
+                        })}
+                      </Rows>
+                    </Section>
+                  ))}
+                </div>
+              </WithSidePanel>
+            </ListState>
+          </TabsContent>
 
-        <TabsContent value="stays" className="space-y-4">
-          {canManage && blockingIssuesQuery.isError && <QueryNotice title="Open room issues could not be checked, so no stay can be assigned yet" onRetry={() => void blockingIssuesQuery.refetch()} />}
-          {canManage && namesQuery.isError && <QueryNotice title="The Papas could not be loaded" onRetry={() => void namesQuery.refetch()} />}
-          {canManage && <form onSubmit={(event) => { event.preventDefault(); createStay.mutate() }} className="space-y-4 rounded-xl border bg-muted/20 p-4"><div><h3 className="font-semibold">Assign a room stay</h3><p className="mt-1 text-caption text-muted-foreground">The Papa is the primary occupant. Add every guest sharing the room on a separate line.</p></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><div className="space-y-2"><Label htmlFor="stay-room">Room</Label><Select value={stayForm.room_id || "none"} onValueChange={(value) => setStayForm((current) => ({ ...current, room_id: value === "none" ? "" : value }))}><SelectTrigger id="stay-room"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Choose room</SelectItem>{visibleRooms.filter((room: any) => !blockedRoomIds.has(room.id)).map((room: any) => <SelectItem key={room.id} value={room.id}>{nestById.get(room.nest_id)?.name} · {room.room_number}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="stay-papa">Papa</Label><Select value={stayForm.papa_id || "none"} onValueChange={(value) => setStayForm((current) => ({ ...current, papa_id: value === "none" ? "" : value }))}><SelectTrigger id="stay-papa"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Choose Papa</SelectItem>{stayPapas.map((papa) => <SelectItem key={papa.id} value={papa.id}>{nestPapaName(papa)}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="planned-check-in">Planned check-in</Label><Input id="planned-check-in" type="datetime-local" required value={stayForm.planned_check_in} onChange={(event) => setStayForm((current) => ({ ...current, planned_check_in: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="planned-check-out">Planned check-out</Label><Input id="planned-check-out" type="datetime-local" required value={stayForm.planned_check_out} onChange={(event) => setStayForm((current) => ({ ...current, planned_check_out: event.target.value }))} /></div></div><div className="grid gap-3 md:grid-cols-2"><div className="space-y-2"><Label htmlFor="shared-guests">Other guests sharing this room</Label><Textarea id="shared-guests" value={stayForm.guest_names} onChange={(event) => setStayForm((current) => ({ ...current, guest_names: event.target.value }))} placeholder="One full name per line" /></div><div className="space-y-2"><Label htmlFor="stay-requests">Special requests</Label><Textarea id="stay-requests" value={stayForm.special_requests} onChange={(event) => setStayForm((current) => ({ ...current, special_requests: event.target.value }))} /></div></div><div className="flex justify-end"><Button type="submit" disabled={createStay.isPending}>{createStay.isPending ? "Assigning…" : "Assign stay"}</Button></div></form>}
-          <ListState query={staysQuery} isEmpty={visibleStays.length === 0} errorTitle="Guest stays could not be loaded" empty={nothing("No room stays assigned.")}><div className="space-y-3">{visibleStays.map((stay: any) => { const room = roomById.get(stay.room_id); const papa = papaById.get(stay.papa_id); const stayGuests = guests.filter((guest: any) => guest.stay_id === stay.id).sort((a: any, b: any) => Number(b.is_primary) - Number(a.is_primary)); return <article key={stay.id} className="rounded-xl border p-4"><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{nestPapaName(papa) || "Guest stay"}</h3><Badge variant={badgeForStatus(stay.status)}>{statusLabel(stay.status, "Planned")}</Badge></div><p className="mt-1 text-caption text-muted-foreground">{nestById.get(room?.nest_id)?.name} · Room {room?.room_number}</p></div>{canManage && <div className="flex gap-2">{["planned", "reserved", "preparing", "ready"].includes(stay.status || "planned") && <Button size="sm" variant="outline" className="min-h-11 gap-2 sm:min-h-9" disabled={updateStayStatus.isPending} onClick={() => updateStayStatus.mutate({ stayId: stay.id, status: "checked_in" })}><LogIn className="h-3.5 w-3.5" />Check in</Button>}{stay.status === "checked_in" && <Button size="sm" variant="outline" className="min-h-11 gap-2 sm:min-h-9" disabled={updateStayStatus.isPending} onClick={() => updateStayStatus.mutate({ stayId: stay.id, status: "checked_out" })}><LogOut className="h-3.5 w-3.5" />Check out</Button>}</div>}</div><div className="mt-4 grid gap-3 text-caption sm:grid-cols-3"><div><p className="text-muted-foreground">Planned</p><p className="mt-1 font-medium">{fmtDate(stay.planned_check_in)} — {fmtDate(stay.planned_check_out)}</p></div><div><p className="text-muted-foreground">Actual</p><p className="mt-1 font-medium">{stay.actual_check_in ? fmtDate(stay.actual_check_in) : "Not checked in"}{stay.actual_check_out ? ` — ${fmtDate(stay.actual_check_out)}` : ""}</p></div><div><p className="text-muted-foreground">Occupants</p><p className="mt-1 font-medium">{stayGuests.map((guest: any) => guest.full_name).join(", ") || (guestsQuery.data !== undefined ? "Guest names pending" : guestsQuery.isError ? "Guest names could not be loaded" : "Loading guest names")}</p></div></div></article> })}</div></ListState>
-        </TabsContent>
+          <TabsContent value="stays" className="space-y-4">
+            {canManage && blockingIssuesQuery.isError && <Notice retrying={blockingIssuesQuery.isFetching} onRetry={() => void blockingIssuesQuery.refetch()}>Open room issues could not be checked, so no room can be assigned yet.</Notice>}
+            {canManage && namesQuery.isError && <Notice retrying={namesQuery.isFetching} onRetry={() => void namesQuery.refetch()}>The Papas could not be loaded.</Notice>}
+            <ListState query={staysQuery} isEmpty={visibleStays.length === 0} errorTitle="The room stays did not load" empty={<EmptyState title="No rooms assigned yet" description={canManage ? "Assign a room to a Papa and everyone who shares it." : "The Nest head assigns the rooms."} />}>
+              <div className="space-y-5">
+                {stayGroups.filter((group) => group.stays.length > 0).map((group) => (
+                  <Section key={group.title} title={group.title} count={group.stays.length}><Rows>{group.stays.map(stayRow)}</Rows></Section>
+                ))}
+              </div>
+            </ListState>
+          </TabsContent>
 
-        <TabsContent value="inspections" className="space-y-4">
-          {canManage && peopleQuery.isError && <QueryNotice title="The officers could not be loaded" onRetry={() => void peopleQuery.refetch()} />}
-          {canManage && <form onSubmit={(event) => { event.preventDefault(); createInspection.mutate() }} className="grid gap-3 rounded-xl border bg-muted/20 p-4 lg:grid-cols-[1fr_1fr_1fr_1fr_auto] lg:items-end"><div className="space-y-2"><Label htmlFor="inspection-room">Room</Label><Select value={inspectionForm.room_id || "none"} onValueChange={(value) => setInspectionForm((current) => ({ ...current, room_id: value === "none" ? "" : value, stay_id: "" }))}><SelectTrigger id="inspection-room"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Choose room</SelectItem>{visibleRooms.map((room: any) => <SelectItem key={room.id} value={room.id}>{nestById.get(room.nest_id)?.name} · {room.room_number}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="inspection-stay">Stay</Label><Select value={inspectionForm.stay_id || "none"} onValueChange={(value) => setInspectionForm((current) => ({ ...current, stay_id: value === "none" ? "" : value }))}><SelectTrigger id="inspection-stay"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">General room inspection</SelectItem>{visibleStays.filter((stay: any) => !inspectionForm.room_id || stay.room_id === inspectionForm.room_id).map((stay: any) => <SelectItem key={stay.id} value={stay.id}>{nestPapaName(papaById.get(stay.papa_id)) || "Guest stay"}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="inspection-officer">Inspector</Label><Select value={inspectionForm.assigned_to || "none"} onValueChange={(value) => setInspectionForm((current) => ({ ...current, assigned_to: value === "none" ? "" : value }))}><SelectTrigger id="inspection-officer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Choose inspector</SelectItem>{people.map((person: any) => <SelectItem key={person.id} value={person.id}>{person.full_name || "Officer"}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="inspection-due">Due</Label><Input id="inspection-due" type="datetime-local" required value={inspectionForm.due_at} onChange={(event) => setInspectionForm((current) => ({ ...current, due_at: event.target.value }))} /></div><Button type="submit" disabled={createInspection.isPending}>Assign</Button></form>}
-          <ListState query={inspectionsQuery} isEmpty={visibleInspections.length === 0} errorTitle="Room inspections could not be loaded" empty={nothing("No room inspections assigned.")}><div className="grid gap-3 lg:grid-cols-2">{visibleInspections.map((inspection: any) => { const room = roomById.get(inspection.room_id); const inspector = personById.get(inspection.assigned_to); const completedBy = personById.get(inspection.inspected_by); const canConfirm = canManage || inspection.assigned_to === userId; const done = !isOpenInspection(inspection); const failed = done && inspection.checklist ? INSPECTION_CHECKS.filter((check) => inspection.checklist[check.key] === false).map((check) => statusLabel(check.key)) : []; return <article key={inspection.id} className="rounded-xl border p-4"><div className="flex items-start justify-between gap-3"><div><p className="font-semibold">{nestById.get(room?.nest_id)?.name} · Room {room?.room_number}</p><p className="mt-1 text-caption text-muted-foreground">Assigned to {inspector?.full_name || "Nest officer"} · Due {fmtDate(inspection.due_at)}</p></div><Badge variant={badgeForStatus(inspection.status)}>{statusLabel(inspection.status, "Assigned")}</Badge></div>{inspection.inspected_at && <p className="mt-3 flex items-center gap-2 text-caption text-muted-foreground"><UserRoundCheck className="h-3.5 w-3.5" />Confirmed by {completedBy?.full_name || "Nest officer"} at {fmtDate(inspection.inspected_at)}</p>}{/* Older results marked all six without looking and gave no reason, so they name no problem. */}{failed.length > 0 && (inspection.notes || failed.length < INSPECTION_CHECKS.length) && <p className="mt-2 text-sm text-destructive">Problems: {failed.join(", ")}</p>}{inspection.notes && <p className="mt-2 whitespace-pre-line text-sm text-muted-foreground">{inspection.notes}</p>}{canConfirm && !done && <div className="mt-4 border-t pt-3"><Button type="button" size="sm" className="min-h-11 gap-2 sm:min-h-9" onClick={() => setInspecting(inspection.id)}><ClipboardCheck className="h-3.5 w-3.5" aria-hidden="true" />Do the inspection</Button></div>}</article> })}</div></ListState>
-        </TabsContent>
+          <TabsContent value="inspections" className="space-y-4">
+            {canManage && peopleQuery.isError && <Notice retrying={peopleQuery.isFetching} onRetry={() => void peopleQuery.refetch()}>The officers could not be loaded.</Notice>}
+            <ListState query={inspectionsQuery} isEmpty={visibleInspections.length === 0} errorTitle="The inspections did not load" empty={<EmptyState title="No inspections yet" description={canManage ? "Assign one to an officer before a guest moves in." : "Inspections given to you appear here."} />}>
+              <div className="space-y-5">
+                {doInspections.length > 0 && <Section title="To do" count={doInspections.length}><Rows>{doInspections.map(inspectionRow)}</Rows></Section>}
+                {doneInspections.length > 0 && <Section title="Done" count={doneInspections.length}><Rows>{doneInspections.map(inspectionRow)}</Rows></Section>}
+              </div>
+            </ListState>
+          </TabsContent>
 
-        <TabsContent value="contents" className="space-y-4">
-          {canContribute && <form onSubmit={(event) => { event.preventDefault(); createItem.mutate() }} className="space-y-4 rounded-xl border bg-muted/20 p-4"><div><h3 className="font-semibold">Record room contents or gifts</h3><p className="mt-1 text-caption text-muted-foreground">Photos are stored privately and displayed with time-limited links.</p></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5"><div className="space-y-2"><Label htmlFor="item-room">Room</Label><Select value={itemForm.room_id || "none"} onValueChange={(value) => setItemForm((current) => ({ ...current, room_id: value === "none" ? "" : value, stay_id: "" }))}><SelectTrigger id="item-room"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Choose room</SelectItem>{visibleRooms.map((room: any) => <SelectItem key={room.id} value={room.id}>{nestById.get(room.nest_id)?.name} · {room.room_number}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="item-name">Item</Label><Input id="item-name" required value={itemForm.item_name} onChange={(event) => setItemForm((current) => ({ ...current, item_name: event.target.value }))} placeholder="Welcome hamper" /></div><div className="space-y-2"><Label htmlFor="item-category">Category</Label><Select value={itemForm.category} onValueChange={(value) => setItemForm((current) => ({ ...current, category: value }))}><SelectTrigger id="item-category"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="gift">Gift</SelectItem><SelectItem value="amenity">Amenity</SelectItem><SelectItem value="food">Food</SelectItem><SelectItem value="welcome_note">Welcome note</SelectItem><SelectItem value="equipment">Equipment</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="item-quantity">Quantity</Label><Input id="item-quantity" type="number" min={1} value={itemForm.quantity} onChange={(event) => setItemForm((current) => ({ ...current, quantity: Math.max(1, Number(event.target.value)) }))} /></div><div className="space-y-2"><Label htmlFor="item-photo">Photo</Label><Input key={photoInputKey} id="item-photo" type="file" accept={PHOTO_INPUT_ACCEPT} onChange={(event) => setItemPhoto(event.target.files?.[0] || null)} /></div></div><div className="flex justify-end"><Button type="submit" disabled={createItem.isPending} className="gap-2"><PackageCheck className="h-4 w-4" />{createItem.isPending ? "Saving…" : "Save contents"}</Button></div></form>}
-          <ListState query={itemsQuery} isEmpty={visibleItems.length === 0} errorTitle="Room contents could not be loaded" empty={nothing("No room contents recorded.")}><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{visibleItems.map((item: any) => { const room = roomById.get(item.room_id); return <article key={item.id} className="overflow-hidden rounded-xl border bg-card">{item.photo_url ? <img src={item.photo_url} alt={`${item.item_name} in room ${room?.room_number || ""}`} className="aspect-[16/9] w-full object-cover" /> : <div className="flex aspect-[16/9] items-center justify-center bg-muted/40"><ImageIcon className="h-8 w-8 text-muted-foreground/30" aria-hidden="true" />{item.photo_path && <span className="ml-2 text-caption text-muted-foreground">Photo could not be loaded</span>}</div>}<div className="p-4"><div className="flex items-start justify-between gap-2"><div><h3 className="font-medium">{item.item_name}</h3><p className="mt-1 text-caption text-muted-foreground">Room {room?.room_number} · Qty {item.quantity}</p></div><Badge variant="outline">{statusLabel(item.category)}</Badge></div>{item.notes && <p className="mt-3 text-caption text-muted-foreground">{item.notes}</p>}</div></article> })}</div></ListState>
-        </TabsContent>
+          <TabsContent value="contents">
+            <ListState query={itemsQuery} isEmpty={visibleItems.length === 0} errorTitle="The gifts and items did not load" skeleton={pictures} empty={<EmptyState title="No gifts or items yet" description={canContribute ? "Record what is placed in each room, with a photo." : "What is placed in each room appears here."} />}>
+              <ul className="grid grid-cols-1 items-start gap-3 min-[420px]:grid-cols-2 lg:grid-cols-4">
+                {visibleItems.map((item: any) => {
+                  const room = roomById.get(item.room_id)
+                  return (
+                    <li key={item.id} className="min-w-0">
+                      <Card>
+                        {item.photo_url
+                          // eslint-disable-next-line @next/next/no-img-element
+                          ? <img src={item.photo_url} alt={`${item.item_name} in room ${room?.room_number || ""}`} loading="lazy" className="aspect-[4/3] w-full object-cover" />
+                          : item.photo_path ? <p className="bg-muted px-3.5 py-3 text-caption text-muted-foreground">The photo did not load</p> : null}
+                        <div className="p-3.5">
+                          <h3 className="break-words text-row">{item.item_name}{Number(item.quantity) > 1 && <span className="tabular-nums"> x {item.quantity}</span>}</h3>
+                          <p className="mt-0.5 break-words text-caption text-muted-foreground">{roomTitle(room)}</p>
+                          <p className="text-caption text-muted-foreground">{statusLabel(item.category)}</p>
+                          {item.notes && <p className="mt-1.5 whitespace-pre-line break-words text-caption">{item.notes}</p>}
+                        </div>
+                      </Card>
+                    </li>
+                  )
+                })}
+              </ul>
+            </ListState>
+          </TabsContent>
 
-        <TabsContent value="issues" className="space-y-4">
-          {canContribute && peopleQuery.isError && <QueryNotice title="The officers could not be loaded" onRetry={() => void peopleQuery.refetch()} />}
-          {canContribute && <form onSubmit={(event) => { event.preventDefault(); createIssue.mutate() }} className="space-y-4 rounded-xl border bg-muted/20 p-4"><div><h3 className="font-semibold">Report a room defect</h3><p className="mt-1 text-caption text-muted-foreground">Block future use when a defect could affect the next guest.</p></div><div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4"><div className="space-y-2"><Label htmlFor="issue-room">Room</Label><Select value={issueForm.room_id || "none"} onValueChange={(value) => setIssueForm((current) => ({ ...current, room_id: value === "none" ? "" : value, stay_id: "" }))}><SelectTrigger id="issue-room"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Choose room</SelectItem>{visibleRooms.map((room: any) => <SelectItem key={room.id} value={room.id}>{nestById.get(room.nest_id)?.name} · {room.room_number}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="issue-title">Issue</Label><Input id="issue-title" required value={issueForm.title} onChange={(event) => setIssueForm((current) => ({ ...current, title: event.target.value }))} placeholder="Air conditioning fault" /></div><div className="space-y-2"><Label htmlFor="issue-severity">Severity</Label><Select value={issueForm.severity} onValueChange={(value) => setIssueForm((current) => ({ ...current, severity: value }))}><SelectTrigger id="issue-severity"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Low</SelectItem><SelectItem value="medium">Medium</SelectItem><SelectItem value="high">High</SelectItem><SelectItem value="critical">Critical</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="issue-officer">Assign to</Label><Select value={issueForm.assigned_to || "none"} onValueChange={(value) => setIssueForm((current) => ({ ...current, assigned_to: value === "none" ? "" : value }))}><SelectTrigger id="issue-officer"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{people.map((person: any) => <SelectItem key={person.id} value={person.id}>{person.full_name || "Officer"}</SelectItem>)}</SelectContent></Select></div></div><div className="space-y-2"><Label htmlFor="issue-description">Description</Label><Textarea id="issue-description" required value={issueForm.description} onChange={(event) => setIssueForm((current) => ({ ...current, description: event.target.value }))} /></div><label className="flex cursor-pointer items-center justify-between gap-4 rounded-lg border bg-background p-3"><div><p className="text-sm font-medium">Block this room from future use</p><p className="text-caption text-muted-foreground">Use for safety, hygiene or comfort defects that must be resolved first.</p></div><Switch checked={issueForm.next_use_blocked} onCheckedChange={(checked) => setIssueForm((current) => ({ ...current, next_use_blocked: checked }))} /></label><div className="flex justify-end"><Button type="submit" disabled={createIssue.isPending} className="gap-2"><ShieldAlert className="h-4 w-4" />Report issue</Button></div></form>}
-          <ListState query={issuesQuery} isEmpty={visibleIssues.length === 0} errorTitle="Room issues could not be loaded" empty={nothing("No room issues recorded.")}><div className="space-y-3">{visibleIssues.map((issue: any) => { const room = roomById.get(issue.room_id); const assignee = personById.get(issue.assigned_to); const canResolve = canManage || issue.assigned_to === userId; const open = isOpenIssue(issue); return <article key={issue.id} className={`rounded-xl border p-4 ${issue.next_use_blocked && open ? "border-destructive/35 bg-destructive/5" : ""}`}><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{issue.title}</h3><Badge variant={issue.severity === "critical" ? "destructive" : issue.severity === "high" ? "warning" : "outline"}>{statusLabel(issue.severity)}</Badge>{issue.next_use_blocked && open && <Badge variant="destructive">Next use blocked</Badge>}</div><p className="mt-1 text-caption text-muted-foreground">{nestById.get(room?.nest_id)?.name} · Room {room?.room_number}{assignee?.full_name ? ` · Assigned to ${assignee.full_name}` : ""}</p></div><Badge variant={badgeForStatus(issue.status)}>{statusLabel(issue.status, "Open")}</Badge></div><p className="mt-3 text-sm leading-relaxed">{issue.description}</p>{!open ? <div className="mt-3 rounded-lg bg-success/10 p-3 text-caption"><p className="font-medium text-success">{statusLabel(issue.status)} {fmtDate(issue.resolved_at, "")}</p><p className="mt-1 text-muted-foreground">{issue.resolution_notes}</p></div> : canResolve && <div className="mt-4 flex flex-col gap-2 border-t pt-3 sm:flex-row"><Input value={resolutionDrafts[issue.id] || ""} onChange={(event) => setResolutionDrafts((current) => ({ ...current, [issue.id]: event.target.value }))} placeholder="Describe the repair or resolution" aria-label={`How ${issue.title} was put right`} /><Button type="button" className="shrink-0" disabled={resolveIssue.isPending} onClick={() => resolveIssue.mutate(issue.id)}>Resolve issue</Button></div>}</article> })}</div></ListState>
-        </TabsContent>
-      </Tabs>
+          <TabsContent value="issues" className="space-y-4">
+            {canContribute && peopleQuery.isError && <Notice retrying={peopleQuery.isFetching} onRetry={() => void peopleQuery.refetch()}>The officers could not be loaded.</Notice>}
+            <ListState query={issuesQuery} isEmpty={visibleIssues.length === 0} errorTitle="The room issues did not load" empty={<EmptyState road="finished" title="No room issues" description="Report a fault as soon as it is seen, so the next guest does not meet it." />}>
+              <div className="space-y-5">
+                {openList.length > 0 && <Section title="Open" count={openList.length}><Rows>{openList.map(issueRow)}</Rows></Section>}
+                {closedList.length > 0 && <Section title="Put right" count={closedList.length}><Rows>{closedList.map(issueRow)}</Rows></Section>}
+              </div>
+            </ListState>
+          </TabsContent>
+        </Tabs>
+      )}
+
+      <RoomWindow open={adding === "room"} onClose={() => { onAdding(null); resetRoomForm() }} values={roomForm} set={(change) => setRoomForm((current) => ({ ...current, ...change }))} onSubmit={() => createRoom.mutate()} pending={createRoom.isPending} nests={visibleNests.map((nest: any) => ({ value: nest.id, label: nest.name }))} />
+      <StayWindow
+        open={adding === "stay"} onClose={() => { onAdding(null); resetStayForm() }} values={stayForm} set={(change) => setStayForm((current) => ({ ...current, ...change }))} onSubmit={() => createStay.mutate()} pending={createStay.isPending}
+        rooms={roomPicks(visibleRooms.filter((room: any) => !blockedRoomIds.has(room.id)))} papas={stayPapas.map((papa) => ({ value: papa.id, label: nestPapaName(papa) }))}
+        notice={blockingIssuesQuery.isError && <Notice retrying={blockingIssuesQuery.isFetching} onRetry={() => void blockingIssuesQuery.refetch()}>Open room issues could not be checked, so no room can be assigned yet.</Notice>}
+      />
+      <AssignInspectionWindow
+        open={adding === "inspection"} onClose={() => { onAdding(null); resetInspectionForm() }} values={inspectionForm} set={(change) => setInspectionForm((current) => ({ ...current, ...change }))} onSubmit={() => createInspection.mutate()} pending={createInspection.isPending}
+        rooms={roomPicks(visibleRooms)} people={personPicks}
+        stays={visibleStays.filter((stay: any) => !inspectionForm.room_id || stay.room_id === inspectionForm.room_id).map((stay: any) => ({ value: stay.id, label: stayName(stay) }))}
+      />
+      <ItemWindow open={adding === "item"} onClose={() => { onAdding(null); resetItemForm() }} values={itemForm} set={(change) => setItemForm((current) => ({ ...current, ...change }))} onSubmit={() => createItem.mutate()} pending={createItem.isPending} rooms={roomPicks(visibleRooms)} photo={itemPhoto} onPhoto={setItemPhoto} photoInputKey={photoInputKey} />
+      <IssueWindow open={adding === "issue"} onClose={() => { onAdding(null); resetIssueForm() }} values={issueForm} set={(change) => setIssueForm((current) => ({ ...current, ...change }))} onSubmit={() => createIssue.mutate()} pending={createIssue.isPending} rooms={roomPicks(visibleRooms)} people={personPicks} />
+
+      <FormWindow
+        open={Boolean(resolvingIssue)}
+        onClose={() => setResolving(null)}
+        title={`${resolvingIssue?.title ?? "Issue"}: put right`}
+        description={resolvingIssue?.next_use_blocked ? "This also opens the room again." : undefined}
+        submitLabel="Mark as put right"
+        pending={resolveIssue.isPending}
+        onSubmit={() => { if (resolvingIssue) resolveIssue.mutate(resolvingIssue.id) }}
+      >
+        {/* What is typed is kept for each issue, so closing this loses nothing. */}
+        <Field label="What was done" required>
+          {(control) => <Textarea {...control} rows={3} required value={resolutionDrafts[resolving ?? ""] || ""} onChange={(event) => { const { value } = event.target; if (resolving) setResolutionDrafts((current) => ({ ...current, [resolving]: value })) }} />}
+        </Field>
+      </FormWindow>
 
       <InspectionDialog
         inspectionId={inspectionOpen?.id ?? null}
@@ -573,6 +772,6 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
         onClose={() => setInspecting(null)}
         onSave={(outcome) => completeInspection.mutate({ inspection: inspectionOpen, outcome })}
       />
-    </section>
+    </div>
   )
 }
