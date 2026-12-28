@@ -4,21 +4,22 @@ import { useMemo, useState, type ReactNode } from "react"
 import { useSearchParams } from "next/navigation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, CalendarClock, ClipboardList, MoreHorizontal, Plus } from "lucide-react"
+import { MoreHorizontal, Plus } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import { Rows, Section, Toolbar } from "@/components/route/PageParts"
+import { PanelRow, WarningText } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { UnitProgrammePicker, unitProgrammeTeamKey, useUnitProgrammes, type UnitProgrammeTeamRow } from "@/components/units/UnitProgrammeTeam"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
@@ -332,108 +333,98 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
   if (access.isLoading) {
     body = <Skeleton className="h-32 rounded-xl" />
   } else if (access.loadFailed) {
-    body = <ErrorState title="Could not check your unit access" description="Check your connection and try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
+    body = <ErrorState title="Could not check your unit access" onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
   } else if (!canRead) {
-    body = <EmptyState icon={ClipboardList} title="Members only" description="Only members of this unit can see its tasks." className="py-8" />
+    body = <EmptyState title="Members only" description="Only members of this unit can see its tasks." />
   } else {
     const empty = (
       <EmptyState
-        icon={ClipboardList}
         title={programId ? "No tasks for this programme yet" : "No tasks yet"}
         description={canCoordinate
           ? programId || canAdd ? "Add the first task and give it an owner and a deadline." : "Choose a programme to start its task list."
           : "Tasks your unit gives you will appear here."}
-        className="py-8"
       />
     )
     body = (
       <ListState query={unit.data === undefined ? unit : tasks} isEmpty={list.length === 0} errorTitle={unit.data === undefined ? "Could not load this unit" : "Could not load tasks"} empty={empty}>
-      <ul className="divide-y rounded-xl border" aria-label="Tasks">
-        {list.map(task => {
-          const late = isTaskOverdue(task)
-          const can = taskPermissions(task, { userId: currentUserId, canCoordinate, isMember: access.isMember })
-          return (
-            <li key={task.id} className="flex flex-wrap items-start gap-2 p-3 sm:flex-nowrap sm:items-center sm:gap-3">
-              <div className="min-w-0 flex-1 basis-full sm:basis-auto">
-                <p className={cn("text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>{task.title}</p>
-                <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
-                  <span>{nameOf(task.assigned_to)}</span>
-                  {task.due_at && (
-                    <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive")}>
-                      {late ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : <CalendarClock className="h-3 w-3" aria-hidden="true" />}
-                      {late ? "Overdue: " : "Due "}{format(new Date(task.due_at), "EEE d MMM, HH:mm")}
-                    </span>
-                  )}
-                  {!programId && task.project?.title && <span>· {task.project.title}</span>}
-                </p>
-                {task.description && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{task.description}</p>}
-              </div>
-              {can.changeStatus ? (
-                <Select value={task.status} disabled={setStatus.isPending} onValueChange={(value) => setStatus.mutate({ task, status: value as DenTaskStatus })}>
-                  <SelectTrigger className="h-11 w-[124px] shrink-0 sm:w-[140px]" aria-label={`Status of ${task.title}`}><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {DEN_MY_TASK_STATUSES.map(status => <SelectItem key={status} value={status}>{DEN_TASK_STATUS_LABEL[status]}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              ) : (
-                <Badge variant={task.status === "done" ? "secondary" : "outline"} className="shrink-0">{DEN_TASK_STATUS_LABEL[task.status]}</Badge>
-              )}
-              {can.edit && (
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button aria-label={`More for task ${task.title}`} variant="ghost" size="icon" className="h-11 w-11 shrink-0">
-                      <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onSelect={() => openDialog(task)}>Edit task</DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem
-                      className="text-destructive focus:text-destructive"
-                      onSelect={async () => { if (await confirm({ title: "Remove task?", message: `Remove the task "${task.title}"?`, confirmText: "Remove", variant: "destructive" })) setStatus.mutate({ task, status: "cancelled" }) }}
-                    >
-                      Remove task
-                    </DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+        <Rows aria-label="Tasks">
+          {list.map(task => {
+            const late = isTaskOverdue(task)
+            const can = taskPermissions(task, { userId: currentUserId, canCoordinate, isMember: access.isMember })
+            const due = task.due_at ? format(new Date(task.due_at), "EEE d MMM, HH:mm") : null
+            return (
+              <PanelRow key={task.id} className="flex flex-wrap items-center gap-x-2 gap-y-2 py-3 sm:flex-nowrap sm:gap-x-3">
+                <div className="min-w-0 flex-1 basis-full sm:basis-auto">
+                  <p className={cn("break-words text-row", task.status === "done" && "text-muted-foreground line-through")}>{task.title}</p>
+                  <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                    {[nameOf(task.assigned_to), due && !late ? `due ${due}` : null, !programId ? task.project?.title : null].filter(Boolean).join(", ")}
+                  </p>
+                  {late && <WarningText className="mt-0.5">Overdue: {due}</WarningText>}
+                  {task.description && <p className="mt-1 whitespace-pre-line break-words text-body">{task.description}</p>}
+                </div>
+                {can.changeStatus ? (
+                  <Select value={task.status} disabled={setStatus.isPending} onValueChange={(value) => setStatus.mutate({ task, status: value as DenTaskStatus })}>
+                    <SelectTrigger className="h-11 w-40 shrink-0" aria-label={`Status of ${task.title}`}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {DEN_MY_TASK_STATUSES.map(status => <SelectItem key={status} value={status}>{DEN_TASK_STATUS_LABEL[status]}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Badge variant={task.status === "done" ? "success" : "secondary"} className="shrink-0">{DEN_TASK_STATUS_LABEL[task.status]}</Badge>
+                )}
+                {can.edit && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button aria-label={`More for task ${task.title}`} variant="ghost" size="icon" className="ml-auto shrink-0 sm:ml-0">
+                        <MoreHorizontal aria-hidden="true" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => openDialog(task)}>Edit task</DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        className="text-destructive-text focus:text-destructive-text"
+                        onSelect={async () => { if (await confirm({ title: "Remove task?", message: `Remove the task "${task.title}"?`, confirmText: "Remove", variant: "destructive" })) setStatus.mutate({ task, status: "cancelled" }) }}
+                      >
+                        Remove task
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </PanelRow>
+            )
+          })}
+        </Rows>
       </ListState>
     )
   }
 
+  const ids = (field: string) => `unit-task-${field}-${unitSlug}`
+
   return (
-    <Card className={className}>
-      <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1.5">
-          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-            <ClipboardList className="h-5 w-5" aria-hidden="true" />
-            Tasks
-            {programName && <Badge variant="outline">{programName}</Badge>}
-            {counts.overdue > 0 && <Badge variant="destructive">{counts.overdue} overdue</Badge>}
-          </CardTitle>
-          <CardDescription>
-            {list.length === 0 ? "Who does what, and by when." : `${counts.open} open, ${counts.done} done.`}
-          </CardDescription>
-        </div>
-        {canAdd && (
-          <Button className="h-11 shrink-0" onClick={() => openDialog(null)}>
-            <Plus aria-hidden="true" />
-            Add task
-          </Button>
+    <div className={cn("min-w-0 space-y-4", className)}>
+      {((!controlled && canRead) || canAdd) && (
+        <Toolbar>
+          {!controlled && canRead && (
+            programmes.isError && !programmes.data
+              ? <ErrorState className="w-full" title="Could not load programmes" onRetry={() => programmes.refetch()} />
+              : <UnitProgrammePicker id={`unit-tasks-programme-${unitSlug}`} value={programId} onChange={setOwnProgram} programs={programmes.data ?? []} allowAll className="min-w-0 flex-1 sm:flex-none" />
+          )}
+          {canAdd && <Button className="ml-auto shrink-0" onClick={() => openDialog(null)}><Plus aria-hidden="true" />Add task</Button>}
+        </Toolbar>
+      )}
+      <Section
+        title={controlled && programName ? `Tasks for ${programName}` : "Tasks"}
+        count={list.length > 0 ? counts.open : null}
+        actions={list.length > 0 && (
+          <>
+            {counts.overdue > 0 && <WarningText>{counts.overdue} overdue</WarningText>}
+            {counts.done > 0 && <span className="text-caption text-muted-foreground">{counts.done} done</span>}
+          </>
         )}
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {!controlled && canRead && (
-          programmes.isError && !programmes.data
-            ? <ErrorState className="py-4" title="Could not load programmes" onRetry={() => programmes.refetch()} />
-            : <UnitProgrammePicker id={`unit-tasks-programme-${unitSlug}`} value={programId} onChange={setOwnProgram} programs={programmes.data ?? []} allowAll />
-        )}
+      >
         {body}
-      </CardContent>
+      </Section>
 
       <Dialog open={Boolean(dialog)} onOpenChange={(open) => { if (!open) setDialog(null) }} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-lg">
@@ -443,57 +434,57 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
               The officer you assign is notified.{dialogProgram ? " On a programme, only officers active on it (or the unit's leads) can be chosen." : ""}
             </DialogDescription>
           </DialogHeader>
-          <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (form.title.trim() && !saveTask.isPending) saveTask.mutate() }}>
-            <div className="space-y-2">
-              <Label htmlFor={`unit-task-title-${unitSlug}`}>Task *</Label>
-              <Input id={`unit-task-title-${unitSlug}`} required maxLength={200} className="h-11" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-            </div>
+          <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (form.title.trim() && !saveTask.isPending) saveTask.mutate() }}>
+            <Field id={ids("title")} label="Task" required>
+              {control => <Input {...control} required maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />}
+            </Field>
             {!dialog?.editing && !programId && (
-              <div className="space-y-2">
-                <Label htmlFor={`unit-task-project-${unitSlug}`}>Belongs to</Label>
-                <Select value={form.project} onValueChange={(value) => setForm({ ...form, project: value, assigned_to: UNASSIGNED })}>
-                  <SelectTrigger id={`unit-task-project-${unitSlug}`} className="h-11"><SelectValue placeholder="Choose" /></SelectTrigger>
-                  <SelectContent>
-                    {(projects.data ?? []).map(project => <SelectItem key={project.id} value={project.id}>{project.title}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
+              <Field id={ids("project")} label="Belongs to">
+                {control => (
+                  <Select value={form.project} onValueChange={(value) => setForm({ ...form, project: value, assigned_to: UNASSIGNED })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Choose" /></SelectTrigger>
+                    <SelectContent>
+                      {(projects.data ?? []).map(project => <SelectItem key={project.id} value={project.id}>{project.title}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
             )}
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor={`unit-task-owner-${unitSlug}`}>Assigned to</Label>
-                <Select value={form.assigned_to} onValueChange={(value) => setForm({ ...form, assigned_to: value })}>
-                  <SelectTrigger id={`unit-task-owner-${unitSlug}`} className="h-11"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
-                    {options.map(member => (
-                      <SelectItem key={member.user_id} value={member.user_id}>
-                        {member.full_name ?? "Officer"}{member.stale && optionsSettled ? (dialogProgram ? " (no longer on the programme)" : " (no longer in the unit)") : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {members.isError && <p className="text-caption text-destructive">Could not load the unit&apos;s members.</p>}
-                {dialogProgram && team.isSuccess && members.isSuccess && assignees.length === 0 && (
-                  <p className="text-caption text-muted-foreground">Nobody in this unit is active on this programme yet, so the task can only stay unassigned for now.</p>
+              <Field
+                id={ids("owner")}
+                label="Assigned to"
+                error={members.isError ? "The unit's members did not load." : undefined}
+                hint={dialogProgram && team.isSuccess && members.isSuccess && assignees.length === 0 ? "Nobody in this unit is active on this programme yet, so the task can only stay unassigned for now." : undefined}
+              >
+                {control => (
+                  <Select value={form.assigned_to} onValueChange={(value) => setForm({ ...form, assigned_to: value })}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
+                      {options.map(member => (
+                        <SelectItem key={member.user_id} value={member.user_id}>
+                          {member.full_name ?? "Officer"}{member.stale && optionsSettled ? (dialogProgram ? " (no longer on the programme)" : " (no longer in the unit)") : ""}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`unit-task-due-${unitSlug}`}>Deadline</Label>
-                <Input id={`unit-task-due-${unitSlug}`} type="datetime-local" className="h-11" value={form.due} onChange={(event) => setForm({ ...form, due: event.target.value })} />
-              </div>
+              </Field>
+              <Field id={ids("due")} label="Deadline">
+                {control => <Input {...control} type="datetime-local" value={form.due} onChange={(event) => setForm({ ...form, due: event.target.value })} />}
+              </Field>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor={`unit-task-notes-${unitSlug}`}>Details</Label>
-              <Textarea id={`unit-task-notes-${unitSlug}`} rows={3} maxLength={2000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
-            </div>
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <DialogClose className="h-11">Cancel</DialogClose>
-              <Button type="submit" className="h-11" pending={saveTask.isPending} disabled={!form.title.trim()}>{dialog?.editing ? "Save task" : "Add task"}</Button>
-            </div>
+            <Field id={ids("notes")} label="Details">
+              {control => <Textarea {...control} rows={3} maxLength={2000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveTask.isPending} disabled={!form.title.trim()}>{dialog?.editing ? "Save task" : "Add task"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </Card>
+    </div>
   )
 }

@@ -3,18 +3,20 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { AlertTriangle, CheckCircle2, ChevronDown, Circle, Clock, MapPin, Pencil, Plane, PlayCircle, StickyNote, Trash2 } from 'lucide-react'
+import { ArrowLeft, Check, ChevronDown, Pencil, StickyNote, Trash2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
+import { Field } from '@/components/ui/field'
+import { Rows, Section } from '@/components/route/PageParts'
+import { PanelNotice, PanelRow, TickBox, WarningText } from '@/components/units/panel-parts'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useCanWorkUnitProgramme } from '@/hooks/useUnitAccess'
@@ -289,6 +291,16 @@ const formatTime = (value: Date | string | null | undefined) => {
     return date.toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 }
 
+const clockTime = (value: string) => new Date(value).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
+const dayOf = (value: string) => new Date(value).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const papaName = (row: Pick<BoardRow, 'title' | 'full_name'>) => [row.title, row.full_name].filter(Boolean).join(' ') || 'Papa'
+
+/** The Papa who lands soonest from now, or null when nobody has a time ahead. */
+export function nextArrival(board: readonly BoardRow[], now: Date): BoardRow | null {
+    const ahead = board.filter(row => row.eta && new Date(row.eta).getTime() >= now.getTime())
+    return ahead.sort((a, b) => new Date(a.eta!).getTime() - new Date(b.eta!).getTime())[0] ?? null
+}
+
 // ───────────────────────── Component ─────────────────────────
 
 export interface AOArrivalTimelineProps {
@@ -360,125 +372,120 @@ export default function AOArrivalTimeline({ access, initialProgrammeId = null, i
     }
 
     return (
-        <Card className="border-border/50 overflow-hidden">
-            <CardHeader className="pb-3">
-                <CardTitle className="flex flex-wrap items-center gap-2 text-base font-semibold">
-                    <Plane className="h-4 w-4 text-info-text" aria-hidden="true" />
-                    Pre-arrival timelines
-                    <Badge variant="secondary" className="text-caption font-mono">TCNP.01.04</Badge>
-                </CardTitle>
-                <p className="text-caption text-muted-foreground">
-                    One timeline per Papa, counted back from the ETA: {milestoneSummary()}.
-                </p>
-            </CardHeader>
-            <CardContent className="space-y-4 p-4">
-                {programmesQuery.isError && programmes.length === 0 ? (
+        <div className="space-y-5">
+            {programmesQuery.isError && programmes.length === 0 ? (
+                <ErrorState
+                    title="We couldn't load the programmes"
+                    onRetry={() => { void programmesQuery.refetch() }}
+                    retrying={programmesQuery.isFetching}
+                />
+            ) : programmesQuery.isLoading ? (
+                <Skeleton className="h-11 w-full rounded-md sm:w-72" />
+            ) : programmes.length === 0 ? (
+                <EmptyState title="No programmes yet" description="Timelines start once Command creates a programme." />
+            ) : !papa && (
+                <div>
+                    <Label htmlFor="alpha-timeline-programme" className="sr-only">Programme</Label>
+                    <Select value={programmeId ?? undefined} onValueChange={selectProgramme}>
+                        <SelectTrigger id="alpha-timeline-programme" className="h-11 w-full bg-card sm:w-72" aria-label="Programme">
+                            <SelectValue placeholder="Choose a programme" />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {programmes.map(programme => (
+                                <SelectItem key={programme.id} value={programme.id}>{programme.name}</SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                </div>
+            )}
+
+            {/* The Papas stay on screen when a refresh fails, so say they may be old. */}
+            {programmeId && boardQuery.isError && board.length > 0 && (
+                <PanelNotice onRetry={() => void boardQuery.refetch()} retrying={boardQuery.isFetching}>This could not be refreshed and may be out of date.</PanelNotice>
+            )}
+
+            {programmeId && (
+                boardQuery.isError && board.length === 0 ? (
                     <ErrorState
-                        title="We couldn't load the programmes"
-                        onRetry={() => { void programmesQuery.refetch() }}
-                        retrying={programmesQuery.isFetching}
+                        title="We couldn't load the Papas"
+                        onRetry={() => { void boardQuery.refetch() }}
+                        retrying={boardQuery.isFetching}
                     />
-                ) : programmesQuery.isLoading ? (
-                    <Skeleton className="h-11 w-full" />
-                ) : programmes.length === 0 ? (
-                    <p className="py-6 text-center text-sm text-muted-foreground">No programmes yet. Timelines start once Command creates a programme.</p>
+                ) : boardQuery.isLoading ? (
+                    <div role="status" aria-label="Loading Papas"><Skeleton className="h-48 w-full rounded-xl" /></div>
+                ) : board.length === 0 ? (
+                    <EmptyState title="No Papas on this programme yet" description="They appear here once added." />
+                ) : papa ? (
+                    <TimelineDetailView
+                        papa={papa}
+                        programmeId={programmeId}
+                        now={now}
+                        canTick={canTick}
+                        canEdit={canEdit}
+                        blockReason={blockReason}
+                        onBack={() => selectPapa(null)}
+                    />
                 ) : (
-                    <div className="space-y-1.5">
-                        <Label htmlFor="alpha-timeline-programme">Programme</Label>
-                        <Select value={programmeId ?? undefined} onValueChange={selectProgramme}>
-                            <SelectTrigger id="alpha-timeline-programme" className="min-h-11" aria-label="Programme">
-                                <SelectValue placeholder="Choose a programme" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                {programmes.map(programme => (
-                                    <SelectItem key={programme.id} value={programme.id}>{programme.name}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                )}
+                    <PapaPicker board={board} now={now} onPick={selectPapa} />
+                )
+            )}
 
-                {/* The Papas stay on screen when a refresh fails, so say they may be old. */}
-                {programmeId && boardQuery.isError && board.length > 0 && (
-                    <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-                        <span>This could not be refreshed and may be out of date.</span>
-                        <Button type="button" variant="outline" size="sm" pending={boardQuery.isFetching} onClick={() => void boardQuery.refetch()}>Retry</Button>
-                    </div>
-                )}
-
-                {programmeId && (
-                    boardQuery.isError && board.length === 0 ? (
-                        <ErrorState
-                            title="We couldn't load the Papas"
-                            onRetry={() => { void boardQuery.refetch() }}
-                            retrying={boardQuery.isFetching}
-                        />
-                    ) : boardQuery.isLoading ? (
-                        <div className="space-y-2" role="status" aria-label="Loading Papas">
-                            {[0, 1, 2].map(i => <Skeleton key={i} className="h-16 w-full" />)}
-                        </div>
-                    ) : board.length === 0 ? (
-                        <p className="py-6 text-center text-sm text-muted-foreground">No Papas on this programme yet. They appear here once added.</p>
-                    ) : papa ? (
-                        <TimelineDetailView
-                            papa={papa}
-                            programmeId={programmeId}
-                            now={now}
-                            canTick={canTick}
-                            canEdit={canEdit}
-                            blockReason={blockReason}
-                            onBack={() => selectPapa(null)}
-                        />
-                    ) : (
-                        <PapaPicker board={board} now={now} onPick={selectPapa} />
-                    )
-                )}
-
-                {blockReason && !papa && programmeId && board.length > 0 && (
-                    <p className="rounded-lg border border-dashed p-3 text-caption text-muted-foreground" role="note">{blockReason}</p>
-                )}
-            </CardContent>
-        </Card>
+            {blockReason && !papa && programmeId && board.length > 0 && (
+                <p className="px-2 text-caption text-muted-foreground nav:px-0" role="note">{blockReason}</p>
+            )}
+        </div>
     )
 }
 
+/** Who lands next first, then everyone else. A row opens that Papa's timeline. */
 function PapaPicker({ board, now, onPick }: { board: BoardRow[]; now: Date; onPick: (papaId: string) => void }) {
+    const next = nextArrival(board, now)
+    const others = next ? board.filter(row => row !== next) : board
+    const overdue = board.reduce((sum, row) => sum + row.items_overdue, 0)
+    const total = overdue > 0 && <WarningText role="status">{overdue} overdue in all</WarningText>
+    const rows = (list: BoardRow[], label: string) => (
+        <Rows aria-label={label}>
+            {list.map(row => (
+                <PanelRow key={row.papa_id} className="px-0">
+                    <button
+                        type="button"
+                        onClick={() => onPick(row.papa_id)}
+                        className="flex w-full min-w-0 items-start gap-3 px-3.5 py-3 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
+                        aria-label={`Open the arrival timeline for ${papaName(row)}`}
+                    >
+                        <span className="min-w-0 flex-1">
+                            <span className="block break-words text-row">{papaName(row)}</span>
+                            {(row.flight_number || row.arrival_city) && (
+                                <span className="mt-0.5 block break-words text-caption text-muted-foreground">{[row.flight_number, row.arrival_city].filter(Boolean).join(', ')}</span>
+                            )}
+                            <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption">
+                                {row.timeline_id ? <span className="tabular-nums">{row.items_done} of {row.items_total} done</span> : <span className="text-muted-foreground">Not started</span>}
+                                {row.items_overdue > 0 && <WarningText>{row.items_overdue} overdue</WarningText>}
+                            </span>
+                        </span>
+                        <span className="flex max-w-[45%] shrink-0 flex-col items-end text-right">
+                            {row.eta ? (
+                                <>
+                                    <span className="text-title tabular-nums">{clockTime(row.eta)}</span>
+                                    <span className="text-caption text-muted-foreground">{dayOf(row.eta)}</span>
+                                    <span className="text-caption text-muted-foreground">{relativeDue(new Date(row.eta), now)}</span>
+                                </>
+                            ) : <span className="text-caption text-muted-foreground">No ETA yet</span>}
+                        </span>
+                    </button>
+                </PanelRow>
+            ))}
+        </Rows>
+    )
     return (
-        <ul className="space-y-2" aria-label="Papas on this programme">
-            {board.map(row => {
-                const name = [row.title, row.full_name].filter(Boolean).join(' ') || 'Papa'
-                const pct = row.items_total > 0 ? Math.round((row.items_done / row.items_total) * 100) : 0
-                return (
-                    <li key={row.papa_id}>
-                        <button
-                            type="button"
-                            onClick={() => onPick(row.papa_id)}
-                            className="flex min-h-11 w-full items-center gap-3 rounded-xl border border-border/50 p-3 text-left transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            aria-label={`Open the arrival timeline for ${name}`}
-                        >
-                            <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold">{name}</p>
-                                <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
-                                    <Clock className="h-3 w-3" aria-hidden="true" />
-                                    {etaSummary(row, now)}
-                                    {row.flight_number && <span className="font-mono">{row.flight_number}</span>}
-                                </p>
-                            </div>
-                            <div className="flex shrink-0 flex-col items-end gap-1">
-                                {row.timeline_id ? (
-                                    <Badge variant="secondary" className="font-mono text-caption">{row.items_done}/{row.items_total} · {pct}%</Badge>
-                                ) : (
-                                    <Badge variant="outline" className="text-caption">Not started</Badge>
-                                )}
-                                {row.items_overdue > 0 && (
-                                    <Badge className="border-destructive-text/30 bg-destructive-wash text-caption text-destructive-text">{row.items_overdue} overdue</Badge>
-                                )}
-                            </div>
-                        </button>
-                    </li>
-                )
-            })}
-        </ul>
+        <>
+            {next && <Section title="Next arrival" actions={total}>{rows([next], 'Next arrival')}</Section>}
+            {others.length > 0 && (
+                <Section title={next ? 'Other arrivals' : 'Arrivals'} count={others.length} actions={!next && total}>
+                    {rows(others, next ? 'Other Papas on this programme' : 'Papas on this programme')}
+                </Section>
+            )}
+        </>
     )
 }
 
@@ -497,7 +504,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
     const confirm = useConfirm()
     const { data: currentUser } = useCurrentUser()
     const timelineId = papa.timeline_id
-    const name = [papa.title, papa.full_name].filter(Boolean).join(' ') || 'Papa'
+    const name = papaName(papa)
     const [openOverride, setOpenOverride] = useState<Set<MilestoneKey> | null>(null)
     const [noteFor, setNoteFor] = useState<string | null>(null)
     const [noteDraft, setNoteDraft] = useState('')
@@ -612,6 +619,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
         setOpenOverride(next)
     }
     const done = items.filter(item => item.done_at).length
+    const overdue = groups.reduce((sum, group) => sum + group.overdue, 0)
     const pct = items.length > 0 ? Math.round((done / items.length) * 100) : 0
     const squareName = eagleSquareLabel(detailQuery.data?.timeline?.eagle_square)
     // Only the note being saved shows a spinner, not every tick in flight.
@@ -644,53 +652,56 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
     }
 
     return (
-        <div className="space-y-3">
-            <div className="flex flex-wrap items-start gap-2">
-                <Button variant="ghost" size="sm" className="min-h-11 -ml-2" onClick={onBack} aria-label="Back to all Papas">
-                    ← All Papas
-                </Button>
-                {canEdit && timelineId && (
-                    <div className="ml-auto flex gap-2">
-                        <Button variant="outline" size="sm" className="min-h-11" onClick={() => setEditOpen(true)} aria-label={`Edit the timeline for ${name}`}>
-                            <Pencil className="mr-1.5 h-4 w-4" aria-hidden="true" /> Edit
-                        </Button>
-                        <Button variant="outline" size="sm" className="min-h-11 min-w-11" onClick={() => { void confirmDelete() }} pending={remove.isPending} aria-label={`Delete the timeline for ${name}`}>
-                            <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
-                        </Button>
+        <div className="space-y-4">
+            <Button variant="ghost" onClick={onBack} aria-label="Back to all Papas"><ArrowLeft aria-hidden="true" />All Papas</Button>
+
+            <div className="rounded-xl bg-card p-4 [--sf:var(--card)]">
+                <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+                    <div className="min-w-0 flex-[1_1_14rem]">
+                        <h2 className="break-words text-title">{name}</h2>
+                        <p className="mt-1 break-words text-body">
+                            {papa.eta
+                                ? <><span className="font-bold tabular-nums">{etaSummary(papa, now)}</span>, {etaSourceLabel(papa.eta_source)}</>
+                                : 'No ETA yet. Due times appear once the flight is entered or the Alpha head sets the ETA.'}
+                        </p>
+                        {(papa.flight_number || papa.arrival_city) && (
+                            <p className="mt-0.5 break-words text-caption text-muted-foreground">{[papa.flight_number && `Flight ${papa.flight_number}`, papa.arrival_city].filter(Boolean).join(', ')}</p>
+                        )}
+                        {squareName && <p className="mt-0.5 break-words text-caption text-muted-foreground">Eagle Square: <span className="font-semibold text-foreground">{squareName}</span></p>}
+                    </div>
+                    {canEdit && timelineId && (
+                        <div className="flex gap-1">
+                            <Button variant="outline" onClick={() => setEditOpen(true)} aria-label={`Edit the timeline for ${name}`}><Pencil aria-hidden="true" />Edit</Button>
+                            <Button variant="ghost" size="icon" onClick={() => { void confirmDelete() }} pending={remove.isPending} aria-label={`Delete the timeline for ${name}`}>
+                                {!remove.isPending && <Trash2 aria-hidden="true" />}
+                            </Button>
+                        </div>
+                    )}
+                </div>
+                {detailQuery.data?.timeline?.notes && (
+                    <p className="mt-3 whitespace-pre-wrap break-words rounded-lg bg-muted px-3.5 py-2.5 text-body">{detailQuery.data.timeline.notes}</p>
+                )}
+                {timelineId && items.length > 0 && (
+                    <div className="mt-4">
+                        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                            <p className="text-row tabular-nums">{done} of {items.length} done</p>
+                            {overdue > 0 && <WarningText role="status">{overdue} past {overdue === 1 ? 'its' : 'their'} due time</WarningText>}
+                        </div>
+                        <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Timeline progress">
+                            <div className="h-full rounded-full bg-foreground" style={{ width: `${pct}%` }} />
+                        </div>
                     </div>
                 )}
             </div>
 
-            <div>
-                <h3 className="text-base font-semibold">{name}</h3>
-                <p className="text-caption text-muted-foreground">
-                    {papa.eta ? <><span className="font-medium text-foreground">{etaSummary(papa, now)}</span> · {etaSourceLabel(papa.eta_source)}</> : 'No ETA yet. Due times appear once the flight is entered or the Alpha head sets the ETA.'}
-                    {papa.flight_number && <> · <span className="font-mono">{papa.flight_number}</span></>}
-                    {papa.arrival_city && <> · {papa.arrival_city}</>}
-                </p>
-                {squareName && (
-                    <p className="mt-0.5 flex items-center gap-1 text-caption text-muted-foreground">
-                        <MapPin className="h-3 w-3" aria-hidden="true" /> Eagle Square: <span className="font-medium text-foreground">{squareName}</span>
-                    </p>
-                )}
-                {detailQuery.data?.timeline?.notes && (
-                    <p className="mt-1 whitespace-pre-wrap text-caption text-muted-foreground">{detailQuery.data.timeline.notes}</p>
-                )}
-            </div>
-
             {!timelineId ? (
-                <div className="rounded-xl border border-dashed p-5 text-center">
-                    <PlayCircle className="mx-auto h-8 w-8 text-info-text" aria-hidden="true" />
-                    <p className="mt-2 text-sm font-medium">No timeline for {name} yet</p>
-                    <p className="mt-1 text-caption text-muted-foreground">Starting it adds the {SEEDED_TASK_COUNT} SOP arrival tasks, each due relative to the ETA.</p>
-                    {canTick ? (
-                        <Button className="mt-3 min-h-11" onClick={() => start.mutate()} pending={start.isPending}>
-                            Start timeline
-                        </Button>
-                    ) : (
-                        blockReason && <p className="mt-3 text-caption text-muted-foreground" role="note">{blockReason}</p>
-                    )}
-                </div>
+                <EmptyState
+                    title={`No timeline for ${name} yet`}
+                    description={`Starting it adds the ${SEEDED_TASK_COUNT} SOP arrival tasks, counted back from the ETA: ${milestoneSummary()}.`}
+                    action={canTick
+                        ? <Button onClick={() => start.mutate()} pending={start.isPending}>Start timeline</Button>
+                        : blockReason && <p className="text-caption text-muted-foreground" role="note">{blockReason}</p>}
+                />
             ) : detailQuery.isError && !detailQuery.data ? (
                 <ErrorState
                     title="We couldn't load this timeline"
@@ -698,123 +709,111 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                     retrying={detailQuery.isFetching}
                 />
             ) : detailQuery.isLoading ? (
-                <div className="space-y-2" role="status" aria-label="Loading the timeline">
-                    {[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-14 w-full" />)}
+                <div className="space-y-3" role="status" aria-label="Loading the timeline">
+                    {[0, 1, 2].map(i => <Skeleton key={i} className="h-16 w-full rounded-xl" />)}
                 </div>
             ) : (
                 <>
-                    <div className="flex items-center gap-2">
-                        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label="Timeline progress">
-                            <div className={cn('h-full rounded-full transition-all', pct === 100 ? 'bg-success' : 'bg-info')} style={{ width: `${pct}%` }} />
-                        </div>
-                        <span className="font-mono text-caption text-muted-foreground">{done}/{items.length}</span>
-                    </div>
-
-                    {blockReason && (
-                        <p className="rounded-lg border border-dashed p-3 text-caption text-muted-foreground" role="note">{blockReason}</p>
-                    )}
+                    {blockReason && <p className="px-2 text-caption text-muted-foreground nav:px-0" role="note">{blockReason}</p>}
 
                     {groups.length === 0 && (
-                        <p className="py-4 text-center text-sm text-muted-foreground">This timeline has no tasks. The Alpha head can delete it and start it again.</p>
+                        <EmptyState title="This timeline has no tasks" description="The Alpha head can delete it and start it again." />
                     )}
 
                     {groups.map(group => {
                         const isOpen = openKeys.has(group.key)
                         const panelId = `alpha-milestone-${group.key}`
                         return (
-                            <section key={group.key} className={cn('overflow-hidden rounded-xl border', group.complete ? 'border-success-text/30' : group.overdue > 0 ? 'border-destructive-text/30' : 'border-border/40')}>
-                                <button
-                                    type="button"
-                                    onClick={() => toggleOpen(group.key)}
-                                    aria-expanded={isOpen}
-                                    aria-controls={panelId}
-                                    className="flex min-h-11 w-full items-center gap-3 p-3 text-left transition-colors hover:bg-muted/30"
-                                >
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex flex-wrap items-center gap-2">
-                                            <span className="text-sm font-semibold">{group.label}</span>
-                                            {group.complete && <CheckCircle2 className="h-3.5 w-3.5 text-success-text" aria-label="Complete" />}
-                                            {group.overdue > 0 && (
-                                                <Badge className="border-destructive-text/30 bg-destructive-wash text-caption text-destructive-text">{group.overdue} overdue</Badge>
-                                            )}
-                                        </div>
-                                        <p className="mt-0.5 text-caption text-muted-foreground">
-                                            {group.dueAt ? `Due ${formatTime(group.dueAt)} (${relativeDue(group.dueAt, now)})` : 'Due time needs an ETA'}
-                                        </p>
-                                    </div>
-                                    <span className="font-mono text-caption text-muted-foreground">{group.done}/{group.items.length}</span>
-                                    <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180')} aria-hidden="true" />
-                                </button>
+                            <section key={group.key} aria-label={group.label} className="overflow-hidden rounded-xl bg-card [--sf:var(--card)]">
+                                <h3>
+                                    <button
+                                        type="button"
+                                        onClick={() => toggleOpen(group.key)}
+                                        aria-expanded={isOpen}
+                                        aria-controls={panelId}
+                                        className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
+                                    >
+                                        <span className="min-w-0 flex-1">
+                                            <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                                                <span className="text-title-sm">{group.label}</span>
+                                                {group.overdue > 0 && <WarningText>{group.overdue} overdue</WarningText>}
+                                            </span>
+                                            <span className="mt-0.5 block text-caption font-normal text-muted-foreground">
+                                                {group.dueAt ? `Due ${formatTime(group.dueAt)} (${relativeDue(group.dueAt, now)})` : 'Due time needs an ETA'}
+                                            </span>
+                                        </span>
+                                        <span className="inline-flex shrink-0 items-center gap-1 text-caption font-semibold tabular-nums">
+                                            {group.complete && <Check className="h-5 w-5 text-success-text" strokeWidth={2.5} role="img" aria-label="Complete" />}
+                                            {group.done} of {group.items.length}
+                                        </span>
+                                        <ChevronDown className={cn('h-5 w-5 shrink-0', isOpen && 'rotate-180')} aria-hidden="true" />
+                                    </button>
+                                </h3>
                                 {isOpen && (
-                                    <ul id={panelId} className="space-y-2 border-t border-border/30 p-3">
+                                    <ul id={panelId} role="list" className="border-t border-border">
                                         {group.items.map(item => {
                                             const state = itemState(item, papa.eta, now)
                                             const isDone = state === 'done'
                                             const editingNote = noteFor === item.id
                                             return (
-                                                <li key={item.id} className={cn('rounded-lg border p-2', isDone ? 'border-success-text/20 bg-success-wash' : state === 'overdue' ? 'border-destructive-text/30 bg-destructive-wash' : 'border-border/30 bg-muted/20')}>
-                                                    <div className="flex items-start gap-2">
+                                                <PanelRow key={item.id} className="px-1.5 py-1.5">
+                                                    <div className="flex items-start">
                                                         <button
                                                             type="button"
                                                             disabled={!canTick}
                                                             onClick={() => { void toggleTick(item, isDone) }}
                                                             aria-pressed={isDone}
                                                             aria-label={`${isDone ? 'Untick' : 'Tick'}: ${item.label}`}
-                                                            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-60"
+                                                            className="grid h-11 w-11 shrink-0 place-items-center rounded-md hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
                                                         >
-                                                            {isDone
-                                                                ? <CheckCircle2 className="h-5 w-5 text-success-text" aria-hidden="true" />
-                                                                : <Circle className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+                                                            <TickBox ticked={isDone} />
                                                         </button>
-                                                        <div className="min-w-0 flex-1 py-1.5">
-                                                            <p className={cn('text-sm leading-snug', isDone && 'text-muted-foreground line-through')}>{item.label}</p>
-                                                            <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
-                                                                {item.owner && <span>{item.owner}</span>}
-                                                                {item.sop_ref && <span className="font-mono">{item.sop_ref}</span>}
-                                                                {state === 'overdue' && <Badge className="border-destructive-text/30 bg-destructive-wash px-1.5 py-0 text-caption text-destructive-text">Overdue</Badge>}
-                                                                {state === 'due_soon' && <Badge className="border-warning-edge/30 bg-warning-wash px-1.5 py-0 text-caption text-warning-text">Due soon</Badge>}
-                                                            </p>
+                                                        <div className="min-w-0 flex-1 px-1.5 py-2.5">
+                                                            <p className={cn('break-words text-body leading-6', isDone ? 'text-muted-foreground' : 'font-semibold')}>{item.label}</p>
+                                                            {(item.owner || item.sop_ref) && <p className="mt-0.5 break-words text-caption text-muted-foreground">{[item.owner, item.sop_ref].filter(Boolean).join(', ')}</p>}
+                                                            {state === 'overdue' && <WarningText className="mt-0.5">Overdue</WarningText>}
+                                                            {state === 'due_soon' && <p className="mt-0.5 text-caption font-semibold">Due soon</p>}
                                                             {isDone && (
-                                                                <p className="mt-1 text-caption text-success-text">
-                                                                    Ticked by {item.done_by_user?.full_name || 'an officer'} · {formatTime(item.done_at)}
+                                                                <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                                                                    Ticked by {item.done_by_user?.full_name || 'an officer'}, {formatTime(item.done_at)}
                                                                 </p>
                                                             )}
                                                             {item.note && !editingNote && (
-                                                                <p className="mt-1 whitespace-pre-wrap rounded bg-background/60 px-2 py-1 text-caption">
-                                                                    {item.note}
-                                                                    <span className="block text-caption text-muted-foreground">{item.note_by_user?.full_name || 'An officer'} · {formatTime(item.note_at)}</span>
-                                                                </p>
+                                                                <div className="mt-1.5 rounded-lg bg-muted px-3 py-2">
+                                                                    <p className="whitespace-pre-wrap break-words text-body">{item.note}</p>
+                                                                    <p className="mt-0.5 text-caption text-muted-foreground">{item.note_by_user?.full_name || 'An officer'}, {formatTime(item.note_at)}</p>
+                                                                </div>
                                                             )}
                                                         </div>
                                                         {canTick && !editingNote && (
                                                             <Button
                                                                 variant="ghost"
-                                                                size="sm"
-                                                                className="min-h-11 min-w-11 shrink-0"
+                                                                size="icon"
+                                                                className="shrink-0"
                                                                 onClick={() => { setNoteFor(item.id); setNoteDraft(item.note ?? '') }}
                                                                 aria-label={`${item.note ? 'Edit the note' : 'Add a note'} on: ${item.label}`}
                                                             >
-                                                                <StickyNote className="h-4 w-4" aria-hidden="true" />
+                                                                <StickyNote aria-hidden="true" />
                                                             </Button>
                                                         )}
                                                     </div>
                                                     {editingNote && (
-                                                        <div className="mt-2 space-y-2">
+                                                        <div className="space-y-2 px-2 pb-2">
                                                             <Textarea
                                                                 value={noteDraft}
                                                                 onChange={event => setNoteDraft(event.target.value)}
                                                                 maxLength={500}
                                                                 rows={2}
-                                                                placeholder="e.g. FAAN desk contact, gate, who confirmed"
+                                                                placeholder="FAAN desk contact, gate, who confirmed"
                                                                 aria-label={`Note on: ${item.label}`}
                                                             />
                                                             <div className="flex justify-end gap-2">
-                                                                <Button variant="outline" size="sm" className="min-h-11" onClick={() => setNoteFor(null)}>Cancel</Button>
-                                                                <Button size="sm" className="min-h-11" onClick={() => saveNote(item.id)} pending={savingNoteFor === item.id}>Save note</Button>
+                                                                <Button variant="outline" onClick={() => setNoteFor(null)}>Cancel</Button>
+                                                                <Button variant="dark" onClick={() => saveNote(item.id)} pending={savingNoteFor === item.id}>Save note</Button>
                                                             </div>
                                                         </div>
                                                     )}
-                                                </li>
+                                                </PanelRow>
                                             )
                                         })}
                                     </ul>
@@ -822,12 +821,6 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                             </section>
                         )
                     })}
-
-                    {groups.some(group => group.overdue > 0) && (
-                        <p className="flex items-center gap-1.5 text-caption text-destructive-text" role="status">
-                            <AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" /> Some tasks are past their due time.
-                        </p>
-                    )}
                 </>
             )}
 
@@ -855,6 +848,7 @@ function EditTimelineDialog({ open, onOpenChange, timeline, papaName, onSaved }:
     const [eta, setEta] = useState(() => toLocalInputValue(timeline.eta_override))
     const [square, setSquare] = useState<string>(timeline.eagle_square_id ?? 'none')
     const [notes, setNotes] = useState(timeline.notes ?? '')
+    const dirty = eta !== toLocalInputValue(timeline.eta_override) || square !== (timeline.eagle_square_id ?? 'none') || notes !== (timeline.notes ?? '')
 
     const squaresQuery = useQuery({
         queryKey: ['eagle-squares-lite'],
@@ -887,42 +881,39 @@ function EditTimelineDialog({ open, onOpenChange, timeline, papaName, onSaved }:
     })
 
     return (
-        <Dialog open={open} onOpenChange={onOpenChange}>
+        <Dialog open={open} onOpenChange={onOpenChange} dirty={dirty}>
             <DialogContent className="max-w-lg">
                 <DialogHeader>
                     <DialogTitle>Edit timeline</DialogTitle>
                     <DialogDescription>{papaName}. Leave the ETA empty to use the flight itinerary.</DialogDescription>
                 </DialogHeader>
                 <form
-                    className="space-y-4"
+                    className="mt-4 space-y-4"
                     onSubmit={event => { event.preventDefault(); if (!save.isPending) save.mutate() }}
                 >
-                    <div className="space-y-1.5">
-                        <Label htmlFor="alpha-eta-override">ETA override</Label>
-                        <Input id="alpha-eta-override" type="datetime-local" className="min-h-11" value={eta} onChange={event => setEta(event.target.value)} />
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="alpha-eagle-square">Eagle Square</Label>
-                        <Select value={square} onValueChange={setSquare}>
-                            <SelectTrigger id="alpha-eagle-square" className="min-h-11" aria-label="Eagle Square">
-                                <SelectValue placeholder="Not set" />
-                            </SelectTrigger>
-                            <SelectContent>
-                                <SelectItem value="none">Not set</SelectItem>
-                                {(squaresQuery.data ?? []).map(sq => (
-                                    <SelectItem key={sq.id} value={sq.id}>{sq.name}{sq.code ? ` (${sq.code})` : ''}</SelectItem>
-                                ))}
-                            </SelectContent>
-                        </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                        <Label htmlFor="alpha-timeline-notes">Notes</Label>
-                        <Textarea id="alpha-timeline-notes" value={notes} maxLength={2000} onChange={event => setNotes(event.target.value)} placeholder="Briefing points for the AOs" />
-                    </div>
-                    <div className="flex justify-end gap-2">
-                        <Button type="button" variant="outline" className="min-h-11" onClick={() => onOpenChange(false)}>Cancel</Button>
-                        <Button type="submit" className="min-h-11" pending={save.isPending}>Save</Button>
-                    </div>
+                    <Field id="alpha-eta-override" label="ETA override">
+                        {control => <Input {...control} type="datetime-local" value={eta} onChange={event => setEta(event.target.value)} />}
+                    </Field>
+                    <Field id="alpha-eagle-square" label="Eagle Square" error={squaresQuery.isError ? 'The airports could not be loaded. Close this and open it again.' : undefined}>
+                        {control => (
+                            <Select value={square} onValueChange={setSquare}>
+                                <SelectTrigger {...control} aria-label="Eagle Square"><SelectValue placeholder="Not set" /></SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="none">Not set</SelectItem>
+                                    {(squaresQuery.data ?? []).map(sq => (
+                                        <SelectItem key={sq.id} value={sq.id}>{sq.name}{sq.code ? ` (${sq.code})` : ''}</SelectItem>
+                                    ))}
+                                </SelectContent>
+                            </Select>
+                        )}
+                    </Field>
+                    <Field id="alpha-timeline-notes" label="Notes">
+                        {control => <Textarea {...control} value={notes} maxLength={2000} onChange={event => setNotes(event.target.value)} placeholder="Briefing points for the AOs" />}
+                    </Field>
+                    <DialogFooter>
+                        <DialogClose size="lg">Cancel</DialogClose>
+                        <Button type="submit" size="lg" pending={save.isPending}>Save</Button>
+                    </DialogFooter>
                 </form>
             </DialogContent>
         </Dialog>

@@ -3,17 +3,16 @@
 import { useState, type ReactNode } from "react"
 import { useSearchParams } from "next/navigation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Info, ShieldCheck, Users } from "lucide-react"
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Row, Rows, Section } from "@/components/route/PageParts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { notifyError } from "@/lib/notify"
@@ -135,10 +134,10 @@ export function UnitProgrammePicker({
   className?: string
 }) {
   return (
-    <div className={cn("space-y-1.5", className)}>
-      <Label htmlFor={id}>Programme</Label>
+    <div className={cn("min-w-0", className)}>
+      <Label htmlFor={id} className="sr-only">Programme</Label>
       <Select value={value ?? (allowAll ? "all" : "")} onValueChange={(next) => onChange(next === "all" ? null : next)}>
-        <SelectTrigger id={id} aria-label="Choose a programme" className="h-11 w-full sm:w-72">
+        <SelectTrigger id={id} aria-label="Choose a programme" className="h-11 w-full bg-card sm:w-72">
           <SelectValue placeholder="Choose a programme" />
         </SelectTrigger>
         <SelectContent>
@@ -231,7 +230,7 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
 
   const picker = (!controlled || onProgramChange) && (
     programmes.isLoading ? <Skeleton className="h-11 w-full rounded-md sm:w-72" />
-      : programmes.isError && !programmes.data ? <ErrorState className="py-4" title="Could not load programmes" onRetry={() => programmes.refetch()} />
+      : programmes.isError && !programmes.data ? <ErrorState title="Could not load programmes" onRetry={() => programmes.refetch()} />
       : <UnitProgrammePicker id={`programme-team-${unitSlug}`} value={programId} onChange={choose} programs={programmes.data ?? []} />
   )
 
@@ -239,58 +238,49 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
   if (access.isLoading) {
     body = <Skeleton className="h-32 rounded-xl" />
   } else if (access.loadFailed) {
-    body = <ErrorState title="Could not check your unit access" description="Check your connection and try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
+    body = <ErrorState title="Could not check your unit access" onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
   } else if (!canView) {
-    body = <EmptyState icon={Users} title="Members only" description="Only members of this unit can see who works its programmes." className="py-8" />
+    body = <EmptyState title="Members only" description="Only members of this unit can see who works its programmes." />
   } else if (!programId) {
-    body = <EmptyState icon={Users} title="Choose a programme" description="Pick a programme to see who works it for this unit." className="py-8" />
+    body = <EmptyState title="Choose a programme" description="Pick one to see who works it for this unit." />
   } else {
     body = (
       <ListState
         query={team}
         isEmpty={rows.length === 0}
         errorTitle="Could not load the programme team"
-        empty={<EmptyState icon={Users} title="This unit has no members yet" description="Members appear here once they are added to the unit." className="py-8" />}
+        empty={<EmptyState title="This unit has no members yet" description="Members appear here once they are added to the unit." />}
       >
-      <div className="space-y-3">
-        {summary.active === 0 && (
-          <div role="note" className="flex gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
-            <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-            <p>
-              Nobody in this unit is active on {programName ?? "this programme"} yet. Officers become active when they accept
+        <div className="space-y-3">
+          {summary.active === 0 && (
+            <p role="note" className="rounded-xl bg-card px-3.5 py-3 text-body">
+              <strong className="font-bold">Nobody in this unit is active on {programName ?? "this programme"} yet.</strong> Officers become active when they accept
               the programme&apos;s availability request or are given a title on it. Until then its work stays with the unit
               head, sub-leads and Command{canGrant ? ". You can still add members to the team now, and they can start once they are active." : "."}
             </p>
-          </div>
-        )}
-        <ul className="divide-y rounded-xl border" aria-label={`Programme team${programName ? ` for ${programName}` : ""}`}>
-          {rows.map(row => {
-            const state = programmeWorkState(row)
-            const isSelf = row.user_id === currentUserId
-            const busy = setGrant.isPending && setGrant.variables?.row.user_id === row.user_id
-            const action = grantAction(row)
-            return (
-              <li key={row.user_id} className="flex flex-wrap items-center gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                    <span className="truncate">{row.full_name ?? "Officer"}{isSelf ? " (you)" : ""}</span>
-                    {isUnitLead(row) && <Badge variant="outline">{LEVEL_LABEL[row.access_level] ?? row.access_level}</Badge>}
-                    {state === "working" && (
-                      <Badge className="gap-1 border-success/40 bg-success/10 text-success hover:bg-success/10">
-                        <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                        On the team
-                      </Badge>
-                    )}
-                  </p>
-                  {state !== "working" && <p className="text-caption text-muted-foreground">{PROGRAMME_WORK_LABEL[state]}</p>}
-                </div>
-                {canGrant && action === "den_floor" && (
-                  <p className="shrink-0 text-caption text-muted-foreground">Granted on the Den floor. Change it in Floor access.</p>
-                )}
-                {canGrant && (action === "add" || action === "remove") && (
-                  action === "remove" ? (
+          )}
+          <Rows aria-label={`Programme team${programName ? ` for ${programName}` : ""}`}>
+            {rows.map(row => {
+              const state = programmeWorkState(row)
+              const isSelf = row.user_id === currentUserId
+              const busy = setGrant.isPending && setGrant.variables?.row.user_id === row.user_id
+              const action = grantAction(row)
+              const level = isUnitLead(row) ? LEVEL_LABEL[row.access_level] ?? row.access_level : null
+              return (
+                <Row
+                  key={row.user_id}
+                  title={<>{row.full_name ?? "Officer"}{isSelf ? " (you)" : ""}</>}
+                  detail={(
+                    <>
+                      {state === "working"
+                        ? <span className="flex flex-wrap items-center gap-x-2">{level}<Badge variant="success">On the team</Badge></span>
+                        : level && state !== "lead_not_active" ? `${level}. ${PROGRAMME_WORK_LABEL[state]}` : PROGRAMME_WORK_LABEL[state]}
+                      {canGrant && action === "den_floor" && <span className="block">Granted on the Den floor. Change it in Floor access.</span>}
+                    </>
+                  )}
+                  menu={canGrant && (action === "remove" ? (
                     <Button
-                      variant="outline" className="h-11 shrink-0"
+                      variant="ghost"
                       aria-label={`Remove ${row.full_name ?? "this officer"} from the programme team`}
                       pending={busy} disabled={setGrant.isPending}
                       onClick={async () => {
@@ -301,44 +291,36 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
                     >
                       Remove
                     </Button>
-                  ) : (
+                  ) : action === "add" ? (
                     <Button
-                      className="h-11 shrink-0"
+                      variant="outline"
                       aria-label={`Add ${row.full_name ?? "this officer"} to the programme team`}
                       pending={busy} disabled={setGrant.isPending}
                       onClick={() => setGrant.mutate({ row, granted: true })}
                     >
                       Add to team
                     </Button>
-                  )
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      </div>
+                  ) : null)}
+                />
+              )
+            })}
+          </Rows>
+        </div>
       </ListState>
     )
   }
 
   return (
-    <Card className={className}>
-      <CardHeader className="space-y-3">
-        <div className="space-y-1.5">
-          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-            <Users className="h-5 w-5" aria-hidden="true" />
-            Programme team
-            {programId && team.isSuccess && <Badge variant="secondary">{summary.working} on the team</Badge>}
-          </CardTitle>
-          <CardDescription>
-            {canGrant
-              ? "Choose who does this unit's work on a programme. They must also be active on the programme."
-              : "Who does this unit's work on a programme. The unit head decides."}
-          </CardDescription>
-        </div>
-        {canView && picker}
-      </CardHeader>
-      <CardContent>{body}</CardContent>
-    </Card>
+    <div className={cn("min-w-0 space-y-4", className)}>
+      {canView && picker}
+      <Section title="Programme team" actions={programId && team.isSuccess && <span className="text-caption text-muted-foreground">{summary.working} on the team</span>}>
+        <p className="-mt-1 mb-3 px-2 text-caption text-muted-foreground nav:px-0">
+          {canGrant
+            ? "Choose who does this unit's work on a programme. They must also be active on the programme."
+            : "Who does this unit's work on a programme. The unit head decides."}
+        </p>
+        {body}
+      </Section>
+    </div>
   )
 }

@@ -2,20 +2,22 @@
 
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CheckCircle2, Circle, ClipboardCheck, Theater } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { cn } from '@/lib/utils'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
+import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
+import { Rows, Section } from '@/components/route/PageParts'
+import { PanelRow, TickBox, WarningText } from '@/components/units/panel-parts'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 
 // ─── Victor Routine Check (SOP TCNP.01.09) ──────────────────────────────────
@@ -471,254 +473,220 @@ export default function DenChecklist({
     const toggle = (key: string) => updateDraft(current => ({ ...current, done: { ...current.done, [key]: !current.done[key] } }))
 
     return (
-        <Card className="overflow-hidden border-border/50" aria-label="Victor Routine Check">
-            <CardHeader className="space-y-2 pb-3">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                    <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
-                        <Theater className="h-4 w-4 shrink-0 text-primary-text" aria-hidden="true" />
-                        Victor Routine Check
-                        <Badge variant="secondary" className="font-mono text-caption">TCNP.01.09</Badge>
-                    </CardTitle>
+        <section aria-label="Victor Routine Check" className="space-y-6">
+            <div className="rounded-xl bg-card p-4 [--sf:var(--card)]">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                    <h2 className="text-title-sm">Victor Routine Check</h2>
                     {programId && (
-                        <div className="flex items-center gap-1.5" aria-live="polite">
+                        <div className="flex flex-wrap items-center gap-x-3" aria-live="polite">
                             {logsReady ? (
                                 <>
-                                    <span className="text-caption text-muted-foreground">{summary.count} of {MIN_ROUNDS} minimum rounds today</span>
-                                    <Badge className={cn('text-caption', summary.complete ? 'border-success-text/30 bg-success-wash text-success-text' : 'border-warning-edge/30 bg-warning-wash text-warning-text')}>
-                                        {summary.complete ? 'Minimum met' : 'In progress'}
-                                    </Badge>
+                                    <span className="text-row tabular-nums">{summary.count} of {MIN_ROUNDS} minimum rounds today</span>
+                                    {summary.complete && <Badge variant="success">Minimum met</Badge>}
                                 </>
                             ) : logsQuery.isError ? (
-                                <Badge variant="outline" className="border-destructive/40 text-caption text-destructive">Rounds unavailable</Badge>
+                                <WarningText>Rounds unavailable</WarningText>
                             ) : (
                                 <span role="status" aria-label="Loading today's rounds"><Skeleton className="h-5 w-40" /></span>
                             )}
                         </div>
                     )}
                 </div>
-                <p className="text-caption text-muted-foreground">
-                    {theatreName}{programme ? ` · ${programme.name}` : ''}. Run before the operation and recheck at least {MIN_ROUNDS} times during it.
+                <p className="mt-1 text-caption text-muted-foreground">
+                    TCNP.01.09, at {theatreName}. Run it before the operation, then at least {MIN_ROUNDS} times during it.
                 </p>
-                {summary.rounds.length > 0 && (
-                    <ul className="flex flex-wrap gap-1" aria-label="Rounds logged today">
-                        {summary.rounds.map(label => (
-                            <li key={label} className="rounded border border-success-text/20 bg-success-wash px-1.5 py-0.5 text-caption text-success-text">
-                                {label}
-                            </li>
-                        ))}
-                    </ul>
+                {programId && logsReady && summary.rounds.length > 0 && (
+                    <p className="mt-2 text-body">Logged today: <span className="font-semibold">{summary.rounds.join(', ')}</span></p>
                 )}
-            </CardHeader>
 
-            <CardContent className="space-y-4 p-4">
-                {programmesQuery.isError ? (
-                    <ErrorState
-                        title="We couldn't load the programmes"
-                        onRetry={() => void programmesQuery.refetch()}
-                        retrying={programmesQuery.isFetching}
-                        className="py-6"
-                    />
-                ) : programmesQuery.isLoading ? (
-                    <div className="space-y-2" role="status" aria-label="Loading routine check">
-                        <Skeleton className="h-11 w-full" />
-                        <Skeleton className="h-11 w-full" />
-                        <Skeleton className="h-11 w-full" />
+                {programmesQuery.isLoading ? (
+                    <div className="mt-4" role="status" aria-label="Loading routine check"><Skeleton className="h-11 w-full" /></div>
+                ) : !programmesQuery.isError && programmes.length > 0 && (
+                    <div className="mt-4 space-y-1.5">
+                        <Label htmlFor="victor-routine-programme">Programme</Label>
+                        <Select value={programId ?? ''} onValueChange={value => { setProgramChoice(value); setRoundChoice('') }}>
+                            <SelectTrigger id="victor-routine-programme" aria-label="Programme for the routine check">
+                                <SelectValue placeholder="Choose a programme" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                {programmes.map(p => <SelectItem key={p.id} value={p.id}>{p.name}{TIMING_SUFFIX[programmeTiming(p, localDateKey())]}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        {!programId && (
+                            <WarningText role="note">No open programme is linked to {theatreName}. Choose the operation you are covering.</WarningText>
+                        )}
+                        {programmeElsewhere && programme && (
+                            <WarningText role="note">{programme.name} is not held at {theatreName}. Check it is the operation you are covering.</WarningText>
+                        )}
+                        {programmeWhen && programmeWhen !== 'today' && (
+                            <WarningText role="note">This programme is not scheduled for today. Check it is the operation you are covering.</WarningText>
+                        )}
                     </div>
-                ) : programmes.length === 0 ? (
-                    <p className="rounded-lg border border-dashed p-4 text-center text-caption text-muted-foreground">
-                        There is no open programme yet. A routine check is logged against a programme (the operation), so Command needs to create one first.
-                    </p>
-                ) : (
-                    <>
-                        <div className="space-y-1.5">
-                            <Label htmlFor="victor-routine-programme" className="text-caption">Programme</Label>
-                            <Select value={programId ?? ''} onValueChange={value => { setProgramChoice(value); setRoundChoice('') }}>
-                                <SelectTrigger id="victor-routine-programme" aria-label="Programme for the routine check" className="h-11 sm:h-10">
-                                    <SelectValue placeholder="Choose a programme" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {programmes.map(p => <SelectItem key={p.id} value={p.id}>{p.name}{TIMING_SUFFIX[programmeTiming(p, localDateKey())]}</SelectItem>)}
-                                </SelectContent>
-                            </Select>
-                            {!programId && (
-                                <p className="text-caption text-warning-text" role="note">
-                                    No open programme is linked to {theatreName}. Choose the operation you are covering.
-                                </p>
-                            )}
-                            {programmeElsewhere && programme && (
-                                <p className="text-caption text-warning-text" role="note">
-                                    {programme.name} is not held at {theatreName}. Check it is the operation you are covering.
-                                </p>
-                            )}
-                            {programmeWhen && programmeWhen !== 'today' && (
-                                <p className="text-caption text-warning-text" role="note">
-                                    This programme is not scheduled for today. Check it is the operation you are covering.
-                                </p>
-                            )}
-                        </div>
+                )}
+            </div>
 
-                        {canSubmit ? (
-                            <form
-                                className="space-y-3"
-                                onSubmit={event => { event.preventDefault(); void submit() }}
-                                aria-label={`Log ${round} for ${theatreName}`}
-                            >
-                                <fieldset className="space-y-1.5">
-                                    <legend className="mb-1.5 text-caption font-medium">Round</legend>
-                                    {!programId ? (
-                                        <p className="text-caption text-muted-foreground">Choose the programme above to see today&apos;s rounds.</p>
-                                    ) : !logsReady ? (
-                                        logsQuery.isError ? (
-                                            <p className="text-caption text-destructive">We couldn&apos;t load today&apos;s rounds. Retry the history below before logging, so you log the right round.</p>
-                                        ) : (
-                                            <div className="flex flex-wrap gap-1.5" role="status" aria-label="Loading today's rounds">
-                                                {Array.from({ length: MIN_ROUNDS }, (_, index) => <Skeleton key={index} className="h-11 w-24 sm:h-9" />)}
-                                            </div>
-                                        )
+            {programmesQuery.isError ? (
+                <ErrorState
+                    title="We couldn't load the programmes"
+                    onRetry={() => void programmesQuery.refetch()}
+                    retrying={programmesQuery.isFetching}
+                />
+            ) : programmesQuery.isLoading ? (
+                <Skeleton className="h-64 w-full rounded-xl" />
+            ) : programmes.length === 0 ? (
+                <EmptyState
+                    title="There is no open programme yet"
+                    description="A routine check is logged against a programme, so Command needs to create one first."
+                />
+            ) : (
+                <>
+                    {canSubmit ? (
+                        <form
+                            className="space-y-5"
+                            onSubmit={event => { event.preventDefault(); void submit() }}
+                            aria-label={`Log ${round} for ${theatreName}`}
+                        >
+                            <fieldset>
+                                <legend className="mb-2 px-2 text-title-sm nav:px-0">Round</legend>
+                                {!programId ? (
+                                    <p className="px-2 text-body text-muted-foreground nav:px-0">Choose the programme above to see today&apos;s rounds.</p>
+                                ) : !logsReady ? (
+                                    logsQuery.isError ? (
+                                        <WarningText className="px-2 nav:px-0">We couldn&apos;t load today&apos;s rounds. Retry the history below before logging, so you log the right round.</WarningText>
                                     ) : (
-                                    <div className="flex flex-wrap gap-1.5">
+                                        <div className="flex flex-wrap gap-2" role="status" aria-label="Loading today's rounds">
+                                            {Array.from({ length: MIN_ROUNDS }, (_, index) => <Skeleton key={index} className="h-11 w-24" />)}
+                                        </div>
+                                    )
+                                ) : (
+                                    <div className="flex flex-wrap gap-2">
                                         {options.map(label => {
                                             const logged = summary.rounds.includes(label)
+                                            const chosen = round === label
                                             return (
                                                 <button
                                                     key={label}
                                                     type="button"
-                                                    aria-pressed={round === label}
+                                                    aria-pressed={chosen}
                                                     aria-label={logged ? `${label} (already logged today; log again as a recheck)` : label}
                                                     onClick={() => setRoundChoice(label)}
                                                     className={cn(
-                                                        'min-h-11 rounded-md border px-3 text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9',
-                                                        round === label ? 'border-primary bg-primary text-primary-foreground' : 'border-border/40 bg-muted/30 hover:bg-muted/60',
+                                                        'inline-flex min-h-11 items-center gap-1.5 rounded-md border-[1.5px] px-3.5 text-row',
+                                                        chosen ? 'border-foreground bg-foreground text-card' : 'border-input bg-card hover:bg-muted',
                                                     )}
                                                 >
-                                                    {logged ? '✓ ' : ''}{label}
+                                                    {logged && <Check className={cn('h-4 w-4 shrink-0', !chosen && 'text-success-text')} strokeWidth={3} aria-hidden="true" />}
+                                                    {label}
                                                 </button>
                                             )
                                         })}
                                     </div>
-                                    )}
-                                </fieldset>
+                                )}
+                            </fieldset>
 
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-caption text-muted-foreground" aria-live="polite">{checkedCount} of {total} done</span>
-                                    <Button type="button" variant="ghost" size="sm" onClick={() => setDone(allChecked ? {} : Object.fromEntries(VICTOR_ROUTINE_ITEMS.map(item => [item.key, true])))}>
+                            <div>
+                                <div className="mb-2 flex items-center justify-between gap-2 px-2 nav:px-0">
+                                    <span className="text-title-sm tabular-nums" aria-live="polite">{checkedCount} of {total} done</span>
+                                    <Button type="button" variant="ghost" onClick={() => setDone(allChecked ? {} : Object.fromEntries(VICTOR_ROUTINE_ITEMS.map(item => [item.key, true])))}>
                                         {allChecked ? 'Clear all' : 'Tick all'}
                                     </Button>
                                 </div>
-
-                                <ul className="space-y-1.5" aria-label="Routine check items">
+                                <Rows aria-label="Routine check items">
                                     {VICTOR_ROUTINE_ITEMS.map((item, index) => {
                                         const checked = done[item.key] === true
                                         return (
-                                            <li key={item.key}>
+                                            <PanelRow key={item.key} className="px-0">
                                                 <button
                                                     type="button"
                                                     role="checkbox"
                                                     aria-checked={checked}
                                                     onClick={() => toggle(item.key)}
-                                                    className={cn(
-                                                        'flex min-h-11 w-full items-start gap-2.5 rounded-lg border p-2.5 text-left text-caption transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                                                        checked ? 'border-success-text/20 bg-success-wash' : 'border-border/30 bg-muted/20 hover:bg-muted/50',
-                                                    )}
+                                                    className="flex min-h-[56px] w-full items-start gap-3 px-3.5 py-3 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
                                                 >
-                                                    {checked
-                                                        ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success-text" aria-hidden="true" />
-                                                        : <Circle className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />}
+                                                    <TickBox ticked={checked} />
                                                     <span className="min-w-0 flex-1">
-                                                        <span className={cn('block leading-snug', checked ? 'text-muted-foreground' : 'text-foreground')}>
-                                                            {index + 1}. {item.label}
-                                                        </span>
+                                                        <span className="block break-words text-row">{index + 1}. {item.label}</span>
                                                         <span className="mt-0.5 block text-caption text-muted-foreground">{item.source}</span>
                                                     </span>
                                                 </button>
-                                            </li>
+                                            </PanelRow>
                                         )
                                     })}
-                                </ul>
+                                </Rows>
+                            </div>
 
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                                    <div className={cn('h-full rounded-full transition-all', allChecked ? 'bg-success' : 'bg-marker')} style={{ width: `${(checkedCount / total) * 100}%` }} />
-                                </div>
-
+                            <div className="space-y-4 rounded-xl bg-card p-4 [--sf:var(--card)]">
                                 <div className="space-y-1.5">
-                                    <Label htmlFor="victor-routine-notes" className="text-caption">Notes (optional)</Label>
+                                    <Label htmlFor="victor-routine-notes">Notes</Label>
                                     <Textarea
                                         id="victor-routine-notes"
                                         value={notes}
                                         maxLength={NOTES_MAX}
                                         onChange={event => setNotes(event.target.value)}
-                                        placeholder="What is outstanding, who was contacted, security contact number…"
-                                        className="min-h-20 text-base sm:text-sm"
+                                        placeholder="What is outstanding, who was contacted, the security contact number"
+                                        className="min-h-20"
                                     />
                                 </div>
-
-                                <p className="rounded-md border border-primary/20 bg-primary/5 p-2 text-caption" aria-live="polite">
-                                    Logging{logsReady ? <> <span className="font-semibold">{round}</span></> : ''} for <span className="font-semibold">{programme?.name ?? 'no programme'}</span> at {theatreName}.
-                                    {hasDraft && <span className="block text-caption text-muted-foreground">Draft kept while you check other tabs, until you log it.</span>}
+                                <p className="text-body" aria-live="polite">
+                                    Logging{logsReady ? <> <span className="font-bold">{round}</span></> : ''} for <span className="font-bold">{programme?.name ?? 'no programme'}</span> at <span className="font-bold">{theatreName}</span>.
+                                    {hasDraft && <span className="mt-0.5 block text-caption text-muted-foreground">Draft kept while you check other tabs, until you log it.</span>}
                                 </p>
-
                                 <Button
                                     type="submit"
+                                    size="lg"
                                     pending={logMutation.isPending}
                                     disabled={checkedCount === 0 || !currentUser?.id || !programId || !logsReady}
                                     aria-label={logsReady && programme ? `Log ${round} for ${programme.name}, ${checkedCount} of ${total} items done` : undefined}
-                                    className={cn('w-full', allChecked && 'bg-success text-success-foreground hover:bg-success/90')}
+                                    className="w-full"
                                 >
-                                    {!logMutation.isPending && <ClipboardCheck aria-hidden="true" />}
-                                    {logMutation.isPending ? 'Logging…' : !programId ? 'Choose a programme to log' : !logsReady ? (logsQuery.isError ? 'Load the rounds to log' : 'Loading rounds…') : `Log ${round} (${checkedCount}/${total})`}
+                                    {logMutation.isPending ? 'Logging…' : !programId ? 'Choose a programme to log' : !logsReady ? (logsQuery.isError ? 'Load the rounds to log' : 'Loading rounds…') : `Log ${round}, ${checkedCount} of ${total}`}
                                 </Button>
-                            </form>
-                        ) : (
-                            <p className="rounded-lg border bg-muted/20 p-3 text-caption text-muted-foreground">
-                                Read only. Victor members and Command log routine checks.
-                            </p>
-                        )}
+                            </div>
+                        </form>
+                    ) : (
+                        <p className="px-2 text-body text-muted-foreground nav:px-0">Read only. Victor members and Command log routine checks.</p>
+                    )}
 
-                        <section aria-label="Routine check history" className="space-y-2 border-t pt-3">
-                            <h3 className="text-caption font-semibold">Recent rounds</h3>
-                            {logsQuery.isError ? (
-                                <ErrorState
-                                    title="We couldn't load the rounds"
-                                    onRetry={() => void logsQuery.refetch()}
-                                    retrying={logsQuery.isFetching}
-                                    className="py-6"
-                                />
-                            ) : logsQuery.isLoading ? (
-                                <Skeleton className="h-16 w-full" />
-                            ) : logs.length === 0 ? (
-                                <p className="text-caption text-muted-foreground">No rounds logged for this programme at {theatreName} yet.</p>
-                            ) : (
-                                <ul className="space-y-1.5">
-                                    {logs.map(log => {
-                                        const checks = normaliseChecks(log.checks)
-                                        const missing = checks.filter(item => !item.done)
-                                        return (
-                                            <li key={log.id} className="rounded-lg border p-2.5 text-caption">
-                                                <div className="flex flex-wrap items-center justify-between gap-1.5">
-                                                    <span className="font-medium">
-                                                        {log.session}
-                                                        {!log.program_id && <span className="ml-1 font-normal text-muted-foreground">(no programme)</span>}
-                                                    </span>
-                                                    <Badge variant="outline" className={cn('text-caption', log.all_passed ? 'border-success-text/30 text-success-text' : 'border-warning-edge/30 text-warning-text')}>
-                                                        {log.all_passed ? 'All clear' : `${checks.length - missing.length}/${checks.length} done`}
-                                                    </Badge>
-                                                </div>
-                                                <p className="mt-0.5 text-muted-foreground">
-                                                    {formatLocalTime(log.performed_at)} · {log.performed_by_name || 'Unknown officer'}
+                    <Section title="Recent rounds">
+                        {logsQuery.isError ? (
+                            <ErrorState
+                                title="We couldn't load the rounds"
+                                onRetry={() => void logsQuery.refetch()}
+                                retrying={logsQuery.isFetching}
+                            />
+                        ) : logsQuery.isLoading ? (
+                            <Skeleton className="h-16 w-full rounded-xl" />
+                        ) : logs.length === 0 ? (
+                            <p className="px-2 text-body text-muted-foreground nav:px-0">No rounds logged for this programme at {theatreName} yet.</p>
+                        ) : (
+                            <Rows aria-label="Recent rounds">
+                                {logs.map(log => {
+                                    const checks = normaliseChecks(log.checks)
+                                    const missing = checks.filter(item => !item.done)
+                                    return (
+                                        <PanelRow key={log.id} className="py-3">
+                                            <div className="flex flex-wrap items-center justify-between gap-x-3">
+                                                <p className="text-row">
+                                                    {log.session}
+                                                    {!log.program_id && <span className="font-normal text-muted-foreground"> (no programme)</span>}
                                                 </p>
-                                                {missing.length > 0 && (
-                                                    <p className="mt-1 text-warning-text">Not done: {missing.map(item => item.label).join('; ')}</p>
-                                                )}
-                                                {log.notes && <p className="mt-1 whitespace-pre-wrap break-words">{log.notes}</p>}
-                                            </li>
-                                        )
-                                    })}
-                                </ul>
-                            )}
-                        </section>
-                    </>
-                )}
-            </CardContent>
-        </Card>
+                                                {log.all_passed
+                                                    ? <Badge variant="success">All clear</Badge>
+                                                    : <span className="text-caption font-semibold tabular-nums">{checks.length - missing.length} of {checks.length} done</span>}
+                                            </div>
+                                            <p className="mt-0.5 text-caption text-muted-foreground">
+                                                {formatLocalTime(log.performed_at)}, {log.performed_by_name || 'Unknown officer'}
+                                            </p>
+                                            {missing.length > 0 && <WarningText className="mt-1">Not done: {missing.map(item => item.label).join('; ')}</WarningText>}
+                                            {log.notes && <p className="mt-1 whitespace-pre-wrap break-words text-body">{log.notes}</p>}
+                                        </PanelRow>
+                                    )
+                                })}
+                            </Rows>
+                        )}
+                    </Section>
+                </>
+            )}
+        </section>
     )
 }

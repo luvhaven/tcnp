@@ -5,10 +5,10 @@ import { createClient } from "@/lib/supabase/client"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Avatar, AvatarFallback } from "@/components/ui/avatar"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
@@ -16,9 +16,11 @@ import { mustSave } from '@/lib/save-check'
 import { uploadErrorForUser } from '@/lib/headshot-image'
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from '@/lib/photo-upload'
 import { PHOTO_INPUT_ACCEPT } from '@/lib/security/upload-validation'
-import { ShieldCheck, Search, Plus, Edit, Trash2, User, X, RotateCw } from "lucide-react"
+import { Pencil, Plus, Trash2 } from "lucide-react"
+import { Fact, Facts, Rows, SearchField, Section, Toolbar } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { ListState } from "@/components/ui/list-state"
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import Image from "next/image"
 
@@ -32,6 +34,18 @@ const BLANK_ACCESS = {
     photo_url: '',
 }
 const levelLabel = (level: string | null | undefined) => level === 'vvip' ? 'VVIP' : level === 'vip' ? 'VIP' : 'Standard'
+
+const initials = (name: string | null | undefined) => (name ?? '').split(/\s+/).filter(Boolean).slice(0, 2).map(part => part[0].toUpperCase()).join('') || '?'
+
+function Photo({ src, name, size }: { src: string | null | undefined; name: string; size: 'row' | 'large' }) {
+    return (
+        <Avatar className={size === 'large' ? 'h-24 w-24' : 'h-12 w-12'}>
+            {src
+                ? <Image src={src} alt="" fill sizes={size === 'large' ? '96px' : '48px'} className="object-cover" />
+                : <AvatarFallback className={size === 'large' ? 'text-title-lg' : undefined} aria-hidden="true">{initials(name)}</AvatarFallback>}
+        </Avatar>
+    )
+}
 
 // Defaults to false so a caller that omits it gets read-only, not an open door.
 export default function VIPManagementPanel({ canManage: legacyCanManage = false, theatreId = null }: { canManage?: boolean; theatreId?: string | null }) {
@@ -246,262 +260,104 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         setAddDialogOpen(true)
     }
 
-    const getAccessLevelColor = (level: string) => {
-        switch (level) {
-            case 'vvip': return 'destructive'
-            case 'vip': return 'default'
-            default: return 'secondary'
-        }
-    }
+    const countOf = (level: string) => vips.filter((vip: any) => (vip.access_level || 'standard') === level).length
+    const levelCounts = (['vvip', 'vip', 'standard'] as const).filter(level => countOf(level) > 0).map(level => `${countOf(level)} ${level === 'standard' ? 'standard' : levelLabel(level)}`).join(', ')
+    const change = (name: keyof typeof BLANK_ACCESS) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setFormData({ ...formData, [name]: e.target.value })
 
     return (
-        <div className="space-y-6">
-            <Card>
-                <CardHeader>
-                    <CardTitle>Senior ministers&apos; access</CardTitle>
-                    <CardDescription>
-                        The access list for one programme at this theatre. Badges, seats and arrivals are kept separately under Victor Operations, in Guests &amp; slides. A name added there does not appear here, so check both before turning anyone away.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <Select value={effectiveProgramId} onValueChange={setSelectedProgramId}>
-                        <SelectTrigger id="vip-program" aria-label="Programme" className="w-full">
-                            <SelectValue placeholder={programsLoading ? "Loading programmes…" : "Choose a programme"} />
-                        </SelectTrigger>
-                        <SelectContent>
-                            {programs.map((program: any) => (
-                                <SelectItem key={program.id} value={program.id}>
-                                    {program.name} ({program.status})
-                                </SelectItem>
-                            ))}
-                        </SelectContent>
-                    </Select>
-                    {programsError && programs.length === 0 && <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"><span>The programmes could not be loaded.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchPrograms()}><RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry</Button></div>}
-                    {!programsLoading && !programsError && programs.length === 0 && <p className="mt-3 text-sm text-muted-foreground">There are no programmes yet.</p>}
-                </CardContent>
-            </Card>
+        <div className="space-y-5">
+            <Toolbar className="gap-x-2">
+                <Select value={effectiveProgramId} onValueChange={setSelectedProgramId}>
+                    <SelectTrigger id="vip-program" aria-label="Programme" className="w-full bg-card sm:w-72">
+                        <SelectValue placeholder={programsLoading ? "Loading programmes…" : "Choose a programme"} />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {programs.map((program: any) => (
+                            <SelectItem key={program.id} value={program.id}>
+                                {program.name} ({program.status})
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                {effectiveProgramId && vips.length > 0 && (
+                    <SearchField label="Search the access list" placeholder="Name, title or organisation" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} />
+                )}
+                {effectiveProgramId && canManage && <Button onClick={openAddDialog} className="ml-auto"><Plus aria-hidden="true" />Add VIP</Button>}
+            </Toolbar>
+
+            {programsError && programs.length === 0 && <PanelNotice role="alert" onRetry={() => void refetchPrograms()}>The programmes could not be loaded.</PanelNotice>}
+            {!programsLoading && !programsError && programs.length === 0 && <EmptyState title="No programmes yet" description="The access list is kept for each programme." />}
 
             {effectiveProgramId && (
-                <Card>
-                    <CardHeader>
-                        <div className="flex flex-wrap items-center justify-between gap-3">
-                            <div>
-                                <CardTitle className="flex items-center gap-2">
-                                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
-                                    Access list
-                                </CardTitle>
-                                <CardDescription>
-                                    Senior ministers and guests allowed in for this programme
-                                </CardDescription>
-                            </div>
-                            {canManage && <Button onClick={openAddDialog}>
-                                <Plus className="mr-2 h-4 w-4" />
-                                Add VIP
-                            </Button>}
-                        </div>
-                    </CardHeader>
-                    <CardContent className="space-y-4">
-                        {/* Search Bar */}
-                        <div className="relative">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input
-                                aria-label="Search the access list"
-                                placeholder="Search by name, title or organisation"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="pl-10"
-                            />
-                        </div>
-
-                        {/* VIP List */}
-                        <ListState
-                            query={{ data: loadedVips, isError: vipsError, fetchStatus: vipsFetchStatus, refetch: refetchVIPs }}
-                            isEmpty={filteredVips.length === 0}
-                            errorTitle="The access list could not be loaded"
-                            empty={(
-                                <div className="text-center py-12">
-                                    <User className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" aria-hidden="true" />
-                                    <p className="text-muted-foreground mb-4">
-                                        {searchQuery ? 'Nobody on this list matches your search.' : 'Nobody is on the access list for this programme and theatre yet.'}
-                                    </p>
-                                    {!searchQuery && canManage && (
-                                        <Button variant="outline" onClick={openAddDialog}>
-                                            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
-                                            Add the first person
-                                        </Button>
-                                    )}
-                                </div>
-                            )}
-                        >
-                            <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-                                {filteredVips.map((vip) => (
-                                    <div
-                                        key={vip.id}
-                                        className="flex min-w-0 flex-col justify-between rounded-lg border bg-card p-4 transition-colors hover:border-primary/30 hover:bg-accent/40"
+                <Section
+                    title="Access list"
+                    count={loadedVips ? vips.length : null}
+                    actions={levelCounts && <span className="text-caption tabular-nums text-muted-foreground">{levelCounts}</span>}
+                >
+                    <p className="-mt-1 mb-3 px-2 text-caption text-muted-foreground nav:px-0">
+                        Badges, seats and arrivals are kept separately under Operations, in Guests and slides. A name added there does not appear here, so check both before turning anyone away.
+                    </p>
+                    <ListState
+                        query={{ data: loadedVips, isError: vipsError, fetchStatus: vipsFetchStatus, refetch: refetchVIPs }}
+                        isEmpty={filteredVips.length === 0}
+                        errorTitle="The access list could not be loaded"
+                        empty={searchQuery
+                            ? <EmptyState title="Nobody matches your search" description="Check the spelling, or look under Operations, in Guests and slides." action={<Button variant="outline" onClick={() => setSearchQuery("")}>Clear search</Button>} />
+                            : <EmptyState title="Nobody is on this list yet" description={canManage ? 'Add the senior ministers and guests allowed in for this programme.' : 'The Victor head adds the people allowed in for this programme.'} />}
+                    >
+                        <Rows aria-label="Access list">
+                            {filteredVips.map((vip) => (
+                                <PanelRow key={vip.id} className="flex items-center px-0">
+                                    <button
+                                        type="button"
+                                        className="flex min-h-[68px] min-w-0 flex-1 items-center gap-3 py-2.5 pl-3.5 pr-2 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
+                                        aria-label={`View access details for ${vip.full_name}`}
+                                        onClick={() => handleViewDetails(vip)}
                                     >
-                                        <button
-                                            type="button"
-                                            className="flex w-full min-w-0 gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                                            aria-label={`View access details for ${vip.full_name}`}
-                                            onClick={() => handleViewDetails(vip)}
-                                        >
-                                            {/* Photo */}
-                                            <div className="flex-shrink-0">
-                                                {vip.photo_url ? (
-                                                    <div className="relative w-16 h-16 rounded-full overflow-hidden border-2 border-primary/20">
-                                                        <Image
-                                                            src={vip.photo_url}
-                                                            alt={vip.full_name}
-                                                            fill
-                                                            className="object-cover"
-                                                        />
-                                                    </div>
-                                                ) : (
-                                                    <div className="w-16 h-16 rounded-full bg-muted flex items-center justify-center border-2 border-muted">
-                                                        <User className="h-8 w-8 text-muted-foreground" />
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {/* Info */}
-                                            <div className="min-w-0 flex-1">
-                                                <p className="line-clamp-2 break-words font-semibold">{vip.full_name}</p>
-                                                <Badge variant={getAccessLevelColor(vip.access_level)} className="my-1 text-caption">
-                                                    {levelLabel(vip.access_level)}
-                                                </Badge>
-                                                {vip.title && (
-                                                    <p className="text-sm text-muted-foreground truncate">{vip.title}</p>
-                                                )}
-                                                {vip.organization && (
-                                                    <p className="text-caption text-muted-foreground truncate mt-1">
-                                                        {vip.organization}
-                                                    </p>
-                                                )}
-                                            </div>
-                                        </button>
-
-                                        {/* Action Buttons */}
-                                        {canManage && <div className="mt-3 flex gap-2 border-t pt-3">
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                aria-label={`Edit access for ${vip.full_name}`}
-                                                className="flex-1"
-                                                onClick={() => handleEdit(vip)}
-                                            >
-                                                <Edit className="h-3.5 w-3.5" aria-hidden="true" />
-                                                Edit
-                                            </Button>
-                                            <Button
-                                                variant="outline"
-                                                size="sm"
-                                                aria-label={`Remove access for ${vip.full_name}`}
-                                                className="flex-1 text-destructive hover:text-destructive"
-                                                onClick={() => void handleDelete(vip)}
-                                            >
-                                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                                                Remove
-                                            </Button>
-                                        </div>}
-                                    </div>
-                                ))}
-                            </div>
-                        </ListState>
-
-                        {/* Stats */}
-                        {vips.length > 0 && (
-                            <div className="flex items-center justify-between pt-4 border-t text-sm text-muted-foreground">
-                                <span>
-                                    Showing {filteredVips.length} of {vips.length}
-                                </span>
-                                <div className="flex flex-wrap gap-x-4 gap-y-1">
-                                    <span>VVIP: {vips.filter(v => v.access_level === 'vvip').length}</span>
-                                    <span>VIP: {vips.filter(v => v.access_level === 'vip').length}</span>
-                                    <span>Standard: {vips.filter(v => v.access_level === 'standard').length}</span>
-                                </div>
-                            </div>
-                        )}
-                    </CardContent>
-                </Card>
+                                        <Photo src={vip.photo_url} name={vip.full_name} size="row" />
+                                        {/* The level goes under the name when there is no room beside it. */}
+                                        <span className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
+                                            <span className="min-w-0 flex-[1_1_9rem]">
+                                                <span className="text-row line-clamp-2 break-words font-semibold">{vip.full_name}</span>
+                                                {(vip.title || vip.organization) && <span className="mt-0.5 block break-words text-caption text-muted-foreground">{[vip.title, vip.organization].filter(Boolean).join(', ')}</span>}
+                                            </span>
+                                            <span className="shrink-0 text-caption font-semibold">{levelLabel(vip.access_level)}</span>
+                                        </span>
+                                    </button>
+                                    {canManage && (
+                                        <span className="flex shrink-0 pr-1.5">
+                                            <Button variant="ghost" size="icon" aria-label={`Edit access for ${vip.full_name}`} onClick={() => handleEdit(vip)}><Pencil aria-hidden="true" /></Button>
+                                            <Button variant="ghost" size="icon" aria-label={`Remove access for ${vip.full_name}`} onClick={() => void handleDelete(vip)}><Trash2 aria-hidden="true" /></Button>
+                                        </span>
+                                    )}
+                                </PanelRow>
+                            ))}
+                        </Rows>
+                    </ListState>
+                </Section>
             )}
 
             {/* Detail View Dialog */}
             <Dialog open={detailDialogOpen} onOpenChange={setDetailDialogOpen}>
-                <DialogContent className="sm:max-w-[600px]">
+                <DialogContent className="max-w-lg">
                     <DialogHeader>
-                        <DialogTitle>Access details</DialogTitle>
+                        <DialogTitle>{selectedVIP?.full_name ?? 'Access details'}</DialogTitle>
+                        <DialogDescription>{levelLabel(selectedVIP?.access_level)} access</DialogDescription>
                     </DialogHeader>
                     {selectedVIP && (
-                        <div className="space-y-6">
-                            {/* Photo */}
-                            <div className="flex justify-center">
-                                {selectedVIP.photo_url ? (
-                                    <div className="relative w-32 h-32 rounded-full overflow-hidden border-4 border-primary/20">
-                                        <Image
-                                            src={selectedVIP.photo_url}
-                                            alt={selectedVIP.full_name}
-                                            fill
-                                            className="object-cover"
-                                        />
-                                    </div>
-                                ) : (
-                                    <div className="w-32 h-32 rounded-full bg-muted flex items-center justify-center border-4 border-muted">
-                                        <User className="h-16 w-16 text-muted-foreground" />
-                                    </div>
-                                )}
-                            </div>
-
-                            {/* Details */}
-                            <div className="space-y-4">
-                                <div className="text-center">
-                                    <h3 className="text-2xl font-bold">{selectedVIP.full_name}</h3>
-                                    <div className="flex items-center justify-center gap-2 mt-2">
-                                        <Badge variant={getAccessLevelColor(selectedVIP.access_level)}>
-                                            {levelLabel(selectedVIP.access_level)}
-                                        </Badge>
-                                    </div>
-                                </div>
-
-                                <div className="grid gap-3">
-                                    {selectedVIP.title && (
-                                        <div>
-                                            <p className="text-sm text-muted-foreground">Title or position</p>
-                                            <p className="font-medium">{selectedVIP.title}</p>
-                                        </div>
-                                    )}
-                                    {selectedVIP.organization && (
-                                        <div>
-                                            <p className="text-sm text-muted-foreground">Organisation</p>
-                                            <p className="font-medium">{selectedVIP.organization}</p>
-                                        </div>
-                                    )}
-                                    {selectedVIP.contact_info && (
-                                        <div>
-                                            <p className="text-sm text-muted-foreground">Contact</p>
-                                            <p className="font-medium">{selectedVIP.contact_info}</p>
-                                        </div>
-                                    )}
-                                    {selectedVIP.notes && (
-                                        <div>
-                                            <p className="text-sm text-muted-foreground">Notes</p>
-                                            <p className="whitespace-pre-wrap font-medium">{selectedVIP.notes}</p>
-                                        </div>
-                                    )}
-                                </div>
-                            </div>
-
-                            <div className="flex justify-end gap-2">
-                                <Button variant="outline" onClick={() => setDetailDialogOpen(false)}>
-                                    Close
-                                </Button>
-                                {canManage && <Button onClick={() => {
-                                    setDetailDialogOpen(false)
-                                    handleEdit(selectedVIP)
-                                }}>
-                                    <Edit className="mr-2 h-4 w-4" />
-                                    Edit
-                                </Button>}
-                            </div>
+                        <div className="mt-4 space-y-4">
+                            {selectedVIP.photo_url && <Photo src={selectedVIP.photo_url} name={selectedVIP.full_name} size="large" />}
+                            <Facts>
+                                {selectedVIP.title && <Fact name="Title or position">{selectedVIP.title}</Fact>}
+                                {selectedVIP.organization && <Fact name="Organisation">{selectedVIP.organization}</Fact>}
+                                {selectedVIP.contact_info && <Fact name="Contact">{selectedVIP.contact_info}</Fact>}
+                                {selectedVIP.notes && <Fact name="Notes"><span className="whitespace-pre-wrap font-normal">{selectedVIP.notes}</span></Fact>}
+                            </Facts>
+                            {!selectedVIP.title && !selectedVIP.organization && !selectedVIP.contact_info && !selectedVIP.notes && <p className="text-body text-muted-foreground">Nothing else is recorded.</p>}
+                            <DialogFooter>
+                                <DialogClose size="lg">Close</DialogClose>
+                                {canManage && <Button size="lg" variant="dark" onClick={() => { setDetailDialogOpen(false); handleEdit(selectedVIP) }}>Edit</Button>}
+                            </DialogFooter>
                         </div>
                     )}
                 </DialogContent>
@@ -509,133 +365,58 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
             {/* Add/Edit Dialog */}
             <Dialog open={addDialogOpen} onOpenChange={(open) => canManage && setAddDialogOpen(open)} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
-                <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+                <DialogContent className="max-w-xl">
                     <DialogHeader>
                         <DialogTitle>{editingVIP ? 'Edit access' : 'Add VIP'}</DialogTitle>
                         <DialogDescription>
                             {editingVIP ? 'Change what the access list says about this person.' : 'Add a senior minister or guest to the access list for this programme.'}
                         </DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={handleSubmit} className="space-y-4">
-                        {/* Photo Upload */}
-                        <div className="space-y-2">
-                            <Label htmlFor="vip-photo">Photo</Label>
-                            <div className="flex items-center gap-4">
-                                {formData.photo_url ? (
-                                    <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-primary/20">
-                                        <Image
-                                            src={formData.photo_url}
-                                            alt="VIP Photo"
-                                            fill
-                                            className="object-cover"
-                                        />
-                                        <button
-                                            type="button"
-                                            onClick={() => setFormData({ ...formData, photo_url: '' })}
-                                            aria-label="Remove photo"
-                                            className="absolute inset-0 flex items-center justify-center bg-black/50"
-                                        >
-                                            <X className="h-6 w-6 text-white" aria-hidden="true" />
-                                        </button>
-                                    </div>
-                                ) : (
-                                    <div className="w-20 h-20 rounded-full bg-muted flex items-center justify-center border-2 border-muted">
-                                        <User className="h-10 w-10 text-muted-foreground" />
-                                    </div>
+                    <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field id="full_name" label="Full name" required>
+                                {control => <Input {...control} required value={formData.full_name} onChange={change('full_name')} />}
+                            </Field>
+                            <Field id="title" label="Title or position">
+                                {control => <Input {...control} value={formData.title} onChange={change('title')} placeholder="Bishop" />}
+                            </Field>
+                            <Field id="organization" label="Organisation">
+                                {control => <Input {...control} value={formData.organization} onChange={change('organization')} />}
+                            </Field>
+                            <Field id="access_level" label="Access level" required>
+                                {control => (
+                                    <Select value={formData.access_level} onValueChange={(value) => setFormData({ ...formData, access_level: value })}>
+                                        <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="standard">Standard</SelectItem>
+                                            <SelectItem value="vip">VIP</SelectItem>
+                                            <SelectItem value="vvip">VVIP</SelectItem>
+                                        </SelectContent>
+                                    </Select>
                                 )}
-                                <div className="flex-1">
-                                    <Input
-                                        id="vip-photo"
-                                        type="file"
-                                        accept={PHOTO_INPUT_ACCEPT}
-                                        onChange={handlePhotoUpload}
-                                        disabled={uploading}
-                                        className="cursor-pointer"
-                                    />
-                                    <p className="text-caption text-muted-foreground mt-1">
-                                        Any phone photo works; it is resized before upload.
-                                    </p>
-                                </div>
+                            </Field>
+                        </div>
+                        <Field id="contact_info" label="Contact">
+                            {control => <Input {...control} value={formData.contact_info} onChange={change('contact_info')} placeholder="Phone or email" />}
+                        </Field>
+                        <Field id="notes" label="Notes">
+                            {control => <Textarea {...control} value={formData.notes} onChange={change('notes')} placeholder="Anything the officers at the door should know" rows={3} />}
+                        </Field>
+                        <div className="flex items-start gap-3">
+                            <Photo src={formData.photo_url} name={formData.full_name} size="row" />
+                            <div className="min-w-0 flex-1 space-y-2">
+                                <Field id="vip-photo" label="Photo" hint="Any phone photo works; it is resized before upload.">
+                                    {control => <Input {...control} type="file" accept={PHOTO_INPUT_ACCEPT} onChange={handlePhotoUpload} disabled={uploading} />}
+                                </Field>
+                                {formData.photo_url && <Button type="button" variant="outline" onClick={() => setFormData({ ...formData, photo_url: '' })}>Remove photo</Button>}
                             </div>
                         </div>
-
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <div className="space-y-2">
-                                <Label htmlFor="full_name">Full Name *</Label>
-                                <Input
-                                    id="full_name"
-                                    required
-                                    value={formData.full_name}
-                                    onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                                    placeholder="e.g., John Doe"
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="title">Title or position</Label>
-                                <Input
-                                    id="title"
-                                    value={formData.title}
-                                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                                    placeholder="e.g., Minister, CEO"
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <div className="space-y-2">
-                                <Label htmlFor="organization">Organisation</Label>
-                                <Input
-                                    id="organization"
-                                    value={formData.organization}
-                                    onChange={(e) => setFormData({ ...formData, organization: e.target.value })}
-                                    placeholder="e.g., Ministry of..."
-                                />
-                            </div>
-                            <div className="space-y-2">
-                                <Label htmlFor="access_level">Access level *</Label>
-                                <Select
-                                    value={formData.access_level}
-                                    onValueChange={(value) => setFormData({ ...formData, access_level: value })}
-                                >
-                                    <SelectTrigger id="access_level">
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        <SelectItem value="standard">Standard</SelectItem>
-                                        <SelectItem value="vip">VIP</SelectItem>
-                                        <SelectItem value="vvip">VVIP</SelectItem>
-                                    </SelectContent>
-                                </Select>
-                            </div>
-                        </div>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="contact_info">Contact</Label>
-                            <Input
-                                id="contact_info"
-                                value={formData.contact_info}
-                                onChange={(e) => setFormData({ ...formData, contact_info: e.target.value })}
-                                placeholder="Phone or email"
-                            />
-                        </div>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="notes">Notes</Label>
-                            <Textarea
-                                id="notes"
-                                value={formData.notes}
-                                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                                placeholder="Anything the officers at the door should know"
-                                rows={3}
-                            />
-                        </div>
-
-                        <div className="flex justify-end gap-2">
-                            <DialogClose>Cancel</DialogClose>
-                            <Button type="submit" pending={saving || uploading}>
+                        <DialogFooter>
+                            <DialogClose size="lg">Cancel</DialogClose>
+                            <Button type="submit" size="lg" pending={saving || uploading}>
                                 {uploading ? 'Uploading photo…' : saving ? 'Saving…' : editingVIP ? 'Save access' : 'Add VIP'}
                             </Button>
-                        </div>
+                        </DialogFooter>
                     </form>
                 </DialogContent>
             </Dialog>

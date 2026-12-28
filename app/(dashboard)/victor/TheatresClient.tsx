@@ -6,28 +6,29 @@ import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import DenChecklist from "@/components/theatre/DenChecklist"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
+import { Field } from "@/components/ui/field"
+import { PageHood } from "@/components/route/PageHood"
+import { HoodTabsList } from "@/components/route/HoodTabs"
+import { Rows } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { MapPin, Plus, Edit, Trash2, Scan, Armchair, Landmark, Waypoints, Loader2, RotateCw, ClipboardCheck, ClipboardList, Users } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { MapPin, Pencil, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
 import { useProgrammeRunning } from '@/components/units/useProgrammeRunning'
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import VIPManagementPanel from "@/components/theatre/VIPManagementPanel"
 import SeatArrangements from "@/components/theatre/SeatArrangements"
 import VictorOperations from "@/components/victor/VictorOperations"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { motion, AnimatePresence } from "framer-motion"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -263,223 +264,127 @@ export default function TheatresClient({
     setDialogOpen(true)
   }
 
+  const venuesKnown = theatres.length > 0 || (!theatresLoading && !theatresError)
+  const capacity = theatres.reduce((sum, t) => sum + (t.capacity || 0), 0)
+  const description = !venuesKnown || theatres.length === 0
+    ? 'Theatres, seating and the routine check'
+    : `${theatres.length} venue${theatres.length === 1 ? '' : 's'}${capacity > 0 ? `, room for ${capacity.toLocaleString()}` : ''}`
+  // Said out loud, because a round logged for the wrong theatre is a wrong record.
+  const theatreHint = !pickedTheatreId && selectedTheatre && theatres.length > 1
+    ? `This is ${selectedTheatre.name}, the first in the list. Change it if you are somewhere else.`
+    : null
+  const pickTheatre = (id: string, label: string) => (
+    <div>
+      <Label htmlFor={id}>Theatre</Label>
+      <Select value={selectedTheatreId} onValueChange={setSelectedTheatreId}>
+        <SelectTrigger id={id} aria-label={label} aria-describedby={theatreHint ? `${id}-hint` : undefined} className="mt-1.5 h-12 w-full bg-card text-row sm:max-w-md">
+          <SelectValue placeholder="Choose a theatre" />
+        </SelectTrigger>
+        <SelectContent>
+          {theatres.map((t) => (
+            <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {theatreHint && <p id={`${id}-hint`} className="mt-1.5 text-caption font-semibold">{theatreHint}</p>}
+    </div>
+  )
+  const noTheatre = (use: string) => theatresLoading
+    ? <Skeleton className="h-40 w-full rounded-xl" />
+    : theatresError
+      ? <ErrorState title="The theatres could not be loaded" onRetry={() => void refetchTheatres()} />
+      : <EmptyState title="No theatres yet" description={`Add a venue first, then ${use}.`} />
+  const waitingFor = (tab: string) => canUseRoutineCheck ? undefined : `${tab} (checking your Victor membership)`
+  const canAddHere = canManage && activeTab === 'venues'
+
   return (
-    <div className="space-y-6">
-
-      <PageHeader
-        icon={Landmark}
-        title="Victor"
-        badge="Venues & Seating"
-        description="Event theatres, seating, guests and the routine check."
-        actions={canManage && (
-          <Button onClick={openDialog}>
-            <Plus aria-hidden="true" />
-            Add Venue
-          </Button>
-        )}
-      />
-
-      {victorAccess.loadFailed && (
-        <ErrorState
-          className="rounded-xl border border-destructive/30 bg-destructive/5 py-6"
-          title="We couldn't confirm your Victor membership"
-          description="Unit tools stay hidden until it loads. Check your connection and try again."
-          onRetry={() => void queryClient.invalidateQueries({ queryKey: ['unit-access'] })}
+    <>
+      <Tabs value={activeTab} onValueChange={selectTab} className="space-y-6">
+        <PageHood
+          title="Victor"
+          description={description}
+          actions={canAddHere && <Button onClick={openDialog}><Plus aria-hidden="true" />Add venue</Button>}
+          quick={canAddHere && <Button size="icon" aria-label="Add venue" onClick={openDialog}><Plus aria-hidden="true" /></Button>}
+          tabs={(
+            <HoodTabsList aria-label="Victor sections">
+              <TabsTrigger value="venues">Venues</TabsTrigger>
+              {routineTabShown && <TabsTrigger value="routine-check" disabled={!canUseRoutineCheck} aria-label={waitingFor('Routine Check')}>Routine Check</TabsTrigger>}
+              <TabsTrigger value="seating">Seats</TabsTrigger>
+              <TabsTrigger value="vip-access">Senior Ministers&apos; Access</TabsTrigger>
+              <TabsTrigger value="operations">Operations</TabsTrigger>
+              {routineTabShown && (
+                <>
+                  <TabsTrigger value="tasks" disabled={!canUseRoutineCheck} aria-label={waitingFor('Tasks')}>Tasks</TabsTrigger>
+                  <TabsTrigger value="team" disabled={!canUseRoutineCheck} aria-label={waitingFor('Programme team')}>Programme team</TabsTrigger>
+                </>
+              )}
+            </HoodTabsList>
+          )}
         />
-      )}
 
-      {/* ── Papa briefings (config from the Victor membership level) ── */}
-      {briefingRole && (
-        <div className="border rounded-xl p-4 bg-muted/30">
-          <PapaBriefingsSection role={briefingRole} userId={currentUser?.id ?? null} />
-        </div>
-      )}
+        {victorAccess.loadFailed && (
+          <PanelNotice role="alert" onRetry={() => void queryClient.invalidateQueries({ queryKey: ['unit-access'] })}>
+            Your Victor membership could not be checked. Unit tools stay hidden until it loads.
+          </PanelNotice>
+        )}
 
-      {/* Stats Cards */}
-      <StatGrid columns={3}>
-        <StatCard label="Total Venues" value={theatresLoading ? '—' : theatres.length} />
-        <StatCard label="Total Capacity" tone="success" value={theatresLoading ? '—' : theatres.reduce((sum, t) => sum + (t.capacity || 0), 0).toLocaleString()} />
-        <StatCard label="Average Capacity" tone="primary" value={theatresLoading ? '—' : theatres.length > 0 ? Math.round(theatres.reduce((sum, t) => sum + (t.capacity || 0), 0) / theatres.length).toLocaleString() : 0} />
-      </StatGrid>
-
-      {theatresError && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-          <span>{theatres.length > 0 ? 'The venues could not be refreshed and may be out of date.' : 'The venues could not be loaded. Check your connection and try again.'}</span>
-          <Button variant="outline" size="sm" onClick={() => void refetchTheatres()}>
-            <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" /> Retry
-          </Button>
-        </div>
-      )}
-
-      <Tabs value={activeTab} onValueChange={selectTab} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 lg:grid-cols-4">
-          <TabsTrigger value="venues" className="min-w-0 whitespace-normal text-caption">Venues Management</TabsTrigger>
-          <TabsTrigger value="seating" className="min-w-0 whitespace-normal text-caption">
-            <Armchair className="mr-2 h-4 w-4" />
-            Seat Arrangements
-          </TabsTrigger>
-          <TabsTrigger value="vip-access" className="min-w-0 whitespace-normal text-caption">
-            <Scan className="mr-2 h-4 w-4" />
-            Senior Ministers&apos; Access
-          </TabsTrigger>
-          <TabsTrigger value="operations" className="min-w-0 whitespace-normal text-caption">
-            <Waypoints className="mr-2 h-4 w-4" />
-            Victor Operations
-          </TabsTrigger>
-          {routineTabShown && (
-            <TabsTrigger
-              value="routine-check"
-              className="min-h-11 sm:min-h-0"
-              disabled={!canUseRoutineCheck}
-              aria-label={canUseRoutineCheck ? undefined : 'Routine Check (checking your Victor membership)'}
-            >
-              {canUseRoutineCheck
-                ? <ClipboardCheck className="mr-2 h-4 w-4" aria-hidden="true" />
-                : <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
-              Routine Check
-            </TabsTrigger>
-          )}
-          {routineTabShown && (
-            <>
-              <TabsTrigger
-                value="tasks"
-                className="min-h-11 sm:min-h-0"
-                disabled={!canUseRoutineCheck}
-                aria-label={canUseRoutineCheck ? undefined : 'Tasks (checking your Victor membership)'}
-              >
-                <ClipboardList className="mr-2 h-4 w-4" aria-hidden="true" />
-                Tasks
-              </TabsTrigger>
-              <TabsTrigger
-                value="team"
-                className="min-h-11 sm:min-h-0"
-                disabled={!canUseRoutineCheck}
-                aria-label={canUseRoutineCheck ? undefined : 'Programme team (checking your Victor membership)'}
-              >
-                <Users className="mr-2 h-4 w-4" aria-hidden="true" />
-                Programme team
-              </TabsTrigger>
-            </>
-          )}
-        </TabsList>
+        {theatresError && theatres.length > 0 && (
+          <PanelNotice role="alert" onRetry={() => void refetchTheatres()}>The venues could not be refreshed and may be out of date.</PanelNotice>
+        )}
 
         {/* Not the venues first and then the round: the page would change under a thumb. */}
         {choosingLanding && <Skeleton className="h-40 w-full rounded-xl" />}
 
-        <TabsContent value="venues">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center space-x-2">
-                <MapPin className="h-5 w-5" />
-                <span>Venues</span>
-              </CardTitle>
-              <CardDescription>All registered venues</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {theatresLoading && theatres.length === 0 ? (
-                <div role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
-                  <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> Loading venues…
-                </div>
-              ) : theatres.length === 0 && theatresError ? (
-                <p className="py-12 text-center text-sm text-muted-foreground">The venues will show here once they load.</p>
-              ) : theatres.length === 0 ? (
-                <div className="flex flex-col items-center justify-center py-12 text-center">
-                  <MapPin className="h-12 w-12 text-muted-foreground/50" />
-                  <p className="mt-4 text-sm font-medium">No venues yet</p>
+        <TabsContent value="venues" className="mt-0">
+          {theatresLoading && theatres.length === 0 ? (
+            <div role="status" aria-label="Loading venues"><Skeleton className="h-48 w-full rounded-xl" /></div>
+          ) : theatres.length === 0 && theatresError ? (
+            <ErrorState title="The venues could not be loaded" onRetry={() => void refetchTheatres()} />
+          ) : theatres.length === 0 ? (
+            <EmptyState title="No venues yet" description={canManage ? 'Add the first one with the button at the top.' : 'Venues added by the Victor team appear here.'} />
+          ) : (
+            <Rows aria-label="Venues">
+              {theatres.map((theatre) => (
+                <PanelRow key={theatre.id} className="flex items-start gap-2 py-3 pr-1.5">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-row">{theatre.name}</p>
+                    <p className="mt-0.5 break-words text-caption tabular-nums text-muted-foreground">
+                      {[theatre.venue_type, theatre.capacity ? `room for ${Number(theatre.capacity).toLocaleString()}` : 'capacity not known'].filter(Boolean).join(', ')}
+                    </p>
+                    <a
+                      href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([theatre.name, theatre.address, theatre.city].filter(Boolean).join(', '))}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex min-h-11 max-w-full items-center gap-1.5 text-caption font-semibold underline underline-offset-4"
+                    >
+                      <MapPin className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
+                      <span className="min-w-0 break-words">{[theatre.address, theatre.city].filter(Boolean).join(', ') || 'Find on the map'}<span className="sr-only"> (opens the map)</span></span>
+                    </a>
+                  </div>
                   {canManage && (
-                    <Button className="mt-4" onClick={openDialog}>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Add Venue
-                    </Button>
+                    <div className="-my-1 flex shrink-0">
+                      <Button variant="ghost" size="icon" aria-label={`Edit ${theatre.name}`} onClick={() => handleEdit(theatre)}><Pencil aria-hidden="true" /></Button>
+                      <Button variant="ghost" size="icon" aria-label={`Delete ${theatre.name}`} onClick={() => void handleDelete(theatre)}><Trash2 aria-hidden="true" /></Button>
+                    </div>
                   )}
-                </div>
-              ) : (
-                <motion.div layout className="space-y-3">
-                  <AnimatePresence>
-                    {theatres.map((theatre) => (
-                      <motion.div
-                        layout
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        exit={{ opacity: 0, scale: 0.95 }}
-                        transition={{ duration: 0.2 }}
-                        key={theatre.id}
-                        className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border p-4 transition-all hover:bg-accent hover:border-primary/30 hover:shadow-sm sm:flex-row sm:items-center sm:justify-between"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="break-words font-medium text-lg">{theatre.name}</p>
-                          <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([theatre.name, theatre.address, theatre.city].filter(Boolean).join(', '))}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex min-h-11 items-center break-words text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
-                          >
-                            {[theatre.address, theatre.city].filter(Boolean).join(', ') || 'Find on the map'}<span className="sr-only"> (opens the map)</span>
-                          </a>
-                          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-3">
-                            <Badge variant="secondary" className="text-caption">
-                              {theatre.venue_type || 'Venue'}
-                            </Badge>
-                            <span className="text-caption text-muted-foreground">
-                              Capacity: <span className="font-semibold">{theatre.capacity}</span> people
-                            </span>
-                          </div>
-                        </div>
-                        {canManage && (
-                          <div className="flex shrink-0 items-center gap-2">
-                            <Button variant="ghost" size="icon" aria-label={`Edit ${theatre.name}`} onClick={() => handleEdit(theatre)} className="hover:bg-primary/10">
-                              <Edit className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                            <Button variant="ghost" size="icon" aria-label={`Delete ${theatre.name}`} onClick={() => void handleDelete(theatre)} className="hover:bg-destructive/10">
-                              <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
-                            </Button>
-                          </div>
-                        )}
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                </motion.div>
-              )}
-            </CardContent>
-          </Card>
+                </PanelRow>
+              ))}
+            </Rows>
+          )}
         </TabsContent>
 
-        <TabsContent value="seating">
+        <TabsContent value="seating" className="mt-0">
           <SeatArrangements canEdit={canEditSeats} currentUserId={currentUser?.id ?? null} />
         </TabsContent>
 
-        <TabsContent value="vip-access">
-          <div className="space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <h2 className="min-w-0 text-2xl font-bold tracking-tight">Senior Ministers&apos; Access</h2>
-              <div className="w-full sm:w-[300px]">
-                <Select value={selectedTheatreId} onValueChange={setSelectedTheatreId}>
-                  <SelectTrigger aria-label="Theatre for senior ministers' access">
-                    <SelectValue placeholder="Choose a theatre" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {theatres.map((t) => (
-                      <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            {selectedTheatreId ? (
-              <VIPManagementPanel canManage={canEditSeats} theatreId={selectedTheatreId} />
-            ) : (
-              <Card>
-                <CardContent className="flex flex-col items-center justify-center py-12">
-                  <MapPin className="h-12 w-12 text-muted-foreground/50 mb-4" />
-                  <p>{theatresLoading ? 'Loading theatres…' : theatresError ? 'The theatres could not be loaded.' : 'Add a theatre to keep its access list.'}</p>
-                </CardContent>
-              </Card>
-            )}
-          </div>
+        <TabsContent value="vip-access" className="mt-0 space-y-5">
+          {theatres.length > 0 && pickTheatre('victor-access-theatre', "Theatre for senior ministers' access")}
+          {selectedTheatreId
+            ? <VIPManagementPanel canManage={canEditSeats} theatreId={selectedTheatreId} />
+            : noTheatre('keep its access list')}
         </TabsContent>
 
-        <TabsContent value="operations">
+        <TabsContent value="operations" className="mt-0">
           <VictorOperations
             canManage={canEditSeats}
             currentUserId={currentUser?.id ?? null}
@@ -488,150 +393,81 @@ export default function TheatresClient({
         </TabsContent>
 
         {routineTabShown && (
-          <TabsContent value="routine-check">
+          <TabsContent value="routine-check" className="mt-0">
             {!canUseRoutineCheck ? (
               <div className="space-y-3" role="status" aria-label="Loading the routine check">
-                <Skeleton className="h-8 w-48" />
-                <Skeleton className="h-11 w-full" />
-                <Skeleton className="h-40 w-full" />
+                <Skeleton className="h-12 w-full sm:max-w-md" />
+                <Skeleton className="h-40 w-full rounded-xl" />
               </div>
             ) : (
-            <div className="space-y-4">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="min-w-0 text-2xl font-bold tracking-tight">Routine Check</h2>
-                <div className="w-full sm:w-[300px]">
-                  <Select value={selectedTheatreId} onValueChange={setSelectedTheatreId}>
-                    <SelectTrigger aria-label="Theatre for the routine check" className="h-11 sm:h-10">
-                      <SelectValue placeholder="Select Theatre" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {theatres.map((t) => (
-                        <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+              <div className="space-y-5">
+                {theatres.length > 0 && pickTheatre('victor-round-theatre', 'Theatre for the routine check')}
+                {selectedTheatre ? (
+                  <DenChecklist
+                    key={selectedTheatre.id}
+                    theatreId={selectedTheatre.id}
+                    theatreName={selectedTheatre.name}
+                    canSubmit={canUseRoutineCheck && !victorAccess.isLoading}
+                  />
+                ) : noTheatre('run the routine check')}
               </div>
-              {selectedTheatre ? (
-                <DenChecklist
-                  key={selectedTheatre.id}
-                  theatreId={selectedTheatre.id}
-                  theatreName={selectedTheatre.name}
-                  canSubmit={canUseRoutineCheck && !victorAccess.isLoading}
-                />
-              ) : (
-                <Card>
-                  <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                    <MapPin className="mb-4 h-12 w-12 text-muted-foreground/50" aria-hidden="true" />
-                    <p className="text-sm">{theatresLoading ? 'Loading theatres…' : 'Add a theatre to run the routine check.'}</p>
-                  </CardContent>
-                </Card>
-              )}
-            </div>
             )}
           </TabsContent>
         )}
 
         {routineTabShown && (
           <>
-            <TabsContent value="tasks">
+            <TabsContent value="tasks" className="mt-0">
               <UnitTasks unitSlug="victor" />
             </TabsContent>
-            <TabsContent value="team">
+            <TabsContent value="team" className="mt-0">
               <UnitProgrammeTeam unitSlug="victor" />
             </TabsContent>
           </>
+        )}
+
+        {/* Papa briefings (config from the Victor membership level), after what is due. */}
+        {briefingRole && activeTab !== 'tasks' && activeTab !== 'team' && (
+          <PapaBriefingsSection role={briefingRole} userId={currentUser?.id ?? null} />
         )}
       </Tabs>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Venue' : 'Add Venue'}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit venue' : 'Add a venue'}</DialogTitle>
             <DialogDescription>
-              {editing ? 'Update venue information' : 'Add a new venue'}
+              {editing ? 'What you change here shows on every programme held at it.' : 'It can then be linked to a programme as its Theatre.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Venue Name *</Label>
-              <Input
-                id="name"
-                required
-                placeholder="e.g., Aso Rock Villa"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              />
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <Field id="name" label="Venue name" required>
+              {(control) => <Input {...control} required value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />}
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="address" label="Address" required>
+                {(control) => <Input {...control} required placeholder="Three Arms Zone" value={formData.address} onChange={(e) => setFormData({ ...formData, address: e.target.value })} />}
+              </Field>
+              <Field id="city" label="City" required>
+                {(control) => <Input {...control} required placeholder="Abuja" value={formData.city} onChange={(e) => setFormData({ ...formData, city: e.target.value })} />}
+              </Field>
+              <Field id="venue_type" label="Kind of venue">
+                {(control) => <Input {...control} placeholder="Conference centre" value={formData.venue_type} onChange={(e) => setFormData({ ...formData, venue_type: e.target.value })} />}
+              </Field>
+              <Field id="capacity" label="Capacity" required>
+                {(control) => <Input {...control} type="number" inputMode="numeric" required min="0" placeholder="500" value={formData.capacity} onChange={(e) => setFormData({ ...formData, capacity: e.target.value === '' ? '' : parseInt(e.target.value, 10) })} />}
+              </Field>
             </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="address">Address *</Label>
-                <Input
-                  id="address"
-                  required
-                  placeholder="e.g., Three Arms Zone"
-                  value={formData.address}
-                  onChange={(e) => setFormData({ ...formData, address: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="city">City *</Label>
-                <Input
-                  id="city"
-                  required
-                  placeholder="e.g., Abuja"
-                  value={formData.city}
-                  onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="venue_type">Venue Type</Label>
-                <Input
-                  id="venue_type"
-                  placeholder="e.g., Government Building, Conference Center"
-                  value={formData.venue_type}
-                  onChange={(e) => setFormData({ ...formData, venue_type: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="capacity">Capacity *</Label>
-                <Input
-                  id="capacity"
-                  type="number"
-                  required
-                  min="0"
-                  placeholder="e.g., 500"
-                  value={formData.capacity}
-                  onChange={(e) => setFormData({ ...formData, capacity: e.target.value === '' ? '' : parseInt(e.target.value, 10) })}
-                />
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="facilities">Facilities</Label>
-              <Textarea
-                id="facilities"
-                placeholder="e.g., Security checkpoints, Parking, AV equipment..."
-                value={formData.facilities}
-                onChange={(e) => setFormData({ ...formData, facilities: e.target.value })}
-              />
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveMutation.isPending}>
-                {editing ? 'Save venue' : 'Add Venue'}
-              </Button>
-            </div>
+            <Field id="facilities" label="Facilities">
+              {(control) => <Textarea {...control} placeholder="Security checkpoints, parking, sound and screens" value={formData.facilities} onChange={(e) => setFormData({ ...formData, facilities: e.target.value })} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveMutation.isPending}>{editing ? 'Save venue' : 'Add venue'}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

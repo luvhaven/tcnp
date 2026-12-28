@@ -394,7 +394,7 @@ test('Victor opens on the round that is due, and the desk is not moved to a thea
     '@/components/ui/dialog': { ...Object.fromEntries(['DialogClose', 'DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), Dialog: () => null },
     '@/components/victor/VictorOperations': { __esModule: true, default: props => { deskProps = props; return null } },
   }
-  for (const name of ['card', 'badge', 'button', 'page-header', 'stat-card']) imports[`@/components/ui/${name}`] = kit
+  for (const name of ['card', 'badge', 'button', 'page-header']) imports[`@/components/ui/${name}`] = kit
   const Victor = load('app/(dashboard)/victor/TheatresClient.tsx', imports, { window: page.window }).default
   const show = () => page.render(h(Victor, { initialTheatres: theatres }))
   const tab = () => document.getElementById('tabs').getAttribute('data-value')
@@ -435,6 +435,7 @@ test('unit tasks and the access list stay on screen when a refresh fails', { ski
     '@/components/ui/dialog': { ...kit, Dialog: () => null },
   }
   for (const name of ['card', 'badge', 'select', 'dropdown-menu']) imports[`@/components/ui/${name}`] = kit
+  imports['@/components/route/PageParts'] = imports['@/components/units/panel-parts'] = kit
   imports['@/components/ui/button'] = { Button: ({ children }) => h('button', null, children) }
   imports['@/components/ui/error-state'] = { ErrorState: ({ title }) => h('p', null, title) }
   imports['@/components/ui/list-state'] = load('components/ui/list-state.tsx', imports)
@@ -493,7 +494,9 @@ test('the seat plan: no free-looking seats while the guests are unknown, and an 
     'framer-motion': { motion: { div: pass }, AnimatePresence: pass },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async options => { asked.push(options); return sure } },
     '@/components/ui/card': kit, '@/components/ui/badge': kit, '@/components/ui/select': kit,
-    '@/components/ui/dialog': { DialogContent: pass, DialogHeader: pass, DialogTitle: pass, DialogDescription: pass, DialogClose: pass, Dialog: ({ open, children }) => open ? h('div', { role: 'dialog' }, children) : null },
+    '@/components/route/PageParts': kit, '@/components/units/panel-parts': kit,
+    '@/components/ui/field': { Field: ({ id, children }) => children({ id }) },
+    '@/components/ui/dialog': { DialogContent: pass, DialogHeader: pass, DialogTitle: pass, DialogDescription: pass, DialogClose: pass, DialogFooter: pass, Dialog: ({ open, children }) => open ? h('div', { role: 'dialog' }, children) : null },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', ...rest }) => h('button', { type, onClick, 'aria-label': rest['aria-label'] }, children) },
     '@/components/ui/input': { Input: props => h('input', props) },
     '@/components/ui/textarea': { Textarea: props => h('textarea', props) },

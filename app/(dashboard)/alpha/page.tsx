@@ -1,7 +1,7 @@
 "use client"
 
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
-import { Suspense, useEffect, useState } from "react"
+import { Suspense, useEffect, useImperativeHandle, useRef, useState, type Ref } from "react"
 import dynamic from "next/dynamic"
 import { useSearchParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
@@ -10,19 +10,21 @@ import AOArrivalTimeline from "@/components/eagles/AOArrivalTimeline"
 import FlightSearch from "@/components/eagles/FlightSearch"
 import PapaFlightMonitor from "@/components/aviation/PapaFlightMonitor"
 import { createClient } from "@/lib/supabase/client"
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
+import { Field } from "@/components/ui/field"
+import { PageHood } from "@/components/route/PageHood"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { Rows, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Plane, Plus, Edit, Trash2, MapPin, ClipboardList, Users } from "lucide-react"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
+import { MapPin, Pencil, Phone, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { mustSave } from "@/lib/save-check"
@@ -35,7 +37,7 @@ import { canSeeUnitWork, isUnitWorkTab } from "@/components/units/unit-work-tabs
 // Leaflet needs a browser, and only the tracking tab has a map.
 const CommandFlightMap = dynamic(() => import("@/components/aviation/CommandFlightMap"), {
     ssr: false,
-    loading: () => <Skeleton className="h-[420px] w-full rounded-xl" />,
+    loading: () => <Skeleton className="h-[26.25rem] w-full rounded-xl" />,
 })
 
 type AlphaTab = 'squares' | 'tracking' | 'timeline' | 'tasks' | 'team'
@@ -79,13 +81,17 @@ export default function EaglesPage() {
     )
 }
 
+const ALPHA_LINE = "Airports, arrivals and flights"
+
 function AlphaSkeleton() {
     return (
-        <div className="space-y-6" role="status" aria-label="Loading Alpha">
-            <Skeleton className="h-8 w-48 max-w-full" />
-            <Skeleton className="h-11 w-full max-w-md" />
-            <Skeleton className="h-40 w-full" />
-        </div>
+        <>
+            <PageHood title="Alpha" description={ALPHA_LINE} />
+            <div className="space-y-4" role="status" aria-label="Loading Alpha">
+                <Skeleton className="h-11 w-full max-w-md" />
+                <Skeleton className="h-40 w-full rounded-xl" />
+            </div>
+        </>
     )
 }
 
@@ -124,93 +130,85 @@ function AlphaContent() {
         writeAddress({ tab: next === landing && !choosingLanding ? null : next })
     }
 
+    const squares = useRef<SquaresHandle>(null)
+    const canAddHere = canManageSquares && !choosingLanding && tab === 'squares'
+    const addAirport = () => squares.current?.add()
+
     return (
-        <div className="space-y-6 page-enter">
-            <PageHeader
-                icon={Plane}
+        <Tabs value={choosingLanding ? '' : tab} onValueChange={selectTab} className="space-y-6">
+            <PageHood
                 title="Alpha"
-                badge="Eagle Squares & Aviation"
-                description="Airports, arrivals and live flight positions."
+                description={ALPHA_LINE}
+                actions={canAddHere && <Button onClick={addAirport}><Plus aria-hidden="true" />Add airport</Button>}
+                quick={canAddHere && <Button size="icon" aria-label="Add airport" onClick={addAirport}><Plus aria-hidden="true" /></Button>}
+                tabs={(
+                    <HoodTabsList aria-label="Alpha sections">
+                        <HoodTab value="squares">Eagle Squares</HoodTab>
+                        <HoodTab value="tracking">Flight Tracking</HoodTab>
+                        {canSeeTimeline && <HoodTab value="timeline">Arrival Timeline</HoodTab>}
+                        {canSeeWork && (
+                            <>
+                                <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                                <TabsTrigger value="team">Programme team</TabsTrigger>
+                            </>
+                        )}
+                    </HoodTabsList>
+                )}
             />
 
             {(alpha.loadFailed || command.loadFailed) && (
-                <Card>
-                    <ErrorState
-                        title="We couldn't confirm your unit access"
-                        description="Alpha controls stay hidden until it loads. Check your connection and try again."
-                        onRetry={() => { void queryClient.invalidateQueries({ queryKey: ['unit-access'] }) }}
-                    />
-                </Card>
+                <PanelNotice role="alert" onRetry={() => { void queryClient.invalidateQueries({ queryKey: ['unit-access'] }) }}>
+                    Your unit access could not be checked. Alpha controls stay hidden until it loads.
+                </PanelNotice>
             )}
 
-            {/* Papa arrival briefings: read-only for Alpha members, editable for the head. */}
-            {briefingRole && (
-                <div className="border rounded-xl p-4 bg-muted/30">
-                    <PapaBriefingsSection role={briefingRole} />
-                </div>
-            )}
+            {choosingLanding && <Skeleton className="h-40 w-full rounded-xl" />}
 
-            <Tabs value={choosingLanding ? '' : tab} onValueChange={selectTab} className="space-y-6">
-                <TabsList className={canSeeWork
-                    ? `grid h-auto w-full grid-cols-3 gap-1 p-1 ${canSeeTimeline ? 'sm:grid-cols-5 max-w-4xl' : 'sm:grid-cols-4 max-w-3xl'}`
-                    : canSeeTimeline ? "grid w-full grid-cols-3 max-w-xl" : "grid w-full grid-cols-2 max-w-md"}>
-                    <TabsTrigger value="squares" className="min-h-11 min-w-0 whitespace-normal text-center text-caption">Eagle Squares</TabsTrigger>
-                    <TabsTrigger value="tracking" className="min-h-11 min-w-0 whitespace-normal text-center text-caption">Flight Tracking</TabsTrigger>
-                    {canSeeTimeline && (
-                        <TabsTrigger value="timeline" className="min-h-11 min-w-0 whitespace-normal text-center text-caption">Arrival Timeline</TabsTrigger>
-                    )}
-                    {canSeeWork && (
-                        <>
-                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-center text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-center text-caption"><Users className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
-                        </>
-                    )}
-                </TabsList>
+            <TabsContent value="squares" className="mt-0">
+                <ManageSquares ref={squares} canManage={canManageSquares} />
+            </TabsContent>
 
-                {choosingLanding && <Skeleton className="h-40 w-full rounded-xl" />}
+            <TabsContent value="tracking" className="mt-0 space-y-6">
+                <CommandFlightMap />
+                <FlightSearch />
+                <PapaFlightMonitor
+                    title="Alpha Papa flight watch"
+                    description="Live tracking for Papa arrivals, matched by flight number. Schedule estimates are never presented as confirmed live positions."
+                />
+            </TabsContent>
 
-                <TabsContent value="squares" className="space-y-6">
-                    <ManageSquares canManage={canManageSquares} />
-                </TabsContent>
-
-                <TabsContent value="tracking" className="space-y-6">
-                    <CommandFlightMap />
-                    <FlightSearch />
-                    <PapaFlightMonitor
-                        title="Alpha Papa flight watch"
-                        description="Live tracking for Papa arrivals, matched by flight number. Schedule estimates are never presented as confirmed live positions."
+            {canSeeTimeline && (
+                <TabsContent value="timeline" className="mt-0">
+                    <AOArrivalTimeline
+                        access={{
+                            loadFailed: alpha.loadFailed,
+                            isMember: alpha.isMember,
+                            isCommand: alpha.isCommand,
+                            isCommandMember: command.isMember,
+                            canCoordinate: alpha.canCoordinate,
+                        }}
+                        initialProgrammeId={params.get('programme')}
+                        initialPapaId={params.get('papa')}
+                        onSelectionChange={({ programme, papa }) => writeAddress({ programme, papa })}
                     />
                 </TabsContent>
+            )}
 
-                {canSeeTimeline && (
-                    <TabsContent value="timeline" className="space-y-6">
-                        <AOArrivalTimeline
-                            access={{
-                                loadFailed: alpha.loadFailed,
-                                isMember: alpha.isMember,
-                                isCommand: alpha.isCommand,
-                                isCommandMember: command.isMember,
-                                canCoordinate: alpha.canCoordinate,
-                            }}
-                            initialProgrammeId={params.get('programme')}
-                            initialPapaId={params.get('papa')}
-                            onSelectionChange={({ programme, papa }) => writeAddress({ programme, papa })}
-                        />
+            {canSeeWork && (
+                <>
+                    <TabsContent value="tasks" className="mt-0">
+                        <UnitTasks unitSlug="alpha" />
                     </TabsContent>
-                )}
+                    <TabsContent value="team" className="mt-0">
+                        <UnitProgrammeTeam unitSlug="alpha" />
+                    </TabsContent>
+                </>
+            )}
 
-                {canSeeWork && (
-                    <>
-                        <TabsContent value="tasks" className="space-y-6">
-                            <UnitTasks unitSlug="alpha" />
-                        </TabsContent>
-                        <TabsContent value="team" className="space-y-6">
-                            <UnitProgrammeTeam unitSlug="alpha" />
-                        </TabsContent>
-                    </>
-                )}
-            </Tabs>
-        </div>
+            {/* Papa arrival briefings: read-only for Alpha members, editable for the head.
+                They come after what is due, on every tab about the Papas and airports. */}
+            {briefingRole && (choosingLanding || !isUnitWorkTab(tab, canSeeWork)) && <PapaBriefingsSection role={briefingRole} />}
+        </Tabs>
     )
 }
 
@@ -219,7 +217,9 @@ const BLANK_AIRPORT = { name: '', code: '', city: '', country: '', latitude: '',
 /** The phone number in "Mr Bello 0803 123 4567", if the contact has one. */
 const phoneIn = (contact: string) => contact.match(/\+?\d[\d\s()-]{6,}\d/)?.[0].replace(/[^\d+]/g, '') ?? null
 
-function ManageSquares({ canManage }: { canManage: boolean }) {
+type SquaresHandle = { add: () => void }
+
+function ManageSquares({ canManage, ref }: { canManage: boolean; ref?: Ref<SquaresHandle> }) {
     const supabase = createClient()
     const confirm = useConfirm()
     const [airports, setAirports] = useState<any[]>([])
@@ -344,242 +344,114 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
         setOpenedForm(BLANK_AIRPORT)
     }
 
-    if (loading) {
-        return (
-            <div className="space-y-4">
-                {[...Array(3)].map((_, i) => (
-                    <div key={i} className="h-24 rounded-lg bg-muted animate-pulse" />
-                ))}
-            </div>
-        )
-    }
+    // The button that adds an airport is in the hood, above this list.
+    useImperativeHandle(ref, () => ({
+        add() { resetForm(); setEditing(null); setDialogOpen(true) },
+    }), [])
+
+    const set = (name: keyof typeof BLANK_AIRPORT) => (event: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setFormData({ ...formData, [name]: event.target.value })
 
     return (
-        <div className="space-y-6">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <div>
-                    <h2 className="text-xl font-bold sm:text-2xl">Airport Management</h2>
-                    <p className="text-sm text-muted-foreground">Manage Eagle Square locations</p>
-                </div>
-                {canManage && (
-                    <Button className="w-full shrink-0 sm:w-auto" onClick={() => { resetForm(); setEditing(null); setDialogOpen(true) }}>
-                        <Plus className="mr-2 h-4 w-4" />
-                        Add Airport
-                    </Button>
-                )}
-            </div>
-
-            {loadFailed && airports.length === 0 ? (
-                <Card>
-                    <ErrorState
-                        title="We couldn't load the airports"
-                        description="Check your connection and try again."
-                        onRetry={() => { void retryLoad() }}
-                        retrying={retrying}
-                    />
-                </Card>
+        <Section title="Eagle Squares" count={loading || (loadFailed && airports.length === 0) ? null : airports.length}>
+            {loading ? (
+                <div role="status" aria-label="Loading airports"><Skeleton className="h-48 w-full rounded-xl" /></div>
+            ) : loadFailed && airports.length === 0 ? (
+                <ErrorState
+                    title="We couldn't load the airports"
+                    onRetry={() => { void retryLoad() }}
+                    retrying={retrying}
+                />
             ) : airports.length === 0 ? (
-                <Card>
-                    <CardContent className="flex flex-col items-center justify-center py-12">
-                        <Plane className="h-16 w-16 text-muted-foreground mb-4" />
-                        <p className="text-lg font-semibold mb-2">No Airports Yet</p>
-                        <p className="text-sm text-muted-foreground text-center max-w-md mb-4">
-                            {canManage
-                                ? 'Add your first airport to start tracking Eagle operations.'
-                                : 'Airports added by the Alpha team will appear here.'}
-                        </p>
-                        {canManage && (
-                            <Button onClick={() => { resetForm(); setEditing(null); setDialogOpen(true) }}>
-                                <Plus className="mr-2 h-4 w-4" />
-                                Add Airport
-                            </Button>
-                        )}
-                    </CardContent>
-                </Card>
+                <EmptyState
+                    title="No airports yet"
+                    description={canManage ? 'Add the first one with the button at the top.' : 'Airports added by the Alpha team will appear here.'}
+                />
             ) : (
-                <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                    {airports.map((airport) => (
-                        <Card key={airport.id} className="group hover:shadow-lg hover:border-primary/40 transition-all duration-300">
-                            <CardHeader>
-                                <div className="flex items-start justify-between">
-                                    <div className="min-w-0 flex-1">
-                                        <CardTitle className="flex items-center gap-2 break-words">
-                                            <Plane className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-                                            {airport.name}
-                                        </CardTitle>
-                                        <div className="mt-1 flex items-center gap-2 flex-wrap">
-                                            <Badge variant="secondary">{airport.code}</Badge>
-                                            <span className="text-sm text-muted-foreground">
-                                                {airport.city}, {airport.country}
-                                            </span>
-                                        </div>
+                <Rows>
+                    {airports.map((airport) => {
+                        const phone = airport.contact ? phoneIn(airport.contact) : null
+                        return (
+                            <PanelRow key={airport.id} className="flex items-start gap-2 py-3 pr-1.5">
+                                <div className="min-w-0 flex-1">
+                                    <p className="break-words text-row">{airport.name}</p>
+                                    <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                                        {[airport.code, airport.city, airport.country].filter(Boolean).join(', ')}
+                                    </p>
+                                    {airport.notes && <p className="mt-1 whitespace-pre-line break-words text-body">{airport.notes}</p>}
+                                    <div className="flex flex-wrap items-center gap-x-5">
+                                        {airport.contact && (phone ? (
+                                            <a href={`tel:${phone}`} className="inline-flex min-h-11 min-w-0 items-center gap-1.5 text-caption font-semibold underline underline-offset-4">
+                                                <Phone className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
+                                                <span className="min-w-0 break-words"><span className="sr-only">Call </span>{airport.contact}</span>
+                                            </a>
+                                        ) : <p className="py-1.5 text-caption text-muted-foreground">Contact: {airport.contact}</p>)}
+                                        {airport.latitude != null && airport.longitude != null && (
+                                            <a
+                                                href={`https://www.google.com/maps/search/?api=1&query=${airport.latitude},${airport.longitude}`}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                                className="inline-flex min-h-11 items-center gap-1.5 text-caption font-semibold underline underline-offset-4"
+                                            >
+                                                <MapPin className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
+                                                Open in Maps<span className="sr-only">: {airport.name}</span>
+                                            </a>
+                                        )}
                                     </div>
-                                </div>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="space-y-2 text-sm">
-                                    {airport.latitude != null && airport.longitude != null && (
-                                        <a
-                                            href={`https://www.google.com/maps/search/?api=1&query=${airport.latitude},${airport.longitude}`}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                            className="inline-flex min-h-11 items-center gap-2 rounded-md underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
-                                        >
-                                            <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
-                                            Open in Maps<span className="sr-only">: {airport.name}</span>
-                                        </a>
-                                    )}
-                                    {airport.contact && (
-                                        <p className="text-muted-foreground">
-                                            Contact: {phoneIn(airport.contact)
-                                                ? <a href={`tel:${phoneIn(airport.contact)}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0">{airport.contact}</a>
-                                                : airport.contact}
-                                        </p>
-                                    )}
-                                    {airport.notes && (
-                                        <p className="text-muted-foreground text-caption">{airport.notes}</p>
-                                    )}
                                 </div>
                                 {canManage && (
-                                    <div className="flex gap-2 mt-4">
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => handleEdit(airport)}
-                                            className="flex-1"
-                                            aria-label={`Edit ${airport.name || 'airport'}`}
-                                        >
-                                            <Edit className="mr-2 h-4 w-4" aria-hidden="true" />
-                                            Edit
-                                        </Button>
-                                        <Button
-                                            variant="outline"
-                                            size="sm"
-                                            onClick={() => void handleDelete(airport)}
-                                            aria-label={`Delete ${airport.name || 'airport'}`}
-                                        >
-                                            <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
-                                        </Button>
+                                    <div className="-my-1 flex shrink-0">
+                                        <Button variant="ghost" size="icon" onClick={() => handleEdit(airport)} aria-label={`Edit ${airport.name || 'airport'}`}><Pencil aria-hidden="true" /></Button>
+                                        <Button variant="ghost" size="icon" onClick={() => void handleDelete(airport)} aria-label={`Delete ${airport.name || 'airport'}`}><Trash2 aria-hidden="true" /></Button>
                                     </div>
                                 )}
-                            </CardContent>
-                        </Card>
-                    ))}
-                </div>
+                            </PanelRow>
+                        )
+                    })}
+                </Rows>
             )}
 
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
-                        <DialogTitle>{editing ? 'Edit Airport' : 'Add New Airport'}</DialogTitle>
+                        <DialogTitle>{editing ? 'Edit airport' : 'Add an airport'}</DialogTitle>
                         <DialogDescription>
-                            {editing ? 'Update airport information' : 'Add a new airport to the system'}
+                            {editing ? 'What you change here shows on every arrival at it.' : 'It becomes an Eagle Square that arrivals can use.'}
                         </DialogDescription>
                     </DialogHeader>
-                    <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <div className="space-y-2">
-                                <Label htmlFor="name">Airport Name *</Label>
-                                <Input
-                                    id="name"
-                                    required
-                                    placeholder="e.g., Nnamdi Azikiwe International"
-                                    value={formData.name}
-                                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label htmlFor="code">Airport Code *</Label>
-                                <Input
-                                    id="code"
-                                    required
-                                    placeholder="e.g., ABV"
-                                    value={formData.code}
-                                    onChange={(e) => setFormData({ ...formData, code: e.target.value })}
-                                />
-                            </div>
+                    <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+                        <div className="grid gap-4 sm:grid-cols-2">
+                            <Field id="name" label="Airport name" required>
+                                {control => <Input {...control} required placeholder="Nnamdi Azikiwe International" value={formData.name} onChange={set('name')} />}
+                            </Field>
+                            <Field id="code" label="Airport code" required>
+                                {control => <Input {...control} required placeholder="ABV" autoCapitalize="characters" value={formData.code} onChange={set('code')} />}
+                            </Field>
+                            <Field id="city" label="City" required>
+                                {control => <Input {...control} required placeholder="Abuja" value={formData.city} onChange={set('city')} />}
+                            </Field>
+                            <Field id="country" label="Country" required>
+                                {control => <Input {...control} required placeholder="Nigeria" value={formData.country} onChange={set('country')} />}
+                            </Field>
+                            <Field id="latitude" label="Latitude">
+                                {control => <Input {...control} type="number" step="any" placeholder="9.0065" value={formData.latitude} onChange={set('latitude')} />}
+                            </Field>
+                            <Field id="longitude" label="Longitude">
+                                {control => <Input {...control} type="number" step="any" placeholder="7.2631" value={formData.longitude} onChange={set('longitude')} />}
+                            </Field>
                         </div>
-
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <div className="space-y-2">
-                                <Label htmlFor="city">City *</Label>
-                                <Input
-                                    id="city"
-                                    required
-                                    placeholder="e.g., Abuja"
-                                    value={formData.city}
-                                    onChange={(e) => setFormData({ ...formData, city: e.target.value })}
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label htmlFor="country">Country *</Label>
-                                <Input
-                                    id="country"
-                                    required
-                                    placeholder="e.g., Nigeria"
-                                    value={formData.country}
-                                    onChange={(e) => setFormData({ ...formData, country: e.target.value })}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="grid gap-4 md:grid-cols-2">
-                            <div className="space-y-2">
-                                <Label htmlFor="latitude">Latitude</Label>
-                                <Input
-                                    id="latitude"
-                                    type="number"
-                                    step="any"
-                                    placeholder="e.g., 9.0065"
-                                    value={formData.latitude}
-                                    onChange={(e) => setFormData({ ...formData, latitude: e.target.value })}
-                                />
-                            </div>
-
-                            <div className="space-y-2">
-                                <Label htmlFor="longitude">Longitude</Label>
-                                <Input
-                                    id="longitude"
-                                    type="number"
-                                    step="any"
-                                    placeholder="e.g., 7.2631"
-                                    value={formData.longitude}
-                                    onChange={(e) => setFormData({ ...formData, longitude: e.target.value })}
-                                />
-                            </div>
-                        </div>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="contact">Contact</Label>
-                            <Input
-                                id="contact"
-                                placeholder="Contact person or phone number"
-                                value={formData.contact}
-                                onChange={(e) => setFormData({ ...formData, contact: e.target.value })}
-                            />
-                        </div>
-
-                        <div className="space-y-2">
-                            <Label htmlFor="notes">Notes</Label>
-                            <Textarea
-                                id="notes"
-                                placeholder="Parking, entrances, who to ask for"
-                                value={formData.notes}
-                                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                            />
-                        </div>
-
-                        <div className="flex justify-end space-x-2">
-                            <DialogClose>Cancel</DialogClose>
-                            <Button type="submit" pending={saving}>
-                                {editing ? 'Save airport' : 'Add airport'}
-                            </Button>
-                        </div>
+                        <Field id="contact" label="Contact" hint="A name and a phone number. The number can be tapped to call.">
+                            {control => <Input {...control} value={formData.contact} onChange={set('contact')} />}
+                        </Field>
+                        <Field id="notes" label="Notes">
+                            {control => <Textarea {...control} placeholder="Parking, entrances, who to ask for" value={formData.notes} onChange={set('notes')} />}
+                        </Field>
+                        <DialogFooter>
+                            <DialogClose size="lg">Cancel</DialogClose>
+                            <Button type="submit" size="lg" pending={saving}>{editing ? 'Save airport' : 'Add airport'}</Button>
+                        </DialogFooter>
                     </form>
                 </DialogContent>
             </Dialog>
-        </div>
+        </Section>
     )
 }
