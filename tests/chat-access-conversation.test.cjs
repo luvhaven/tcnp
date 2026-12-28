@@ -738,6 +738,7 @@ function ui(options = {}) {
     '@/lib/chat-photos': { canPostChatPhoto: () => Boolean(options.uploadPhoto), chatPhotoOf: () => null, photoRoomKey: () => options.uploadPhoto ? 'swift' : null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
     '@/hooks/useChatPhotoUrl': { stageChatPhoto: async file => ({ file, previewUrl: `blob:${file}`, width: 4, height: 3 }), uploadChatPhoto: (...args) => options.uploadPhoto(...args) },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
+    '@/components/route/EmptyRoad': { RoadMessage: 'RoadMessage' },
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },
     '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),

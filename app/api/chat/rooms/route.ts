@@ -49,7 +49,7 @@ export async function GET() {
       if (result.error) return chatError('Chat access is being updated. Please retry shortly.', 503)
       memberships = result.data ?? []
       const assignments = await getProgramChatAssignments(db, { userId: profile.id })
-      if (assignments.error) return chatError('Could not load program chat assignments. Please retry.', 503)
+      if (assignments.error) return chatError('Could not load programme chat assignments. Please retry.', 503)
       for (const assignment of assignments.data ?? []) if (assignment.program_id) assignedProgramIds.add(assignment.program_id)
       if (musicRooms) musicChoices = await getMusicRoomChoices(db, profile.id)
       const removals = await getChatRemovals(db, { userId: profile.id })
@@ -74,7 +74,7 @@ export async function GET() {
     let programQuery = db.from('programs').select('*').order('created_at', { ascending: false })
     if (!canManageMembers) programQuery = programQuery.in('id', [...new Set([...memberships.map(row => row.program_id), ...assignedProgramIds, ...dutyProgramIds])])
     const { data: programRows, error: programError } = await programQuery
-    if (programError) return chatError('Could not load program chats. Please retry.', 500)
+    if (programError) return chatError('Could not load programme chats. Please retry.', 500)
     const programs = (programRows ?? []).filter(isChatProgramOpen) as { id: string; name: string; status: string }[]
     const programIds = programs.map(program => program.id)
     const allowedPapaIds = [...memberships.flatMap(row => row.papa_id ? [row.papa_id] : []), ...dutyPapaIds]

@@ -3,12 +3,14 @@
 import { startTransition, Suspense, useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'next/navigation'
-import { AlertTriangle, MessagesSquare } from 'lucide-react'
+import { ChevronDown } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useChatUnreadRooms } from '@/hooks/useChatUnreadRooms'
 import type { ChatRoomSummary, ChatRoomsResponse } from '@/lib/chat-access'
 import { isPlatformAdministrator } from '@/lib/utils'
-import ChatSystem from '@/components/chat/ChatSystem'
+import { PageHood } from '@/components/route/PageHood'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import ChatSystem, { type ChatRoomFacts } from '@/components/chat/ChatSystem'
 import TeamChatRoom from '@/components/chat/TeamChatRoom'
 import { ChatWorkspace } from '@/components/chat/ChatWorkspace'
 import { ChatMembersPanel } from '@/components/chat/ChatMembersPanel'
@@ -30,6 +32,9 @@ function ChatContent() {
   const selected = selection?.requestKey === requestKey ? selection.id : null
   const [membersOpen, setMembersOpen] = useState(false)
   const [version, setVersion] = useState(0)
+  const [facts, setFacts] = useState<ChatRoomFacts | null>(null)
+  // The room being searched. Another room opens without the search.
+  const [searching, setSearching] = useState<string | null>(null)
   const [consumedSeeds, setConsumedSeeds] = useState<string[]>([])
   const query = useQuery<ChatRoomsResponse>({
     queryKey: ['chat-rooms', me?.id, me?.role, me?.team, me?.has_admin_access],
@@ -62,8 +67,8 @@ function ChatContent() {
       : requestedTeam ? room.team === requestedTeam : false)
   const active = selected ? rooms.find(room => room.id === selected) : requestedRoom || (!hasRequestedRoom ? rooms.find(room => room.kind === 'program') || rooms.find(room => room.kind === 'papa' || room.kind === 'music') || rooms[0] : undefined)
   // Addresses written by selectRoom below. They change useSearchParams like a
-  // navigation would, but they are not one: the workspace (and its remembered
-  // Programs/Teams choices) must not be remounted for them.
+  // navigation would, but they are not one: the workspace (and its measured
+  // height and open sheets) must not be remounted for them.
   const [ownKeys, setOwnKeys] = useState<string[]>([])
   const [workspaceKey, setWorkspaceKey] = useState(requestKey)
   if (requestKey !== workspaceKey && !ownKeys.includes(requestKey)) setWorkspaceKey(requestKey)
@@ -91,24 +96,26 @@ function ChatContent() {
     if (active && initialMessage) setConsumedSeeds(previous => previous.includes(requestKey) ? previous : [...previous, requestKey])
   }, [active?.id, initialMessage, requestKey])
 
+  const roomActions = active && platform ? <AdminChatControls programId={active.programId} papaId={active.papaId} programName={active.kind === 'program' || active.kind === 'papa' ? active.label : active.kind === 'music' ? `${active.label}, ${active.programName}` : null} team={active.team} teamName={active.kind === 'team' || active.kind === 'oscar' ? active.label : null} canManageAll onChanged={() => setVersion(value => value + 1)} /> : null
+
   return <div className="min-w-0 nav:space-y-4">
-    {/* Phones: the conversation is the page. The tab bar already says "Chat". */}
-    <div className="hidden items-center gap-3 nav:flex"><span className="flex h-10 w-10 items-center justify-center rounded-xl border bg-card text-primary"><MessagesSquare className="h-5 w-5" /></span><div><h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Chat</h1><p className="mt-0.5 text-caption text-muted-foreground">Stay connected. Keep everyone in step.</p></div></div>
-    {!loading && !roomsUnavailable && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="rounded-xl border bg-muted/30 px-4 py-3 text-sm text-muted-foreground">This conversation is unavailable. It may be archived, or you may need an invitation. Choose another conversation from the dropdowns.</p>}
-    {!loading && me && !me.team && !platform && <details className="rounded-xl border bg-card px-4 py-3"><summary className="cursor-pointer text-sm font-medium">Choose your team</summary><div className="pt-3"><TeamChatRoom joinOnly /></div></details>}
+    {!loading && !roomsUnavailable && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="mx-3 mt-3 rounded-lg bg-card px-4 py-3 text-body nav:mx-0 nav:mt-0">This conversation is unavailable. It may be archived, or you may need an invitation. Choose another conversation from the list.</p>}
+    {!loading && me && !me.team && !platform && <details className="mx-3 mt-3 rounded-xl bg-card nav:mx-0 nav:mt-0"><summary className="flex min-h-12 cursor-pointer items-center justify-between gap-3 px-4 text-row [&::-webkit-details-marker]:hidden">Choose your team<ChevronDown aria-hidden="true" className="h-5 w-5 shrink-0" /></summary><div className="border-t p-4"><TeamChatRoom joinOnly /></div></details>}
     <ChatWorkspace key={`${me?.id}:${workspaceKey}`} rooms={rooms} selectedRoomId={active?.id ?? null} loading={loading}
       error={userUnavailable ? 'Your account could not be loaded. Check your connection and retry.'
         : roomsUnavailable ? 'Conversations could not load. Check your connection and retry.'
         : !me && !userLoading ? 'Sign in to load your conversations.' : null}
       canManageMembers={query.data?.canManageMembers} showConversationInitially={hasRequestedRoom} unread={unread}
+      facts={facts && facts.roomId === active?.id ? facts : null} searchOpen={Boolean(active) && searching === active?.id} onSearch={() => setSearching(current => current === active?.id ? null : active?.id ?? null)}
       onSelectRoom={selectRoom} onRetry={() => { void (userUnavailable ? refetchUser() : query.refetch()) }} onOpenMembers={() => setMembersOpen(true)}
-      actions={active && platform ? <AdminChatControls programId={active.programId} papaId={active.papaId} programName={active.kind === 'program' || active.kind === 'papa' ? active.label : active.kind === 'music' ? `${active.label}, ${active.programName}` : null} team={active.team} teamName={active.kind === 'team' || active.kind === 'oscar' ? active.label : null} canManageAll onChanged={() => setVersion(value => value + 1)} /> : null}>
-      {active && me && <ErrorBoundary key={`${active.id}:${version}`} fallback={<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><AlertTriangle className="h-6 w-6 text-muted-foreground" /><p className="text-sm">This conversation could not display.</p><Button variant="outline" onClick={() => setVersion(value => value + 1)}>Try again</Button></div>}><ChatSystem key={`${me.id}:${active.id}:${version}`} programId={active.programId ?? undefined} papaId={active.papaId ?? undefined} team={active.team ?? undefined} roomLabel={active.label} initialMessage={initialMessage} embedded onOpenMembers={() => setMembersOpen(true)} /></ErrorBoundary>}
+      actions={roomActions}>
+      {active && me && <ErrorBoundary key={`${active.id}:${version}`} fallback={<RoadMessage state="failed" title="This conversation could not display" className="h-full justify-center" action={<Button variant="outline" onClick={() => setVersion(value => value + 1)}>Try again</Button>} />}><ChatSystem key={`${me.id}:${active.id}:${version}`} programId={active.programId ?? undefined} papaId={active.papaId ?? undefined} team={active.team ?? undefined} roomLabel={active.label} initialMessage={initialMessage} embedded onOpenMembers={() => setMembersOpen(true)}
+        onFacts={setFacts} searchOpen={searching === active.id} onCloseSearch={() => setSearching(null)} /></ErrorBoundary>}
     </ChatWorkspace>
-    {active && <ChatMembersPanel key={active.id} room={active} open={membersOpen} onOpenChange={setMembersOpen} />}
+    {active && <ChatMembersPanel key={active.id} room={active} open={membersOpen} onOpenChange={setMembersOpen} actions={roomActions} />}
   </div>
 }
 
 export default function ChatPage() {
-  return <Suspense fallback={<div aria-label="Loading chat" className="skeleton h-[70dvh] rounded-2xl" />}><ChatContent /></Suspense>
+  return <Suspense fallback={<><PageHood title="Chat" /><div aria-label="Loading chat" className="space-y-2.5 p-3"><div className="skeleton ml-11 h-16 w-3/5 rounded-2xl" /><div className="skeleton ml-auto h-14 w-1/2 rounded-2xl" /></div></>}><ChatContent /></Suspense>
 }

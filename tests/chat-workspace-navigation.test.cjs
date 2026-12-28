@@ -58,6 +58,8 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa]) {
     '@/components/chat/AdminChatControls': { AdminChatControls: 'AdminChatControls' },
     '@/components/ErrorBoundary': { ErrorBoundary: 'ErrorBoundary' },
     '@/components/ui/button': { Button: 'Button' },
+    '@/components/route/PageHood': { PageHood: 'PageHood' },
+    '@/components/route/EmptyRoad': { RoadMessage: 'RoadMessage' },
   }
   const mod = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), {

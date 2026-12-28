@@ -79,7 +79,7 @@ export async function GET(request: Request) {
       availableIds = await getAvailableOfficerIds(db, scope.programId!).catch(() => new Set<string>())
       if (!scope.papaId) {
         const assignments = await getProgramChatAssignments(db, { programId: scope.programId! })
-        if (assignments.error) return chatError('Could not load program chat members. Please retry.', 500)
+        if (assignments.error) return chatError('Could not load programme chat members. Please retry.', 500)
         for (const assignment of assignments.data ?? []) if (assignment.user_id) programMemberIds.add(assignment.user_id)
         if (removals.supported) {
           for (const id of await getAvailableProgramDutyOfficerIds(db, scope.programId!, availableIds)) programMemberIds.add(id)
@@ -158,7 +158,7 @@ async function changeMembership(request: Request, remove: boolean) {
     if (!body || typeof body !== 'object') return chatError('Provide a valid room and officer.', 400)
     const scope = parseChatRoomScope(body)
     const musicRoom = scope?.team === MUSIC_CHAT_TEAM
-    if (!scope || (scope.team && !musicRoom)) return chatError('Choose a program, Papa or Music Ministers chat room.', 400)
+    if (!scope || (scope.team && !musicRoom)) return chatError('Choose a programme, Papa or Music Ministers chat room.', 400)
     if (typeof body.userId !== 'string' || !CHAT_UUID_PATTERN.test(body.userId)) return chatError('Choose a valid officer.', 400)
     const scopeError = await assertOpenChatScope(caller.db, scope)
     if (scopeError) return scopeError
@@ -186,7 +186,7 @@ async function changeMembership(request: Request, remove: boolean) {
     let automatic = false
     if (!scope.papaId) {
       const assignment = await getProgramChatAssignments(caller.db, { programId: scope.programId!, userId: body.userId })
-      if (assignment.error) return chatError('Could not check this officer’s program assignment. Please retry.', 500)
+      if (assignment.error) return chatError('Could not check this officer’s programme assignment. Please retry.', 500)
       automatic = Boolean(assignment.data?.length)
       if (!automatic && removals.supported) automatic = (await getAvailableProgramDutyOfficerIds(caller.db, scope.programId!)).has(body.userId)
     } else if (removals.supported) {

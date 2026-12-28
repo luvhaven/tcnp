@@ -1,12 +1,13 @@
 'use client'
 
-import { useId, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
+import { AlertTriangle } from 'lucide-react'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Field } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import { canUseMeetings } from '@/lib/meetings-access'
 import { notifyError, UserFacingError } from '@/lib/notify'
@@ -19,7 +20,7 @@ import {
   type MeetingRegister, type OrganiseOptions,
 } from '@/lib/meeting-attendance'
 
-const SELECT_CLASS = 'h-11 w-full rounded-md border border-input bg-background px-3 text-base text-foreground shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-50 sm:h-10 sm:text-sm'
+const SELECT_CLASS = 'h-14 w-full min-w-0 rounded-md border-[1.5px] border-input bg-card px-3 text-body-lg text-foreground sm:h-11'
 const MODES: MeetingMode[] = ['in_person', 'online', 'hybrid']
 const PLATFORMS: MeetingPlatform[] = ['zoom', 'google_meet', 'other']
 
@@ -51,7 +52,6 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
   onClose: () => void
   onSaved: (register: MeetingRegister) => void
 }) {
-  const id = useId()
   const options = useMemo(() => audienceOptions(organise), [organise])
   const [audience, setAudience] = useState(options[0]?.key ?? '')
   const [title, setTitle] = useState(meeting?.title ?? '')
@@ -125,72 +125,70 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
           </DialogDescription>
         </DialogHeader>
         <form className="mt-4 space-y-4" onSubmit={event => { event.preventDefault(); if (!save.isPending) { setProblem(null); save.mutate() } }}>
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-title`}>Title</Label>
-            <Input id={`${id}-title`} value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="Monthly general meeting" autoComplete="off" />
-          </div>
+          <Field label="Title">
+            {control => <Input {...control} value={title} onChange={event => setTitle(event.target.value)} maxLength={120} placeholder="Monthly general meeting" autoComplete="off" />}
+          </Field>
 
           {!meeting && (
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-audience`}>Who is it for?</Label>
-              <select id={`${id}-audience`} value={audience} onChange={event => setAudience(event.target.value)} className={SELECT_CLASS}>
-                {options.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
-              </select>
-            </div>
+            <Field label="Who is it for?">
+              {control => (
+                <select {...control} value={audience} onChange={event => setAudience(event.target.value)} className={SELECT_CLASS}>
+                  {options.map(option => <option key={option.key} value={option.key}>{option.label}</option>)}
+                </select>
+              )}
+            </Field>
           )}
 
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-mode`}>How is it held?</Label>
-            <select id={`${id}-mode`} value={mode} onChange={event => setMode(event.target.value as MeetingMode)} className={SELECT_CLASS}>
-              {MODES.map(option => <option key={option} value={option}>{MEETING_MODE_LABELS[option]}</option>)}
-            </select>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Starts" className="min-w-0">
+              {control => <Input {...control} type="datetime-local" value={starts} onChange={event => changeStart(event.target.value)} />}
+            </Field>
+            <Field label="Ends" className="min-w-0">
+              {control => <Input {...control} type="datetime-local" value={ends} min={starts || undefined} onChange={event => setEnds(event.target.value)} />}
+            </Field>
           </div>
 
+          <Field label="How is it held?">
+            {control => (
+              <select {...control} value={mode} onChange={event => setMode(event.target.value as MeetingMode)} className={SELECT_CLASS}>
+                {MODES.map(option => <option key={option} value={option}>{MEETING_MODE_LABELS[option]}</option>)}
+              </select>
+            )}
+          </Field>
+
           {modeHasVenue(mode) && (
-            <div className="space-y-2">
-              <Label htmlFor={`${id}-venue`}>Venue</Label>
-              <Input id={`${id}-venue`} value={venue} onChange={event => setVenue(event.target.value)} maxLength={200} placeholder="Where the meeting is held" autoComplete="off" />
-            </div>
+            <Field label="Venue">
+              {control => <Input {...control} value={venue} onChange={event => setVenue(event.target.value)} maxLength={200} placeholder="Where the meeting is held" autoComplete="off" />}
+            </Field>
           )}
 
           {modeHasOnline(mode) && (
             <>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-link`}>Meeting link</Label>
-                <Input id={`${id}-link`} type="url" inputMode="url" value={joinUrl} onChange={event => changeLink(event.target.value)} maxLength={500}
-                  placeholder="https://" autoComplete="off" autoCapitalize="none" spellCheck={false} aria-describedby={`${id}-link-help`} />
-                <p id={`${id}-link-help`} className="text-caption text-muted-foreground">Paste the Zoom or Google Meet link. You can add it later if you do not have it yet.</p>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor={`${id}-platform`}>Held on</Label>
-                <select id={`${id}-platform`} value={platform} onChange={event => setPlatform(event.target.value as MeetingPlatform)} className={SELECT_CLASS}>
-                  {PLATFORMS.map(option => <option key={option} value={option}>{option === 'other' ? 'Another service' : MEETING_PLATFORM_LABELS[option]}</option>)}
-                </select>
-              </div>
+              <Field label="Meeting link" hint="Paste the Zoom or Google Meet link. You can add it later if you do not have it yet.">
+                {control => (
+                  <Input {...control} type="url" inputMode="url" value={joinUrl} onChange={event => changeLink(event.target.value)} maxLength={500}
+                    placeholder="https://" autoComplete="off" autoCapitalize="none" spellCheck={false} />
+                )}
+              </Field>
+              <Field label="Held on">
+                {control => (
+                  <select {...control} value={platform} onChange={event => setPlatform(event.target.value as MeetingPlatform)} className={SELECT_CLASS}>
+                    {PLATFORMS.map(option => <option key={option} value={option}>{option === 'other' ? 'Another service' : MEETING_PLATFORM_LABELS[option]}</option>)}
+                  </select>
+                )}
+              </Field>
             </>
           )}
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor={`${id}-starts`}>Starts</Label>
-              <Input id={`${id}-starts`} type="datetime-local" value={starts} onChange={event => changeStart(event.target.value)} />
-            </div>
-            <div className="min-w-0 space-y-2">
-              <Label htmlFor={`${id}-ends`}>Ends</Label>
-              <Input id={`${id}-ends`} type="datetime-local" value={ends} min={starts || undefined} onChange={event => setEnds(event.target.value)} />
-            </div>
-          </div>
+          <Field label="Notes (optional)">
+            {control => <Textarea {...control} value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} placeholder="Anything officers should know or bring" />}
+          </Field>
 
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-notes`}>Notes (optional)</Label>
-            <Textarea id={`${id}-notes`} value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} placeholder="Anything officers should know or bring" />
-          </div>
-
-          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
+          {problem && <p role="alert" className="flex items-start gap-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body text-foreground"><AlertTriangle className="mt-px h-[1.125rem] w-[1.125rem] shrink-0 text-warning-text" aria-hidden />{problem}</p>}
 
           <DialogFooter>
-            <DialogClose disabled={save.isPending}>Cancel</DialogClose>
-            <Button type="submit" pending={save.isPending}>{meeting ? 'Save changes' : 'Set up meeting'}</Button>
+            <DialogClose size="lg" disabled={save.isPending}>Cancel</DialogClose>
+            <Button type="submit" size="lg" pending={save.isPending}>{meeting ? 'Save changes' : 'Set up meeting'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
