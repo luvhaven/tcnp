@@ -79,7 +79,7 @@ export function HoodBar({ title, titleId, description, status, leading, actions,
               {status}
             </div>
             {description && (
-              <p className="truncate text-[0.875rem] leading-[1.125rem] text-hood-muted nav:min-w-0 nav:flex-[1_1_12rem] nav:text-[0.9375rem] nav:leading-5">
+              <p className="line-clamp-2 break-words text-[0.875rem] leading-[1.125rem] text-hood-muted nav:min-w-0 nav:flex-[1_1_12rem] nav:text-[0.9375rem] nav:leading-5">
                 {description}
               </p>
             )}

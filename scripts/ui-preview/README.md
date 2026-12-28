@@ -61,7 +61,7 @@ node scripts/ui-preview/shoot.mjs --routes dashboard,den --persona leadership --
 | --- | --- | --- |
 | `--routes` | comma list such as `dashboard,command/watch,den?tab=menus`; `landing` is `/`; `all` | `all` |
 | `--persona` | `leadership`, `captain`, `duty`, `den-head`, `tango-head`, `member` | `leadership` |
-| `--viewport` | `phone` (390x844), `desktop` (1440x900) | `phone` |
+| `--viewport` | `phone` (390x844), `desktop` (1440x900), `small` (320x568) | `phone` |
 | `--theme` | `light`, `dark` | `light` |
 | `--mode` | `normal`, `empty` (no data), `error` (every read fails) | `normal` |
 | `--full` | also saves `<route>-full.png`, the whole length of the page | off |

@@ -75,7 +75,7 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
         if (name === '@/lib/save-check') return { mustSave: async request => (await request).data }
         if (name === 'next/image') return { __esModule: true, default: ({ fill: _fill, ...props }) => React.createElement('img', props) }
         if (name.startsWith('@/lib/route/') || name === '@/lib/constants/call-signs') return load(name.replace('@/', '') + '.ts')
-        if (name.startsWith('@/components/ui/') || name.startsWith('@/components/route/')) return load(name.replace('@/', '') + '.tsx')
+        if (name.startsWith('@/components/ui/') || name.startsWith('@/components/route/') || name === '@/components/units/panel-parts') return load(name.replace('@/', '') + '.tsx')
         return require(name)
       },
     })

@@ -76,6 +76,7 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
         module: mod, exports: mod.exports, document, window: dom.window, localStorage: dom.window.localStorage, console, setTimeout, clearTimeout, Date, Promise, Map, Set, Math, JSON, Number,
         require(name) {
           if (name === '@/lib/supabase/client') return { createClient: () => supabase }
+          if (name === '@/lib/call-name') return load('lib/call-name.ts')
           if (name === '@/lib/broken-arrow-alarm') return load('lib/broken-arrow-alarm.ts')
           if (name === '@/lib/utils') return { cn: require('clsx').clsx, isAdmin: role => role === 'command' }
           if (name === '@/lib/audio/AudioManager') return { audioManager }

@@ -296,7 +296,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     '@/components/ui/badge': { Badge: passthrough('span') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label, className }) => h('button', { onClick, type, disabled, 'aria-label': label, className }, children) },
     '@/components/ui/card': { Card: passthrough('section'), CardHeader: passthrough('div'), CardContent: passthrough('div'), CardTitle: passthrough('h3'), CardDescription: passthrough('p') },
-    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: passthrough('div'), DialogHeader: passthrough('div'), DialogTitle: passthrough('h2'), DialogDescription: passthrough('p'), DialogClose: ({ children }) => h('button', { type: 'button' }, children) },
+    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: passthrough('div'), DialogHeader: passthrough('div'), DialogTitle: passthrough('h2'), DialogDescription: passthrough('p'), DialogClose: ({ children }) => h('button', { type: 'button' }, children), DialogFooter: passthrough('div') },
     '@/components/ui/list-state': { ListState: ({ query, isEmpty, empty, errorTitle, children }) => query.data === undefined ? h('div', { role: 'alert' }, query.isError ? errorTitle : 'Loading') : isEmpty ? empty : children },
     '@/lib/save-check': compile('lib/save-check.ts', { '@/lib/notify': { UserFacingError, databaseRefusal: () => null } }),
     '@/components/ui/error-state': { ErrorState: ({ title, onRetry }) => h('div', { role: 'alert' }, title, onRetry ? h('button', { type: 'button', onClick: onRetry }, 'Retry') : null) },
@@ -318,6 +318,16 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
         return { isPending: false, mutate: async value => { try { const result = await ref.current.mutationFn(value); ref.current.onSuccess?.(result, value) } catch (error) { ref.current.onError?.(error) } finally { ref.current.onSettled?.() } } }
       },
     },
+  }
+  // The real Field, so a label still has to reach its control.
+  imports['@/components/ui/field'] = compile('components/ui/field.tsx', { ...imports, '@/lib/utils': { cn: (...parts) => parts.filter(Boolean).join(' ') } })
+  imports['@/components/ui/empty-state'] = { EmptyState: ({ title, description, action }) => h('div', null, h('p', null, title), h('p', null, description), action) }
+  imports['@/components/units/panel-parts'] = { PanelRow: passthrough('li'), WarningText: passthrough('span'), PanelNotice: passthrough('div') }
+  imports['@/components/route/NumberPlate'] = { NumberPlate: ({ callSign }) => h('span', null, callSign) }
+  imports['@/components/route/PageParts'] = {
+    Rows: passthrough('ul'), Toolbar: passthrough('div'),
+    Section: ({ title, actions, children }) => h('section', null, h('h2', null, title), actions, children),
+    SearchField: ({ label, value, onChange }) => h('input', { 'aria-label': label, value, onChange }),
   }
   const Panel = compile('components/tango/DriversPanel.tsx', imports, { window: dom.window, document }).default
   const root = createRoot(document.getElementById('root'))

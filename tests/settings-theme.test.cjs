@@ -43,6 +43,9 @@ test('Settings and the actual profile theme control share a stable, working pref
    if (name === '@/lib/utils') return { cn: require('clsx').clsx }
    if (name === '@/components/ui/button') return load('components/ui/button.tsx')
    if (name === '@/components/ui/card') return load('components/ui/card.tsx')
+   if (name === '@/components/ui/dialog') return load('components/ui/dialog.tsx')
+   if (name === '@/components/ui/input') return load('components/ui/input.tsx')
+   if (name.startsWith('@/lib/route/')) return load(`${name.slice(2)}.ts`)
    if (name.startsWith('@/components/route/')) return load(`${name.slice(2)}.tsx`)
    if (name === '@/components/ui/page-header') return load('components/ui/page-header.tsx')
    if (name === '@/components/ui/label') return load('components/ui/label.tsx')

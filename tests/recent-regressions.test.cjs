@@ -138,7 +138,7 @@ test('dashboard global-sensitive view is limited to Command/Admin and rejected m
   assert.match(source, /canViewGlobalDashboard && \(\s*<ErrorBoundary>/)
   assert.match(source, /row\.status === "rejected"/)
   assert.match(source, /myJourneysQuery\.not\("id", "in"/)
-  assert.match(source, /select\(canViewGlobalDashboard \? "id, name" : "id"\)/)
+  assert.match(source, /select\(canViewGlobalDashboard \? "id, name, start_date, end_date" : "id"\)/)
 })
 
 test('dialogs escape clipped page containers and respect the dynamic viewport', () => {
@@ -148,11 +148,14 @@ test('dialogs escape clipped page containers and respect the dynamic viewport', 
   assert.match(dialog, /createPortal\([\s\S]*?document\.body/)
   assert.match(dialog, /max-h-\[calc\(100dvh-/)
   assert.match(dialog, /overflow-y-auto overscroll-contain/)
-  assert.match(profile, /max-h-\[calc\(100dvh-/)
+  // --app-h is 100dvh with 100vh before it, for phones that do not know dvh.
+  assert.match(profile, /max-h-\[calc\(var\(--app-h\)-/)
   assert.match(profile, /min-h-0 flex-1[\s\S]*?overflow-y-auto/)
-  assert.match(profile, /grid-cols-2 sm:grid-cols-4/)
-  assert.match(directory, /role="button"[\s\S]*?event\.key === "Enter" \|\| event\.key === " "/)
-  assert.match(directory, /aria-label=\{`View \$\{o\.full_name/)
+  // Four sections in one row that scrolls sideways; the row itself never shrinks or wraps (components/ui/tabs).
+  assert.match(profile, /<TabsList aria-label="About this officer">/)
+  // Every officer row opens the profile from a real button, which answers Enter and Space by itself.
+  assert.equal(directory.match(/onOpen=\{\(\) => handleOpenOfficer\(o\)\}/g).length, 2)
+  assert.match(fs.readFileSync('components/route/PageParts.tsx', 'utf8'), /<button type="button" onClick=\{onOpen\}/)
 })
 
 test('Victor access directory reserves card space for actions and supports keyboard activation', () => {

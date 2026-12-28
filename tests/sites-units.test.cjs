@@ -325,7 +325,7 @@ test('ComfortChecklist: a non-Nest officer sees the last check but cannot log on
   await act(async () => root.render(React.createElement(ComfortChecklist, { nestId: 'n1', nestName: 'Hotel', canLog: false })))
   assert.ok(document.body.textContent.includes('Last checked by Nest Officer'))
   assert.ok(document.body.textContent.includes('Only November (Nest) officers log comfort checks.'))
-  assert.ok(![...document.querySelectorAll('button')].some(node => node.textContent.includes('Log Comfort Check')))
+  assert.ok(![...document.querySelectorAll('button')].some(node => node.textContent.includes('Log comfort check')))
   const items = [...document.querySelectorAll('button[aria-pressed]')]
   assert.equal(items.length, 17)
   assert.ok(items.every(node => node.disabled), 'items are read-only')
@@ -333,7 +333,7 @@ test('ComfortChecklist: a non-Nest officer sees the last check but cannot log on
   await act(async () => root.render(React.createElement(ComfortChecklist, { nestId: 'n1', nestName: 'Hotel', canLog: true })))
   const item = document.querySelector('button[aria-pressed]')
   await act(async () => item.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
-  const log = [...document.querySelectorAll('button')].find(node => node.textContent.includes('Log Comfort Check'))
+  const log = [...document.querySelectorAll('button')].find(node => node.textContent.includes('Log comfort check'))
   assert.ok(log && !log.disabled)
   await act(async () => log.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true })))
   assert.equal(inserts.length, 1)

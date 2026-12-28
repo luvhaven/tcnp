@@ -24,6 +24,7 @@ const PUBLIC = ['/', '/login', '/install']
 export const ROUTES = [...PUBLIC, ...'after-op-reports alpha approvals audit-logs change-password chat command command/watch compliance dashboard den echo finance guide incidents journeys meetings my-operations nests officers operations-monitor outbox papas profile programs recognition serial settings sop tango tracking/live training victor welfare'.split(' ').map(name => `/${name}`)]
 const VIEWPORTS = {
   phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' },
+  small: { viewport: { width: 320, height: 568 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' },
   desktop: { viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 },
 }
 const list = value => value.split(',').map(item => item.trim()).filter(Boolean)

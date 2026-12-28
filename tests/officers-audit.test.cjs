@@ -88,7 +88,7 @@ try { ({ JSDOM } = require(process.env.FORM_DOM_RUNTIME || path.resolve('.next/f
 test('actual Officers page shows both Vice Captains, filters correctly and keeps title edits separate from account roles', { skip: !JSDOM }, async t => {
  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://tcnp.example/officers', pretendToBeVisual: true })
  const previous = new Map()
- for (const name of ['window','document','navigator','HTMLElement','HTMLInputElement','Event','getComputedStyle','requestAnimationFrame','cancelAnimationFrame','MutationObserver','Node','CustomEvent','IS_REACT_ACT_ENVIRONMENT']) {
+ for (const name of ['window','document','navigator','HTMLElement','HTMLInputElement','NodeFilter','Element','DocumentFragment','Event','getComputedStyle','requestAnimationFrame','cancelAnimationFrame','MutationObserver','Node','CustomEvent','IS_REACT_ACT_ENVIRONMENT']) {
   previous.set(name, Object.getOwnPropertyDescriptor(globalThis, name)); Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: name === 'window' ? dom.window : name === 'IS_REACT_ACT_ENVIRONMENT' ? true : dom.window[name] })
  }
  const React = require('react'), { act } = React, { createRoot } = require('react-dom/client'), { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
@@ -147,6 +147,11 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
  const select = label => document.querySelector(`select[aria-label="${label}"]`)
  const change = async (node,value) => act(async () => { node.value = value; node.dispatchEvent(new dom.window.Event('change', { bubbles: true })) })
  const button = text => [...document.querySelectorAll('button')].find(node => node.textContent.trim() === text || node.getAttribute('aria-label') === text)
+ // What acts on one officer stands in the menu of their row.
+ const fromMenu = async (officer, name) => {
+  await act(async () => button(`More for ${officer}`).dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })))
+  await act(async () => document.querySelector(`[role="menuitem"][aria-label="${name}"]`).click())
+ }
  await t.test('leadership includes both Vice Captains and administrators are not uncategorized', async () => {
   assert.ok(document.body.textContent.includes('1 Captain · 2 Vice Captains'))
   assert.ok(document.body.textContent.includes('Vice Two'))
@@ -198,11 +203,11 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
  await t.test('bulk actions include only selected officers visible under the current filter', async () => {
   await act(async () => document.querySelector('input[aria-label="Select Vice One"]').click())
   await change(select('Filter by role'), 'captain')
-  assert.ok(!button('Assign Selected (1) to Programme'))
+  assert.ok(!button('Assign Selected (1) to programme'))
   await act(async () => document.querySelector('input[aria-label="Select Captain One"]').click())
-  await act(async () => button('Assign Selected (1) to Programme').click())
+  await act(async () => button('Assign Selected (1) to programme').click())
   await change(document.getElementById('assign_program'), 'program')
-  await act(async () => button('Assign to Programme').click())
+  await act(async () => button('Assign to programme').click())
   assert.deepEqual(JSON.parse(network.at(-1).options.body).officer_ids, ['captain'])
  })
  await t.test('declined signups have their own badge and filter, and activating one confirms the decline reason first', async () => {
@@ -220,7 +225,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
 
    // Declining the confirmation sends nothing more and shows no error toast.
    network.length = 0; confirms.length = 0; messages.length = 0; confirmAnswer = false
-   await act(async () => button('Activate Declined Applicant').click())
+   await fromMenu('Declined Applicant', 'Activate Declined Applicant')
    await act(async () => {})
    assert.equal(network.length, 1)
    assert.equal('overrideDecline' in JSON.parse(network[0].options.body), false)
@@ -231,7 +236,7 @@ test('actual Officers page shows both Vice Captains, filters correctly and keeps
 
    // Confirming resends with overrideDecline and refreshes the Approvals lists.
    network.length = 0; confirms.length = 0; confirmAnswer = true
-   await act(async () => button('Activate Declined Applicant').click())
+   await fromMenu('Declined Applicant', 'Activate Declined Applicant')
    await act(async () => {})
    assert.equal(network.length, 2)
    assert.equal(JSON.parse(network[1].options.body).overrideDecline, true)

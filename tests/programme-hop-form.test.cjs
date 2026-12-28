@@ -38,7 +38,6 @@ async function open(t, user) {
     '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), DialogClose: plain('button'), Dialog: ({ open: shown, children }) => shown ? h('div', { role: 'dialog' }, children) : null },
     '@/components/ui/select': passAll,
     '@/components/ui/card': passAll,
-    '@/components/ui/stat-card': { StatGrid: pass, StatCard: () => null },
     '@/components/ui/page-header': { PageHeader: ({ actions }) => h('header', null, actions) },
     '@/components/ui/badge': { Badge: pass },
     '@/components/ui/error-state': { ErrorState: () => null },
@@ -76,9 +75,11 @@ async function open(t, user) {
   await settle()
   const buttons = label => [...document.querySelectorAll('button')].filter(node => (node.getAttribute('aria-label') ?? node.textContent.trim()) === label)
   return {
-    writes, errors, buttons, text: () => document.body.textContent,
+    writes, errors, buttons, text: () => document.body.textContent, form: () => document.querySelector('form').textContent,
     click: async label => { assert.ok(buttons(label)[0], `button "${label}"`); await act(async () => buttons(label)[0].click()); await settle() },
     pick: async name => { const row = [...document.querySelectorAll('[role=checkbox]')].find(node => node.textContent.includes(name)); assert.ok(row, name); await act(async () => row.click()) },
+    /** Tapping a row opens its panel, where the programme's own actions are. */
+    row: async name => { const node = [...document.querySelectorAll('li > button')].find(button => button.textContent.includes(name)); assert.ok(node, name); await act(async () => node.click()); await settle() },
     submit: async () => { await act(async () => document.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))); await settle() },
   }
 }
@@ -86,12 +87,13 @@ async function open(t, user) {
 test('an administrator chooses the HOP when creating a programme, and changes or removes them when editing', { skip: !JSDOM }, async t => {
   const page = await open(t, { id: 'boss', role: 'admin', has_admin_access: false })
   assert.match(page.text(), /HOP: Hope Ade/, 'shown on the programme row')
-  await page.click('Add Programme')
+  await page.click('Add programme')
   assert.match(page.text(), /No HOP chosen/)
   await page.click('Choose HOP'); await page.pick('Tolu Bello')
   await page.submit()
   assert.equal(page.writes.at(-1)[0], 'insert'); assert.equal(page.writes.at(-1)[1].hop_user_id, 'tolu')
 
+  await page.row('Retreat')
   await page.click('Edit Retreat')
   await page.submit()
   assert.ok(!('hop_user_id' in page.writes.at(-1)[1]), 'an unchanged HOP is not sent')
@@ -99,7 +101,7 @@ test('an administrator chooses the HOP when creating a programme, and changes or
   assert.equal(page.writes.at(-1)[1].hop_user_id, 'tolu')
   await page.click('Edit Retreat'); await page.click('Remove HOP'); await page.submit()
   assert.equal(page.writes.at(-1)[1].hop_user_id, null)
-  await page.click('Add Programme')
+  await page.click('Add programme')
   assert.match(page.text(), /No HOP chosen/, 'the last choice is not carried over')
   assert.deepEqual(page.errors, [])
 })
@@ -107,11 +109,14 @@ test('an administrator chooses the HOP when creating a programme, and changes or
 test('the HOP can edit their own open programme, and is not offered the HOP choice, deleting or other programmes', { skip: !JSDOM }, async t => {
   const page = await open(t, { id: 'hope', role: 'viewer', has_admin_access: false })
   assert.match(page.text(), /Hope Ade \(you\)/)
+  const refused = () => { for (const label of ['Edit Crusade', 'Edit Closed', 'Delete Retreat', 'Delete Crusade', 'Delete Closed', 'Delete programme', 'Add programme', 'Archive']) assert.equal(page.buttons(label).length, 0, label) }
+  await page.click('Show all programmes')
+  for (const name of ['Crusade', 'Closed']) { await page.row(name); refused(); assert.equal(page.buttons('Schedule').length, 1, 'he can read it'); assert.equal(page.buttons('Add officers').length, 0) }
+  await page.row('Retreat'); refused()
   assert.equal(page.buttons('Edit Retreat').length, 1)
-  for (const label of ['Edit Crusade', 'Edit Closed', 'Delete Retreat', 'Delete Programme', 'Add Programme']) assert.equal(page.buttons(label).length, 0, label)
   assert.ok(page.buttons('Add officers').length > 0)
   await page.click('Edit Retreat')
-  assert.doesNotMatch(page.text(), /Head of Operations \(HOP\)|Archived/)
+  assert.doesNotMatch(page.form(), /Head of Operations \(HOP\)|Archived/)
   await page.submit()
   assert.equal(page.writes.at(-1)[0], 'update'); assert.ok(!('hop_user_id' in page.writes.at(-1)[1]))
 })
@@ -119,12 +124,13 @@ test('the HOP can edit their own open programme, and is not offered the HOP choi
 test('Command creates programmes without choosing the HOP; other officers only read', { skip: !JSDOM }, async t => {
   await t.test('Head of Command', async s => {
     const page = await open(s, { id: 'hoc', role: 'head_of_command', has_admin_access: false })
-    await page.click('Add Programme')
+    await page.click('Add programme')
     assert.equal(page.buttons('Choose HOP').length, 0)
   })
   await t.test('ordinary officer', async s => {
     const page = await open(s, { id: 'someone', role: 'viewer', has_admin_access: false })
-    for (const label of ['Edit Retreat', 'Add officers', 'Add Programme']) assert.equal(page.buttons(label).length, 0, label)
+    await page.row('Retreat')
+    for (const label of ['Edit Retreat', 'Add officers', 'Add programme']) assert.equal(page.buttons(label).length, 0, label)
   })
 })
 

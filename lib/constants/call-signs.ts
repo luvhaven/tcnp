@@ -298,23 +298,3 @@ const CALL_SIGN_VISUALS: Record<string, CallSignVisual> = {
 
 export const getCallSignVisual = (key: string | null | undefined): CallSignVisual =>
     (key && CALL_SIGN_VISUALS[key]) || DEFAULT_VISUAL
-
-/** A filled mark per severity. Colour never stands alone: the drawing and the word are beside it. */
-export const SEVERITY_SOLID: Record<CallSignSeverity, string> = {
-    idle: 'bg-input text-card border-transparent',
-    active: 'bg-primary text-primary-foreground border-transparent',
-    success: 'bg-foreground text-card border-transparent',
-    info: 'bg-foreground text-card border-transparent',
-    warning: 'bg-warning text-warning-foreground border-transparent',
-    critical: 'bg-destructive text-destructive-foreground border-transparent',
-}
-
-/** The quiet ground for the same: only amber and red carry a meaning here. */
-export const SEVERITY_SOFT: Record<CallSignSeverity, string> = {
-    idle: 'bg-muted text-muted-foreground border-transparent',
-    active: 'bg-muted text-foreground border-transparent',
-    success: 'bg-muted text-foreground border-transparent',
-    info: 'bg-muted text-foreground border-transparent',
-    warning: 'bg-warning-wash text-warning-text border-transparent',
-    critical: 'bg-destructive-wash text-destructive-text border-transparent',
-}

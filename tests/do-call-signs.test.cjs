@@ -11,6 +11,8 @@ test('the DO screen lists every call sign by its SOP name, without a drawer', ()
   assert.doesNotMatch(card, /Other call signs and corrections/)
   // Broken Arrow stays the press-and-hold bar, never a one-tap row.
   assert.match(card, /<DistressButton/)
+  // Another call sign on its way (15 seconds on a dead network) never holds it up.
+  assert.match(card, /<DistressButton[^>]*sending=\{sending && emergency\}/)
   const sitrep = fs.readFileSync('lib/constants/call-signs.ts', 'utf8')
   for (const name of ['First Course', 'Cocktail', 'Blue Cocktail', 'Red Cocktail', 'Re-order', 'Chapman', 'Dessert']) {
     assert.match(sitrep, new RegExp(`code: '${name}'`), name)

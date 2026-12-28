@@ -69,12 +69,12 @@ export interface SegmentedProps<Value extends string> {
 /** Two or three ways to see the same thing: "By route", "By time". For different things use tabs. */
 export function Segmented<Value extends string>({ label, value, onChange, options, className }: SegmentedProps<Value>) {
   return (
-    <div role="group" aria-label={label} className={cn('inline-flex max-w-full rounded-md border-[1.5px] border-input bg-card p-[3px]', className)}>
+    <div role="group" aria-label={label} className={cn('inline-flex max-w-full shrink-0 flex-wrap rounded-md border-[1.5px] border-input bg-card p-[3px]', className)}>
       {options.map(({ value: own, label: word, icon: Icon }) => (
         <button
           key={own} type="button" aria-pressed={own === value} onClick={() => onChange(own)}
           className={cn(
-            'inline-flex min-h-11 min-w-0 flex-1 items-center justify-center gap-2 rounded-[7px] px-3 text-[0.9375rem] font-bold leading-5 nav:min-h-[34px]',
+            'inline-flex min-h-11 min-w-fit max-w-full flex-1 items-center justify-center gap-2 rounded-[7px] px-3 text-[0.9375rem] font-bold leading-5',
             own === value ? 'bg-foreground text-card' : 'text-muted-foreground hover:text-foreground',
           )}
         >

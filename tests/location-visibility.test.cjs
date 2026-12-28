@@ -65,6 +65,7 @@ test('actual Live Tracking removes the self marker immediately and cannot restor
   '@/lib/location-broadcast': load('lib/location-broadcast.ts', {}),
   '@/lib/location-freshness': load('lib/location-freshness.ts', {}),
   '@/lib/utils': { cn: require('clsx').clsx },
+  '@/components/route/CallSignGlyph': { CallSignGlyph: () => null }, '@/components/route/EmptyRoad': { RoadMessage: () => null }, '@/components/route/PageHood': { PageHood: () => null },
   '@/components/ErrorBoundary': { ErrorBoundary: ({ children }) => children },
   '@/components/ui/switch': { Switch: ({ checked, onCheckedChange, ...props }) => React.createElement('button', { ...props, type: 'button', role: 'switch', 'aria-checked': checked, onClick: () => onCheckedChange(!checked) }) },
   '@/components/ui/select': { Select: ({ children }) => React.createElement('div', null, children), SelectTrigger: primitive('button'), SelectValue: ({ placeholder }) => React.createElement('span', null, placeholder), SelectContent: primitive('div'), SelectItem: ({ children }) => React.createElement('span', null, children) },

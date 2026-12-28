@@ -200,6 +200,7 @@ export const JourneyRow = React.memo(function JourneyRow({ journey, by, width, s
             {/* The time of the report goes under the word where they do not fit side by side. */}
             <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[9px]">
               <span className={cn('text-[0.9375rem] font-bold leading-5', signToneClass(sign))}>{sign.word}</span>
+              {journey.meaning && <span className={cn('min-w-min', SECOND)}>{journey.meaning}</span>}
               <LastReport journey={journey} small />
             </span>
             <NumberPlate callSign={journey.cheetah} />
