@@ -4,11 +4,15 @@ import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
-import { Badge } from "@/components/ui/badge"
+import { Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
+import { Comments } from "@/components/recognition/Comments"
 import StarInput from "@/components/recognition/StarInput"
 import { Stars } from "@/components/tango/DriverProfileDialog"
 import { notifyError } from "@/lib/notify"
@@ -41,30 +45,63 @@ export default function DepartmentRatings({ year, userId }: { year: number; user
     },
   })
 
-  if (data.isPending) return <Skeleton className="h-48 w-full" />
-  if (data.isError) return <RecognitionLoadError query={data} title="Could not load the departments" />
+  const [ratingId, setRatingId] = useState<string | null>(null)
+
+  if (data.isPending) return <div role="status"><span className="sr-only">Loading</span><Skeleton className="h-48 w-full rounded-xl" /></div>
+  if (data.isError && !data.data) return <RecognitionLoadError query={data} title="Could not load the departments" />
+
+  const { units, myUnits, ratings, summary } = data.data
+  const mineOf = (unitId: string) => ratings.find((r) => r.unit_id === unitId && r.rater_id === userId) ?? null
+  const open = units.find((unit) => unit.id === ratingId) ?? null
+  const toRate = units.filter((unit) => !myUnits.has(unit.id))
+  const rated = toRate.filter((unit) => mineOf(unit.id)).length
 
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted-foreground">Optional. Rate how other departments served you in {year}. You cannot rate your own. Department heads read the comments; everyone sees the averages.</p>
-      <div className="grid gap-3 md:grid-cols-2">
-        {data.data.units.map((unit) => (
-          <UnitCard key={unit.id} unit={unit} year={year} userId={userId!}
-            own={data.data.myUnits.has(unit.id)}
-            summary={data.data.summary.get(unit.id) ?? null}
-            mine={data.data.ratings.find((r) => r.unit_id === unit.id && r.rater_id === userId) ?? null}
-            others={data.data.ratings.filter((r) => r.unit_id === unit.id && r.rater_id !== userId && r.comment)} />
-        ))}
-      </div>
+    <div className="space-y-6">
+      {data.isError && <PanelNotice onRetry={() => { void data.refetch() }} retrying={data.isFetching}>The ratings could not be refreshed and may be out of date.</PanelNotice>}
+      <Section title="Departments" count={units.length}>
+        <p className="mb-2.5 max-w-prose px-2 text-caption text-muted-foreground nav:px-0">
+          You have rated {rated} of {toRate.length} for {year}. Rating is optional. Department heads read the comments; everyone sees the averages.
+        </p>
+        {units.length === 0 ? <EmptyState title="No departments to rate" /> : (
+          <Rows>
+            {units.map((unit) => {
+              const own = myUnits.has(unit.id)
+              const mine = mineOf(unit.id)
+              const average = summary.get(unit.id) ?? null
+              return (
+                <PanelRow key={unit.id} className="py-3">
+                  <div className="flex items-center gap-3">
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-row">{unit.name}</p>
+                      <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-caption text-muted-foreground">
+                        <Stars value={average?.average ?? null} label={`${unit.name} average`} />
+                        {average && <span>{average.ratings} rating{average.ratings === 1 ? "" : "s"}</span>}
+                      </div>
+                      {mine && !own && <p className="mt-0.5 text-caption">You gave {mine.rating} of 5</p>}
+                    </div>
+                    {own
+                      ? <span className="shrink-0 text-caption text-muted-foreground">Your department</span>
+                      : <Button type="button" variant="outline" className="shrink-0" aria-label={`${mine ? "Change your rating of" : "Rate"} ${unit.name}`} onClick={() => setRatingId(unit.id)}>{mine ? "Change" : "Rate"}</Button>}
+                  </div>
+                  <Comments open={own} items={ratings.filter((r) => r.unit_id === unit.id && r.rater_id !== userId && r.comment).map((r) => ({ key: r.rater_id, rating: r.rating, comment: r.comment! }))} />
+                </PanelRow>
+              )
+            })}
+          </Rows>
+        )}
+      </Section>
+      {open && <RateDialog key={open.id} unit={open} year={year} userId={userId!} mine={mineOf(open.id)} onClose={() => setRatingId(null)} />}
     </div>
   )
 }
 
-function UnitCard({ unit, year, userId, own, summary, mine, others }: { unit: Unit; year: number; userId: string; own: boolean; summary: { ratings: number; average: number } | null; mine: Rating | null; others: Rating[] }) {
+function RateDialog({ unit, year, userId, mine, onClose }: { unit: Unit; year: number; userId: string; mine: Rating | null; onClose: () => void }) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const [rating, setRating] = useState(mine?.rating ?? 0)
   const [comment, setComment] = useState(mine?.comment ?? "")
+  const changed = rating !== (mine?.rating ?? 0) || comment !== (mine?.comment ?? "")
 
   const save = useMutation({
     mutationFn: async () => {
@@ -73,36 +110,28 @@ function UnitCard({ unit, year, userId, own, summary, mine, others }: { unit: Un
         { onConflict: "unit_id,rater_id,year" })
       if (error) throw error
     },
-    onSuccess: () => { toast.success(`Your rating of ${unit.name} is saved`); void queryClient.invalidateQueries({ queryKey: ["unit-ratings", year] }) },
+    onSuccess: () => { toast.success(`Your rating of ${unit.name} is saved`); void queryClient.invalidateQueries({ queryKey: ["unit-ratings", year] }); onClose() },
     onError: (error) => notifyError(error, "Your rating could not be saved"),
   })
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-base">{unit.name}</CardTitle>
-          <Stars value={summary?.average ?? null} label={`${unit.name} average`} />
-        </div>
-        <CardDescription>{summary ? `${summary.ratings} rating${summary.ratings === 1 ? "" : "s"}` : "Not rated yet"}{unit.description ? ` · ${unit.description}` : ""}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        {own ? (
-          <Badge variant="secondary">Your department</Badge>
-        ) : (
-          <>
-            <StarInput value={rating} onChange={setRating} label={`Rate ${unit.name}`} />
-            <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} placeholder="What went well, what could be better (optional)" aria-label={`Comment on ${unit.name}`} className="min-h-[64px]" />
-            <div className="flex justify-end"><Button type="button" size="sm" disabled={rating === 0} pending={save.isPending} onClick={() => save.mutate()}>{mine ? "Update rating" : "Save rating"}</Button></div>
-          </>
-        )}
-        {others.length > 0 && (
-          <div className="space-y-1.5 border-t pt-2">
-            <p className="text-caption font-medium text-muted-foreground">What officers said</p>
-            {others.map((r, i) => <p key={i} className="text-sm"><span className="font-medium tabular-nums">{r.rating}/5</span> · {r.comment}</p>)}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+    <Dialog open onOpenChange={(next) => { if (!next && !save.isPending) onClose() }} dirty={changed}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Rate {unit.name}</DialogTitle>
+          <DialogDescription>{unit.description || `How this department served you in ${year}.`}</DialogDescription>
+        </DialogHeader>
+        <form className="mt-4 space-y-4" onSubmit={(event) => { event.preventDefault(); if (rating > 0) save.mutate() }}>
+          <StarInput value={rating} onChange={setRating} label={`Rate ${unit.name}`} />
+          <Field label={`Comment on ${unit.name}`}>
+            {(control) => <Textarea {...control} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} placeholder="What went well, what could be better" />}
+          </Field>
+          <DialogFooter>
+            <DialogClose size="lg">Cancel</DialogClose>
+            <Button type="submit" size="lg" disabled={rating === 0} pending={save.isPending}>{mine ? "Update rating" : "Save rating"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
   )
 }

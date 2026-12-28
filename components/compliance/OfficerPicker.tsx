@@ -1,9 +1,8 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Check, Search } from "lucide-react"
+import { Search } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 
 export type PickerOfficer = { id: string; full_name: string | null; oscar?: string | null }
@@ -42,24 +41,24 @@ export function OfficerPicker({
   return (
     <div className="space-y-2">
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" aria-hidden="true" />
         <Input
           id={`${id}-search`}
           value={search}
           onChange={(event) => setSearch(event.target.value)}
           placeholder="Search officers"
           aria-label={`Search ${label.toLowerCase()}s`}
-          className="pl-9"
+          className="pl-11"
           disabled={disabled}
         />
       </div>
       <div
         role="radiogroup"
         aria-label={label}
-        className="max-h-56 overflow-y-auto rounded-lg border border-border/70"
+        className="max-h-60 overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-input"
       >
         {visible.length === 0 ? (
-          <p className="p-4 text-center text-sm text-muted-foreground">No officer matches “{search.trim()}”.</p>
+          <p className="p-4 text-center text-body text-muted-foreground">No officer matches “{search.trim()}”.</p>
         ) : (
           visible.map((officer) => {
             const selected = officer.id === value
@@ -72,28 +71,20 @@ export function OfficerPicker({
                 disabled={disabled}
                 onClick={() => onChange(officer.id)}
                 className={cn(
-                  "flex min-h-11 w-full items-center gap-3 border-b border-border/50 px-3 py-2 text-left text-sm last:border-b-0",
-                  selected ? "bg-primary/10" : "hover:bg-muted/60",
+                  "flex min-h-[52px] w-full items-center gap-3 border-b border-border px-3 py-2 text-left last:border-b-0 focus-visible:outline-offset-[-3px]",
+                  selected ? "bg-primary-wash [--sf:var(--primary-wash)]" : "hover:bg-muted/50 active:bg-muted",
                   disabled && "cursor-not-allowed opacity-60",
                 )}
               >
-                <span
-                  className={cn(
-                    "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                    selected ? "border-primary bg-primary text-primary-foreground" : "border-border",
-                  )}
-                  aria-hidden="true"
-                >
-                  {selected && <Check className="h-3 w-3" />}
+                <span aria-hidden="true" className={cn("grid h-[22px] w-[22px] shrink-0 place-items-center rounded-full border-[1.5px]", selected ? "border-foreground" : "border-input")}>
+                  {selected && <span className="h-3 w-3 rounded-full bg-foreground" />}
                 </span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{officer.full_name || "Unnamed officer"}</span>
-                  {officer.oscar && <span className="block truncate text-caption text-muted-foreground">{officer.oscar}</span>}
+                  <span className="block break-words text-row">{officer.full_name || "Unnamed officer"}</span>
+                  {officer.oscar && <span className="block break-words text-caption text-muted-foreground">{officer.oscar}</span>}
                 </span>
                 {onProgramme?.has(officer.id) && (
-                  <Badge variant="outline" className="shrink-0 border-success-text/30 text-caption text-success-text">
-                    On programme
-                  </Badge>
+                  <span className="shrink-0 text-caption text-muted-foreground">On programme</span>
                 )}
               </button>
             )

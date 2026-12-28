@@ -11,28 +11,31 @@ import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
 import {
   canDeleteMenus, canEditMenus, canSeeWelfareDirectory, canSoundFoodAlarm, mayBeFoodAlarmWorker, programmeWorkNotice,
 } from "@/lib/site-unit-permissions"
-import { ErrorState } from "@/components/ui/error-state"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
 import { Field } from "@/components/ui/field"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Toolbar } from "@/components/route/PageParts"
+import { PanelNotice } from "@/components/units/panel-parts"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import DenMenus from "@/components/den/DenMenus"
 import WelfareOfficerDirectory from "@/components/welfare/WelfareOfficerDirectory"
 import BirthdayReminder from "@/components/welfare/BirthdayReminder"
-import WelfareOperations from "@/components/welfare/WelfareOperations"
+import WelfareOperations, { WELFARE_OPERATION_TABS } from "@/components/welfare/WelfareOperations"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
-import { UtensilsCrossed, BellRing, HeartHandshake, Users, ClipboardList, UsersRound } from "lucide-react"
+import { BellRing } from "lucide-react"
+
+const WELFARE_LINE = "Meals, prayer and care for the team"
 
 export default function WelfarePage() {
   // useSearchParams (?tab=) needs a Suspense boundary so the page can still prerender.
@@ -46,9 +49,9 @@ export default function WelfarePage() {
 function WelfareSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="Loading Welfare">
-      <Skeleton className="h-8 w-48 max-w-full" />
-      <Skeleton className="h-11 w-full max-w-md" />
-      <Skeleton className="h-40 w-full" />
+      <PageHood title="Welfare" description={WELFARE_LINE} />
+      <Skeleton className="h-11 w-48 max-w-full" />
+      <Skeleton className="h-40 w-full rounded-xl" />
     </div>
   )
 }
@@ -81,7 +84,7 @@ function WelfareContent() {
   const canSeeDirectory = canSeeWelfareDirectory(welfare)
   // Tasks and Programme team: Welfare members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(welfare)
-  const pageTabs = (["menus"] as string[]).concat(canSeeDirectory ? ["directory"] : [], canSeeWork ? ["tasks", "team"] : [])
+  const pageTabs = (["menus", ...WELFARE_OPERATION_TABS] as string[]).concat(canSeeDirectory ? ["directory"] : [], canSeeWork ? ["tasks", "team"] : [])
   const [pageTab, selectPageTab] = useAddressTab(pageTabs)
 
   // Food alarm: the API allows Command, Welfare / Den coordinators, and Welfare
@@ -132,112 +135,95 @@ function WelfareContent() {
     }
   }
 
-  // One program filter + menu list, shared by both layouts (with and without the directory tab).
-  const menusSection = (
-    <>
-      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-        <Label htmlFor="welfare-menu-program" className="text-sm text-muted-foreground">Menus for programme:</Label>
-        <Select value={filterProgram} onValueChange={setFilterProgram}>
-          <SelectTrigger id="welfare-menu-program" className="h-9 w-full sm:w-[220px]"><SelectValue placeholder="All programmes" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All programmes</SelectItem>
-            {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      {programmesQuery.isError && !programmesQuery.data && (
-        <ErrorState className="rounded-xl border py-6" title="Could not load programmes" onRetry={() => { void programmesQuery.refetch() }} retrying={programmesQuery.isFetching} />
-      )}
-      {/* Menus (shared with November (Den)) */}
-      <DenMenus canEdit={canEdit} canDelete={canDelete} selectedProgram={filterProgram} currentUserId={currentUser?.id ?? null} />
-    </>
-  )
+  const openAlarm = () => { setAlarmProgram(defaultAlarmTarget(programmesQuery.data)); setAlarmOpen(true) }
 
   return (
-    <div className="space-y-6 page-enter">
-      {/* Modal only — renders nothing inline until a birthday prompt opens. */}
+    <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
+      {/* Modal only: renders nothing inline until a birthday prompt opens. */}
       <BirthdayReminder />
 
-      {/* Header */}
-      <PageHeader
-        icon={HeartHandshake}
+      <PageHood
         title="Welfare"
-        badge="Meals & Officer Care"
-        description="Menu of the day, programme meal plans — and the famous Food-is-Ready alarm."
+        description={WELFARE_LINE}
         actions={showAlarmButton && (
-          <Button className="min-h-11 sm:min-h-9" onClick={() => { setAlarmProgram(defaultAlarmTarget(programmesQuery.data)); setAlarmOpen(true) }} disabled={programmesQuery.isLoading}>
+          <Button onClick={openAlarm} disabled={programmesQuery.isLoading}>
             <BellRing aria-hidden="true" /> Food is Ready
           </Button>
+        )}
+        tabs={(
+          <HoodTabsList aria-label="Welfare sections">
+            <HoodTab value="menus">Menus</HoodTab>
+            <HoodTab value="prayer">Prayer</HoodTab>
+            <HoodTab value="care">Care</HoodTab>
+            <HoodTab value="celebrations">Celebrations</HoodTab>
+            {canSeeDirectory && <HoodTab value="directory">Officer Directory</HoodTab>}
+            {canSeeWork && (
+              <>
+                <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                <TabsTrigger value="team">Programme team</TabsTrigger>
+              </>
+            )}
+          </HoodTabsList>
         )}
       />
 
       {welfare.loadFailed && (
-        <ErrorState
-          title="Could not check your unit access"
-          description="Welfare controls stay hidden until your membership loads."
-          onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}
-          className="rounded-2xl border"
-        />
+        <PanelNotice role="alert" onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}>
+          Your unit access could not be checked. Welfare controls stay hidden until it loads.
+        </PanelNotice>
       )}
 
-      {pageTabs.length > 1 ? (
-        <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-4">
-          <TabsList className="grid h-auto w-full grid-cols-2 gap-1 p-1 sm:inline-flex sm:w-auto">
-            <TabsTrigger value="menus" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><UtensilsCrossed className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Menus</TabsTrigger>
-            {canSeeDirectory && (
-              <TabsTrigger value="directory" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><Users className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Officer Directory</TabsTrigger>
-            )}
-            {canSeeWork && (
-              <>
-                <TabsTrigger value="tasks" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><ClipboardList className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-                <TabsTrigger value="team" className="min-h-11 min-w-0 whitespace-normal sm:min-h-10"><UsersRound className="mr-2 h-4 w-4 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
-              </>
-            )}
-          </TabsList>
+      {/* The officer's next prayer watch, then the Prayer, Care and Celebrations tabs.
+          It stays on the page behind the other tabs, so what it loaded is kept. */}
+      <WelfareOperations tab={pageTab} onTabChange={selectPageTab} />
 
-          <TabsContent value="menus" className="space-y-4">
-            {menusSection}
+      {/* The meal of the day is what most officers open this page for. */}
+      <TabsContent value="menus" className="mt-0 space-y-4">
+        <Toolbar>
+          <Select value={filterProgram} onValueChange={setFilterProgram}>
+            <SelectTrigger id="welfare-menu-program" aria-label="Menus for programme" className="h-11 w-full sm:w-auto sm:min-w-[14rem]"><SelectValue placeholder="All programmes" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All programmes</SelectItem>
+              {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </Toolbar>
+        {programmesQuery.isError && !programmesQuery.data && (
+          <PanelNotice onRetry={() => { void programmesQuery.refetch() }} retrying={programmesQuery.isFetching}>Could not load programmes.</PanelNotice>
+        )}
+        {/* Menus (shared with November (Den)) */}
+        <DenMenus canEdit={canEdit} canDelete={canDelete} selectedProgram={filterProgram} currentUserId={currentUser?.id ?? null} />
+      </TabsContent>
+
+      {canSeeDirectory && (
+        <TabsContent value="directory" className="mt-0">
+          <WelfareOfficerDirectory />
+        </TabsContent>
+      )}
+
+      {canSeeWork && (
+        <>
+          <TabsContent value="tasks" className="mt-0">
+            <UnitTasks unitSlug="welfare" />
           </TabsContent>
-
-          {canSeeDirectory && (
-            <TabsContent value="directory">
-              <WelfareOfficerDirectory />
-            </TabsContent>
-          )}
-
-          {canSeeWork && (
-            <>
-              <TabsContent value="tasks">
-                <UnitTasks unitSlug="welfare" />
-              </TabsContent>
-              <TabsContent value="team">
-                <UnitProgrammeTeam unitSlug="welfare" />
-              </TabsContent>
-            </>
-          )}
-        </Tabs>
-      ) : (
-        <div className="space-y-4">{menusSection}</div>
+          <TabsContent value="team" className="mt-0">
+            <UnitProgrammeTeam unitSlug="welfare" />
+          </TabsContent>
+        </>
       )}
-
-      {/* Prayer, care and celebrations follow the menus: the meal of the day
-          is what most officers open this page for. */}
-      <WelfareOperations />
 
       {/* Food alarm dialog */}
-      <Dialog open={alarmOpen} onOpenChange={setAlarmOpen}>
+      <Dialog open={alarmOpen} onOpenChange={(open) => { if (!sending) setAlarmOpen(open) }}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <UtensilsCrossed className="h-5 w-5 text-warning" aria-hidden="true" /> Sound the Food Alarm
-            </DialogTitle>
+            <DialogTitle>Sound the Food Alarm</DialogTitle>
             <DialogDescription>
               Sends a loud alert to the phones of everyone you choose below.
             </DialogDescription>
           </DialogHeader>
-          <div className="space-y-4">
+          <div className="mt-4 space-y-4">
             {programmesQuery.isError && !programmesQuery.data && (
-              <ErrorState className="rounded-xl border py-4" title="Could not load programmes" onRetry={() => { void programmesQuery.refetch() }} retrying={programmesQuery.isFetching} />
+              <PanelNotice onRetry={() => { void programmesQuery.refetch() }} retrying={programmesQuery.isFetching}>Could not load programmes.</PanelNotice>
             )}
             <Field label="Who to alert" required>
               {(control) => (
@@ -251,25 +237,20 @@ function WelfareContent() {
                 </Select>
               )}
             </Field>
-            <div className="space-y-2">
-              <Label htmlFor="food-alarm-note">Note (optional)</Label>
-              <Textarea id="food-alarm-note" rows={2} value={alarmNote} onChange={(e) => setAlarmNote(e.target.value)} placeholder="e.g. Serving at the Den, west wing" />
-            </div>
-            {alarmNotice && (
-              <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-caption">
-                {alarmNotice}
-              </p>
-            )}
+            <Field id="food-alarm-note" label="Note">
+              {(control) => <Textarea {...control} rows={2} value={alarmNote} onChange={(e) => setAlarmNote(e.target.value)} placeholder="e.g. Serving at the Den, west wing" />}
+            </Field>
+            {alarmNotice && <PanelNotice>{alarmNotice}</PanelNotice>}
             <div className="flex flex-col gap-2">
-              <Button className="h-auto min-h-11 whitespace-normal" onClick={sendFoodAlarm} disabled={!audience || !canSendAlarm} pending={sending}>
+              <Button className="h-auto min-h-14 whitespace-normal py-2" onClick={sendFoodAlarm} disabled={!audience || !canSendAlarm} pending={sending}>
                 {!sending && <BellRing aria-hidden="true" />}
                 {sending ? "Sending…" : audience ? `Alert ${audience}` : "Choose who to alert"}
               </Button>
-              <Button variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setAlarmOpen(false)}>Cancel</Button>
+              <Button variant="outline" disabled={sending} onClick={() => setAlarmOpen(false)}>Cancel</Button>
             </div>
           </div>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }

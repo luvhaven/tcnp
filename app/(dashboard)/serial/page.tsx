@@ -2,7 +2,6 @@
 
 import { Suspense, useMemo, useRef, useState } from "react"
 import { keepPreviousData, useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
@@ -12,26 +11,24 @@ import {
   SERIAL_SIGNED_URL_BATCH, SERIAL_SIGNED_URL_REFRESH_MS, SERIAL_SIGNED_URL_SECONDS, chunk, serialPermissions,
   serialStoragePaths, signedUrlMap,
 } from "@/lib/site-unit-permissions"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
-import { Card, CardContent } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Field } from "@/components/ui/field"
-import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
-import {
-  Camera, ExternalLink, Upload, Instagram, Trash2, Film, ImageIcon, Lock, Loader2, Link2, ClipboardList, UsersRound,
-} from "lucide-react"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { ExternalLink, Upload, Instagram, Trash2, Link2 } from "lucide-react"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
@@ -76,11 +73,14 @@ const CATEGORIES = [
 ]
 
 const STATUSES = [
-  { value: "raw", label: "Raw", color: "bg-muted text-muted-foreground" },
-  { value: "editing", label: "In Edit", color: "bg-warning-wash text-warning-text" },
-  { value: "edited", label: "Edited", color: "bg-info-wash text-info-text" },
-  { value: "posted", label: "Posted", color: "bg-success-wash text-success-text" },
+  { value: "raw", label: "Raw" },
+  { value: "editing", label: "In edit" },
+  { value: "edited", label: "Edited" },
+  { value: "posted", label: "Posted" },
 ]
+
+const SERIAL_LINE = "Photos and videos, from capture to Instagram"
+const EMPTY_FORM = { title: "", caption: "", category: "arrival", program_id: "", files: [] as File[] }
 
 function statusMeta(status: string) {
   return STATUSES.find(s => s.value === status) ?? STATUSES[0]
@@ -123,7 +123,20 @@ export default function SerialPage() {
 }
 
 function SerialLoading() {
-  return <div className="flex items-center justify-center py-24" role="status" aria-busy="true" aria-label="Loading Serial"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" /></div>
+  return (
+    <div className="space-y-6" role="status" aria-busy="true" aria-label="Loading Serial">
+      <PageHood title="Serial" description={SERIAL_LINE} />
+      <GallerySkeleton />
+    </div>
+  )
+}
+
+function GallerySkeleton() {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
+      {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-64 rounded-xl" />)}
+    </div>
+  )
 }
 
 function SerialContent() {
@@ -145,13 +158,7 @@ function SerialContent() {
   const [igEditing, setIgEditing] = useState<MediaAsset | null>(null)
   const [igUrl, setIgUrl] = useState("")
   const [igError, setIgError] = useState<string | null>(null)
-  const [form, setForm] = useState({
-    title: "",
-    caption: "",
-    category: "arrival",
-    program_id: "",
-    files: [] as File[],
-  })
+  const [form, setForm] = useState(EMPTY_FORM)
 
   // One rule: Serial access comes from membership only (plus Command and
   // admins). Each flag mirrors the media_assets / serial-media policies.
@@ -164,7 +171,7 @@ function SerialContent() {
 
   const { programmes } = useProgrammes()
 
-  const { data: assets = [], isLoading, isError: listFailed, refetch: refetchList, isRefetching: listRetrying } = useQuery({
+  const list = useQuery({
     queryKey: ["serial-media"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -178,6 +185,7 @@ function SerialContent() {
     enabled: allowed,
   })
 
+  const assets = useMemo(() => list.data ?? [], [list.data])
   const storagePaths = useMemo(() => serialStoragePaths(assets), [assets])
   const signedUrls = useQuery({
     // Outside the ["serial-media"] prefix, so editing an asset does not re-sign
@@ -258,7 +266,7 @@ function SerialContent() {
       toast.success(describeBatchUpload(ok, batch.length))
       setUploadOpen(false)
       setUploadProgress(null)
-      setForm({ title: "", caption: "", category: "arrival", program_id: "", files: [] })
+      setForm(EMPTY_FORM)
       if (fileInputRef.current) fileInputRef.current.value = ""
     } catch (err: any) {
       notifyError(err, "Upload failed", { description: describeBatchUpload(ok, batch.length) })
@@ -329,265 +337,209 @@ function SerialContent() {
     if (ok) deleteMutation.mutate(asset)
   }
 
-  if (userLoading || serial.isLoading) {
-    return <div className="flex items-center justify-center py-24" aria-busy="true" aria-label="Loading Serial"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+  /** Closing a form that is not sending clears it; while files are going up it only steps aside. */
+  const closeUpload = (open: boolean) => {
+    setUploadOpen(open)
+    if (open || uploading) return
+    setForm(EMPTY_FORM)
+    setUploadProgress(null)
   }
 
-  if (!allowed && serial.loadFailed) {
-    return (
-      <ErrorState
-        title="Could not check your unit access"
-        description="Serial opens once your membership loads."
-        onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}
-      />
-    )
-  }
+  if (userLoading || serial.isLoading) return <SerialLoading />
 
   if (!allowed) {
     return (
-      <div className="empty-state">
-        <Lock className="h-12 w-12" />
-        <h2 className="text-lg font-semibold">Serial — Restricted</h2>
-        <p className="max-w-sm text-sm text-muted-foreground">
-          The Serial media room is limited to the Serial unit, Command, Captains and Admins.
-        </p>
+      <div className="space-y-6">
+        <PageHood title="Serial" description={SERIAL_LINE} />
+        {serial.loadFailed ? (
+          <ErrorState
+            title="Could not check your unit access"
+            description="Serial opens once your membership loads."
+            onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}
+          />
+        ) : (
+          <EmptyState title="Serial is restricted" description="The Serial media room is limited to the Serial unit, Command, Captains and Admins." />
+        )}
       </div>
     )
   }
 
+  const canUploadHere = permissions.canUpload && pageTab === "media"
+  const facts = list.data
+    ? [`${stats.total} file${stats.total === 1 ? "" : "s"}`, stats.inFlight > 0 && `${stats.inFlight} in edit`, `${stats.posted} posted`].filter(Boolean).join(", ")
+    : SERIAL_LINE
+
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <PageHeader
-        icon={Camera}
+    <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
+      <PageHood
         title="Serial"
-        badge="Social Media Unit"
-        description="Capture, curate and publish Papa arrivals, pickups and theatre moments — from lens to Instagram."
-        actions={permissions.canUpload && (
-          <Button className="min-h-11 sm:min-h-9" onClick={() => setUploadOpen(true)}>
-            <Upload aria-hidden="true" /> Upload Media
-          </Button>
+        description={facts}
+        actions={canUploadHere && <Button onClick={() => setUploadOpen(true)}><Upload aria-hidden="true" />Upload media</Button>}
+        quick={canUploadHere && <Button size="icon" aria-label="Upload media" onClick={() => setUploadOpen(true)}><Upload aria-hidden="true" /></Button>}
+        tabs={canSeeWork && (
+          <HoodTabsList aria-label="Serial sections">
+            <HoodTab value="media">Media</HoodTab>
+            <TabsTrigger value="tasks">Tasks</TabsTrigger>
+            <TabsTrigger value="team">Programme team</TabsTrigger>
+          </HoodTabsList>
         )}
       />
 
-      <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
-        {canSeeWork && (
-          <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1">
-            <TabsTrigger value="media" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Media</TabsTrigger>
-            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
-          </TabsList>
-        )}
-
-        <TabsContent value="media" className="space-y-6">
-      <StatGrid columns={3}>
-        <StatCard label="Assets" value={stats.total} />
-        <StatCard label="In Pipeline" value={stats.inFlight} tone="info" />
-        <StatCard label="Posted" value={stats.posted} tone="success" />
-      </StatGrid>
-
-      {/* Filters */}
-      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
-        <Select value={filterProgram} onValueChange={filterBy(setFilterProgram)}>
-          <SelectTrigger className="col-span-2 h-9 w-full sm:w-[180px]" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All programmes</SelectItem>
-            {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={filterCategory} onValueChange={filterBy(setFilterCategory)}>
-          <SelectTrigger className="h-9 w-full min-w-0 sm:w-[170px]" aria-label="Filter by category"><SelectValue placeholder="Category" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All categories</SelectItem>
-            {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-        <Select value={filterStatus} onValueChange={filterBy(setFilterStatus)}>
-          <SelectTrigger className="h-9 w-full min-w-0 sm:w-[140px]" aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">All statuses</SelectItem>
-            {STATUSES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-
-      {/* Gallery */}
-      {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-64 rounded-xl" />)}
+      <TabsContent value="media" className="mt-0 space-y-4">
+        {/* One line of filters, so the pictures start near the top of a phone. */}
+        <div className="-mx-1 flex min-w-0 items-center gap-2 overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          <Select value={filterStatus} onValueChange={filterBy(setFilterStatus)}>
+            <SelectTrigger className="h-11 w-auto shrink-0" aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All statuses</SelectItem>
+              {STATUSES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={filterCategory} onValueChange={filterBy(setFilterCategory)}>
+            <SelectTrigger className="h-11 w-auto shrink-0" aria-label="Filter by category"><SelectValue placeholder="Category" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All categories</SelectItem>
+              {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          <Select value={filterProgram} onValueChange={filterBy(setFilterProgram)}>
+            <SelectTrigger className="h-11 w-auto max-w-[15rem] shrink-0" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All programmes</SelectItem>
+              {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {filtersActive && <Button type="button" variant="ghost" className="shrink-0" onClick={clearFilters}>Clear</Button>}
         </div>
-      ) : listFailed ? (
-        <ErrorState onRetry={() => { void refetchList() }} retrying={listRetrying} />
-      ) : filtered.length === 0 ? (
-        filtersActive && assets.length > 0 ? (
-          <EmptyState
-            icon={ImageIcon}
-            title="No media matches these filters"
-            description="Try a different programme, category or status."
-            action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
-          />
-        ) : (
-          <EmptyState
-            icon={ImageIcon}
-            title="No media yet"
-            description="Upload the first capture from an arrival or theatre session."
-          />
-        )
-      ) : (
-        <>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <AnimatePresence>
-            {filtered.slice(0, shown).map((asset, i) => {
-              const meta = statusMeta(asset.status)
+
+        <ListState
+          query={list}
+          isEmpty={filtered.length === 0}
+          errorTitle="Could not load the media"
+          skeleton={<GallerySkeleton />}
+          empty={filtersActive && assets.length > 0 ? (
+            <EmptyState
+              title="No media matches these filters"
+              description="Try a different programme, category or status."
+              action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
+            />
+          ) : (
+            <EmptyState title="No media yet" description="Upload the first photo from an arrival or a Theatre." />
+          )}
+        >
+          <ul role="list" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.slice(0, shown).map((asset) => {
               const src = mediaUrl(asset.storage_path)
               const canEdit = permissions.canEditAsset(asset)
+              const name = asset.title || "Untitled"
+              const about = [asset.media_type === "video" && "Video", CATEGORIES.find(c => c.value === asset.category)?.label, asset.programs?.name].filter(Boolean).join(", ")
               return (
-                <motion.div
-                  key={asset.id}
-                  layout
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, scale: 0.96 }}
-                  transition={{ delay: Math.min(i * 0.04, 0.4), duration: 0.25 }}
-                >
-                  <Card className="card-hover group overflow-hidden">
+                <li key={asset.id} className="min-w-0">
+                  <Card className="flex h-full flex-col [--sf:var(--card)]">
                     <div className="relative aspect-video bg-muted">
                       {!src ? (
                         signedUrls.isError ? (
-                          <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-caption text-muted-foreground" role="status">
-                            <ImageIcon className="h-6 w-6" aria-hidden="true" />
+                          <div className="flex h-full w-full flex-col items-center justify-center gap-2 p-4 text-center text-caption" role="status">
                             Preview could not load.
-                            <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={() => { void signedUrls.refetch() }}>
-                              Try again
-                            </Button>
+                            <Button type="button" variant="outline" size="sm" onClick={() => { void signedUrls.refetch() }}>Try again</Button>
                           </div>
                         ) : signedUrls.isFetching ? (
-                          <div className="skeleton h-full w-full" aria-hidden="true" />
+                          <Skeleton className="h-full w-full rounded-none" aria-hidden="true" />
                         ) : (
-                          <div className="flex h-full w-full items-center justify-center text-caption text-muted-foreground" role="status">
-                            <ImageIcon className="mr-1.5 h-4 w-4" aria-hidden="true" /> File not found
-                          </div>
+                          <div className="flex h-full w-full items-center justify-center p-4 text-caption text-muted-foreground" role="status">File not found</div>
                         )
                       ) : (
                         <SerialMediaPreview src={src} mediaType={asset.media_type} title={asset.title} />
                       )}
-                      <div className="pointer-events-none absolute left-2 top-2 flex gap-1">
-                        <Badge className={cn("border-0 text-caption uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
-                        {asset.media_type === "video" && (
-                          <Badge className="border-0 bg-black/60 text-white text-caption"><Film className="mr-1 h-3 w-3" />Video</Badge>
+                    </div>
+                    <div className="flex min-w-0 flex-1 items-start gap-2 pl-3.5 pr-1.5 pt-2.5">
+                      <div className="min-w-0 flex-1 pb-2.5">
+                        <h2 className="break-words text-row">{name}</h2>
+                        <p className="mt-0.5 break-words text-caption text-muted-foreground">{about}</p>
+                        {asset.users?.full_name && <p className="break-words text-caption text-muted-foreground">By {asset.users.full_name}</p>}
+                        {asset.caption && <p className="mt-1 line-clamp-2 break-words text-caption">{asset.caption}</p>}
+                      </div>
+                      {src && (
+                        <Button type="button" variant="ghost" size="icon" className="shrink-0" title="Open original" aria-label={`Open original: ${asset.title || "this asset"}`} onClick={() => openOriginal(asset, src)}>
+                          <ExternalLink aria-hidden="true" />
+                        </Button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-1 border-t border-border py-2 pl-3.5 pr-1.5">
+                      {canEdit ? (
+                        <Select value={asset.status} onValueChange={(v) => statusMutation.mutate({ id: asset.id, status: v })}>
+                          <SelectTrigger className="h-11 w-auto min-w-[7.5rem]" aria-label={`Status of ${asset.title || "this asset"}`}><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            {STATUSES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge variant={asset.status === "posted" ? "success" : "secondary"} className="my-2">{statusMeta(asset.status).label}</Badge>
+                      )}
+                      <div className="ml-auto flex shrink-0">
+                        {asset.instagram_url && (
+                          <Button asChild variant="ghost" size="icon">
+                            <a href={asset.instagram_url} target="_blank" rel="noopener noreferrer" title="View on Instagram" aria-label={`View ${asset.title || "this asset"} on Instagram`}><Instagram aria-hidden="true" /></a>
+                          </Button>
+                        )}
+                        {canEdit && (
+                          <Button type="button" variant="ghost" size="icon" title="Set Instagram link" aria-label={`Set Instagram link for ${asset.title || "this asset"}`} onClick={() => openInstagramEditor(asset)}><Link2 aria-hidden="true" /></Button>
+                        )}
+                        {permissions.canDelete && (
+                          <Button type="button" variant="ghost" size="icon" className="text-destructive-text" title="Delete" aria-label={`Delete ${asset.title || "asset"}`} disabled={deleteMutation.isPending} onClick={() => { void confirmDelete(asset) }}><Trash2 aria-hidden="true" /></Button>
                         )}
                       </div>
                     </div>
-                    <CardContent className="space-y-2 p-4 sm:p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">{asset.title || "Untitled"}</p>
-                          <p className="truncate text-caption text-muted-foreground">
-                            {CATEGORIES.find(c => c.value === asset.category)?.label}
-                            {asset.programs?.name ? ` · ${asset.programs.name}` : ""}
-                          </p>
-                          {asset.users?.full_name && (
-                            <p className="truncate text-caption text-muted-foreground">by {asset.users.full_name}</p>
-                          )}
-                        </div>
-                        <div className="-mr-2 -mt-2 flex shrink-0">
-                          {asset.instagram_url && (
-                            <a href={asset.instagram_url} target="_blank" rel="noopener noreferrer" className="grid h-11 w-11 place-items-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="View on Instagram" aria-label={`View ${asset.title || "this asset"} on Instagram`}>
-                              <Instagram className="h-4 w-4" aria-hidden="true" />
-                            </a>
-                          )}
-                          {src && (
-                            <Button type="button" variant="ghost" size="icon" className="h-11 w-11" title="Open original" aria-label={`Open original: ${asset.title || "this asset"}`} onClick={() => openOriginal(asset, src)}>
-                              <ExternalLink className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                          )}
-                        </div>
-                      </div>
-                      {asset.caption && <p className="line-clamp-2 text-caption text-muted-foreground">{asset.caption}</p>}
-                      {(canEdit || permissions.canDelete) && (
-                        <div className="flex items-center gap-1 pt-1">
-                          {canEdit && (
-                            <>
-                              <Select value={asset.status} onValueChange={(v) => statusMutation.mutate({ id: asset.id, status: v })}>
-                                <SelectTrigger className="h-11 w-[120px] text-caption sm:h-8" aria-label={`Status of ${asset.title || "this asset"}`}><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  {STATUSES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
-                                </SelectContent>
-                              </Select>
-                              <Button aria-label={`Set Instagram link for ${asset.title || "this asset"}`} variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" title="Set Instagram link"
-                                onClick={() => openInstagramEditor(asset)}>
-                                <Link2 className="h-4 w-4" />
-                              </Button>
-                            </>
-                          )}
-                          {permissions.canDelete && (
-                            <Button aria-label={`Delete ${asset.title || "asset"}`} variant="ghost" size="icon" className="ml-auto h-11 w-11 text-destructive sm:h-8 sm:w-8" title="Delete"
-                              disabled={deleteMutation.isPending}
-                              onClick={() => { void confirmDelete(asset) }}>
-                              <Trash2 className="h-4 w-4" />
-                            </Button>
-                          )}
-                        </div>
-                      )}
-                    </CardContent>
                   </Card>
-                </motion.div>
+                </li>
               )
             })}
-          </AnimatePresence>
-        </div>
-        <div className="flex flex-col items-center gap-2">
-          <p className="text-sm text-muted-foreground" role="status">Showing {Math.min(shown, filtered.length)} of {filtered.length}</p>
-          {filtered.length > shown && <Button variant="outline" onClick={() => setShown((count) => count + SERIAL_PAGE)}>Show more</Button>}
-          {assets.length >= SERIAL_LIMIT && filtered.length <= shown && <p className="text-center text-caption text-muted-foreground">Only the newest {SERIAL_LIMIT} files are listed here.</p>}
-        </div>
+          </ul>
+          <div className="mt-4 flex flex-col items-center gap-2.5">
+            <p className="text-caption text-muted-foreground" role="status">Showing {Math.min(shown, filtered.length)} of {filtered.length}</p>
+            {filtered.length > shown && <Button variant="outline" onClick={() => setShown((count) => count + SERIAL_PAGE)}>Show more</Button>}
+            {assets.length >= SERIAL_LIMIT && filtered.length <= shown && <p className="text-center text-caption text-muted-foreground">Only the newest {SERIAL_LIMIT} files are listed here.</p>}
+          </div>
+        </ListState>
+      </TabsContent>
+
+      {canSeeWork && (
+        <>
+          <TabsContent value="tasks" className="mt-0"><UnitTasks unitSlug="serial" /></TabsContent>
+          <TabsContent value="team" className="mt-0"><UnitProgrammeTeam unitSlug="serial" /></TabsContent>
         </>
       )}
-        </TabsContent>
-
-        {canSeeWork && (
-          <>
-            <TabsContent value="tasks" className="space-y-6">
-              <UnitTasks unitSlug="serial" />
-            </TabsContent>
-            <TabsContent value="team" className="space-y-6">
-              <UnitProgrammeTeam unitSlug="serial" />
-            </TabsContent>
-          </>
-        )}
-      </Tabs>
 
       {/* Upload dialog */}
-      <Dialog open={uploadOpen} onOpenChange={setUploadOpen}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+      <Dialog open={uploadOpen} onOpenChange={closeUpload} dirty={!uploading && Boolean(form.files.length || form.title || form.caption)}>
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>Upload Media</DialogTitle>
-            <DialogDescription>Photos and videos are tagged to a programme and flow through the edit pipeline.</DialogDescription>
+            <DialogTitle>Upload media</DialogTitle>
+            <DialogDescription>Everyone in Serial sees these at once. They start as Raw.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleUpload} className="mt-2 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="serial-files">Photos or videos (required)</Label>
-              <Input
-                id="serial-files"
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,video/*"
-                multiple
-                className="cursor-pointer"
-                onChange={(e) => { setUploadProgress(null); setForm({ ...form, files: Array.from(e.target.files ?? []) }) }}
-              />
-              {form.files.length > 0 && (
-                <p className="text-caption text-muted-foreground">
-                  {uploadProgress && uploadProgress.done > 0
-                    ? `${uploadProgress.done} of ${uploadProgress.total} uploaded · ${form.files.length} left to upload`
-                    : `${form.files.length} file(s) selected`}
-                </p>
+          <form onSubmit={handleUpload} className="mt-4 space-y-4">
+            <Field
+              id="serial-files"
+              label="Photos or videos"
+              required
+              hint={form.files.length > 0 && (uploadProgress && uploadProgress.done > 0
+                ? `${uploadProgress.done} of ${uploadProgress.total} uploaded, ${form.files.length} left to upload`
+                : `${form.files.length} file${form.files.length === 1 ? "" : "s"} selected`)}
+            >
+              {(control) => (
+                <Input
+                  {...control}
+                  ref={fileInputRef}
+                  type="file"
+                  accept="image/*,video/*"
+                  multiple
+                  disabled={uploading}
+                  className="cursor-pointer"
+                  onChange={(e) => { setUploadProgress(null); setForm({ ...form, files: Array.from(e.target.files ?? []) }) }}
+                />
               )}
-            </div>
-            <Field label="Title">
-              {(control) => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Papa arrival — Gate 3" />}
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Category" className="min-w-0">
                 {(control) => (
                   <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
@@ -610,61 +562,42 @@ function SerialContent() {
                 )}
               </Field>
             </div>
-            <Field label="Caption">
-              {(control) => <Textarea {...control} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} placeholder="Optional caption for publishing…" rows={2} />}
+            <Field label="Title" hint="Left empty, each file keeps its own name.">
+              {(control) => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Papa arrival, Gate 3" />}
             </Field>
-            <div className="flex gap-2 pt-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setUploadOpen(false)}>Cancel</Button>
-              <Button type="submit" className="flex-1 gap-2" disabled={uploading}>
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+            <Field label="Caption">
+              {(control) => <Textarea {...control} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} placeholder="Words to publish with it" rows={2} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">{uploading ? "Close" : "Cancel"}</DialogClose>
+              <Button type="submit" size="lg" pending={uploading}>
                 {uploading
                   ? `Uploading ${Math.min((uploadProgress?.done ?? 0) + 1, uploadProgress?.total ?? 1)} of ${uploadProgress?.total ?? 1}…`
                   : uploadProgress && uploadProgress.done > 0 ? "Upload the rest" : "Upload"}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       {/* Instagram URL dialog */}
-      <Dialog open={!!igEditing} onOpenChange={(open) => !open && setIgEditing(null)}>
+      <Dialog open={!!igEditing} onOpenChange={(open) => !open && setIgEditing(null)} dirty={Boolean(igEditing) && igUrl.trim() !== (igEditing?.instagram_url ?? "")}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
-            <DialogTitle>Instagram Link</DialogTitle>
-            <DialogDescription>Paste the published post URL — the asset is marked as Posted.</DialogDescription>
+            <DialogTitle>Instagram link</DialogTitle>
+            <DialogDescription>Paste the link of the published post. The file is then marked as Posted.</DialogDescription>
           </DialogHeader>
-          <form
-            className="space-y-3"
-            noValidate
-            onSubmit={(e) => { e.preventDefault(); saveInstagramLink() }}
-          >
-            <div className="space-y-1.5">
-              <Label htmlFor="serial-instagram-url" className="sr-only">Instagram post link</Label>
-              <Input
-                id="serial-instagram-url"
-                type="url"
-                inputMode="url"
-                value={igUrl}
-                onChange={(e) => { setIgUrl(e.target.value); if (igError) setIgError(null) }}
-                placeholder="https://www.instagram.com/p/…"
-                aria-invalid={igError ? true : undefined}
-                aria-describedby={igError ? "serial-instagram-url-error" : undefined}
-              />
-              {igError ? (
-                <p id="serial-instagram-url-error" role="alert" className="text-caption text-destructive">{igError}</p>
-              ) : (
-                <p className="text-caption text-muted-foreground">Leave empty to remove the link.</p>
-              )}
-            </div>
-            <div className="flex gap-2">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setIgEditing(null)}>Cancel</Button>
-              <Button type="submit" className="flex-1" pending={statusMutation.isPending}>
-                Save
-              </Button>
-            </div>
+          <form className="mt-4 space-y-4" noValidate onSubmit={(e) => { e.preventDefault(); saveInstagramLink() }}>
+            <Field id="serial-instagram-url" label="Post link" hint="Leave empty to remove the link." error={igError}>
+              {(control) => <Input {...control} type="url" inputMode="url" value={igUrl} onChange={(e) => { setIgUrl(e.target.value); if (igError) setIgError(null) }} placeholder="https://www.instagram.com/p/…" />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={statusMutation.isPending}>Save</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }

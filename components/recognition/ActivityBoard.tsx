@@ -1,25 +1,110 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { memo, useCallback, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Award, Search } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
-import { Badge } from "@/components/ui/badge"
+import { NativeSelect } from "@/components/journeys/FormParts"
+import { SearchField, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Field } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { ACTIVITY_METRICS, CALL_SIGN_CAP, type ActivityCounts } from "@/lib/officer-activity"
-import { normalizeOscarLabel } from "@/lib/utils"
+import { cn, normalizeOscarLabel } from "@/lib/utils"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { useAwardCategories } from "@/components/recognition/AwardsPanel"
 
 type OfficerActivity = { id: string; full_name: string | null; oscar: string | null; team: string | null; counts: ActivityCounts; score: number }
+
+const LIST = "min-w-0 overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)]"
+/** The three in front stand out by the size of their place and score, not by a colour. */
+const front = (rank: number) => rank <= 3
+
+const place = (row: OfficerActivity) => [normalizeOscarLabel(row.oscar), row.team].filter(Boolean).map((v) => String(v)).map((v) => v.charAt(0).toUpperCase() + v.slice(1)).join(", ")
+
+/** Every active officer, twice (a list for phones, a table for wide screens), so it is drawn again only when the ranking changes, not at each letter of a nomination. */
+const ActivityList = memo(function ActivityList({ rows, year, canNominate, awardOpen, onNominate }: {
+  rows: (OfficerActivity & { rank: number })[]
+  year: number
+  canNominate: boolean
+  /** An award is taking nominations. */
+  awardOpen: boolean
+  onNominate: (row: OfficerActivity) => void
+}) {
+  return (
+    <>
+      {/* Phones: the ranking and Nominate without sideways scrolling; the counts open underneath. */}
+      <ol className={rows.length === 0 ? "hidden" : cn(LIST, "md:hidden")} aria-label={`Officers by activity in ${year}`}>
+        {rows.map((row) => (
+          <PanelRow key={row.id} className="py-2.5">
+            <div className="flex items-center gap-3">
+              <span className={cn("w-8 shrink-0 text-center tabular-nums", front(row.rank) ? "text-title-lg" : "text-body text-muted-foreground")}>{row.rank}</span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-row">{row.full_name ?? "Officer"}</p>
+                {place(row) && <p className="break-words text-caption text-muted-foreground">{place(row)}</p>}
+              </div>
+              <p className={cn("shrink-0 tabular-nums", front(row.rank) ? "text-title" : "text-row")}><span className="sr-only">Score </span>{row.score}</p>
+            </div>
+            <div className="flex flex-wrap items-start justify-between gap-x-2 pl-11">
+              <details className="min-w-0 flex-[1_1_9rem] text-body">
+                <summary className="flex min-h-11 cursor-pointer items-center text-caption font-semibold text-muted-foreground">What makes up the score</summary>
+                <dl className="space-y-2 pb-2">
+                  {ACTIVITY_METRICS.map((m) => (
+                    <div key={m.key} className="flex justify-between gap-3">
+                      <dt className="min-w-0">{m.label}<span className="block text-caption text-muted-foreground">{m.hint}</span></dt>
+                      <dd className="font-bold tabular-nums">{row.counts[m.key]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+              {canNominate && (
+                <Button type="button" variant="outline" className="shrink-0" disabled={!awardOpen} aria-label={`Nominate ${row.full_name ?? "officer"}`} onClick={() => onNominate(row)}>Nominate</Button>
+              )}
+            </div>
+          </PanelRow>
+        ))}
+      </ol>
+
+      <div className={rows.length === 0 ? "hidden" : cn(LIST, "hidden md:block")}>
+        <Table className="min-w-[960px]">
+          <TableHeader>
+            <TableRow>
+              <TableHead className="w-12 text-center">Place</TableHead>
+              <TableHead>Officer</TableHead>
+              <TableHead className="text-right">Score</TableHead>
+              {ACTIVITY_METRICS.map((m) => <TableHead key={m.key} className="text-right" title={m.hint}>{m.label}</TableHead>)}
+              {canNominate && <TableHead><span className="sr-only">Nominate</span></TableHead>}
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow key={row.id}>
+                <TableCell className={cn("text-center tabular-nums", front(row.rank) ? "text-title" : "text-muted-foreground")}>{row.rank}</TableCell>
+                <TableCell>
+                  <p className="text-row">{row.full_name ?? "Officer"}</p>
+                  {place(row) && <p className="text-caption text-muted-foreground">{place(row)}</p>}
+                </TableCell>
+                <TableCell className={cn("text-right tabular-nums", front(row.rank) ? "text-title" : "text-row")}>{row.score}</TableCell>
+                {ACTIVITY_METRICS.map((m) => <TableCell key={m.key} className="text-right tabular-nums">{row.counts[m.key]}</TableCell>)}
+                {canNominate && (
+                  <TableCell className="text-right">
+                    <Button type="button" size="sm" variant="outline" disabled={!awardOpen} aria-label={`Nominate ${row.full_name ?? "officer"}`} title={!awardOpen ? "Add an award with nominations open first" : undefined} onClick={() => onNominate(row)}>Nominate</Button>
+                  </TableCell>
+                )}
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </div>
+    </>
+  )
+})
 
 export default function ActivityBoard({ year, canNominate }: { year: number; canNominate: boolean }) {
   const supabase = createClient()
@@ -72,126 +157,66 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
     onError: (error) => notifyError(error, "The nomination could not be saved"),
   })
 
-  const startNomination = (row: OfficerActivity) => { setNominating(row); setCategoryId(open.length === 1 ? open[0].id : "") }
+  const onlyAward = open.length === 1 ? open[0].id : ""
+  const startNomination = useCallback((row: OfficerActivity) => { setNominating(row); setCategoryId(onlyAward) }, [onlyAward])
 
-  if (activity.isPending) return <div className="space-y-2">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-  if (activity.isError) return <ErrorState title="Activity could not be loaded" description={activity.error.message} onRetry={() => activity.refetch()} retrying={activity.isFetching} />
+  if (activity.isPending) return <div role="status" className="space-y-2"><span className="sr-only">Loading</span>{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}</div>
+  if (activity.isError && !activity.data) return <ErrorState title="Activity could not be loaded" description={activity.error.message} onRetry={() => activity.refetch()} retrying={activity.isFetching} />
+
+  const unavailable = activity.data.unavailable
 
   return (
-    <div className="space-y-4">
-      <Card>
-        <CardHeader className="pb-3">
-          <CardTitle className="text-base">How the score is worked out</CardTitle>
-          <CardDescription>Counts come from what officers did in the app in {year}. Score = the sum of each count × its weight; call signs count up to {CALL_SIGN_CAP}.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap gap-1.5">
-          {ACTIVITY_METRICS.map((m) => (
-            <Badge key={m.key} variant="outline" title={m.hint} className={activity.data.unavailable.includes(m.key) ? "line-through opacity-60" : ""}>
-              {m.label} × {m.weight}
-            </Badge>
-          ))}
-          {activity.data.unavailable.length > 0 && <p className="w-full text-caption text-muted-foreground">Struck-through counts could not be read this time and are left at zero.</p>}
-        </CardContent>
-      </Card>
+    <div className="space-y-6">
+      {activity.isError && <PanelNotice onRetry={() => { void activity.refetch() }} retrying={activity.isFetching}>The activity could not be refreshed and may be out of date.</PanelNotice>}
 
-      <div className="relative max-w-sm">
-        <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-        <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search officer, Oscar or team" className="pl-9" aria-label="Search officers" />
-      </div>
+      <Section title="Officers by activity" count={search.trim() ? rows.length : activity.data.officers.length}>
+        <SearchField label="Search officers" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Officer, Oscar or team" className="mb-3" />
+        {canNominate && categories.data && open.length === 0 && <p className="mb-3 px-2 text-caption text-muted-foreground nav:px-0">To nominate an officer, first add an award on the Awards tab.</p>}
 
-      {rows.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{search.trim() ? "No officers match that search." : "No activity recorded yet."}</p>}
-      {canNominate && categories.data && open.length === 0 && <p className="text-sm text-muted-foreground">To nominate an officer, first add an award on the Awards tab.</p>}
+        {rows.length === 0 && <EmptyState title={search.trim() ? "No officers match that search" : "No activity recorded yet"} description={search.trim() ? "Try a different name, Oscar or team." : `Nothing has been counted for ${year}.`} />}
 
-      {/* Phones: the ranking and Nominate without sideways scrolling; the counts open underneath. */}
-      <ol className="space-y-2 md:hidden" aria-label={`Officers by activity in ${year}`}>
-        {rows.map((row) => (
-          <li key={row.id} className="rounded-xl border p-3">
-            <div className="flex items-center gap-3">
-              <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{row.rank}</span>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{row.full_name ?? "Officer"}</p>
-                <p className="truncate text-caption capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
-              </div>
-              <p className="shrink-0 text-lg font-semibold tabular-nums"><span className="sr-only">Score </span>{row.score}</p>
-            </div>
-            <div className="mt-1 flex items-start justify-between gap-2">
-              <details className="min-w-0 flex-1 text-sm">
-                <summary className="flex min-h-11 cursor-pointer items-center text-caption font-medium text-muted-foreground">What makes up the score</summary>
-                <dl className="space-y-1.5 pb-1">
-                  {ACTIVITY_METRICS.map((m) => (
-                    <div key={m.key} className="flex justify-between gap-3">
-                      <dt className="min-w-0">{m.label}<span className="block text-caption text-muted-foreground">{m.hint}</span></dt>
-                      <dd className="font-medium tabular-nums">{row.counts[m.key]}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </details>
-              {canNominate && (
-                <Button type="button" size="sm" variant="outline" className="shrink-0 gap-1.5" disabled={open.length === 0} aria-label={`Nominate ${row.full_name ?? "officer"}`} onClick={() => startNomination(row)}>
-                  <Award className="h-4 w-4" aria-hidden="true" />Nominate
-                </Button>
-              )}
-            </div>
-          </li>
-        ))}
-      </ol>
+        <ActivityList rows={rows} year={year} canNominate={canNominate} awardOpen={open.length > 0} onNominate={startNomination} />
+      </Section>
 
-      <div className={rows.length === 0 ? "hidden" : "table-scroll-wrapper hidden rounded-xl border md:block"}>
-        <table className="w-full min-w-[960px] text-sm">
-          <thead className="bg-muted/50 text-left text-caption text-muted-foreground">
-            <tr>
-              <th className="p-3">#</th>
-              <th className="p-3">Officer</th>
-              <th className="p-3 text-right">Score</th>
-              {ACTIVITY_METRICS.map((m) => <th key={m.key} className="p-3 text-right" title={m.hint}>{m.label}</th>)}
-              {canNominate && <th className="p-3" />}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => (
-              <tr key={row.id} className="border-t">
-                <td className="p-3 tabular-nums text-muted-foreground">{row.rank}</td>
-                <td className="p-3">
-                  <p className="font-medium">{row.full_name ?? "Officer"}</p>
-                  <p className="text-caption capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
-                </td>
-                <td className="p-3 text-right font-semibold tabular-nums">{row.score}</td>
-                {ACTIVITY_METRICS.map((m) => <td key={m.key} className="p-3 text-right tabular-nums">{row.counts[m.key]}</td>)}
-                {canNominate && (
-                  <td className="p-3 text-right">
-                    <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={open.length === 0} title={open.length === 0 ? "Add an award with nominations open first" : undefined} onClick={() => startNomination(row)}>
-                      <Award className="h-4 w-4" aria-hidden="true" />Nominate
-                    </Button>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <Section title="How the score is worked out">
+        <div className={cn(LIST, "px-3.5 py-3")}>
+          <p className="max-w-prose text-body">Counts come from what officers did in the app in {year}. Each count is multiplied by its weight and added up; call signs count up to {CALL_SIGN_CAP}.</p>
+          <dl className="mt-3 grid gap-x-8 sm:grid-cols-2">
+            {ACTIVITY_METRICS.map((m) => {
+              const missing = unavailable.includes(m.key)
+              return (
+                <div key={m.key} className="flex items-baseline justify-between gap-3 border-t border-border py-2.5">
+                  <dt className="min-w-0 text-body">{m.label}<span className="block text-caption text-muted-foreground">{m.hint}</span>{missing && <span className="block text-caption font-semibold text-warning-text">Could not be read this time and is left at zero</span>}</dt>
+                  <dd className="shrink-0 text-row tabular-nums">× {m.weight}</dd>
+                </div>
+              )
+            })}
+          </dl>
+        </div>
+      </Section>
 
-      <Dialog open={Boolean(nominating)} onOpenChange={(value) => { if (!value) setNominating(null) }}>
+      <Dialog open={Boolean(nominating)} onOpenChange={(value) => { if (!value && !nominate.isPending) { setNominating(null); setReason("") } }} dirty={Boolean(reason.trim())}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Nominate {nominating?.full_name}</DialogTitle>
             <DialogDescription>Activity score {nominating?.score} for {year}. The counts behind it are saved with the nomination.</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-1.5">
-              <Label htmlFor="nominate-award">Award</Label>
-              <select id="nominate-award" value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-                <option value="">Choose the award</option>
-                {open.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="nominate-reason">Why (optional)</Label>
-              <Textarea id="nominate-reason" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What the record shows" />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setNominating(null)}>Cancel</Button>
-              <Button type="button" pending={nominate.isPending} onClick={() => nominate.mutate()}>Nominate</Button>
-            </div>
+          <div className="mt-4 space-y-4">
+            <Field id="nominate-award" label="Award" required>
+              {(control) => (
+                <NativeSelect {...control} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                  <option value="">Choose the award</option>
+                  {open.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </NativeSelect>
+              )}
+            </Field>
+            <Field id="nominate-reason" label="Why">
+              {(control) => <Textarea {...control} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="What the record shows" />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="button" size="lg" pending={nominate.isPending} onClick={() => nominate.mutate()}>Nominate</Button>
+            </DialogFooter>
           </div>
         </DialogContent>
       </Dialog>

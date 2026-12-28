@@ -35,10 +35,11 @@ export const INSPECTION_VALUES: readonly { value: InspectionValue; label: string
 /** A score at or above this (with at least one fail) is a minor finding. */
 export const MINOR_THRESHOLD = 75
 
-export const OUTCOME_META: Record<InspectionOutcome, { label: string; tone: string }> = {
-  compliant: { label: 'Compliant', tone: 'border-success-text/25 bg-success-wash text-success-text' },
-  minor: { label: 'Minor issues', tone: 'border-warning-edge/25 bg-warning-wash text-warning-text' },
-  non_compliant: { label: 'Action needed', tone: 'border-destructive-text/25 bg-destructive-wash text-destructive-text' },
+/** Good is a tick, anything to fix is amber: red is kept for Broken Arrow, delete and a failed send. */
+export const OUTCOME_META: Record<InspectionOutcome, { label: string; badge: 'success' | 'warning' }> = {
+  compliant: { label: 'Compliant', badge: 'success' },
+  minor: { label: 'Minor issues', badge: 'warning' },
+  non_compliant: { label: 'Action needed', badge: 'warning' },
 }
 
 const ITEM_KEYS = new Set<string>(INSPECTION_ITEMS.map((item) => item.key))

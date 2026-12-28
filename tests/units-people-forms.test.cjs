@@ -83,6 +83,7 @@ test('feedback and awards', { skip: !JSDOM && 'Install the isolated form DOM run
     db.tables.vendor_feedback = () => ({ data: [{ id: 'f', vendor_id: 'v', program_id: 'held', reviewer_id: 'me', rating: 3, food_quality: 4, timeliness: 2, comment: 'Rice was late', created_at: '2026-01-01' }], error: null })
     db.rpc.vendor_rating_summary = () => ({ data: [], error: null })
     await mount(h(load('components/recognition/VendorFeedback.tsx').default, { userId: 'me' }))
+    await click(button('Give feedback on Mama Put'))
     assert.equal(document.querySelector('select').value, 'held', 'the last programme held, not the future one')
     assert.equal(document.querySelector('textarea').value, 'Rice was late')
     const overall = document.querySelector('[aria-label="Rate Mama Put"]')

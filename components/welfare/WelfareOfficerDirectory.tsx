@@ -3,15 +3,13 @@
 import { useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
-import { Card, CardContent } from "@/components/ui/card"
+import { Rows, Row, SearchField, Section } from "@/components/route/PageParts"
 import { Badge } from "@/components/ui/badge"
-import { ErrorState } from "@/components/ui/error-state"
-import { Input } from "@/components/ui/input"
+import { Button } from "@/components/ui/button"
+import { EmptyState } from "@/components/ui/empty-state"
+import { ListState } from "@/components/ui/list-state"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import {
-  Search, Cake, Phone, Mail, Loader2, Users, PartyPopper, Eye,
-} from "lucide-react"
+import { Phone } from "lucide-react"
 import { OfficerProfileDialog, type OfficerProfileData } from "@/components/officers/OfficerProfileDialog"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 
@@ -39,10 +37,10 @@ function initials(name?: string | null) {
   return (parts.length >= 2 ? parts[0][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2)).toUpperCase()
 }
 
-function formatRole(role?: string | null) {
-  if (!role) return null
-  return role.replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())
-}
+const sentence = (word: string) => word.charAt(0).toUpperCase() + word.slice(1)
+
+/** How many birthdays stand above the directory before "Show all". */
+const FIRST_BIRTHDAYS = 3
 
 /** Days until the next occurrence of this month/day, 0-365 (today = 0). */
 function daysUntilBirthday(month: number, day: number, today: Date): number {
@@ -66,7 +64,9 @@ export default function WelfareOfficerDirectory() {
   const [selectedOfficer, setSelectedOfficer] = useState<OfficerProfileData | null>(null)
   const { canManage } = useUnitAccess('welfare')
 
-  const { data: officers = [], isLoading, isError, refetch, isFetching } = useQuery({
+  const [allBirthdays, setAllBirthdays] = useState(false)
+
+  const directory = useQuery({
     queryKey: ["welfare-officer-directory"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
@@ -77,6 +77,7 @@ export default function WelfareOfficerDirectory() {
     },
   })
 
+  const officers = useMemo(() => directory.data ?? [], [directory.data])
   const today = useMemo(() => new Date(), [])
 
   const upcomingBirthdays = useMemo(() => {
@@ -117,121 +118,72 @@ export default function WelfareOfficerDirectory() {
     setSelectedOfficer(profileData)
   }
 
-  if (isLoading) {
-    return <div className="flex items-center justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
-  }
-
-  if (isError && officers.length === 0) {
-    return <ErrorState className="rounded-xl border" title="Could not load the officer directory" onRetry={() => { void refetch() }} retrying={isFetching} />
-  }
+  const birthday = (o: WelfareOfficer) => o.birth_month && o.birth_day ? `${o.birth_day} ${MONTH_NAMES[o.birth_month - 1]}` : null
+  const face = (o: WelfareOfficer) => (
+    <Avatar>
+      {o.photo_url ? <AvatarImage src={o.photo_url} /> : <AvatarFallback aria-hidden="true">{initials(o.full_name)}</AvatarFallback>}
+    </Avatar>
+  )
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {upcomingBirthdays.length > 0 && (
-        <Card className="border-warning-edge/50 bg-warning-wash">
-          <CardContent className="space-y-2 p-4 sm:p-4">
-            <p className="flex items-center gap-2 text-sm font-semibold">
-              <PartyPopper className="h-4 w-4 text-muted-foreground" /> Upcoming Birthdays (next 30 days)
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {upcomingBirthdays.map(o => (
-                <button
-                  type="button"
-                  key={o.id}
-                  className="inline-flex items-center gap-1 rounded-full border border-warning-edge/50 px-2.5 py-0.5 text-caption transition hover:bg-warning-wash focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2"
-                  aria-label={`View ${o.full_name || "officer"}'s profile${o.daysUntil === 0 ? ", birthday today" : ""}`}
-                  onClick={() => handleOpenOfficer(o)}
-                >
-                  <Cake className="h-3 w-3" />
-                  {o.full_name} — {MONTH_NAMES[o.birth_month! - 1]} {o.birth_day}
-                  {o.daysUntil === 0 && <span className="font-semibold text-warning-text">· Today!</span>}
-                </button>
-              ))}
-            </div>
-          </CardContent>
-        </Card>
+        <Section
+          title="Birthdays in the next 30 days"
+          count={upcomingBirthdays.length}
+          actions={upcomingBirthdays.length > FIRST_BIRTHDAYS && (
+            <Button type="button" variant="outline" size="sm" aria-expanded={allBirthdays} onClick={() => setAllBirthdays(v => !v)}>{allBirthdays ? "Show fewer" : "Show all"}</Button>
+          )}
+        >
+          <Rows>
+            {(allBirthdays ? upcomingBirthdays : upcomingBirthdays.slice(0, FIRST_BIRTHDAYS)).map(o => (
+              <Row
+                key={o.id}
+                leading={face(o)}
+                title={o.full_name || "Unnamed officer"}
+                detail={o.oscar || o.team ? [o.oscar, o.team && sentence(o.team)].filter(Boolean).join(", ") : undefined}
+                trailing={<span className="text-row tabular-nums">{birthday(o)}<span className="block text-caption font-normal text-muted-foreground">{o.daysUntil === 0 ? "Today" : o.daysUntil === 1 ? "Tomorrow" : `In ${o.daysUntil} days`}</span></span>}
+                onOpen={() => handleOpenOfficer(o)}
+              />
+            ))}
+          </Rows>
+        </Section>
       )}
 
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative w-full max-w-xs">
-          <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, unit, team…" aria-label="Search officers" className="pl-8" />
-        </div>
-        <p className="flex items-center gap-1.5 text-caption text-muted-foreground">
-          <Users className="h-3.5 w-3.5" /> {filtered.length} officer{filtered.length === 1 ? "" : "s"}
-        </p>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div className="empty-state rounded-xl border">
-          <Users className="h-10 w-10" />
-          <p className="font-medium">No officers found</p>
-        </div>
-      ) : (
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          {filtered.map(o => (
-            <Card
-              key={o.id}
-              role="button"
-              tabIndex={0}
-              aria-label={`View profile for ${o.full_name || "unnamed officer"}`}
-              className={cn(
-                "card-hover group relative cursor-pointer transition-all hover:border-primary/50 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
-                !o.is_active && "opacity-60"
-              )}
-              onClick={() => handleOpenOfficer(o)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  event.preventDefault()
-                  handleOpenOfficer(o)
-                }
-              }}
-            >
-              <CardContent className="space-y-2 p-4 sm:p-4">
-                <div className="flex items-center gap-3">
-                  <Avatar className="h-10 w-10 group-hover:ring-2 group-hover:ring-primary/40 transition">
-                    {o.photo_url ? <AvatarImage src={o.photo_url} className="object-cover" /> : <AvatarFallback className="text-caption">{initials(o.full_name)}</AvatarFallback>}
-                  </Avatar>
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="truncate text-sm font-semibold group-hover:text-primary transition-colors">{o.full_name ?? "Unnamed officer"}</p>
-                      <Eye className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {o.oscar && <Badge variant="secondary" className="text-caption">{o.oscar}</Badge>}
-                      {o.team && <Badge variant="outline" className="border-primary/40 text-caption uppercase text-primary">{o.team}</Badge>}
-                      {!o.is_active && <Badge variant="outline" className="text-caption text-muted-foreground">Inactive</Badge>}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="space-y-1 border-t pt-2 text-caption text-muted-foreground">
-                  {o.email && <p className="flex items-center gap-1.5 truncate"><Mail className="h-3 w-3 shrink-0" /> {o.email}</p>}
-                  {o.phone && (
-                    <p className="flex min-w-0 items-center gap-1.5">
-                      <Phone className="h-3 w-3 shrink-0" aria-hidden="true" />
-                      {/* Tapping the number dials it instead of opening the profile card. */}
-                      <a
-                        href={`tel:${o.phone.replace(/[^\d+]/g, "")}`}
-                        className="truncate rounded-sm underline-offset-2 hover:text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-                        aria-label={`Call ${o.full_name || "officer"} on ${o.phone}`}
-                        onClick={(event) => event.stopPropagation()}
-                        onKeyDown={(event) => event.stopPropagation()}
-                      >
-                        {o.phone}
-                      </a>
-                    </p>
-                  )}
-                  {o.birth_month && o.birth_day && (
-                    <p className="flex items-center gap-1.5"><Cake className="h-3 w-3 shrink-0" /> {MONTH_NAMES[o.birth_month - 1]} {o.birth_day}</p>
-                  )}
-                </div>
-
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      )}
+      <Section title="Officers" count={directory.data ? filtered.length : null}>
+        <SearchField label="Search officers" value={search} onChange={e => setSearch(e.target.value)} placeholder="Name, email, unit or team" className="mb-3" />
+        <ListState
+          query={directory}
+          isEmpty={filtered.length === 0}
+          empty={<EmptyState title={search.trim() ? "No officers match that search" : "No officers found"} description={search.trim() ? "Try a name, an email address, a unit or a team." : undefined} />}
+          errorTitle="Could not load the officer directory"
+        >
+          <Rows>
+            {filtered.map(o => (
+              <Row
+                key={o.id}
+                leading={face(o)}
+                title={o.full_name ?? "Unnamed officer"}
+                detail={(
+                  <>
+                    {[o.oscar, o.team && sentence(o.team), birthday(o) && `birthday ${birthday(o)}`].filter(Boolean).join(", ")}
+                    {o.email && <span className="block break-all">{o.email}</span>}
+                    {o.phone && <span className="block tabular-nums">{o.phone}</span>}
+                  </>
+                )}
+                trailing={!o.is_active && <Badge variant="secondary">Inactive</Badge>}
+                onOpen={() => handleOpenOfficer(o)}
+                // Beside the row, not inside it: tapping it dials instead of opening the profile.
+                menu={o.phone && (
+                  <Button asChild variant="ghost" size="icon">
+                    <a href={`tel:${o.phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${o.full_name || "officer"} on ${o.phone}`}><Phone aria-hidden="true" /></a>
+                  </Button>
+                )}
+              />
+            ))}
+          </Rows>
+        </ListState>
+      </Section>
 
       {/* Full Officer Profile Dialog */}
       <OfficerProfileDialog

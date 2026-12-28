@@ -1,14 +1,19 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
+import { NativeSelect } from "@/components/journeys/FormParts"
+import { Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Label } from "@/components/ui/label"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
+import { Comments } from "@/components/recognition/Comments"
 import StarInput from "@/components/recognition/StarInput"
 import { Stars } from "@/components/tango/DriverProfileDialog"
 import { notifyError } from "@/lib/notify"
@@ -48,58 +53,85 @@ export default function VendorFeedback({ userId }: { userId: string | null }) {
     },
   })
 
+  const [ratingId, setRatingId] = useState<string | null>(null)
+
   if (data.isError && !data.data) return <RecognitionLoadError query={data} title="Could not load the vendors" />
   if (programmesQuery.isError && !programmesQuery.data) return <RecognitionLoadError query={programmesQuery} title="Could not load the programmes" />
-  if (!data.data || !programmesQuery.data) return <Skeleton className="h-48 w-full" />
-  if (data.data.vendors.length === 0) return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No vendors yet. The Den adds them on its Vendors tab.</p>
+  if (!data.data || !programmesQuery.data) return <div role="status"><span className="sr-only">Loading</span><Skeleton className="h-48 w-full rounded-xl" /></div>
+  const { vendors, feedback, summary } = data.data
+  if (vendors.length === 0) return <EmptyState title="No vendors yet" description="The Den adds them on its Vendors tab." />
 
+  const open = vendors.find((vendor) => vendor.id === ratingId) ?? null
   return (
-    <div className="grid gap-3 md:grid-cols-2">
-      {data.data.vendors.map((vendor) => (
-        <VendorCard key={vendor.id} vendor={vendor} userId={userId!} programs={programmesQuery.programmes}
-          summary={data.data.summary.get(vendor.id) ?? null}
-          feedback={data.data.feedback.filter((f) => f.vendor_id === vendor.id)} />
-      ))}
+    <div className="space-y-6">
+      {(data.isError || programmesQuery.isError) && <PanelNotice onRetry={() => { void data.refetch(); void programmesQuery.refetch() }} retrying={data.isFetching}>The vendors could not be refreshed and may be out of date.</PanelNotice>}
+      <Section title="Vendors" count={vendors.length}>
+        <Rows>
+          {vendors.map((vendor) => {
+            const average = summary.get(vendor.id) ?? null
+            const about = feedback.filter((f) => f.vendor_id === vendor.id)
+            return (
+              <PanelRow key={vendor.id} className="py-3">
+                <div className="flex items-center gap-3">
+                  <div className="min-w-0 flex-1">
+                    <p className="break-words text-row">{vendor.name}</p>
+                    {vendor.cuisine_note && <p className="break-words text-caption text-muted-foreground">{vendor.cuisine_note}</p>}
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-caption text-muted-foreground">
+                      <Stars value={average?.average ?? null} label={`${vendor.name} average`} />
+                      {average && <span>{average.ratings} review{average.ratings === 1 ? "" : "s"}</span>}
+                    </div>
+                  </div>
+                  <Button type="button" variant="outline" className="shrink-0" aria-label={`Give feedback on ${vendor.name}`} onClick={() => setRatingId(vendor.id)}>Rate</Button>
+                </div>
+                <Comments items={about.filter((f) => f.reviewer_id !== userId && f.comment).slice(0, 10).map((f) => ({ key: f.id, rating: f.rating, comment: f.comment! }))} />
+              </PanelRow>
+            )
+          })}
+        </Rows>
+      </Section>
+      {open && <VendorDialog key={open.id} vendor={open} userId={userId!} programs={programmesQuery.programmes} feedback={feedback.filter((f) => f.vendor_id === open.id)} onClose={() => setRatingId(null)} />}
     </div>
   )
 }
 
-function VendorCard({ vendor, userId, programs, summary, feedback }: { vendor: Vendor; userId: string; programs: Programme[]; summary: { ratings: number; average: number } | null; feedback: Feedback[] }) {
+function VendorDialog({ vendor, userId, programs, feedback, onClose }: { vendor: Vendor; userId: string; programs: Programme[]; feedback: Feedback[]; onClose: () => void }) {
   const [programId, setProgramId] = useState(() => programmeToReview(programs, todayInLagos()))
+  const [state, setState] = useState({ dirty: false, saving: false })
   const mine = feedback.find((f) => f.reviewer_id === userId && (f.program_id ?? "") === programId)
-  const others = feedback.filter((f) => f.reviewer_id !== userId && f.comment)
 
   return (
-    <Card>
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <CardTitle className="text-base">{vendor.name}</CardTitle>
-          <Stars value={summary?.average ?? null} label={`${vendor.name} average`} />
+    <Dialog open onOpenChange={(next) => { if (!next && !state.saving) onClose() }} dirty={state.dirty}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Rate {vendor.name}</DialogTitle>
+          <DialogDescription>{mine ? "You already rated this vendor for this programme. Saving replaces what you sent." : "The Den, the Nest and Welfare read the comments."}</DialogDescription>
+        </DialogHeader>
+        <div className="mt-4 space-y-4">
+          <Field id={`vendor-programme-${vendor.id}`} label="Programme">
+            {(control) => (
+              <NativeSelect {...control} value={programId} disabled={state.saving} onChange={(e) => setProgramId(e.target.value)}>
+                <option value="">General (no programme)</option>
+                {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </NativeSelect>
+            )}
+          </Field>
+          <FeedbackForm key={`${programId}:${mine?.id ?? "new"}`} vendor={vendor} userId={userId} programId={programId} mine={mine ?? null} onState={setState} onSaved={onClose} />
         </div>
-        <CardDescription>{summary ? `${summary.ratings} review${summary.ratings === 1 ? "" : "s"}` : "No reviews yet"}{vendor.cuisine_note ? ` · ${vendor.cuisine_note}` : ""}</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <div className="space-y-1">
-          <Label htmlFor={`vendor-programme-${vendor.id}`} className="text-caption">Programme</Label>
-          <select id={`vendor-programme-${vendor.id}`} value={programId} onChange={(e) => setProgramId(e.target.value)} className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm">
-            <option value="">General (no programme)</option>
-            {programs.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
-        </div>
-        <FeedbackForm key={`${programId}:${mine?.id ?? "new"}`} vendor={vendor} userId={userId} programId={programId} mine={mine ?? null} />
-        {others.length > 0 && (
-          <div className="space-y-1.5 border-t pt-2">
-            <p className="text-caption font-medium text-muted-foreground">What officers said</p>
-            {others.slice(0, 10).map((f) => <p key={f.id} className="text-sm"><span className="font-medium tabular-nums">{f.rating}/5</span> · {f.comment}</p>)}
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      </DialogContent>
+    </Dialog>
   )
 }
 
 /** One officer's feedback on one vendor for one programme. Opens on what they already sent, so correcting a star keeps the comment. */
-function FeedbackForm({ vendor, userId, programId, mine }: { vendor: Vendor; userId: string; programId: string; mine: Feedback | null }) {
+function FeedbackForm({ vendor, userId, programId, mine, onState, onSaved }: {
+  vendor: Vendor
+  userId: string
+  programId: string
+  mine: Feedback | null
+  /** Tells the dialog around it whether something typed would be lost, and whether a save is running. */
+  onState: (state: { dirty: boolean; saving: boolean }) => void
+  onSaved: () => void
+}) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const [rating, setRating] = useState(mine?.rating ?? 0)
@@ -121,21 +153,30 @@ function FeedbackForm({ vendor, userId, programId, mine }: { vendor: Vendor; use
       toast.success(`Thank you. Your feedback on ${vendor.name} is saved.`)
       // Waited for, so the button cannot send a second first-time review.
       await queryClient.invalidateQueries({ queryKey: ["vendor-feedback"] })
+      onSaved()
     },
     onError: (error) => notifyError(error, "Your feedback could not be saved"),
   })
 
+  const dirty = rating !== (mine?.rating ?? 0) || food !== (mine?.food_quality ?? 0) || timeliness !== (mine?.timeliness ?? 0) || comment !== (mine?.comment ?? "")
+  const saving = save.isPending
+  useEffect(() => { onState({ dirty, saving }) }, [dirty, saving, onState])
+
   return (
-    <div className="space-y-2">
-      {mine && <p className="text-caption text-muted-foreground">You already rated this vendor for this programme. Saving replaces what you sent.</p>}
-      <div className="space-y-1"><p className="text-caption font-medium">Overall</p><StarInput value={rating} onChange={setRating} label={`Rate ${vendor.name}`} /></div>
-      {/* Five 44px stars need 228px: two rows of them side by side overlapped wherever the card is narrow. */}
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 md:grid-cols-1 xl:grid-cols-2">
-        <div className="min-w-0 space-y-1"><p className="text-caption font-medium">Food quality</p><StarInput size="sm" value={food} onChange={setFood} label="Food quality" /></div>
-        <div className="min-w-0 space-y-1"><p className="text-caption font-medium">On time</p><StarInput size="sm" value={timeliness} onChange={setTimeliness} label="On time" /></div>
+    <form className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (rating > 0) save.mutate() }}>
+      <div><p className="text-label">Overall</p><StarInput value={rating} onChange={setRating} label={`Rate ${vendor.name}`} /></div>
+      {/* Five 44px stars need 220px: two rows of them side by side overlapped wherever the form is narrow. */}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className="min-w-0"><p className="text-label">Food quality</p><StarInput size="sm" value={food} onChange={setFood} label="Food quality" /></div>
+        <div className="min-w-0"><p className="text-label">On time</p><StarInput size="sm" value={timeliness} onChange={setTimeliness} label="On time" /></div>
       </div>
-      <Textarea value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} placeholder="Comment (optional)" aria-label={`Comment on ${vendor.name}`} className="min-h-[64px]" />
-      <div className="flex justify-end"><Button type="button" size="sm" disabled={rating === 0} pending={save.isPending} onClick={() => save.mutate()}>{mine ? "Update my feedback" : "Send feedback"}</Button></div>
-    </div>
+      <Field label={`Comment on ${vendor.name}`}>
+        {(control) => <Textarea {...control} value={comment} onChange={(e) => setComment(e.target.value)} maxLength={2000} />}
+      </Field>
+      <DialogFooter>
+        <DialogClose size="lg">Cancel</DialogClose>
+        <Button type="submit" size="lg" disabled={rating === 0} pending={saving}>{mine ? "Update my feedback" : "Send feedback"}</Button>
+      </DialogFooter>
+    </form>
   )
 }

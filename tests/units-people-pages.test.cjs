@@ -165,7 +165,7 @@ test('the unit pages open', { skip: !JSDOM && 'Install the isolated form DOM run
   })
   await t.test('Compliance: a post cannot be closed half way through its save, and keeps its photos', async () => {
     await open('compliance', lead)
-    await choose(button('New Post'))
+    await choose(button('New post'))
     const dialog = document.querySelector('[role="dialog"]')
     const fill = async (input, set) => act(async () => { set(input); input.dispatchEvent(new window.Event(input.type === 'file' ? 'change' : 'input', { bubbles: true })) })
     await fill(dialog.querySelector('input[required]'), input => Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value').set.call(input, 'Black suit'))

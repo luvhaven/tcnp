@@ -13,7 +13,7 @@ export default function StarInput({ value, onChange, label, size = "md" }: {
 }) {
   const icon = size === "sm" ? "h-5 w-5" : "h-7 w-7"
   return (
-    <div role="radiogroup" aria-label={label} className="flex items-center gap-0.5">
+    <div role="radiogroup" aria-label={label} className="-ml-2 flex items-center">
       {[1, 2, 3, 4, 5].map((n) => (
         <button
           key={n}
@@ -30,9 +30,9 @@ export default function StarInput({ value, onChange, label, size = "md" }: {
             onChange(next)
             ;(event.currentTarget.parentElement?.children[next - 1] as HTMLElement | undefined)?.focus()
           }}
-          className="flex min-h-11 min-w-11 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9 sm:min-w-9"
+          className="flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-muted active:bg-muted"
         >
-          <Star className={cn(icon, n <= value ? "fill-marker text-marker" : "text-muted-foreground/40")} aria-hidden="true" />
+          <Star className={cn(icon, n <= value ? "fill-marker text-marker" : "text-input")} aria-hidden="true" />
         </button>
       ))}
     </div>

@@ -3,14 +3,13 @@ import { useBrowserSnapshot } from "@/hooks/useBrowserSnapshot"
 
 import { useEffect, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
-import { Cake, PartyPopper, Sparkles } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { isPlatformAdministrator } from "@/lib/utils"
 import { Avatar, AvatarFallback } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
+import { Rows, Row } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 
 const supabase = createClient()
 const MANAGER_ACCESS = new Set(["head", "head_of_unit", "manager", "admin"])
@@ -102,29 +101,25 @@ export default function BirthdayReminder() {
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) acknowledge() }}>
-      <DialogContent className="overflow-x-hidden p-0 sm:max-w-lg">
-        <div className="relative px-6 pb-5 pt-7">
-          <DialogHeader className="relative text-left">
-            <div className="mb-2 flex items-center gap-2">
-              <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-muted text-foreground"><Cake className="h-5 w-5" /></div>
-              <Badge className="border-0 bg-muted text-muted-foreground"><Sparkles className="mr-1 h-3 w-3" /> 7:00 AM Welfare prompt</Badge>
-            </div>
-            <DialogTitle className="text-2xl tracking-tight">There {birthdays.length === 1 ? "is a birthday" : "are birthdays"} to celebrate today.</DialogTitle>
-            <DialogDescription className="max-w-md leading-6">Please prepare and share a warm message with the protocol family.</DialogDescription>
-          </DialogHeader>
-        </div>
-        <div className="space-y-4 px-6 pb-6">
-          <div className="space-y-2">
-            {birthdays.map((person) => (
-              <div key={person.id} className="flex items-center gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3">
-                <Avatar className="h-10 w-10 "><AvatarFallback className="bg-muted text-sm font-semibold">{initials(person.full_name)}</AvatarFallback></Avatar>
-                <div className="min-w-0 flex-1"><p className="truncate font-semibold">{person.full_name || "Protocol member"}</p><p className="text-caption text-muted-foreground">Celebrating today</p></div>
-                <PartyPopper className="h-4 w-4 text-muted-foreground" />
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button variant="outline" onClick={acknowledge}>Dismiss for today</Button><Button className="gap-2" onClick={openCelebrations}><Cake className="h-4 w-4" /> Prepare birthday post</Button></div>
-        </div>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>There {birthdays.length === 1 ? "is a birthday" : "are birthdays"} to celebrate today</DialogTitle>
+          <DialogDescription>Please prepare and share a warm message with the protocol family.</DialogDescription>
+        </DialogHeader>
+        <Rows className="mt-4 bg-muted [--sf:var(--muted)]">
+          {birthdays.map((person) => (
+            <Row
+              key={person.id}
+              leading={<Avatar><AvatarFallback className="bg-card" aria-hidden="true">{initials(person.full_name)}</AvatarFallback></Avatar>}
+              title={person.full_name || "Protocol member"}
+              detail="Celebrating today"
+            />
+          ))}
+        </Rows>
+        <DialogFooter className="mt-4">
+          <Button variant="outline" size="lg" onClick={acknowledge}>Dismiss for today</Button>
+          <Button variant="dark" size="lg" onClick={openCelebrations}>Prepare birthday post</Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   )

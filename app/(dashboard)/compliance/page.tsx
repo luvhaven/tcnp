@@ -3,7 +3,6 @@
 import { Suspense, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { useProgrammes } from "@/lib/use-programmes"
@@ -13,24 +12,25 @@ import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload
 import { uploadErrorForUser } from "@/lib/headshot-image"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
-import { cn } from "@/lib/utils"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { ListState } from "@/components/ui/list-state"
 import { Textarea } from "@/components/ui/textarea"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Rows, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import ComplianceInitiatives from "@/components/compliance/ComplianceInitiatives"
 import ComplianceInspections from "@/components/compliance/ComplianceInspections"
@@ -42,11 +42,8 @@ import { splitOutfits, uploadOnce } from "@/components/compliance/post-logic"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, type UnitWorkTabValue } from "@/components/units/unit-work-tabs"
-import {
-  Shirt, Plus, Trash2, Pencil, Sparkles, Scissors, CheckCircle2, ImageIcon, CalendarDays, ClipboardCheck, Trophy, ClipboardList, Target, Users, X,
-} from "lucide-react"
+import { MoreHorizontal, Plus, X } from "lucide-react"
 import { UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
-import { ErrorState } from "@/components/ui/error-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { format, isValid, parseISO } from "date-fns"
 
@@ -66,16 +63,15 @@ type CompliancePost = {
 }
 
 const POST_TYPES = [
-  { value: "outfit_of_day", label: "Outfit of the Day", color: "bg-success/15 text-success" },
-  { value: "general_outfit", label: "General Outfit", color: "bg-info/15 text-info" },
-  { value: "grooming", label: "Grooming Tip", color: "bg-primary-wash text-primary" },
+  { value: "outfit_of_day", label: "Outfit of the day" },
+  { value: "general_outfit", label: "Event outfit" },
+  { value: "grooming", label: "Grooming tip" },
 ]
 
 // Grooming & dress-code standards relocated from the Guide (SOP TCNP.01.02)
 const GROOMING_STANDARDS = [
   {
-    heading: "Personal Grooming",
-    icon: Scissors,
+    heading: "Personal grooming",
     items: [
       "All Protocol Members must maintain decent haircut / style",
       "All POs must be well manicured and pedicured",
@@ -83,19 +79,21 @@ const GROOMING_STANDARDS = [
     ],
   },
   {
-    heading: "Dress Code",
-    icon: Shirt,
+    heading: "Dress code",
     items: [
       "Dress code is as determined for each event",
-      "Each member SHALL have the minimum specified numbers of on-duty apparels",
-      "On-duty apparels must be the same type and kind — made by approved TCNP stylists",
+      "Each member shall have the minimum specified numbers of on-duty apparels",
+      "On-duty apparels must be the same type and kind, made by approved TCNP stylists",
       "Apparels shall include comfortable black shoes for all POs",
       "Heavy jewelry is unacceptable",
-      "Make-up SHALL be moderate for all female POs",
-      "Apparels SHALL be clean at all times",
+      "Make-up shall be moderate for all female POs",
+      "Apparels shall be clean at all times",
     ],
   },
 ]
+
+const COMPLIANCE_LINE = "What to wear, grooming and inspections"
+const differs = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b)
 
 function publicUrl(path: string) {
   return supabase.storage.from("compliance-media").getPublicUrl(path).data.publicUrl
@@ -119,11 +117,9 @@ export default function CompliancePage() {
 function ComplianceSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="Loading Compliance">
-      <Skeleton className="h-16 w-full max-w-xl" />
-      <Skeleton className="h-11 w-full" />
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-64 rounded-xl" />)}
-      </div>
+      <PageHood title="Compliance" description={COMPLIANCE_LINE} />
+      <Skeleton className="h-80 w-full rounded-xl" />
+      <Skeleton className="h-28 w-full rounded-xl" />
     </div>
   )
 }
@@ -185,6 +181,8 @@ function ComplianceContent() {
     /** Photos already on the post being edited that it keeps. */
     keptPaths: [] as string[],
   })
+  /** The form as it opened, so closing it asks only when something changed. */
+  const [openedForm, setOpenedForm] = useState(form)
   // Photos of the open form that are already uploaded, so trying again after a
   // failed save does not upload them twice.
   const storedFiles = useRef(new Map<File, string>())
@@ -283,13 +281,15 @@ function ComplianceContent() {
 
   const openCreate = (type: string) => {
     setEditing(null)
-    setForm({ post_type: type, title: "", body: "", program_id: "", event_date: type === "outfit_of_day" ? today : "", files: [], keptPaths: [] })
+    const blank = { post_type: type, title: "", body: "", program_id: "", event_date: type === "outfit_of_day" ? today : "", files: [], keptPaths: [] }
+    setForm(blank)
+    setOpenedForm(blank)
     setDialogOpen(true)
   }
 
   const openEdit = (post: CompliancePost) => {
     setEditing(post)
-    setForm({
+    const values = {
       post_type: post.post_type,
       title: post.title,
       body: post.body ?? "",
@@ -297,216 +297,193 @@ function ComplianceContent() {
       event_date: post.event_date ?? "",
       files: [],
       keptPaths: post.image_paths,
-    })
+    }
+    setForm(values)
+    setOpenedForm(values)
     setDialogOpen(true)
   }
 
-  const renderPostCard = (post: CompliancePost, highlight = false) => {
-    const meta = POST_TYPES.find(t => t.value === post.post_type) ?? POST_TYPES[0]
-    return (
-      <Card className={cn("card-hover h-full overflow-hidden", highlight && "border-success/50")}>
-        <PostPhotos urls={post.image_paths.map(publicUrl)} title={post.title} />
-        <CardContent className="space-y-2 p-4 sm:p-4">
-          <div className="flex items-start justify-between gap-2">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-1">
-                <Badge className={cn("border-0 text-caption uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
-                {post.programs?.name && <Badge variant="outline" className="text-caption">{post.programs.name}</Badge>}
-              </div>
-              <p className="mt-1.5 break-words font-medium">{post.title}</p>
-              {post.event_date && (
-                <p className="mt-0.5 inline-flex items-center gap-1 text-caption text-muted-foreground">
-                  <CalendarDays className="h-3 w-3" aria-hidden="true" />
-                  <time dateTime={post.event_date}>{formatEventDate(post.event_date)}</time>
-                </p>
-              )}
-            </div>
-            {(canEdit || canDelete) && (
-              <div className="flex shrink-0 gap-1">
-                {canEdit && <Button aria-label={`Edit post: ${post.title}`} title="Edit post" variant="ghost" size="icon" onClick={() => openEdit(post)}><Pencil className="h-4 w-4" aria-hidden="true" /></Button>}
-                {canDelete && <Button aria-label={`Delete post: ${post.title}`} title="Delete post"
-                  variant="ghost" size="icon" className="text-destructive"
-                  onClick={async () => {
-                    const ok = await confirm({ title: "Delete post?", message: `"${post.title}" and its photos will be removed.`, confirmText: "Delete post", variant: "destructive" })
-                    if (ok) deleteMutation.mutate(post)
-                  }}
-                >
-                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                </Button>}
-              </div>
-            )}
-          </div>
-          {post.body && <p className="text-sm text-muted-foreground">{post.body}</p>}
-        </CardContent>
-      </Card>
-    )
-  }
+  const postMenu = (post: CompliancePost) => (canEdit || canDelete) && (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" size="icon" className="-mr-2 -mt-2 shrink-0" aria-label={`More for post: ${post.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="end">
+        {canEdit && <DropdownMenuItem onSelect={() => openEdit(post)}>Edit post</DropdownMenuItem>}
+        {canEdit && canDelete && <DropdownMenuSeparator />}
+        {canDelete && (
+          <DropdownMenuItem
+            className="text-destructive-text focus:text-destructive-text"
+            onSelect={async () => {
+              const ok = await confirm({ title: "Delete post?", message: `"${post.title}" and its photos will be removed.`, confirmText: "Delete post", variant: "destructive" })
+              if (ok) deleteMutation.mutate(post)
+            }}
+          >
+            Delete post
+          </DropdownMenuItem>
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+
+  /** One post in a list: a small photo, what it is and when. The photo opens large. */
+  const postRow = (post: CompliancePost) => (
+    <PanelRow key={post.id} className="flex items-start gap-3 py-3">
+      <PostPhotos urls={post.image_paths.map(publicUrl)} title={post.title} compact />
+      <div className="min-w-0 flex-1">
+        <h3 className="break-words text-row">{post.title}</h3>
+        {(post.post_type !== "grooming" || post.event_date || post.programs?.name) && (
+          <p className="mt-0.5 break-words text-caption text-muted-foreground">
+            {/* Past outfits of the day and event outfits stand in one list, so each says which it is. */}
+            {post.post_type !== "grooming" && <>{POST_TYPES.find((type) => type.value === post.post_type)?.label ?? "Outfit"}{(post.event_date || post.programs?.name) && ", "}</>}
+            {post.event_date && <time dateTime={post.event_date}>{formatEventDate(post.event_date)}</time>}
+            {post.event_date && post.programs?.name && ", "}{post.programs?.name}
+          </p>
+        )}
+        {post.body && <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-body">{post.body}</p>}
+      </div>
+      {postMenu(post)}
+    </PanelRow>
+  )
+
+  const newPost = !canEdit ? null
+    : tab === "outfits" ? { label: "New post", type: "outfit_of_day" }
+      : tab === "grooming" ? { label: "Add grooming tip", type: "grooming" } : null
 
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <PageHeader
-        icon={Shirt}
+    <Tabs value={tab} onValueChange={selectTab} className="space-y-6">
+      <PageHood
         title="Compliance"
-        badge="Grooming & Dress Code"
-        description="The standard is perfection — outfit of the day, event dress codes and grooming excellence for every officer."
-        actions={canEdit && (
-          <Button onClick={() => openCreate("outfit_of_day")}>
-            <Plus aria-hidden="true" /> New Post
-          </Button>
+        description={!postsQuery.data ? COMPLIANCE_LINE : todays.length === 0 ? "No outfit posted for today" : `Today: ${todays.map((post) => post.title).join(", ")}`}
+        actions={newPost && <Button onClick={() => openCreate(newPost.type)}><Plus aria-hidden="true" />{newPost.label}</Button>}
+        quick={newPost && <Button size="icon" aria-label={newPost.label} onClick={() => openCreate(newPost.type)}><Plus aria-hidden="true" /></Button>}
+        tabs={(
+          <HoodTabsList aria-label="Compliance sections">
+            <HoodTab value="outfits">Outfits</HoodTab>
+            <HoodTab value="grooming">Grooming</HoodTab>
+            <HoodTab value="inspections" count={toAcknowledge > 0 ? toAcknowledge : undefined}>Inspections</HoodTab>
+            <HoodTab value="recognition">Recognition</HoodTab>
+            {canSeeWork && (
+              <>
+                <HoodTab value="initiatives">Initiatives</HoodTab>
+                <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                <TabsTrigger value="team">Programme team</TabsTrigger>
+              </>
+            )}
+          </HoodTabsList>
         )}
       />
 
       {compliance.loadFailed && (
-        <ErrorState
-          className="rounded-xl border py-6"
-          title="We could not check your Compliance access"
-          description="Unit tools stay hidden until this loads."
-          onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}
-        />
+        <PanelNotice role="alert" onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}>
+          Your Compliance access could not be checked. Unit tools stay hidden until it loads.
+        </PanelNotice>
       )}
 
-      <Tabs value={tab} onValueChange={selectTab} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:justify-start">
-          <TabsTrigger value="outfits" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Shirt className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Outfits</TabsTrigger>
-          <TabsTrigger value="grooming" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Scissors className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Grooming</TabsTrigger>
-          <TabsTrigger value="inspections" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><ClipboardCheck className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Inspections{toAcknowledge > 0 && <Badge className="ml-1 px-1.5" aria-label={`${toAcknowledge} to acknowledge`}>{toAcknowledge}</Badge>}</TabsTrigger>
-          <TabsTrigger value="recognition" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Trophy className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Recognition</TabsTrigger>
-          {canSeeWork && (
-            <>
-              <TabsTrigger value="initiatives" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Target className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Initiatives</TabsTrigger>
-              <TabsTrigger value="tasks" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><ClipboardList className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Tasks</TabsTrigger>
-              <TabsTrigger value="team" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-caption sm:min-h-10 sm:px-3"><Users className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Programme team</TabsTrigger>
-            </>
-          )}
-        </TabsList>
-
-        <TabsContent value="outfits" className="space-y-6">
-          <ListState query={postsQuery} isEmpty={false} empty={null} errorTitle="Could not load today's outfit"
-            skeleton={<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">{Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-64 rounded-xl" />)}</div>}>
+      <TabsContent value="outfits" className="mt-0">
+        <ListState query={postsQuery} isEmpty={false} empty={null} errorTitle="Could not load today's outfit"
+          skeleton={<div className="space-y-6" aria-hidden="true"><Skeleton className="h-80 w-full rounded-xl" /><Skeleton className="h-28 w-full rounded-xl" /></div>}>
+          <div className="space-y-6">
             {/* Always answers "what do I wear today?", including when nothing is posted. */}
-            <section aria-labelledby="compliance-today">
-              <h2 id="compliance-today" className="mb-2 flex flex-wrap items-center gap-2 text-sm font-semibold">
-                <Sparkles className="h-4 w-4 text-success" aria-hidden="true" /> Today&apos;s outfit
-                <span className="font-normal text-muted-foreground">{formatEventDate(today)}</span>
-              </h2>
+            <Section title={<>Today&apos;s outfit <span className="text-caption font-normal text-muted-foreground">{formatEventDate(today)}</span></>}>
               {todays.length > 0 ? (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {todays.map(post => <div key={post.id}>{renderPostCard(post, true)}</div>)}
+                <div className="space-y-3">
+                  {todays.map((post) => (
+                    <article key={post.id} className="overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)] md:flex">
+                      {post.image_paths.length > 0 && (
+                        <div className="md:w-80 md:shrink-0"><PostPhotos urls={post.image_paths.map(publicUrl)} title={post.title} /></div>
+                      )}
+                      <div className="min-w-0 flex-1 p-4 md:p-5">
+                        <div className="flex items-start gap-2">
+                          <h3 className="min-w-0 flex-1 break-words text-title-lg">{post.title}</h3>
+                          {postMenu(post)}
+                        </div>
+                        {post.programs?.name && <p className="mt-1 break-words text-caption text-muted-foreground">{post.programs.name}</p>}
+                        {post.body && <p className="mt-3 max-w-prose whitespace-pre-line break-words text-body">{post.body}</p>}
+                      </div>
+                    </article>
+                  ))}
                 </div>
               ) : (
-                <EmptyState
-                  className="rounded-xl border py-8"
-                  icon={Shirt}
-                  title="No outfit has been posted for today"
-                  description="Follow the dress code on the Grooming tab, or ask Compliance."
-                  action={canEdit && <Button variant="outline" onClick={() => openCreate("outfit_of_day")}><Plus aria-hidden="true" /> Post today&apos;s outfit</Button>}
-                />
+                <EmptyState title="No outfit has been posted for today" description="Follow the dress code on the Grooming tab, or ask Compliance." />
               )}
-            </section>
-            <section aria-labelledby="compliance-other-outfits" className="mt-6">
-              <h2 id="compliance-other-outfits" className="mb-2 text-sm font-semibold">Other days and events</h2>
-              {others.length === 0 ? (
-                <EmptyState className="rounded-xl border py-8" icon={ImageIcon} title="No other outfit posts" description="Compliance publishes event dress codes here." />
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  <AnimatePresence>
-                    {others.map(post => (
-                      <motion.div key={post.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                        {renderPostCard(post)}
-                      </motion.div>
-                    ))}
-                  </AnimatePresence>
-                </div>
-              )}
-            </section>
-          </ListState>
-        </TabsContent>
-
-        <TabsContent value="grooming" className="space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            {GROOMING_STANDARDS.map(section => (
-              <Card key={section.heading}>
-                <CardHeader className="pb-2">
-                  <CardTitle className="flex items-center gap-2 text-base">
-                    <section.icon className="h-5 w-5 text-primary" /> {section.heading}
-                  </CardTitle>
-                  <CardDescription>TCNP SOP 01.02 — Prerequisites & Etiquette</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <ul className="space-y-2 text-sm">
-                    {section.items.map((item, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" />
-                        <span>{item}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </CardContent>
-              </Card>
-            ))}
+            </Section>
+            <Section title="Other days and events" count={others.length}>
+              {others.length === 0
+                ? <EmptyState title="No other outfits yet" description="Dress codes for events show here." />
+                : <Rows>{others.map(postRow)}</Rows>}
+            </Section>
           </div>
+        </ListState>
+      </TabsContent>
 
-          {groomingPosts.length > 0 && (
-            <div>
-              <p className="mb-2 text-caption font-semibold uppercase tracking-wider text-muted-foreground">Unit Tips</p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {groomingPosts.map(post => <div key={post.id}>{renderPostCard(post)}</div>)}
-              </div>
-            </div>
-          )}
+      <TabsContent value="grooming" className="mt-0 space-y-6">
+        <div className="space-y-6 md:grid md:grid-cols-2 md:items-start md:gap-4 md:space-y-0">
+          {GROOMING_STANDARDS.map((section) => (
+            <Section key={section.heading} title={section.heading}>
+              <Rows>
+                {section.items.map((item) => <PanelRow key={item} className="py-3 text-body">{item}</PanelRow>)}
+              </Rows>
+            </Section>
+          ))}
+        </div>
+        <p className="px-2 text-caption text-muted-foreground nav:px-0">From SOP TCNP.01.02, Prerequisites and etiquette.</p>
 
-          {canEdit && (
-            <Button variant="outline" size="sm" onClick={() => openCreate("grooming")} className="gap-1">
-              <Plus className="h-4 w-4" /> Add Grooming Tip
-            </Button>
-          )}
-        </TabsContent>
-
-        <TabsContent value="inspections">
-          <ComplianceInspections
-            canInspect={canInspect}
-            currentUserId={currentUser?.id}
-            userStatus={currentUserQuery.isError ? "error" : currentUserQuery.isPending ? "loading" : "ready"}
-            onRetryUser={() => void currentUserQuery.refetch()}
-            programs={programmes}
-          />
-        </TabsContent>
-
-        <TabsContent value="recognition">
-          <ComplianceRecognition
-            canRecognise={canRecognise}
-            canManageAwards={compliance.canManage}
-            isUnitMember={compliance.isMember}
-            currentUserId={currentUser?.id}
-            programs={programmes}
-          />
-        </TabsContent>
-
-        {canSeeWork && (
-          <>
-            <TabsContent value="initiatives">
-              <ComplianceInitiatives />
-            </TabsContent>
-            <TabsContent value="tasks">
-              <UnitTasks unitSlug="compliance" />
-            </TabsContent>
-            <TabsContent value="team">
-              <UnitProgrammeTeam unitSlug="compliance" />
-            </TabsContent>
-          </>
+        {(canEdit || groomingPosts.length > 0 || postsQuery.isError) && (
+          <Section title="Tips from Compliance" count={postsQuery.data ? groomingPosts.length : null}>
+            <ListState
+              query={postsQuery}
+              isEmpty={groomingPosts.length === 0}
+              empty={<EmptyState title="No grooming tips yet" description="A tip you add is shown to every officer." />}
+              errorTitle="Could not load the tips"
+            >
+              <Rows>{groomingPosts.map(postRow)}</Rows>
+            </ListState>
+          </Section>
         )}
-      </Tabs>
+      </TabsContent>
 
-      {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closePost() }}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+      <TabsContent value="inspections" className="mt-0">
+        <ComplianceInspections
+          canInspect={canInspect}
+          currentUserId={currentUser?.id}
+          userStatus={currentUserQuery.isError ? "error" : currentUserQuery.isPending ? "loading" : "ready"}
+          onRetryUser={() => void currentUserQuery.refetch()}
+          programs={programmes}
+        />
+      </TabsContent>
+
+      <TabsContent value="recognition" className="mt-0">
+        <ComplianceRecognition
+          canRecognise={canRecognise}
+          canManageAwards={compliance.canManage}
+          isUnitMember={compliance.isMember}
+          currentUserId={currentUser?.id}
+          programs={programmes}
+        />
+      </TabsContent>
+
+      {canSeeWork && (
+        <>
+          <TabsContent value="initiatives" className="mt-0"><ComplianceInitiatives /></TabsContent>
+          <TabsContent value="tasks" className="mt-0"><UnitTasks unitSlug="compliance" /></TabsContent>
+          <TabsContent value="team" className="mt-0"><UnitProgrammeTeam unitSlug="compliance" /></TabsContent>
+        </>
+      )}
+
+      {/* Create / edit dialog. While it saves it cannot be closed, so there is nothing to ask about either. */}
+      <Dialog
+        open={dialogOpen}
+        dirty={!uploading && (form.files.length > 0 || differs(form, openedForm))}
+        onOpenChange={(open) => { if (!open) closePost() }}
+      >
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle>{editing ? "Edit Post" : "New Compliance Post"}</DialogTitle>
-            <DialogDescription>Outfits and grooming guidance are visible to every officer.</DialogDescription>
+            <DialogTitle>{editing ? "Edit post" : form.post_type === "grooming" ? "New grooming tip" : "New post"}</DialogTitle>
+            <DialogDescription>Every officer sees this.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={savePost} className="mt-2 space-y-4">
-            <Field label="Type" required>
+          <form onSubmit={savePost} className="mt-4 space-y-4">
+            <Field label="Kind of post">
               {(control) => (
                 <Select value={form.post_type} onValueChange={(v) => setForm({ ...form, post_type: v })}>
                   <SelectTrigger {...control}><SelectValue /></SelectTrigger>
@@ -517,9 +494,9 @@ function ComplianceContent() {
               )}
             </Field>
             <Field label="Title" required>
-              {(control) => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. All-black with brand lapel pin" required />}
+              {(control) => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. All black with the brand lapel pin" required />}
             </Field>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Event date" error={form.post_type === "outfit_of_day" && !form.event_date ? "Without a date this will not show as today's outfit." : undefined}>
                 {(control) => <Input {...control} type="date" value={form.event_date} onChange={(e) => setForm({ ...form, event_date: e.target.value })} />}
               </Field>
@@ -536,17 +513,17 @@ function ComplianceContent() {
               </Field>
             </div>
             <Field label="Details">
-              {(control) => <Textarea {...control} rows={3} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="Fabric, accessories, footwear, exceptions…" />}
+              {(control) => <Textarea {...control} rows={3} value={form.body} onChange={(e) => setForm({ ...form, body: e.target.value })} placeholder="Fabric, accessories, footwear, exceptions" />}
             </Field>
             {editing && editing.image_paths.length > 0 && (
               <fieldset className="space-y-1.5">
-                <legend className="text-sm font-medium">Photos on this post</legend>
+                <legend className="text-caption font-semibold">Photos on this post</legend>
                 <ul className="flex flex-wrap gap-2">
                   {form.keptPaths.map((path, index) => (
                     <li key={path} className="relative">
                       {/* eslint-disable-next-line @next/next/no-img-element -- a stored photo of unknown size */}
-                      <img src={publicUrl(path)} alt={`Photo ${index + 1}`} className="h-24 w-20 rounded-md border bg-muted object-contain" />
-                      <Button type="button" variant="secondary" size="icon" className="absolute right-0.5 top-0.5 h-8 w-8" aria-label={`Remove photo ${index + 1}`}
+                      <img src={publicUrl(path)} alt={`Photo ${index + 1}`} className="h-28 w-24 rounded-md bg-muted object-contain" />
+                      <Button type="button" variant="outline" size="icon" className="absolute right-0 top-0" aria-label={`Remove photo ${index + 1}`}
                         onClick={() => setForm((current) => ({ ...current, keptPaths: current.keptPaths.filter((kept) => kept !== path) }))}>
                         <X aria-hidden="true" />
                       </Button>
@@ -554,9 +531,9 @@ function ComplianceContent() {
                   ))}
                 </ul>
                 {form.keptPaths.length < editing.image_paths.length && (
-                  <p className="text-caption text-muted-foreground">
-                    {editing.image_paths.length - form.keptPaths.length} to be removed when you save.{" "}
-                    <button type="button" className="font-medium underline" onClick={() => setForm((current) => ({ ...current, keptPaths: editing.image_paths }))}>Keep all</button>
+                  <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
+                    {editing.image_paths.length - form.keptPaths.length} to be removed when you save.
+                    <Button type="button" variant="ghost" onClick={() => setForm((current) => ({ ...current, keptPaths: editing.image_paths }))}>Keep all</Button>
                   </p>
                 )}
               </fieldset>
@@ -564,15 +541,13 @@ function ComplianceContent() {
             <Field label={editing ? "Add more photos" : "Photos"} hint={form.files.length > 0 ? `${form.files.length} photo${form.files.length === 1 ? "" : "s"} chosen` : undefined}>
               {(control) => <Input {...control} type="file" accept="image/*" multiple className="cursor-pointer" onChange={(e) => setForm({ ...form, files: Array.from(e.target.files ?? []) })} />}
             </Field>
-            <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" disabled={uploading} onClick={closePost}>Cancel</Button>
-              <Button type="submit" className="flex-1" pending={uploading}>
-                {uploading ? "Saving…" : editing ? "Save Changes" : "Publish"}
-              </Button>
-            </div>
+            <DialogFooter>
+              <DialogClose size="lg" disabled={uploading}>Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={uploading}>{uploading ? "Saving…" : editing ? "Save changes" : "Publish"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }
