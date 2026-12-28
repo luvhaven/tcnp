@@ -1,10 +1,10 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { BookOpen } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent } from '@/components/ui/card'
-import { Button } from '@/components/ui/button'
+import { PanelNotice } from '@/components/units/panel-parts'
+import { Section } from '@/components/route/PageParts'
+import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import PapaBriefingCard, { type PapaBriefingPapa } from '@/components/papas/PapaBriefingCard'
@@ -91,48 +91,34 @@ export default function EchoBriefings({
     }
 
     return (
-        <section className="space-y-4" aria-labelledby="echo-briefings-title">
-            <div className="flex items-start gap-3">
-                <div className="shrink-0 rounded-lg bg-primary/10 p-2">
-                    <BookOpen className="h-5 w-5 text-primary" aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                    <h2 id="echo-briefings-title" className="text-lg font-semibold">{ECHO_CONFIG.sectionTitle}</h2>
-                    <p className="text-sm text-muted-foreground">{ECHO_CONFIG.description}</p>
-                    {editNote && <p className="mt-1 text-caption text-muted-foreground">{editNote}</p>}
-                </div>
-            </div>
+        <Section title={ECHO_CONFIG.sectionTitle} count={papas.length > 0 ? papas.length : undefined}>
+            <p className="mb-3 px-2 text-caption text-muted-foreground nav:px-0">
+                {ECHO_CONFIG.description}
+                {editNote && <span className="block">{editNote}</span>}
+            </p>
 
             {work.loadFailed && !canCoordinate && (
-                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-caption">
-                    <span>Could not check which programmes you can work on. Briefings are read only for now.</span>
-                    <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={work.retry}>
-                        Try again
-                    </Button>
-                </div>
+                <PanelNotice role="alert" className="mb-3" retryLabel="Try again" onRetry={work.retry}>
+                    Could not check which programmes you can work on. Briefings are read only for now.
+                </PanelNotice>
             )}
 
             {papasQuery.isLoading ? (
-                <div className="space-y-3" aria-busy="true" aria-label="Loading briefings">
-                    <Skeleton className="h-32 w-full" />
-                    <Skeleton className="h-32 w-full" />
+                <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading briefings">
+                    <Skeleton className="h-32 w-full rounded-xl" />
+                    <Skeleton className="h-32 w-full rounded-xl" />
                 </div>
             ) : papasQuery.isError && papasQuery.data === undefined ? (
-                <Card>
-                    <ErrorState
-                        title="Could not load Papa briefings"
-                        onRetry={() => { void papasQuery.refetch() }}
-                        retrying={papasQuery.isFetching}
-                    />
-                </Card>
+                <ErrorState
+                    title="Could not load Papa briefings"
+                    onRetry={() => { void papasQuery.refetch() }}
+                    retrying={papasQuery.isFetching}
+                />
             ) : papas.length === 0 ? (
-                <Card>
-                    <CardContent className="py-10 text-center text-sm text-muted-foreground">
-                        <BookOpen className="mx-auto mb-3 h-8 w-8 opacity-30" aria-hidden="true" />
-                        <p>No Papas on your programmes yet.</p>
-                        <p className="mt-1 text-caption">Briefings appear here once you are active on a programme with Papas.</p>
-                    </CardContent>
-                </Card>
+                <EmptyState
+                    title="No Papas on your programmes yet"
+                    description="Briefings appear here once you are active on a programme with Papas."
+                />
             ) : (
                 <div className="grid gap-4">
                     {papas.map(papa => {
@@ -148,6 +134,6 @@ export default function EchoBriefings({
                     })}
                 </div>
             )}
-        </section>
+        </Section>
     )
 }

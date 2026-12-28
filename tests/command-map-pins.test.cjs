@@ -35,8 +35,8 @@ test('pins carry the officer\'s name, and a redraw leaves them in place', { skip
   await page.show(FILE, props())
   assert.equal(pin('Bola Ade').firstElementChild === drawn, true, 'the same icon, not a new one')
   await page.show(FILE, props({ emergencyUserIds: new Set(['do-1']) }))
-  assert.match(pin('Bola Ade').innerHTML, /#dc2626/)
-  assert.doesNotMatch(pin('Tola Eze').innerHTML, /#dc2626/)
+  assert.match(pin('Bola Ade').innerHTML, /#C2161C/)
+  assert.doesNotMatch(pin('Tola Eze').innerHTML, /#C2161C/)
 })
 
 test('asking for an officer opens the pin', { skip }, async t => {

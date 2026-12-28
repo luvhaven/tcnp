@@ -12,17 +12,19 @@ import { useQueryClient } from "@tanstack/react-query"
 import { createClient } from "@/lib/supabase/client"
 import { cn, isPlatformAdministrator } from "@/lib/utils"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { PanelNotice, PanelRow, WarningText } from "@/components/units/panel-parts"
+import { HoodTabsList } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Rows, SearchField, Section, Toolbar } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave } from "@/lib/save-check"
@@ -30,46 +32,27 @@ import { isOpenProgramme, useProgrammes } from "@/lib/use-programmes"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { ErrorState } from "@/components/ui/error-state"
-import {
-    Volume2,
-    Plus,
-    Edit,
-    Trash2,
-    Mic,
-    Monitor,
-    Camera,
-    Lightbulb,
-    Cable,
-    Package,
-    CheckCircle,
-    AlertTriangle,
-    Wrench,
-    XCircle,
-    RefreshCw,
-    Search,
-    ClipboardCheck,
-    ClipboardList,
-    UsersRound
-} from "lucide-react"
+import { Ellipsis, Pencil, Plus, Trash2 } from "lucide-react"
 
-// Equipment types with icons
 const EQUIPMENT_TYPES = [
-    { value: 'sound', label: 'Sound Equipment', short: 'Sound', icon: Volume2 },
-    { value: 'microphone', label: 'Microphones', short: 'Mics', icon: Mic },
-    { value: 'presentation', label: 'Presentation', short: 'Screens', icon: Monitor },
-    { value: 'camera', label: 'Cameras', short: 'Cameras', icon: Camera },
-    { value: 'lighting', label: 'Lighting', short: 'Lights', icon: Lightbulb },
-    { value: 'cables', label: 'Cables & Accessories', short: 'Cables', icon: Cable },
-    { value: 'other', label: 'Other', short: 'Other', icon: Package },
+    { value: 'sound', label: 'Sound Equipment' },
+    { value: 'microphone', label: 'Microphones' },
+    { value: 'presentation', label: 'Presentation' },
+    { value: 'camera', label: 'Cameras' },
+    { value: 'lighting', label: 'Lighting' },
+    { value: 'cables', label: 'Cables & Accessories' },
+    { value: 'other', label: 'Other' },
 ]
 
 const STATUS_CONFIG = {
-    available: { label: 'Available', className: 'border-success/30 bg-success/10 text-success', icon: CheckCircle },
-    in_use: { label: 'In Use', className: 'border-info/30 bg-info/10 text-info', icon: RefreshCw },
-    maintenance: { label: 'Maintenance', className: 'border-warning/40 bg-warning/10 text-warning', icon: Wrench },
-    damaged: { label: 'Damaged', className: 'border-destructive/30 bg-destructive/10 text-destructive', icon: AlertTriangle },
-    retired: { label: 'Retired', className: 'border-border bg-muted text-muted-foreground', icon: XCircle },
+    available: { label: 'Available' },
+    in_use: { label: 'In use' },
+    maintenance: { label: 'Maintenance' },
+    damaged: { label: 'Damaged' },
+    retired: { label: 'Retired' },
 }
+const needsRepair = (status: string) => status === 'maintenance' || status === 'damaged'
+const ABOUT = 'Sound and screens for each programme'
 
 type Equipment = {
     id: string
@@ -132,10 +115,13 @@ export default function EchoPage() {
 
 function EchoLoading() {
     return (
-        <div className="space-y-6" aria-busy="true" aria-label="Loading Echo">
-            <div className="h-8 w-48 rounded-md skeleton" />
-            <div className="h-96 rounded-lg skeleton" />
-        </div>
+        <>
+            <PageHood title="Echo" description={ABOUT} />
+            <div className="space-y-3" role="status" aria-busy="true" aria-label="Loading Echo">
+                <div className="skeleton h-6 w-44 rounded-md" />
+                <div className="skeleton h-96 rounded-xl" />
+            </div>
+        </>
     )
 }
 
@@ -366,11 +352,6 @@ function EchoPageContent() {
         setDialogOpen(true)
     }
 
-    const getTypeIcon = (type: string) => {
-        const found = EQUIPMENT_TYPES.find(t => t.value === type)
-        return found ? found.icon : Package
-    }
-
     // Filter equipment
     const filteredEquipment = equipment.filter(item => {
         const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -386,7 +367,7 @@ function EchoPageContent() {
         total: equipment.length,
         available: equipment.filter(e => e.status === 'available').length,
         inUse: equipment.filter(e => e.status === 'in_use').length,
-        attention: equipment.filter(e => e.status === 'maintenance' || e.status === 'damaged').length,
+        attention: equipment.filter(e => needsRepair(e.status)).length,
     }
 
     // Until the programmes and Echo access are known, the page cannot tell which
@@ -395,68 +376,52 @@ function EchoPageContent() {
     const ready = !(loading || programmesLoading || echoUnit.isLoading || echoWork.isLoading)
     if (ready && !opened) setOpened(true)
     if (!ready && !opened) {
-        return (
-            <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                    <div>
-                        <div className="h-8 w-48 rounded-md skeleton" />
-                        <div className="mt-2 h-4 w-72 rounded-md skeleton" />
-                    </div>
-                    <div className="h-10 w-32 rounded-md skeleton" />
-                </div>
-                <div className="grid gap-4 md:grid-cols-4">
-                    {[...Array(4)].map((_, i) => (
-                        <div key={i} className="h-24 rounded-lg skeleton" />
-                    ))}
-                </div>
-                <div className="h-96 rounded-lg skeleton" />
-            </div>
-        )
+        return <EchoLoading />
     }
 
     return (
-        <div className="space-y-6 animate-fade-in">
-            {/* Header */}
-            <PageHeader
-                icon={Volume2}
+        <Tabs value={pageTab} onValueChange={selectPageTab}>
+            <PageHood
                 title="Echo"
-                description="Sound and multimedia for each programme: the pre-op check, Papa briefings and equipment."
-                actions={canAddEquipment && (
+                description={ABOUT}
+                actions={pageTab === 'equipment' && canAddEquipment && (
                     <Button onClick={openCreateDialog}>
                         <Plus aria-hidden="true" />
-                        Add Equipment
+                        Add equipment
                     </Button>
+                )}
+                quick={pageTab === 'equipment' && canAddEquipment && (
+                    <Button size="icon" aria-label="Add equipment" onClick={openCreateDialog}><Plus aria-hidden="true" /></Button>
+                )}
+                tabs={pageTabs.length > 1 && (
+                    <HoodTabsList aria-label="Echo sections">
+                        {canLogEoCheck && <TabsTrigger value="preop">Pre-op</TabsTrigger>}
+                        <TabsTrigger value="equipment">Equipment</TabsTrigger>
+                        {canSeeWork && (
+                            <>
+                                <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                                <TabsTrigger value="team">Programme team</TabsTrigger>
+                            </>
+                        )}
+                    </HoodTabsList>
                 )}
             />
 
             {echoUnit.loadFailed && (
-                <Card>
-                    <ErrorState
-                        title="Could not check your Echo access"
-                        description="Echo controls stay hidden until your unit access loads."
-                        onRetry={() => { void queryClient.invalidateQueries({ queryKey: ['unit-access'] }) }}
-                    />
-                </Card>
-            )}
-
-            <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
-            {pageTabs.length > 1 && (
-                <TabsList className={cn("grid h-auto w-full max-w-2xl grid-cols-2 gap-1 p-1", pageTabs.length > 2 && "sm:grid-cols-4")} aria-label="Echo sections">
-                    {canLogEoCheck && <TabsTrigger value="preop" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Pre-op</TabsTrigger>}
-                    <TabsTrigger value="equipment" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Equipment</TabsTrigger>
-                    {canSeeWork && (
-                        <>
-                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-caption"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
-                        </>
-                    )}
-                </TabsList>
+                <PanelNotice
+                    role="alert"
+                    className="mb-5"
+                    retryLabel="Try again"
+                    onRetry={() => { void queryClient.invalidateQueries({ queryKey: ['unit-access'] }) }}
+                >
+                    We could not check your Echo access. Echo controls stay hidden until it loads.
+                </PanelNotice>
             )}
 
             {canLogEoCheck && (
                 // Kept while another tab is open, or a look at the inventory
                 // would clear the ticks made so far.
-                <TabsContent value="preop" forceMount className="space-y-6 data-[state=inactive]:hidden">
+                <TabsContent value="preop" forceMount className="mt-0 space-y-6 data-[state=inactive]:hidden">
                     <EOChecklist programs={programs} programsFailed={programmesFailed} onRetryPrograms={() => { void retryProgrammes() }} />
                     {echoUnit.isMember && (
                         <EchoBriefings
@@ -468,214 +433,161 @@ function EchoPageContent() {
                 </TabsContent>
             )}
 
-            <TabsContent value="equipment" className="space-y-6">
+            <TabsContent value="equipment" className="mt-0 space-y-4">
             {echoUnit.isMember && !canManage && !echoWork.isLoading && workablePrograms.length === 0 && (
-                <p className="text-caption text-muted-foreground">
+                <p className="px-2 text-caption text-muted-foreground nav:px-0">
                     Equipment is read only for you. To update it, you need to be active on a programme and added to its Echo team by your Echo head.
                 </p>
             )}
 
             {loadFailed && equipment.length === 0 ? (
-                <Card>
-                    <ErrorState
-                        title="Could not load equipment"
-                        onRetry={retryLoad}
-                        retrying={retrying}
-                    />
-                </Card>
+                <ErrorState title="Could not load equipment" onRetry={retryLoad} retrying={retrying} />
             ) : (
             <>
-            {/* Stats Cards */}
-            <StatGrid>
-                <StatCard label="Total Equipment" value={stats.total} />
-                <StatCard label="Available" value={stats.available} tone="success" />
-                <StatCard label="In Use" value={stats.inUse} tone="info" />
-                <StatCard label="Needs repair" value={stats.attention} tone="warning" />
-            </StatGrid>
-
-            {/* Filters */}
-            <Card>
-                <CardContent className="pt-6">
-                    <div className="flex flex-col sm:flex-row gap-4">
-                        <div className="relative flex-1">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                            <Input
-                                placeholder="Search equipment"
-                                aria-label="Search equipment by name, serial number or location"
-                                value={searchQuery}
-                                onChange={(e) => setSearchQuery(e.target.value)}
-                                className="pl-9"
-                            />
-                        </div>
-                        <Select value={filterStatus} onValueChange={setFilterStatus}>
-                            <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by status">
-                                <SelectValue placeholder="Filter by status" />
+            {loadFailed && (
+                <PanelNotice onRetry={() => { void retryLoad() }} retrying={retrying}>This list could not be refreshed. It shows what was read last.</PanelNotice>
+            )}
+            {equipment.length > 0 && (
+                <Toolbar>
+                    <SearchField
+                        label="Search equipment by name, serial number or location"
+                        placeholder="Name, serial number or place"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                    />
+                    <div className="flex w-full min-w-0 flex-wrap gap-2.5 sm:w-auto">
+                        <Select value={activeTab} onValueChange={setActiveTab}>
+                            <SelectTrigger className="w-auto min-w-0 flex-[1_1_9rem] sm:w-[13rem] sm:flex-none" aria-label="Filter by type">
+                                <SelectValue placeholder="All types" />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">All Statuses</SelectItem>
+                                <SelectItem value="all">All types</SelectItem>
+                                {EQUIPMENT_TYPES.map(type => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+                            </SelectContent>
+                        </Select>
+                        <Select value={filterStatus} onValueChange={setFilterStatus}>
+                            <SelectTrigger className="w-auto min-w-0 flex-[1_1_9rem] sm:w-[11rem] sm:flex-none" aria-label="Filter by status">
+                                <SelectValue placeholder="All statuses" />
+                            </SelectTrigger>
+                            <SelectContent>
+                                <SelectItem value="all">All statuses</SelectItem>
                                 {Object.entries(STATUS_CONFIG).map(([key, config]) => (
                                     <SelectItem key={key} value={key}>{config.label}</SelectItem>
                                 ))}
                             </SelectContent>
                         </Select>
                     </div>
-                </CardContent>
-            </Card>
+                </Toolbar>
+            )}
 
-            {/* Equipment Tabs */}
-            <Tabs value={activeTab} onValueChange={setActiveTab}>
-                <TabsList className="flex flex-wrap h-auto gap-1">
-                    <TabsTrigger value="all">All</TabsTrigger>
-                    {EQUIPMENT_TYPES.map((type) => (
-                        <TabsTrigger key={type.value} value={type.value} className="gap-1" aria-label={type.label}>
-                            <type.icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                            <span className="sm:hidden">{type.short}</span>
-                            <span className="hidden sm:inline">{type.label}</span>
-                        </TabsTrigger>
-                    ))}
-                </TabsList>
-
-                <TabsContent value={activeTab} className="mt-4">
-                    {filteredEquipment.length === 0 ? (
-                        <Card>
-                            <EmptyState
-                                icon={Package}
-                                title={equipment.length === 0 ? 'No equipment recorded yet' : 'No equipment matches'}
-                                description={equipment.length === 0
-                                    ? canAddEquipment ? 'Add the first item to start the inventory.' : 'Items appear here once Echo adds them.'
-                                    : 'Try another type, status or search.'}
-                            />
-                        </Card>
-                    ) : (
-                        <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                            {filteredEquipment.map((item) => {
-                                const TypeIcon = getTypeIcon(item.type)
-                                const statusConfig = STATUS_CONFIG[item.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.available
-                                const StatusIcon = statusConfig.icon
-
-                                return (
-                                    <Card key={item.id} className="hover:shadow-lg transition-all hover:-translate-y-0.5">
-                                        <CardHeader className="pb-2">
-                                            <div className="flex flex-wrap items-start justify-between gap-2">
-                                                <div className="flex min-w-0 flex-1 items-center gap-2">
-                                                    <div className="shrink-0 p-2 rounded-md bg-primary/10">
-                                                        <TypeIcon className="h-5 w-5 text-primary" aria-hidden="true" />
-                                                    </div>
-                                                    <div className="min-w-0">
-                                                        <CardTitle className="text-base break-words">{item.name}</CardTitle>
-                                                        {item.subtype && (
-                                                            <CardDescription className="text-caption break-words">{item.subtype}</CardDescription>
-                                                        )}
-                                                    </div>
-                                                </div>
-                                                <Badge variant="outline" className={cn(statusConfig.className, 'shrink-0')}>
-                                                    <StatusIcon className="h-3 w-3 mr-1" aria-hidden="true" />
-                                                    {statusConfig.label}
-                                                </Badge>
-                                            </div>
-                                        </CardHeader>
-                                        <CardContent className="space-y-3">
-                                            <div className="grid grid-cols-2 gap-2 text-sm">
-                                                <div>
-                                                    <span className="text-muted-foreground">Quantity:</span>
-                                                    <span className="ml-1 font-medium">{item.quantity}</span>
-                                                </div>
-                                                {item.location && (
-                                                    <div>
-                                                        <span className="text-muted-foreground">Location:</span>
-                                                        <span className="ml-1 font-medium">{item.location}</span>
-                                                    </div>
-                                                )}
-                                                {item.serial_number && (
-                                                    <div className="col-span-2">
-                                                        <span className="text-muted-foreground">S/N:</span>
-                                                        <span className="ml-1 font-mono text-caption">{item.serial_number}</span>
-                                                    </div>
-                                                )}
-                                                {item.programs && (
-                                                    <div className="col-span-2">
-                                                        <Badge variant="outline" className="text-caption">
-                                                            {item.programs.name}
-                                                        </Badge>
-                                                    </div>
-                                                )}
-                                            </div>
-
-                                            {canEditItem(item) && (
-                                                <div className="flex gap-2 pt-2 border-t">
-                                                    <Select
-                                                        value={item.status}
-                                                        onValueChange={(value) => handleStatusChange(item.id, value)}
-                                                    >
-                                                        <SelectTrigger className="flex-1 h-11 sm:h-8 text-caption" aria-label={`Status of ${item.name}`}>
-                                                            <SelectValue />
-                                                        </SelectTrigger>
-                                                        <SelectContent>
-                                                            {Object.entries(STATUS_CONFIG).map(([key, config]) => (
-                                                                <SelectItem key={key} value={key}>{config.label}</SelectItem>
-                                                            ))}
-                                                        </SelectContent>
-                                                    </Select>
-                                                    <Button aria-label={`Edit ${item.name}`}
-                                                        variant="outline"
-                                                        size="icon"
-                                                        className="h-11 w-11 sm:h-8 sm:w-8"
-                                                        onClick={() => handleEdit(item)}
-                                                    >
-                                                        <Edit className="h-3 w-3" />
-                                                    </Button>
-                                                    <Button aria-label={`Delete ${item.name}`}
-                                                        variant="outline"
-                                                        size="icon"
-                                                        className="h-11 w-11 sm:h-8 sm:w-8 text-destructive hover:text-destructive"
-                                                        onClick={() => handleDelete(item)}
-                                                    >
-                                                        <Trash2 className="h-3 w-3" />
-                                                    </Button>
-                                                </div>
-                                            )}
-                                        </CardContent>
-                                    </Card>
-                                )
-                            })}
-                        </div>
-                    )}
-                </TabsContent>
-            </Tabs>
+            <Section
+                title="Equipment"
+                count={equipment.length > 0 ? filteredEquipment.length : undefined}
+                actions={equipment.length > 0 && (
+                    <p className="text-caption tabular-nums text-muted-foreground">
+                        {stats.available} available, {stats.inUse} in use
+                        {stats.attention > 0 && <>, <span className="font-semibold text-warning-text">{stats.attention} to repair</span></>}
+                    </p>
+                )}
+            >
+                {filteredEquipment.length === 0 ? (
+                    <EmptyState
+                        title={equipment.length === 0 ? 'No equipment recorded yet' : 'No equipment matches'}
+                        description={equipment.length === 0
+                            ? canAddEquipment ? 'Add the first item to start the inventory.' : 'Items appear here once Echo adds them.'
+                            : 'Try another type, status or search.'}
+                        action={equipment.length > 0 && (
+                            <Button variant="outline" onClick={() => { setSearchQuery(''); setFilterStatus('all'); setActiveTab('all') }}>Show everything</Button>
+                        )}
+                    />
+                ) : (
+                    <Rows>
+                        {filteredEquipment.map((item) => {
+                            const status = STATUS_CONFIG[item.status as keyof typeof STATUS_CONFIG] || STATUS_CONFIG.available
+                            const type = EQUIPMENT_TYPES.find(option => option.value === item.type)?.label ?? 'Other'
+                            const where = [item.location, item.programs?.name].filter(Boolean).join(', ')
+                            const editable = canEditItem(item)
+                            return (
+                                <PanelRow key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3">
+                                    <div className="min-w-0 flex-[1_1_15rem]">
+                                        <h3 className="break-words text-row">
+                                            {item.name}
+                                            <span className="font-normal tabular-nums text-muted-foreground"> × {item.quantity}</span>
+                                        </h3>
+                                        <p className="mt-0.5 break-words text-[0.875rem] leading-[1.25rem] text-muted-foreground">
+                                            {type}{item.subtype && `, ${item.subtype}`}{item.serial_number && `. Serial ${item.serial_number}`}
+                                        </p>
+                                        {where && <p className="break-words text-[0.875rem] leading-[1.25rem] text-muted-foreground">{where}</p>}
+                                        {editable && needsRepair(item.status) && <WarningText className="mt-1">Needs repair</WarningText>}
+                                    </div>
+                                    {editable ? (
+                                        <div className="flex w-full items-center gap-1.5 sm:w-auto">
+                                            <Select value={item.status} onValueChange={(value) => handleStatusChange(item.id, value)}>
+                                                <SelectTrigger className="min-w-0 flex-1 sm:w-[10rem] sm:flex-none" aria-label={`Status of ${item.name}`}>
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {Object.entries(STATUS_CONFIG).map(([key, config]) => (
+                                                        <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
+                                            <DropdownMenu>
+                                                <DropdownMenuTrigger asChild>
+                                                    <Button type="button" variant="ghost" size="icon" aria-label={`More for ${item.name}`}><Ellipsis aria-hidden="true" /></Button>
+                                                </DropdownMenuTrigger>
+                                                <DropdownMenuContent align="end">
+                                                    <DropdownMenuItem aria-label={`Edit ${item.name}`} onSelect={() => handleEdit(item)}>
+                                                        <Pencil aria-hidden="true" />Edit
+                                                    </DropdownMenuItem>
+                                                    <DropdownMenuItem aria-label={`Delete ${item.name}`} className="text-destructive-text" onSelect={() => { void handleDelete(item) }}>
+                                                        <Trash2 aria-hidden="true" />Delete
+                                                    </DropdownMenuItem>
+                                                </DropdownMenuContent>
+                                            </DropdownMenu>
+                                        </div>
+                                    ) : needsRepair(item.status)
+                                        ? <WarningText>{status.label}</WarningText>
+                                        : <Badge variant={item.status === 'available' ? 'success' : 'secondary'}>{status.label}</Badge>}
+                                </PanelRow>
+                            )
+                        })}
+                    </Rows>
+                )}
+            </Section>
             </>
             )}
             </TabsContent>
 
             {canSeeWork && (
                 <>
-                    <TabsContent value="tasks" className="space-y-6">
+                    <TabsContent value="tasks" className="mt-0">
                         <UnitTasks unitSlug="echo" />
                     </TabsContent>
-                    <TabsContent value="team" className="space-y-6">
+                    <TabsContent value="team" className="mt-0">
                         <UnitProgrammeTeam unitSlug="echo" />
                     </TabsContent>
                 </>
             )}
-            </Tabs>
 
             {/* Create/Edit Dialog */}
             <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={formChanged}>
                 <DialogContent className="max-w-lg">
                     <DialogHeader>
-                        <DialogTitle>{editing ? 'Edit Equipment' : 'Add Equipment'}</DialogTitle>
+                        <DialogTitle>{editing ? 'Edit equipment' : 'Add equipment'}</DialogTitle>
                         <DialogDescription>
-                            {editing ? 'Update equipment details' : 'Add new equipment to the inventory'}
+                            {editing ? 'The change shows for everyone in the inventory.' : 'It joins the Echo inventory.'}
                         </DialogDescription>
                     </DialogHeader>
 
-                    <form onSubmit={handleSubmit} className="space-y-4">
+                    <form onSubmit={handleSubmit} className="mt-4 space-y-4">
                         <div className="grid gap-4 md:grid-cols-2">
                             <Field label="Name" required className="md:col-span-2">
                                 {(control) => (
                                     <Input
                                         {...control}
                                         required
-                                        placeholder="e.g., Shure SM58 Microphone"
+                                        placeholder="For example Shure SM58 Microphone"
                                         value={formData.name}
                                         onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                                     />
@@ -690,12 +602,7 @@ function EchoPageContent() {
                                         </SelectTrigger>
                                         <SelectContent>
                                             {EQUIPMENT_TYPES.map((type) => (
-                                                <SelectItem key={type.value} value={type.value}>
-                                                    <div className="flex items-center gap-2">
-                                                        <type.icon className="h-4 w-4" />
-                                                        {type.label}
-                                                    </div>
-                                                </SelectItem>
+                                                <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>
                                             ))}
                                         </SelectContent>
                                     </Select>
@@ -706,7 +613,7 @@ function EchoPageContent() {
                                 {(control) => (
                                     <Input
                                         {...control}
-                                        placeholder="e.g., Wireless, Handheld"
+                                        placeholder="For example Wireless, Handheld"
                                         value={formData.subtype}
                                         onChange={(e) => setFormData({ ...formData, subtype: e.target.value })}
                                     />
@@ -759,33 +666,33 @@ function EchoPageContent() {
                                 )}
                             </Field>
 
-                            <Field label="Serial Number">
+                            <Field label="Serial number">
                                 {(control) => (
                                     <Input
                                         {...control}
-                                        placeholder="e.g., SN-12345"
+                                        placeholder="For example SN-12345"
                                         value={formData.serial_number}
                                         onChange={(e) => setFormData({ ...formData, serial_number: e.target.value })}
                                     />
                                 )}
                             </Field>
 
-                            <Field label="Storage Location" className="md:col-span-2">
+                            <Field label="Storage location" className="md:col-span-2">
                                 {(control) => (
                                     <Input
                                         {...control}
-                                        placeholder="e.g., Sound Room, Cabinet A"
+                                        placeholder="For example Sound Room, Cabinet A"
                                         value={formData.location}
                                         onChange={(e) => setFormData({ ...formData, location: e.target.value })}
                                     />
                                 )}
                             </Field>
 
-                            <Field label="Additional Information" className="md:col-span-2">
+                            <Field label="More information" className="md:col-span-2">
                                 {(control) => (
                                     <Textarea
                                         {...control}
-                                        placeholder="Any additional details, notes, or specifications..."
+                                        placeholder="Anything the next officer should know"
                                         value={formData.additional_info}
                                         onChange={(e) => setFormData({ ...formData, additional_info: e.target.value })}
                                         rows={3}
@@ -796,13 +703,13 @@ function EchoPageContent() {
 
                         <DialogFooter>
                             <DialogClose>Cancel</DialogClose>
-                            <Button type="submit" pending={saving}>
-                                {editing ? 'Update' : 'Add'} Equipment
+                            <Button type="submit" size="lg" pending={saving}>
+                                {editing ? 'Save equipment' : 'Add equipment'}
                             </Button>
                         </DialogFooter>
                     </form>
                 </DialogContent>
             </Dialog>
-        </div>
+        </Tabs>
     )
 }

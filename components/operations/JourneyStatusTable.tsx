@@ -1,21 +1,16 @@
 "use client"
 
 import { saveFile, saveFileError } from '@/lib/save-file'
+import { callName } from '@/lib/call-name'
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
-import { useState, useEffect, useLayoutEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { audioManager } from '@/lib/audio/AudioManager'
 import FlightStatusBadge from '@/components/tracking/FlightStatusBadge'
-import {
-    Table,
-    TableBody,
-    TableCell,
-    TableHead,
-    TableHeader,
-    TableRow,
-} from "@/components/ui/table"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
@@ -23,15 +18,17 @@ import {
     DialogClose,
     DialogContent,
     DialogDescription,
+    DialogFooter,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { Tabs } from '@/components/ui/tabs'
 import { format, formatDistance } from 'date-fns'
-import { Search, Radio, Clock, ChevronDown, Download, AlertTriangle, Phone, SlidersHorizontal, Star } from 'lucide-react'
+import { AlertTriangle, ChevronLeft, Clock, Download, ListFilter, MoreHorizontal, Phone, Route, Search } from 'lucide-react'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { CALL_SIGNS, getCallSignLabel, SITREP_CODES } from '@/lib/constants/call-signs'
-import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { toast } from 'sonner'
 import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
@@ -41,14 +38,21 @@ import { friendlyErrorMessage, notifyError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
 import { useProgrammes } from '@/lib/use-programmes'
 import { isCommandAuthority } from '@/lib/unit-access'
-import { StatCard, StatGrid } from '@/components/ui/stat-card'
 import { useCallOfficer } from '@/components/command/useCallOfficer'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
-import { sitrepAge, sitrepHealth, sitrepReturning } from '@/lib/sitrep'
+import { sitrepHealth, sitrepReturning } from '@/lib/sitrep'
 import { travelFromRow, travelStage } from '@/lib/duty-workflow'
 import { isPositionCallSign, positionStands } from '@/lib/do-position'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
+import { formatLagosTime, todayInLagos } from '@/lib/lagos-date'
+import { roadFor, roadWords } from '@/lib/route/road'
+import { CallSignGlyph, CallSignLabel } from '@/components/route/CallSignGlyph'
+import { HoodTabs } from '@/components/route/HoodTabs'
+import { JourneyTable, type JourneyLayout, type JourneyRowData } from '@/components/route/JourneyRow'
+import { PageHood } from '@/components/route/PageHood'
+import { Fact, Facts, Row, Rows, SearchField, Section, Segmented, Toolbar } from '@/components/route/PageParts'
+import { useNavWide } from '@/components/route/shell'
 
 // Latest live SITREP broadcast (traffic / route / emergency) per journey — these
 // come from journey_events, not journeys.status, so they'd otherwise be invisible
@@ -106,32 +110,159 @@ interface Journey {
     papas: { full_name: string; title: string; flight_number?: string; flight_departure_time?: string; flight_arrival_time?: string } | null
     cheetahs: { call_sign: string | null; registration_number: string | null } | null
     assigned_do: { full_name: string; oscar: string } | null
+    /** Where the trip runs. Missing while the snapshot does not carry them. */
+    origin?: string | null
+    destination?: string | null
+    journey_type?: string | null
+    assigned_theatre_id?: string | null
     duty_officers?: DutyOfficerRow[]
 }
 
-/** Below this width seven columns do not fit, so each journey is a card. */
-const TABLE_WIDTH = 700
+/** Below this width the tabs, the search and the switch do not fit on one line. */
+const TOOLBAR_WIDTH = 700
 
 const MOVING = new Set(['cocktail', 'first_course', 'dessert', 're_order'])
 /** Traffic and route call signs are reports on a journey, never its status. */
 const STATUS_FILTERS = ['first_course', 'cocktail', 'chapman', 'dessert', 'broken_arrow']
+/** The four views on the tabs. Every other value of the filter is one status. */
+const VIEWS = [
+    { value: 'all', label: 'All' },
+    { value: 'moving', label: 'Moving' },
+    { value: 'waiting', label: 'Waiting' },
+    { value: 'attention', label: 'Needs attention' },
+]
 const statusOf = (journey: Pick<Journey, 'status' | 'current_call_sign'>) => journey.status || journey.current_call_sign
 
-export default function JourneyStatusTable() {
+/** "Pastor Ade", with the title in front unless the name already starts with it. */
+const papaName = (papa: Journey['papas']) => {
+    const name = papa?.full_name?.trim()
+    const title = papa?.title?.trim()
+    if (!name) return title || 'Unknown Papa'
+    return title && !name.toLowerCase().startsWith(title.toLowerCase()) ? `${title} ${name}` : name
+}
+const cheetahName = (journey: Journey) => {
+    const callSign = journey.cheetahs?.call_sign
+    return callSign ? (/^cheetah/i.test(callSign) ? callSign : `Cheetah ${callSign}`) : null
+}
+/** The duty officers still on the journey; one who declined is not. */
+const teamOf = (journey: Journey) => (journey.duty_officers ?? []).filter(d => d.status !== 'rejected')
+
+const millis = (iso: string | null | undefined) => {
+    const at = iso ? Date.parse(iso) : NaN
+    return Number.isFinite(at) ? at : null
+}
+/** "Just now", "7 min ago", "1 h 05 min ago". */
+const ageWords = (ms: number) => {
+    const minutes = Math.floor(Math.max(0, ms) / 60_000)
+    if (minutes < 1) return 'Just now'
+    if (minutes < 60) return `${minutes} min ago`
+    return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min ago`
+}
+const lagosDay = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Lagos', weekday: 'short', day: 'numeric', month: 'short' })
+const sameLagosDay = (a: number, b: number) => todayInLagos(new Date(a)) === todayInLagos(new Date(b))
+/** "19:10" today, "Mon 28 Dec, 01:30" on another day, so tomorrow is never read as today. */
+const whenWords = (at: number, now: number) => sameLagosDay(at, now) ? formatLagosTime(at) : `${lagosDay.format(at)}, ${formatLagosTime(at)}`
+
+/** Marks a journey that has just changed. Still, not pulsing: the row is washed for two seconds. */
+function markChanged(journeyId: string | undefined) {
+    document.querySelectorAll(`[data-journey-id="${journeyId}"]`).forEach(element => {
+        const row = element.closest('[role="row"],[role="listitem"]') ?? element
+        row.classList.add('bg-primary-wash')
+        setTimeout(() => row.classList.remove('bg-primary-wash'), 2000)
+    })
+}
+
+const LAYOUT_KEY = 'tcnp-monitor-layout'
+
+type RowAction = 'open' | 'call' | 'acknowledge' | 'callSign' | 'times'
+interface RowChoices { call: string | null; acknowledge: boolean; callSign: boolean; times: 'Edit times' | 'Set times' | null }
+
+function JourneyMenu({ id, papa, choices, act }: { id: string; papa: string; choices: RowChoices; act: (id: string, action: RowAction) => void }) {
+    return (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" size="icon" data-journey-id={id} aria-label={`More for ${papa}`}>
+                    <MoreHorizontal aria-hidden="true" />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => act(id, 'open')}>Journey details</DropdownMenuItem>
+                {choices.call && <DropdownMenuItem onSelect={() => act(id, 'call')}>Call {choices.call}</DropdownMenuItem>}
+                {choices.acknowledge && <DropdownMenuItem onSelect={() => act(id, 'acknowledge')}>Acknowledge Broken Arrow</DropdownMenuItem>}
+                {choices.callSign && <DropdownMenuItem onSelect={() => act(id, 'callSign')}>Update call sign</DropdownMenuItem>}
+                {choices.times && <DropdownMenuItem onSelect={() => act(id, 'times')}>{choices.times}</DropdownMenuItem>}
+            </DropdownMenuContent>
+        </DropdownMenu>
+    )
+}
+
+/** One function that never changes for the rows to hold, which always runs the newest action. */
+function createDispatcher() {
+    let run: (id: string, action: RowAction) => void = () => {}
+    return {
+        listen(next: typeof run) { run = next },
+        act: (id: string, action: RowAction) => run(id, action),
+    }
+}
+
+type RowFacts = Omit<JourneyRowData, 'menu' | 'onOpen'> & { choices: RowChoices }
+
+/** Hands back the same row for a journey whose facts have not changed, so the table draws only what did. */
+function keepRow(kept: Map<string, { facts: string; row: JourneyRowData }>, { choices, ...data }: RowFacts, act: (id: string, action: RowAction) => void) {
+    const facts = JSON.stringify([data, choices])
+    const known = kept.get(data.id)
+    if (known?.facts === facts) return known.row
+    const row: JourneyRowData = {
+        ...data,
+        onOpen: () => act(data.id, 'open'),
+        menu: <JourneyMenu id={data.id} papa={data.papa} choices={choices} act={act} />,
+    }
+    kept.set(data.id, { facts, row })
+    return row
+}
+
+export interface JourneyStatusTableProps {
+    /**
+     * On its own page the monitor draws the title strip, because only it knows
+     * whether it is live. Beside the map it is a pane and has none.
+     */
+    hood?: {
+        /** Beside the clock: "Open beside the map". */
+        actions?: ReactNode
+        /** On a phone, after the search button. */
+        quick?: ReactNode
+    }
+}
+
+export default function JourneyStatusTable({ hood }: JourneyStatusTableProps = {}) {
     const supabase = createClient()
     // The room this list has, not the window's: beside the map it gets half a
-    // laptop screen. Only the layout that fits is drawn.
+    // laptop screen.
     const [frame, setFrame] = useState<HTMLDivElement | null>(null)
     const [wide, setWide] = useState(false)
+    const navWide = useNavWide()
     useLayoutEffect(() => {
         if (!frame) return
-        const measure = () => setWide(frame.getBoundingClientRect().width >= TABLE_WIDTH)
+        const measure = () => setWide(frame.getBoundingClientRect().width >= TOOLBAR_WIDTH)
         measure()
         if (typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(measure)
         observer.observe(frame)
         return () => observer.disconnect()
     }, [frame])
+    const [layout, setLayout] = useState<JourneyLayout>('route')
+    useEffect(() => {
+        // Read after the first drawing, so the server and the browser agree on it.
+        try { if (localStorage.getItem(LAYOUT_KEY) === 'time') setLayout('time') } catch { /* private window */ }
+    }, [])
+    const chooseLayout = (value: JourneyLayout) => {
+        setLayout(value)
+        try { localStorage.setItem(LAYOUT_KEY, value) } catch { /* private window */ }
+    }
+    const [searchOpen, setSearchOpen] = useState(false)
+    const [detailsId, setDetailsId] = useState<string | null>(null)
+    const [dispatcher] = useState(createDispatcher)
+    const [keptRows] = useState(() => new Map<string, { facts: string; row: JourneyRowData }>())
     const [journeys, setJourneys] = useState<Journey[]>([])
     const [broadcasts, setBroadcasts] = useState<Record<string, LiveBroadcast>>({})
     // Last report per journey, for SITREP health. Loaded with the journeys and
@@ -249,13 +380,8 @@ export default function JourneyStatusTable() {
                         if (mounted) loadActiveJourneys()
                     }, 500)
 
-                    // Flash effect for visual feedback
-                    document.querySelectorAll(`[data-journey-id="${payload.new?.id}"]`).forEach(element => {
-                        element.classList.add('animate-pulse', 'bg-primary/10')
-                        setTimeout(() => {
-                            element.classList.remove('animate-pulse', 'bg-primary/10')
-                        }, 2000)
-                    })
+                    // Shows which row changed
+                    markChanged(payload.new?.id)
                 }
             )
             .on(
@@ -333,11 +459,8 @@ export default function JourneyStatusTable() {
                             heardAt: Date.now(),
                         }
                     }))
-                    // Flash the affected row + audible cue for traffic / emergency
-                    document.querySelectorAll(`[data-journey-id="${row.journey_id}"]`).forEach(el => {
-                        el.classList.add('animate-pulse', 'bg-primary/10')
-                        setTimeout(() => el.classList.remove('animate-pulse', 'bg-primary/10'), 2000)
-                    })
+                    // Mark the affected row + audible cue for traffic / emergency
+                    markChanged(row.journey_id)
                     if (meta.kind === 'emergency') {
                         try { audioManager.playChime('broken_arrow') } catch { /* ignore */ }
                         toast.error(meta.code, { description: meta.meaning })
@@ -675,11 +798,6 @@ export default function JourneyStatusTable() {
         }
     }
 
-    // Call-sign colours now come from the canonical severity system via
-    // <CallSignChip>. The two local colour maps that used to live here disagreed
-    // with the other surfaces (Cocktail was amber here, green on My Operations)
-    // and have been removed rather than re-synced, so there is only one source.
-
     const isLeadership = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
     // The same check the officer details route makes before it gives out a number.
     const canCall = Boolean(currentUser && isCommandAuthority(currentUser.role, currentUser.has_admin_access))
@@ -748,15 +866,29 @@ export default function JourneyStatusTable() {
         toast.warning('SITREP overdue', {
             description: `${names.join(', ')}: no report for over 6 minutes. Call the duty officer.`,
             duration: 15000,
+            position: 'bottom-center', // the rows that say so are at the top
             action: canCall && lead ? { label: 'Call', onClick: () => { void callOfficer(lead.id, lead.name) } } : undefined,
         })
     }, [overdueKey, loading])
+
+    // Moving, waiting and planned journeys at a glance. "Needs attention" is a
+    // Broken Arrow, a missed second SITREP, or nobody assigned.
+    const hasOfficer = (journey: Journey) => teamOf(journey).length > 0 || ((journey.duty_officers ?? []).length === 0 && Boolean(journey.assigned_duty_officer_id))
+    const inView = (journey: Journey, view: string) => {
+        const status = statusOf(journey)
+        if (view === 'all') return true
+        if (view === 'moving') return MOVING.has(status)
+        if (view === 'waiting') return !MOVING.has(status) && status !== 'broken_arrow'
+        if (view === 'attention') return urgency(journey) < 2 || !hasOfficer(journey)
+        return status === view
+    }
 
     const query = searchQuery.trim().toLowerCase()
     // Emergencies first, then journeys that have gone quiet.
     const urgency = (journey: Journey) =>
         (journey.status || journey.current_call_sign) === 'broken_arrow' ? 0 : healthOf(journey).state === 'overdue' ? 1 : 2
-    const filteredJourneys = journeys.map((journey, index) => ({ journey, index }))
+    const programmeJourneys = journeys.filter(journey => selectedProgram === 'all' || journey.program_id === selectedProgram)
+    const filteredJourneys = programmeJourneys.map((journey, index) => ({ journey, index }))
         .sort((a, b) => urgency(a.journey) - urgency(b.journey) || a.index - b.index)
         .map(entry => entry.journey)
         .filter(journey => {
@@ -767,15 +899,12 @@ export default function JourneyStatusTable() {
             journey.assigned_do?.full_name ?? '',
         ].join(' ').toLowerCase()
         const matchesSearch = !query ||
-            (journey.papas?.full_name ?? '').toLowerCase().includes(query) ||
+            papaName(journey.papas).toLowerCase().includes(query) ||
             doNames.includes(query) ||
             (journey.cheetahs?.call_sign ?? '').toLowerCase().includes(query) ||
             (journey.cheetahs?.registration_number ?? '').toLowerCase().includes(query)
 
-        const matchesStatus = statusFilter === 'all' || (statusFilter === 'moving' ? MOVING.has(statusOf(journey)) : statusOf(journey) === statusFilter)
-        const matchesProgram = selectedProgram === 'all' || journey.program_id === selectedProgram
-
-        return matchesSearch && matchesStatus && matchesProgram
+        return matchesSearch && inView(journey, statusFilter)
     })
 
     // CSV Export
@@ -800,15 +929,6 @@ export default function JourneyStatusTable() {
             .catch(error => toast.error(saveFileError(error)))
     }
 
-    // Stats
-    const stats = {
-        total: journeys.length,
-        inTransit: journeys.filter(j => MOVING.has(statusOf(j))).length,
-        brokenArrow: journeys.filter(j => statusOf(j) === 'broken_arrow').length,
-        planned: journeys.filter(j => statusOf(j) === 'planned').length,
-    }
-    // A tile shows its journeys; tapping it again shows them all.
-    const filterBy = (status: string) => setStatusFilter(current => current === status ? 'all' : status)
     // Running programmes, and any other that still has a journey on screen.
     const programmeChoices = programmes.filter(p => p.status === 'active' || journeys.some(j => j.program_id === p.id))
 
@@ -820,9 +940,8 @@ export default function JourneyStatusTable() {
 
     // 24-hour time with the day, so a 01:30 ETA tomorrow can't be read as today.
     const formatWhen = (iso: string | null) => {
-        if (!iso) return null
-        const date = new Date(iso)
-        return Number.isNaN(date.getTime()) ? null : format(date, 'EEE d MMM, HH:mm')
+        const at = millis(iso)
+        return at === null ? null : `${lagosDay.format(at)}, ${formatLagosTime(at)}`
     }
 
     const acknowledgeRow = async (journey: Journey) => {
@@ -857,160 +976,293 @@ export default function JourneyStatusTable() {
         setSelectedProgram('all')
     }
 
-    const renderStatus = (journey: Journey) => {
-        const callSign = journey.status || journey.current_call_sign || 'planned'
-        const callSignLabel = getCallSignLabel(callSign) || callSign.replace(/_/g, ' ')
-        const canClick = canReport(journey)
+    // ── What each journey says ───────────────────────────────────────────
+
+    /** The lead, or whoever is on the team. Null only when there is nobody. */
+    const officerWords = (journey: Journey): string | null => {
+        const team = teamOf(journey)
+        if (!hasOfficer(journey)) return null
+        if (team.length === 0) return journey.assigned_do?.full_name ?? 'Duty officer'
+        const lead = team.find(d => d.is_lead) ?? team.find(d => d.status === 'acknowledged') ?? team[0]
+        const more = team.length > 1 ? ` +${team.length - 1}` : ''
+        return `${lead.users?.full_name ?? 'Duty officer'}${more}${team.some(d => d.status === 'acknowledged') ? '' : ', not accepted yet'}`
+    }
+
+    const travelOf = (journey: Journey) => {
+        const travel = travelFromRow(journey)
+        return { travel, stage: travelStage(travel) }
+    }
+
+    /** What replaces the short meaning of the call sign, when there is more to say. */
+    const meaningOf = (journey: Journey): string | undefined => {
+        const { travel, stage } = travelOf(journey)
+        const emergency = statusOf(journey) === 'broken_arrow' ? emergencies[journey.id] : undefined
+        if (emergency) return emergency.acknowledgedAt ? `Acknowledged ${receiptTime(emergency.acknowledgedAt)}` : 'Not acknowledged'
+        if (stage === 'travelling') return `Travelling to ${travel!.city}`
         const broadcast = standingOf(journey)
+        if (broadcast?.key === 'arrived' && broadcast.notes) return `At ${broadcast.notes}`
+        if (stage === 'arrived') return healthOf(journey).state === 'paused' ? `At the venue in ${travel!.city}` : `Out of station, ${travel!.city}`
+        return undefined
+    }
+
+    /** The last report as the table shows it, and whether it is late. */
+    const reportWords = (journey: Journey, full = false): { words: string; late: boolean } => {
+        const health = healthOf(journey)
+        const status = statusOf(journey)
+        const broadcast = standingOf(journey)
+        const at = millis(reports[journey.id]?.at)
+        const eta = millis(journey.eta)
+        const etd = millis(journey.etd)
+        // The table has room for the hour only, so another day is said here.
+        const due = eta !== null && !sameLagosDay(eta, serverNow) ? `, due ${lagosDay.format(eta)}` : ''
+        if (health.state === 'late' || health.state === 'overdue') {
+            return { words: `${health.ageMs === null ? 'No report yet' : ageWords(health.ageMs)}${full ? `, ${health.missed} missed` : ''}${due}`, late: true }
+        }
+        if (health.state === 'on_time') return { words: `${ageWords(health.ageMs ?? 0)}${due}`, late: false }
+        if (health.state === 'paused') {
+            const { travel, stage } = travelOf(journey)
+            const since = stage === 'travelling' && travel?.startedAt ? `Since ${receiptTime(travel.startedAt)}` : at === null ? null : ageWords(serverNow - at)
+            return { words: `${since ? `${since}, ` : ''}${full ? 'SITREPs paused' : since ? 'paused' : 'Paused'}${due}`, late: false }
+        }
+        if (broadcast?.key === 'vanguard') return { words: `Waiting${due}`, late: false }
+        if (!MOVING.has(status) && status !== 'chapman' && etd !== null) {
+            const words = `Leaves ${whenWords(etd, serverNow)}`
+            return { words: due && eta !== null && !sameLagosDay(eta, etd) ? `${words}${due}` : words, late: false }
+        }
+        return { words: at === null ? `Not started${due}` : `${ageWords(serverNow - at)}${due}`, late: false }
+    }
+
+    /** When he left the last stop, as far as the record says. Never guessed. */
+    const leftAtOf = (journey: Journey) => {
+        const status = statusOf(journey)
+        const broadcast = standingOf(journey)
+        if (broadcast?.key === 'vanguard') return millis(broadcast.at)
+        if (status === 'first_course' || status === 'dessert') return millis(journey.status_updated_at)
+        if (status === 'cocktail' && /eagle|airport/i.test(journey.origin ?? '')) return millis(journey.status_updated_at)
+        return MOVING.has(status) || status === 'chapman' || status === 'broken_arrow' ? null : millis(journey.etd)
+    }
+
+    const roadOf = (journey: Journey) => {
+        const travel = travelFromRow(journey)
+        // The snapshot does not carry the stops yet. Until it does, only what
+        // the call sign itself says is drawn: First Course leaves the Nest.
+        const origin = journey.origin === undefined && statusOf(journey) === 'first_course' ? 'Nest' : journey.origin
+        return roadFor({
+            status: statusOf(journey),
+            origin,
+            destination: journey.destination,
+            journey_type: journey.journey_type,
+            assigned_theatre_id: journey.assigned_theatre_id,
+            do_return_destination: journey.do_return_destination,
+            travel: travel ? { city: travel.city, arrivedAt: travel.arrivedAt ?? null } : null,
+        })
+    }
+
+    const timesWord = (journey: Journey) => canEditTimes(journey) ? (journey.eta || journey.etd ? 'Edit times' as const : 'Set times' as const) : null
+    const canAcknowledge = (journey: Journey) =>
+        statusOf(journey) === 'broken_arrow' && Boolean(emergencies[journey.id]) && !emergencies[journey.id].acknowledgedAt && managesJourney(journey)
+
+    const factsOf = (journey: Journey): RowFacts => {
+        const broadcast = standingOf(journey)
+        const report = reportWords(journey)
+        const lead = canCall && urgency(journey) < 2 ? leadOf(journey) : null
+        return {
+            id: journey.id,
+            papa: papaName(journey.papas),
+            officer: officerWords(journey),
+            cheetah: cheetahName(journey),
+            status: statusOf(journey) || 'planned',
+            report: broadcast && broadcast.kind !== 'status' ? broadcast.key : null,
+            meaning: meaningOf(journey),
+            road: roadOf(journey),
+            leftAt: leftAtOf(journey),
+            reportedAt: millis(reports[journey.id]?.at),
+            plannedAt: millis(journey.eta),
+            lastReport: report.words,
+            late: report.late,
+            selected: detailsId === journey.id,
+            choices: {
+                call: lead ? lead.name ?? 'the duty officer' : null,
+                acknowledge: canAcknowledge(journey),
+                callSign: canReport(journey),
+                times: timesWord(journey),
+            },
+        }
+    }
+
+    const doAction = (id: string, action: RowAction) => {
+        const journey = journeys.find(j => j.id === id)
+        if (!journey) return
+        if (action === 'open') { setDetailsId(id); return }
+        if (action === 'acknowledge') { void acknowledgeRow(journey); return }
+        if (action === 'call') {
+            const lead = leadOf(journey)
+            if (lead) void callOfficer(lead.id, lead.name)
+            return
+        }
+        setDetailsId(null)
+        if (action === 'callSign') handleCallSignClick(journey)
+        else handleSetTimes(journey)
+    }
+    useEffect(() => { dispatcher.listen(doAction) })
+    const { act } = dispatcher
+    const rows = filteredJourneys.map(journey => keepRow(keptRows, factsOf(journey), act))
+
+    // ── Parts of the page ────────────────────────────────────────────────
+
+    const age = confirmedAt === null ? null : snapshotAge(confirmedAt, now)
+    // A failed first load has no count to give: a nought would read as "no journeys".
+    const nothingLoaded = loadFailed && journeys.length === 0
+    const troubled = loadFailed || realtimeStatus === 'disconnected'
+    const count = `${journeys.length} ${journeys.length === 1 ? 'journey' : 'journeys'}`
+    const feedWord = loadFailed ? 'Not updating' : realtimeStatus === 'disconnected' ? 'Checking every minute' : realtimeStatus === 'connected' ? 'Live' : 'Connecting'
+    // First, so the officer knows whether to trust the list before reading it.
+    const feed = (
+        <span className={cn('inline-flex min-w-0 items-center gap-2 text-row font-normal', troubled || age?.stale ? 'text-warning-text' : 'text-muted-foreground')}>
+            <span className={cn('h-2 w-2 shrink-0 rounded-full', troubled ? 'bg-warning-text' : realtimeStatus === 'connected' ? 'bg-success-text' : 'bg-input')} aria-hidden="true" />
+            <span>
+                {loading ? 'Loading' : feedWord}
+                {!loading && confirmedAt !== null && <span className={cn(hood && 'hidden nav:inline')}>, {count}</span>}
+                {age?.stale && `, confirmed ${age.label}`}
+            </span>
+        </span>
+    )
+
+    const title = hood && (
+        <PageHood
+            title="Ops Monitor"
+            badge={feed}
+            leading={(
+                <Button asChild variant="ghost" size="icon" className="nav:hidden">
+                    <Link href="/dashboard" aria-label="Back to the dashboard"><ChevronLeft className="!size-6" aria-hidden="true" /></Link>
+                </Button>
+            )}
+            actions={(
+                <>
+                    <span className="hidden text-[1.5rem] font-extrabold leading-[1.875rem] tabular-nums nav:inline"><span className="sr-only">Lagos time </span>{formatLagosTime(serverNow)}</span>
+                    {hood.actions}
+                </>
+            )}
+            quick={(
+                <>
+                    {/* Where the list is wide enough the search box is already there. */}
+                    {!wide && (
+                        <Button type="button" variant="ghost" size="icon" aria-label="Search journeys" aria-expanded={searchOpen || query !== ''} onClick={() => setSearchOpen(open => !open)}>
+                            <Search className="!size-[1.375rem]" aria-hidden="true" />
+                        </Button>
+                    )}
+                    {hood.quick}
+                </>
+            )}
+        />
+    )
+
+    if (loading) {
         return (
             <>
-                {/* Only the assigned DO can change a call sign. Previously the
-                    read-only case rendered the same button at 70% opacity, which
-                    reads as "disabled control" rather than "status" — so admins
-                    now get a plain chip with no false affordance. */}
-                {canClick ? (
-                    <button
-                        type="button"
-                        onClick={() => handleCallSignClick(journey)}
-                        title={`Update call sign — currently ${callSignLabel}`}
-                        aria-label={`Update call sign, currently ${callSignLabel}`}
-                        className={cn(
-                            "group flex min-h-9 w-full items-center gap-1.5 rounded-full p-0.5 pr-2 text-left transition-all",
-                            "hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        )}
-                    >
-                        <CallSignChip callSign={callSign} />
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-hover:translate-y-0.5" aria-hidden="true" />
-                    </button>
-                ) : (
-                    <CallSignChip callSign={callSign} />
-                )}
-                {/* A Broken Arrow pulses its own badge, not the whole row: a
-                    pulsing row is hard to read and drowns out the rest of the table. */}
-                {callSign === 'broken_arrow' && (
-                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-caption font-semibold text-destructive-foreground motion-safe:animate-pulse">
-                        <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                        Emergency
-                    </span>
-                )}
-                {/* Has Command taken it? Known only from the snapshot. */}
-                {callSign === 'broken_arrow' && emergencies[journey.id] && (
-                    emergencies[journey.id].acknowledgedAt ? (
-                        <p className="mt-1 text-caption font-medium text-foreground">
-                            Acknowledged {receiptTime(emergencies[journey.id].acknowledgedAt as string)}
-                            {emergencies[journey.id].acknowledgedBy ? ` · ${emergencies[journey.id].acknowledgedBy}` : ''}
-                        </p>
-                    ) : (
-                        <div className="mt-1 flex flex-wrap items-center gap-2">
-                            <span className="text-caption font-semibold text-destructive">Not acknowledged</span>
-                            {managesJourney(journey) && (
-                                <Button
-                                    type="button"
-                                    size="sm"
-                                    variant="destructive"
-                                    className="h-8 px-2 text-caption"
-                                    disabled={acknowledgingId === journey.id}
-                                    onClick={() => void acknowledgeRow(journey)}
-                                >
-                                    {acknowledgingId === journey.id ? 'Recording…' : 'Acknowledge'}
-                                </Button>
-                            )}
-                        </div>
-                    )
-                )}
-                {/* Latest live SITREP broadcast (traffic / route / emergency).
-                    Rendered through the same chip as the status above so a
-                    "Red Cocktail" here is the exact colour it is everywhere else. */}
-                {broadcast && broadcast.kind !== 'status' && (
-                    <div
-                        className="mt-1.5 flex flex-wrap items-center gap-1.5"
-                        title={broadcast.notes || broadcast.meaning}
-                    >
-                        <CallSignChip
-                            callSign={broadcast.key}
-                            variant="soft"
-                            size="sm"
-                            label={broadcast.key === 'arrived' && broadcast.notes ? `Arrived · ${broadcast.notes.replace(/^the /i, '')}` : undefined}
-                        />
-                        <span className="whitespace-nowrap text-caption tabular-nums text-muted-foreground">
-                            {ago(broadcast.at)}
-                        </span>
+                {title}
+                <div ref={setFrame} className="space-y-4" role="status" aria-label="Loading active journeys">
+                    <div className="flex items-center justify-between gap-4" aria-hidden="true">
+                        <div className="skeleton h-11 w-48 rounded-md" />
+                        <div className="skeleton h-11 w-28 rounded-md" />
                     </div>
-                )}
+                    <div className="rounded-xl bg-card px-4" aria-hidden="true">
+                        {[...Array(6)].map((_, i) => (
+                            <div key={i} className="flex min-h-[72px] items-center gap-4 border-b border-border last:border-b-0">
+                                <div className="flex-1 space-y-2">
+                                    <div className="skeleton h-4 w-40 max-w-full rounded-sm" />
+                                    <div className="skeleton h-3.5 w-28 max-w-full rounded-sm" />
+                                </div>
+                                <div className="skeleton h-6 w-20 rounded-sm" />
+                                {wide && <div className="skeleton h-4 w-24 rounded-sm" />}
+                            </div>
+                        ))}
+                    </div>
+                </div>
             </>
         )
     }
 
-    // "SITREP 2m ago": green on time, amber after one missed, red after two.
-    const renderSitrep = (journey: Journey) => {
-        const health = healthOf(journey)
-        if (health.state === 'off') return null
-        const report = reports[journey.id]
-        const travel = travelFromRow(journey)
-        if (health.state === 'paused') {
-            if (travelStage(travel) === 'travelling') {
-                return <p className="mt-1.5 text-caption font-medium text-info">Travelling to {travel!.city} with Papa since {receiptTime(travel!.startedAt)} · SITREPs paused</p>
-            }
-            const standing = standingOf(journey)
-            if (standing?.key === 'arrived' && !((journey.status || journey.current_call_sign) === 'chapman' && !journey.do_return_destination)) {
-                return <p className="mt-1.5 text-caption text-muted-foreground">Arrived{standing.notes ? ` at ${standing.notes}` : ''} · SITREPs paused</p>
-            }
-            return <p className="mt-1.5 text-caption text-muted-foreground">{travel ? `At the venue in ${travel.city}` : 'At the Theatre'} · SITREPs paused</p>
-        }
-        const detail = report
-            ? `Last report: ${report.label ?? 'report'}${report.by ? ` by ${report.by}` : ''} at ${receiptTime(report.at)}`
-            : 'No report on record for this leg'
-        return (
-            <>
-            {/* The duty officer went on with the Papa to another city; the duty is running there. */}
-            {travelStage(travel) === 'arrived' && <p className="mt-1.5 text-caption font-medium text-info">Out of station · {travel!.city}</p>}
-            <p
-                title={detail}
-                className={cn(
-                    'mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-caption font-semibold tabular-nums',
-                    health.state === 'on_time' && 'border-success/30 bg-success/10 text-success',
-                    health.state === 'late' && 'border-warning/40 bg-warning/10 text-warning',
-                    health.state === 'overdue' && 'border-destructive/50 bg-destructive/10 text-destructive',
-                )}
-            >
-                <Radio className="h-3 w-3" aria-hidden="true" />
-                <span>
-                    SITREP {sitrepAge(health.ageMs)}
-                    {health.state === 'late' && ' · 1 missed'}
-                    {health.state === 'overdue' && ` · ${health.missed} missed`}
-                </span>
-            </p>
-            </>
-        )
-    }
+    // The search, the view and the programme together, on a phone and beside the map.
+    const viewLabel = VIEWS.find(view => view.value === statusFilter)?.label ?? getCallSignLabel(statusFilter)
+    const chosenLabel = statusFilter === 'planned' ? 'Planned' : viewLabel
+    const viewCount = programmeJourneys.filter(journey => inView(journey, statusFilter)).length
+    // Beside the map there is no title strip, so no button to open the search with.
+    const showSearch = !hood || wide || navWide || searchOpen || query !== ''
+    const quiet = programmeJourneys.filter(journey => urgency(journey) < 2).sort((a, b) => urgency(a) - urgency(b))
+    // While the red band is up it names the only Broken Arrow there is. With
+    // more than one, it may be about another of them, so none is left out here.
+    const bandNamesIt = journeys.filter(journey => statusOf(journey) === 'broken_arrow').length === 1
+    const withFlights = filteredJourneys.filter(journey => journey.papas?.flight_number)
+    const details = detailsId ? journeys.find(j => j.id === detailsId) ?? null : null
 
     /** Call the lead, on a journey in trouble only. */
-    const renderCall = (journey: Journey) => {
+    const renderCall = (journey: Journey, size: 'sm' | 'default' = 'sm') => {
         const lead = leadOf(journey)
         if (!canCall || !lead || urgency(journey) === 2) return null
         return (
             <Button
                 type="button"
                 variant="outline"
-                size="sm"
-                className="mt-1.5 h-9 text-caption"
+                size={size}
+                className="max-w-full"
                 pending={callingId === lead.id}
                 onClick={() => void callOfficer(lead.id, lead.name)}
-                aria-label={`Call ${lead.name ?? 'the duty officer'}, duty officer for ${journey.papas?.full_name ?? 'this journey'}`}
+                aria-label={`Call ${lead.name ?? 'the duty officer'}, duty officer for ${papaName(journey.papas)}`}
             >
-                {callingId !== lead.id && <Phone className="h-3 w-3" aria-hidden="true" />}
-                Call duty officer
+                {callingId !== lead.id && <Phone aria-hidden="true" />}
+                <span className="min-w-0 truncate">Call {lead.name?.trim() ? callName(lead.name) : 'duty officer'}</span>
             </Button>
+        )
+    }
+    const renderAcknowledge = (journey: Journey, size: 'sm' | 'default' = 'sm') => canAcknowledge(journey) ? (
+        <Button type="button" size={size} variant="dark" pending={acknowledgingId === journey.id} onClick={() => void acknowledgeRow(journey)}>
+            Acknowledge
+        </Button>
+    ) : null
+
+    /** One journey nobody has heard from, with the call beside it. */
+    const renderQuiet = (journey: Journey) => {
+        const broken = statusOf(journey) === 'broken_arrow'
+        const health = healthOf(journey)
+        const acknowledged = emergencies[journey.id]?.acknowledgedAt
+        return (
+            <li
+                key={journey.id}
+                className={cn(
+                    'flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg px-3.5 py-2.5',
+                    broken ? 'bg-destructive-wash [--sf:var(--destructive-wash)]' : 'bg-warning-wash [--sf:var(--warning-wash)]',
+                    // The red band already names it, with the same two buttons.
+                    broken && bandNamesIt && '[html[data-emergency]_&]:hidden',
+                )}
+            >
+                <div className="flex min-w-0 flex-[1_1_14rem] items-center gap-3">
+                    {broken ? <CallSignGlyph sign="broken_arrow" /> : <Clock className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />}
+                    <p className="min-w-0 break-words text-caption">
+                        <span className="text-row">{papaName(journey.papas)}</span>{' '}
+                        <span className={cn('block font-semibold nav:inline', broken ? 'text-destructive-text' : 'text-warning-text')}>
+                            {broken
+                                ? `Broken Arrow, ${acknowledged ? `acknowledged ${receiptTime(acknowledged)}${emergencies[journey.id].acknowledgedBy ? ` by ${emergencies[journey.id].acknowledgedBy}` : ''}` : emergencies[journey.id] ? 'not acknowledged' : 'major incident'}`
+                                : `${health.missed} SITREPs missed`}
+                        </span>
+                        <span className="block text-muted-foreground">
+                            {officerWords(journey) ?? 'No duty officer'}
+                            {health.ageMs !== null && `, last report ${ageWords(health.ageMs).toLowerCase()}`}
+                        </span>
+                    </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">{renderAcknowledge(journey)}{renderCall(journey)}</div>
+            </li>
         )
     }
 
     const renderDOTeam = (journey: Journey) => {
         const allDOs = journey.duty_officers ?? []
         if (allDOs.length === 0) {
-            return <span className="text-caption text-muted-foreground">{journey.assigned_do?.full_name || 'Unassigned'}</span>
+            return journey.assigned_do?.full_name ?? <span className="text-warning-text">No duty officer</span>
         }
         return (
-            <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="flex min-w-0 flex-col">
                 {allDOs.map(d => (
                     <button
                         key={d.user_id}
@@ -1028,431 +1280,308 @@ export default function JourneyStatusTable() {
                             activation_status: 'active',
                             created_at: new Date().toISOString()
                         })}
-                        className="group -mx-1 flex min-h-8 min-w-0 cursor-pointer items-center gap-1 rounded px-1 py-0.5 text-left text-caption transition-colors hover:bg-accent/50 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        title="View Officer Full Profile"
+                        className="-mx-2 flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 rounded-md px-2 text-left hover:bg-muted"
                         aria-label={`View profile of ${d.users?.full_name ?? 'this officer'}${d.is_lead ? ', team lead' : ''}`}
                     >
-                        {d.is_lead && <Star className="h-3 w-3 shrink-0 fill-current text-primary" aria-hidden="true" />}
-                        <span className={cn('truncate group-hover:underline', d.is_lead && 'font-semibold')}>{d.users?.full_name ?? '—'}</span>
-                        <Badge variant={d.status === 'rejected' ? 'destructive' : d.status === 'acknowledged' ? 'secondary' : 'outline'} className="ml-1 shrink-0 px-1.5 py-0 text-caption">
+                        <span className="min-w-0 break-words underline decoration-input underline-offset-4">{d.users?.full_name ?? 'Name not known'}</span>
+                        {d.is_lead && <span className="text-caption font-normal text-muted-foreground">Lead</span>}
+                        <Badge variant={d.status === 'rejected' ? 'warning' : d.status === 'acknowledged' ? 'success' : 'secondary'}>
                             {d.status === 'rejected' ? 'Declined' : d.status === 'acknowledged' ? 'Accepted' : 'Pending'}
                         </Badge>
                     </button>
                 ))}
-            </div>
+            </span>
         )
     }
 
-    const renderTimesButton = (journey: Journey, className?: string) => canEditTimes(journey) ? (
-        <Button
-            variant="outline"
-            size="sm"
-            className={cn('h-9 text-caption', className)}
-            onClick={() => handleSetTimes(journey)}
-            aria-label={`${journey.eta || journey.etd ? 'Edit' : 'Set'} times for ${journey.papas?.full_name ?? 'this journey'}`}
-        >
-            <Clock className="h-3 w-3 mr-1" aria-hidden="true" />
-            {journey.eta || journey.etd ? 'Edit Times' : 'Set Times'}
-        </Button>
-    ) : null
-
-    if (loading) {
+    /** Everything the monitor knows about one journey. */
+    const renderDetails = (journey: Journey) => {
+        const broadcast = standingOf(journey)
+        const health = healthOf(journey)
+        const report = reports[journey.id]
+        const { travel, stage } = travelOf(journey)
+        const status = statusOf(journey) || 'planned'
+        const late = health.state === 'late' || health.state === 'overdue'
         return (
-            <div ref={setFrame} className="space-y-4" role="status" aria-label="Loading active journeys">
-                {/* Stats strip skeleton */}
-                <div className={cn('grid gap-3', wide ? 'grid-cols-4' : 'grid-cols-2')}>
-                    {[...Array(4)].map((_, i) => (
-                        <div key={i} className="rounded-lg border bg-card px-4 py-3 flex items-center justify-between">
-                            <div className="space-y-2">
-                                <div className="h-3 w-20 rounded skeleton" />
-                                <div className="h-7 w-10 rounded skeleton" />
-                            </div>
-                            <div className="h-6 w-6 rounded skeleton" />
-                        </div>
-                    ))}
-                </div>
-                {/* Filter bar skeleton */}
-                <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                    <div className="h-10 flex-1 rounded-md skeleton" />
-                    <div className="h-10 w-full rounded-md skeleton sm:w-[180px]" />
-                    <div className="h-10 w-full rounded-md skeleton sm:w-[180px]" />
-                    <div className="h-10 w-full rounded-md skeleton sm:w-24" />
-                </div>
-                {/* Card skeleton (phones) */}
-                {!wide && <div className="space-y-3">
-                    {[...Array(3)].map((_, i) => (
-                        <div key={i} className="space-y-3 rounded-lg border p-3">
-                            <div className="flex items-center justify-between gap-2">
-                                <div className="h-4 w-36 rounded skeleton" />
-                                <div className="h-6 w-20 rounded-full skeleton" />
-                            </div>
-                            <div className="h-3 w-48 rounded skeleton" />
-                            <div className="grid grid-cols-2 gap-2">
-                                <div className="h-8 rounded skeleton" />
-                                <div className="h-8 rounded skeleton" />
-                            </div>
-                        </div>
-                    ))}
-                </div>}
-                {/* Table skeleton */}
-                {wide && <div className="border rounded-lg overflow-hidden">
-                    <div className="bg-muted/50 px-4 py-3 border-b flex gap-4">
-                        {['w-24', 'w-28', 'w-20', 'w-16', 'w-16', 'w-20', 'w-16'].map((w, i) => (
-                            <div key={i} className={`h-3 ${w} rounded skeleton`} />
-                        ))}
-                    </div>
-                    {[...Array(5)].map((_, i) => (
-                        <div key={i} className="flex items-center gap-4 px-4 py-4 border-b last:border-b-0">
-                            <div className="space-y-1.5 flex-1">
-                                <div className="h-4 w-32 rounded skeleton" />
-                                <div className="h-3 w-20 rounded skeleton" />
-                            </div>
-                            <div className="h-4 w-28 rounded skeleton" />
-                            <div className="h-6 w-24 rounded-full skeleton" />
-                            <div className="h-3 w-14 rounded skeleton" />
-                            <div className="h-3 w-14 rounded skeleton" />
-                            <div className="h-3 w-20 rounded skeleton" />
-                            <div className="h-7 w-20 rounded skeleton" />
-                        </div>
-                    ))}
-                </div>}
-            </div>
+            <Facts>
+                <Fact name="Call sign"><CallSignLabel sign={status} meaning={meaningOf(journey) ?? true} /></Fact>
+                {broadcast && broadcast.kind !== 'status' && (
+                    <Fact name="Standing report" detail={[broadcast.key === 'arrived' ? null : broadcast.notes, ago(broadcast.at)].filter(Boolean).join(', ')}>
+                        <CallSignLabel sign={broadcast.key} meaning={broadcast.key === 'arrived' && broadcast.notes ? `At ${broadcast.notes}` : true} />
+                    </Fact>
+                )}
+                {status === 'broken_arrow' && emergencies[journey.id]?.acknowledgedAt && (
+                    <Fact name="Command">Acknowledged {receiptTime(emergencies[journey.id].acknowledgedAt as string)}{emergencies[journey.id].acknowledgedBy ? ` by ${emergencies[journey.id].acknowledgedBy}` : ''}</Fact>
+                )}
+                {health.state !== 'off' && (
+                    <Fact
+                        name="SITREP"
+                        detail={report ? `${report.label ?? 'Report'}${report.by ? ` by ${report.by}` : ''} at ${receiptTime(report.at)}` : 'No report on record for this leg'}
+                    >
+                        <span className={cn(late && 'text-warning-text')}>{reportWords(journey, true).words}</span>
+                    </Fact>
+                )}
+                {travel && (
+                    <Fact name="Out of station" detail={travel.startedAt ? `Left with Papa at ${receiptTime(travel.startedAt)}` : undefined}>
+                        {stage === 'travelling' ? `Travelling to ${travel.city}` : travel.city}
+                    </Fact>
+                )}
+                <Fact name="Duty officers">{renderDOTeam(journey)}</Fact>
+                <Fact name="Cheetah" detail={journey.cheetahs?.registration_number ?? undefined}>{cheetahName(journey) ?? 'No Cheetah'}</Fact>
+                <Fact name="Route">{roadWords(roadOf(journey))}</Fact>
+                <Fact name="Leaves (ETD)">{formatWhen(journey.etd) ?? <span className="font-normal text-muted-foreground">Not set</span>}</Fact>
+                <Fact name="Arrives (ETA)">{formatWhen(journey.eta) ?? <span className="font-normal text-muted-foreground">Not set</span>}</Fact>
+                {journey.papas?.flight_number && (
+                    <Fact name="Flight">
+                        <FlightStatusBadge
+                            flightNumber={journey.papas.flight_number}
+                            departureTime={journey.papas.flight_departure_time}
+                            arrivalTime={journey.papas.flight_arrival_time}
+                            now={serverNow}
+                        />
+                    </Fact>
+                )}
+                <Fact name="Updated">{journey.status_updated_at ? ago(journey.status_updated_at) : 'No status update yet'}</Fact>
+            </Facts>
         )
     }
 
-    const age = confirmedAt === null ? null : snapshotAge(confirmedAt, now)
-    const feed = loadFailed || realtimeStatus === 'disconnected'
-        ? { dot: 'bg-destructive', label: loadFailed ? 'Not updating' : 'Live updates are off. Checking every minute' }
-        : realtimeStatus === 'connected' ? { dot: 'bg-success', label: 'Live' } : { dot: 'bg-warning', label: 'Connecting' }
+    const filterButton = (
+        <Button type="button" variant="outline" className="shrink-0" onClick={() => setFiltersOpen(true)} aria-label={wide ? 'Filter and export journeys' : nothingLoaded ? 'Filter journeys' : `Filter journeys. Showing ${chosenLabel}, ${viewCount}`}>
+            <ListFilter aria-hidden="true" />
+            {wide ? (selectedProgram !== 'all' || !VIEWS.some(view => view.value === statusFilter) ? 'Filter on' : 'Filter') : nothingLoaded ? chosenLabel : `${chosenLabel} ${viewCount}`}
+        </Button>
+    )
 
     return (
+        <>
+        {title}
         <div ref={setFrame} className="space-y-4">
-            {/* First, so the officer knows whether to trust the list before reading it. */}
-            <p className="flex flex-wrap items-center gap-x-2 text-caption text-muted-foreground">
-                <span className={cn('h-2 w-2 shrink-0 rounded-full', feed.dot)} aria-hidden="true" />
-                <span className="font-medium text-foreground">{feed.label}</span>
-                {age && <span className={cn(age.stale && 'font-semibold text-warning')}>Confirmed {age.label}</span>}
-            </p>
+            {!hood && <p>{feed}</p>}
 
-            {/* ─── Live Stats Strip ────────────────────────────────────── */}
-            <StatGrid className={cn('gap-3 sm:gap-3', wide ? 'grid-cols-4' : 'nav:grid-cols-2')}>
-                <StatCard className="p-3 sm:p-4" label="All active" value={stats.total} selected={statusFilter === 'all'} onClick={() => setStatusFilter('all')} />
-                <StatCard className="p-3 sm:p-4" label="In transit" value={stats.inTransit} tone="success" selected={statusFilter === 'moving'} onClick={() => filterBy('moving')} />
-                <StatCard className="p-3 sm:p-4" label="Planned" value={stats.planned} tone="info" selected={statusFilter === 'planned'} onClick={() => filterBy('planned')} />
-                <StatCard
-                    className={cn('p-3 sm:p-4', stats.brokenArrow > 0 && 'border-destructive bg-destructive/10')}
-                    label="Broken Arrow"
-                    value={stats.brokenArrow}
-                    tone={stats.brokenArrow > 0 ? 'destructive' : 'neutral'}
-                    selected={statusFilter === 'broken_arrow'}
-                    onClick={() => filterBy('broken_arrow')}
-                />
-            </StatGrid>
-
-            {/* Filters + Export */}
-            <div className="flex flex-wrap gap-3">
-                <div className="relative min-w-0 flex-1 basis-40 sm:min-w-[220px]">
-                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                    <Input
-                        placeholder="Search Papa, DO or Cheetah"
-                        aria-label="Search journeys by Papa, DO or Cheetah"
+            <div className="space-y-2.5">
+                <Toolbar className="justify-between">
+                    {wide && (
+                        <Tabs value={statusFilter} onValueChange={setStatusFilter} className="min-w-0">
+                            <HoodTabs flush label="Show journeys" items={VIEWS.map(view => ({ ...view, count: programmeJourneys.filter(journey => inView(journey, view.value)).length }))} />
+                        </Tabs>
+                    )}
+                    <div className={cn('flex min-w-0 flex-wrap items-center gap-2.5', !wide && 'w-full')}>
+                        {wide && (
+                            <SearchField label="Search journeys by Papa, DO or Cheetah" placeholder="Papa, DO or Cheetah" className="nav:w-56" value={searchQuery} onChange={event => setSearchQuery(event.target.value)} />
+                        )}
+                        <Segmented<JourneyLayout>
+                            label="Draw journeys"
+                            value={layout}
+                            onChange={chooseLayout}
+                            className={cn(!wide && 'min-w-0 flex-[1_1_13rem]')}
+                            options={[{ value: 'route', label: <span className="whitespace-nowrap">By route</span>, icon: Route }, { value: 'time', label: <span className="whitespace-nowrap">By time</span>, icon: Clock }]}
+                        />
+                        {filterButton}
+                    </div>
+                </Toolbar>
+                {!wide && showSearch && (
+                    <SearchField
+                        label="Search journeys by Papa, DO or Cheetah"
+                        placeholder="Papa, DO or Cheetah"
+                        className="nav:w-full"
+                        autoFocus={searchOpen}
                         value={searchQuery}
-                        onChange={(e) => setSearchQuery(e.target.value)}
-                        className="pl-10"
+                        onChange={event => setSearchQuery(event.target.value)}
                     />
-                </div>
-                {/* On a phone these three would push the first journey off the screen. */}
-                {!wide && (
-                    <Button variant="outline" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)} className="shrink-0">
-                        <SlidersHorizontal aria-hidden="true" />
-                        Filter{statusFilter !== 'all' || selectedProgram !== 'all' ? ' (on)' : ''}
-                    </Button>
                 )}
-                {(wide || filtersOpen) && <>
-                <Select value={statusFilter} onValueChange={setStatusFilter}>
-                    <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by status">
-                        <SelectValue placeholder="Filter by Status" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All Statuses</SelectItem>
-                        <SelectItem value="planned">Planned</SelectItem>
-                        <SelectItem value="moving">In transit (any)</SelectItem>
-                        {STATUS_FILTERS.map(key => (
-                            <SelectItem key={key} value={key}>{getCallSignLabel(key)}</SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <Select value={selectedProgram} onValueChange={setSelectedProgram}>
-                    <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by programme">
-                        <SelectValue placeholder="Filter by programme" />
-                    </SelectTrigger>
-                    <SelectContent>
-                        <SelectItem value="all">All programmes</SelectItem>
-                        {programmeChoices.map(program => (
-                            <SelectItem key={program.id} value={program.id}>
-                                {program.name}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <Button
-                    variant="outline"
-                    size="default"
-                    onClick={handleExportCSV}
-                    disabled={filteredJourneys.length === 0}
-                    title="Export visible journeys to CSV"
-                    className="shrink-0"
-                >
-                    <Download className="h-4 w-4 mr-2" />
-                    Export
-                </Button>
-                </>}
             </div>
 
             {/* A refresh failed: the last confirmed picture stays, clearly dated. */}
             {loadFailed && journeys.length > 0 && (
-                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-                    <span className="flex items-center gap-2">
-                        <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
-                        Could not refresh. Showing what was confirmed
-                        {confirmedAt ? ` at ${new Date(confirmedAt).toLocaleTimeString('en-GB')}` : ' earlier'}; it may have changed since.
+                <div role="status" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-row font-normal">
+                    <span className="flex min-w-0 flex-[1_1_14rem] items-center gap-2.5">
+                        <AlertTriangle className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
+                        <span className="min-w-0">
+                            Could not refresh. Showing what was confirmed
+                            {confirmedAt ? ` at ${new Date(confirmedAt).toLocaleTimeString('en-GB')}` : ' earlier'}; it may have changed since.
+                        </span>
                     </span>
-                    <Button variant="outline" size="sm" className="h-8" onClick={retryLoad} disabled={retrying}>
+                    <Button type="button" variant="outline" size="sm" onClick={retryLoad} pending={retrying}>
                         {retrying ? 'Retrying…' : 'Retry now'}
                     </Button>
                 </div>
             )}
+
+            {quiet.length > 0 && (
+                <ul className="space-y-2" aria-label="Journeys that need a call">
+                    {quiet.slice(0, 3).map(renderQuiet)}
+                    {quiet.length > 3 && statusFilter !== 'attention' && (
+                        <li><Button type="button" variant="outline" size="sm" onClick={() => setStatusFilter('attention')}>{quiet.length - 3} more need a call</Button></li>
+                    )}
+                    {quiet.length > 3 && statusFilter === 'attention' && quiet.slice(3).map(renderQuiet)}
+                </ul>
+            )}
+
             {truncated && (
-                <p role="status" className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
-                    Showing the 200 newest active journeys.
-                </p>
+                <p role="status" className="text-caption text-muted-foreground">Showing the 200 newest active journeys.</p>
             )}
 
             {filteredJourneys.length === 0 ? (
                 journeys.length === 0 && loadFailed ? (
-                    <ErrorState
-                        className="rounded-lg border"
-                        title="We couldn't load active journeys"
-                        onRetry={retryLoad}
-                        retrying={retrying}
-                    />
+                    <ErrorState title="We couldn't load active journeys" onRetry={retryLoad} retrying={retrying} />
                 ) : (
                     <EmptyState
-                        className="rounded-lg border"
-                        icon={Radio}
                         title={journeys.length === 0 ? 'No active journeys at the moment' : 'No journeys match your filters'}
+                        description={journeys.length === 0 ? 'A journey shows here from the moment it is planned.' : undefined}
                         action={filtersActive && journeys.length > 0 ? (
-                            <Button variant="outline" className="h-9" onClick={clearFilters}>Clear filters</Button>
+                            <Button type="button" variant="outline" onClick={clearFilters}>Clear filters</Button>
                         ) : undefined}
                     />
                 )
             ) : (
-                <>
-                    {/* Phones and half-width panes: one card per journey. */}
-                    {!wide && <ul className="space-y-3" aria-label="Active journeys">
-                        {filteredJourneys.map((journey) => {
-                            const isBroken = (journey.status || journey.current_call_sign) === 'broken_arrow'
-                            const eta = formatWhen(journey.eta)
-                            const etd = formatWhen(journey.etd)
-                            return (
-                                <li
-                                    key={journey.id}
-                                    data-journey-id={journey.id}
-                                    className={cn(
-                                        "min-w-0 rounded-lg border bg-card p-3 transition-colors duration-300",
-                                        isBroken && "border-destructive/50 bg-destructive/5"
-                                    )}
-                                >
-                                    <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                                        {/* A long call sign goes under the name rather than squeezing it. */}
-                                        <div className="min-w-[60%] flex-1">
-                                            <p className="break-words font-medium">{journey.papas?.full_name || 'Unknown Papa'}</p>
-                                            {(journey.papas?.title || journey.cheetahs?.call_sign) && (
-                                                <p className="truncate text-caption text-muted-foreground">
-                                                    {[journey.papas?.title, journey.cheetahs?.call_sign && (/^cheetah/i.test(journey.cheetahs.call_sign) ? journey.cheetahs.call_sign : `Cheetah ${journey.cheetahs.call_sign}`)].filter(Boolean).join(' · ')}
-                                                </p>
-                                            )}
-                                        </div>
-                                        <div className="flex max-w-full shrink-0 flex-col items-start">{renderStatus(journey)}{renderSitrep(journey)}{renderCall(journey)}</div>
-                                    </div>
-                                    {journey.papas?.flight_number && (
-                                        <div className="mt-1">
-                                            <FlightStatusBadge
-                                                flightNumber={journey.papas.flight_number}
-                                                departureTime={journey.papas.flight_departure_time}
-                                                arrivalTime={journey.papas.flight_arrival_time}
-                                                now={serverNow}
-                                            />
-                                        </div>
-                                    )}
-                                    <div className="mt-2">
-                                        <p className="text-caption font-medium uppercase tracking-wide text-muted-foreground">DO team</p>
-                                        {renderDOTeam(journey)}
-                                    </div>
-                                    <dl className="mt-3 grid grid-cols-2 gap-2 text-caption">
-                                        <div className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
-                                            <dt className="text-muted-foreground">ETA</dt>
-                                            <dd className="font-medium tabular-nums">{eta ?? '—'}</dd>
-                                        </div>
-                                        <div className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
-                                            <dt className="text-muted-foreground">ETD</dt>
-                                            <dd className="font-medium tabular-nums">{etd ?? '—'}</dd>
-                                        </div>
-                                    </dl>
-                                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                                        <span className="text-caption text-muted-foreground">
-                                            {journey.status_updated_at
-                                                ? `Updated ${ago(journey.status_updated_at)}`
-                                                : 'No status update yet'}
-                                        </span>
-                                        {renderTimesButton(journey)}
-                                    </div>
-                                </li>
-                            )
-                        })}
-                    </ul>}
-
-                    {wide && <div className="table-scroll-wrapper border rounded-lg">
-                        <Table>
-                            <TableHeader>
-                                <TableRow className="bg-muted/50">
-                                    <TableHead className="font-semibold">Papa</TableHead>
-                                    <TableHead className="font-semibold">DO Team</TableHead>
-                                    <TableHead className="font-semibold">Status</TableHead>
-                                    <TableHead className="font-semibold">ETA</TableHead>
-                                    <TableHead className="font-semibold">ETD</TableHead>
-                                    <TableHead className="font-semibold">Updated</TableHead>
-                                    <TableHead className="font-semibold">Actions</TableHead>
-                                </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                                {filteredJourneys.map((journey) => {
-                                    const isBroken = (journey.status || journey.current_call_sign) === 'broken_arrow'
-                                    const eta = formatWhen(journey.eta)
-                                    const etd = formatWhen(journey.etd)
-                                    return (
-                                        <TableRow
-                                            key={journey.id}
-                                            data-journey-id={journey.id}
-                                            className={cn(
-                                                "hover:bg-muted/30 transition-all duration-300",
-                                                isBroken && "border-destructive/50 bg-destructive/5"
-                                            )}
-                                        >
-                                            <TableCell>
-                                                <div className="flex flex-col items-start min-w-[140px]">
-                                                    <span className="font-medium">{journey.papas?.full_name || 'Unknown Papa'}</span>
-                                                    <span className="text-caption text-muted-foreground">{journey.papas?.title}</span>
-                                                    {journey.papas?.flight_number && (
-                                                        <FlightStatusBadge
-                                                            flightNumber={journey.papas.flight_number}
-                                                            departureTime={journey.papas.flight_departure_time}
-                                                            arrivalTime={journey.papas.flight_arrival_time}
-                                                            now={serverNow}
-                                                        />
-                                                    )}
-                                                </div>
-                                            </TableCell>
-                                            <TableCell>{renderDOTeam(journey)}</TableCell>
-                                            <TableCell><div className="flex flex-col items-start">{renderStatus(journey)}{renderSitrep(journey)}{renderCall(journey)}</div></TableCell>
-                                            <TableCell>
-                                                {eta ? (
-                                                    <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">
-                                                        <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                                                        {eta}
-                                                    </div>
-                                                ) : <span className="text-muted-foreground text-caption">—</span>}
-                                            </TableCell>
-                                            <TableCell>
-                                                {etd ? (
-                                                    <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">
-                                                        <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                                                        {etd}
-                                                    </div>
-                                                ) : <span className="text-muted-foreground text-caption">—</span>}
-                                            </TableCell>
-                                            <TableCell>
-                                                {journey.status_updated_at ? (
-                                                    <span className="text-caption text-muted-foreground">
-                                                        {ago(journey.status_updated_at)}
-                                                    </span>
-                                                ) : <span className="text-caption text-muted-foreground">—</span>}
-                                            </TableCell>
-                                            <TableCell>
-                                                {renderTimesButton(journey) ?? <span className="text-caption text-muted-foreground">—</span>}
-                                            </TableCell>
-                                        </TableRow>
-                                    )
-                                })}
-                            </TableBody>
-                        </Table>
-                    </div>}
-                </>
+                <JourneyTable journeys={rows} by={layout} now={serverNow} label="Active journeys" />
             )}
 
-            <p className="border-t pt-4 text-sm text-muted-foreground">
-                Showing {filteredJourneys.length} of {journeys.length} active {journeys.length === 1 ? 'journey' : 'journeys'}
-            </p>
+            {withFlights.length > 0 && (
+                <Section title="Flights" count={withFlights.length}>
+                    <Rows>
+                        {withFlights.map(journey => (
+                            <Row
+                                key={journey.id}
+                                title={papaName(journey.papas)}
+                                detail={(
+                                    <FlightStatusBadge
+                                        flightNumber={journey.papas!.flight_number}
+                                        departureTime={journey.papas!.flight_departure_time}
+                                        arrivalTime={journey.papas!.flight_arrival_time}
+                                        now={serverNow}
+                                    />
+                                )}
+                            />
+                        ))}
+                    </Rows>
+                </Section>
+            )}
+
+            {journeys.length > 0 && (
+                <p className="px-2 text-caption text-muted-foreground nav:px-0">
+                    Showing {filteredJourneys.length} of {journeys.length} active {journeys.length === 1 ? 'journey' : 'journeys'}
+                    {age && <>. Confirmed {age.label}</>}
+                </p>
+            )}
+
+            {/* One place to narrow the list: the view, one call sign, one programme. */}
+            <Dialog open={filtersOpen} onOpenChange={setFiltersOpen}>
+                <DialogContent className="sm:max-w-[420px]">
+                    <DialogHeader><DialogTitle>Filter journeys</DialogTitle></DialogHeader>
+                    <div className="mt-4 space-y-4">
+                        <Field label="Show">
+                            {control => (
+                                <Select value={statusFilter} onValueChange={setStatusFilter}>
+                                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        {VIEWS.map(view => <SelectItem key={view.value} value={view.value}>{view.value === 'all' ? 'All journeys' : view.label}</SelectItem>)}
+                                        <SelectItem value="planned">Planned</SelectItem>
+                                        {STATUS_FILTERS.map(key => (
+                                            <SelectItem key={key} value={key}>{getCallSignLabel(key)}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
+                        </Field>
+                        <Field label="Programme">
+                            {control => (
+                                <Select value={selectedProgram} onValueChange={setSelectedProgram}>
+                                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">All programmes</SelectItem>
+                                        {programmeChoices.map(program => (
+                                            <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            )}
+                        </Field>
+                        <div className="flex flex-wrap gap-2">
+                            <Button type="button" variant="outline" onClick={handleExportCSV} disabled={filteredJourneys.length === 0}>
+                                <Download aria-hidden="true" />
+                                Export these to CSV
+                            </Button>
+                            {filtersActive && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
+                        </div>
+                    </div>
+                    <DialogFooter className="mt-4">
+                        <DialogClose variant="dark" size="lg">Show {filteredJourneys.length} {filteredJourneys.length === 1 ? 'journey' : 'journeys'}</DialogClose>
+                    </DialogFooter>
+                </DialogContent>
+            </Dialog>
+
+            {/* One journey, everything known about it */}
+            <Dialog open={details !== null} onOpenChange={open => { if (!open) setDetailsId(null) }}>
+                {details && (
+                    <DialogContent>
+                        <DialogHeader>
+                            <DialogTitle>{papaName(details.papas)}</DialogTitle>
+                            <DialogDescription>{officerWords(details) ?? 'No duty officer'}</DialogDescription>
+                        </DialogHeader>
+                        <div className="mt-2">{renderDetails(details)}</div>
+                        <div className="mt-4 flex flex-wrap gap-2 empty:hidden [&>*]:flex-[1_1_9rem]">
+                            {renderAcknowledge(details, 'default')}
+                            {renderCall(details, 'default')}
+                            {canReport(details) && <Button type="button" variant={canAcknowledge(details) ? 'outline' : 'dark'} onClick={() => act(details.id, 'callSign')}>Update call sign</Button>}
+                            {timesWord(details) && (
+                                <Button type="button" variant="outline" onClick={() => act(details.id, 'times')} aria-label={`${timesWord(details)} for ${papaName(details.papas)}`}>
+                                    {timesWord(details)}
+                                </Button>
+                            )}
+                        </div>
+                    </DialogContent>
+                )}
+            </Dialog>
 
             {/* Call Sign Update Dialog */}
             <Dialog open={callSignDialogOpen} onOpenChange={setCallSignDialogOpen}>
                 <DialogContent className="sm:max-w-[600px]">
                     <DialogHeader>
-                        <DialogTitle>Update Call Sign</DialogTitle>
+                        <DialogTitle>Update call sign</DialogTitle>
                         <DialogDescription>
-                            Select the new call sign for {selectedJourney?.papas?.full_name}&apos;s journey
+                            For {papaName(selectedJourney?.papas ?? null)}. It is sent as soon as you choose it.
                         </DialogDescription>
                     </DialogHeader>
 
-                    {/* Movement Call Signs */}
-                    <div className="space-y-4 py-4">
-                        <div>
-                            <h4 className="text-sm font-semibold mb-3 text-muted-foreground">Movement Updates</h4>
-                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                                {CALL_SIGNS.filter(cs => cs.category === 'movement').map((callSign) => (
-                                    <button
-                                        key={callSign.key}
-                                        type="button"
-                                        disabled={sendingCallSign}
-                                        onClick={() => handleUpdateCallSign(callSign.key)}
-                                        aria-current={selectedJourney?.status === callSign.key ? 'true' : undefined}
-                                        className={cn(
-                                            "flex flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
-                                            selectedJourney?.status === callSign.key && "ring-2 ring-primary ring-offset-2"
-                                        )}
-                                    >
-                                        <CallSignChip callSign={callSign.key} variant="soft" />
-                                        <span className="text-caption text-muted-foreground">{callSign.description}</span>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+                    <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {CALL_SIGNS.filter(cs => cs.category === 'movement').map((callSign) => {
+                            const current = selectedJourney?.status === callSign.key
+                            return (
+                                <button
+                                    key={callSign.key}
+                                    type="button"
+                                    disabled={sendingCallSign}
+                                    onClick={() => handleUpdateCallSign(callSign.key)}
+                                    aria-current={current ? 'true' : undefined}
+                                    className={cn(
+                                        "flex min-h-[60px] items-center justify-between gap-3 rounded-lg border-[1.5px] px-3.5 py-2.5 text-left hover:bg-muted disabled:cursor-wait disabled:opacity-60",
+                                        current ? "border-foreground" : "border-input"
+                                    )}
+                                >
+                                    <CallSignLabel sign={callSign.key} meaning={callSign.description} />
+                                    {current && <Badge variant="secondary">Now</Badge>}
+                                </button>
+                            )
+                        })}
+                    </div>
 
-                        {/* Incident Call Signs */}
-                        <div>
-                            <h4 className="text-sm font-semibold mb-3 text-destructive">Emergency / Incident</h4>
-                            <div className="grid grid-cols-1 gap-2">
-                                {CALL_SIGNS.filter(cs => cs.category === 'incident').map((callSign) => (
-                                    <button
-                                        key={callSign.key}
-                                        type="button"
-                                        disabled={sendingCallSign}
-                                        onClick={() => handleUpdateCallSign(callSign.key)}
-                                        className={cn(
-                                            "p-3 rounded-lg border-2 border-destructive/50 transition-all hover:scale-[1.02] flex items-center gap-3 disabled:cursor-wait disabled:opacity-60",
-                                            "bg-destructive/10 hover:bg-destructive/20 text-destructive",
-                                            selectedJourney?.status === callSign.key && "ring-2 ring-destructive ring-offset-2"
-                                        )}
-                                    >
-                                        <div className="w-3 h-3 rounded-full bg-destructive" />
-                                        <div className="text-left">
-                                            <span className="font-semibold text-sm block">{callSign.label}</span>
-                                            <span className="text-caption">{callSign.description}</span>
-                                        </div>
-                                    </button>
-                                ))}
-                            </div>
-                        </div>
+                    <h3 className="mt-5 text-row">In an emergency</h3>
+                    <div className="mt-2 grid grid-cols-1 gap-2">
+                        {CALL_SIGNS.filter(cs => cs.category === 'incident').map((callSign) => (
+                            <button
+                                key={callSign.key}
+                                type="button"
+                                disabled={sendingCallSign}
+                                onClick={() => handleUpdateCallSign(callSign.key)}
+                                aria-current={selectedJourney?.status === callSign.key ? 'true' : undefined}
+                                className="flex min-h-[60px] items-center justify-between gap-3 rounded-lg border-[1.5px] border-destructive-text px-3.5 py-2.5 text-left hover:bg-destructive-wash disabled:cursor-wait disabled:opacity-60"
+                            >
+                                <CallSignLabel sign={callSign.key} meaning={callSign.description} />
+                                {selectedJourney?.status === callSign.key && <Badge variant="secondary">Now</Badge>}
+                            </button>
+                        ))}
                     </div>
                 </DialogContent>
             </Dialog>
@@ -1461,39 +1590,21 @@ export default function JourneyStatusTable() {
             <Dialog open={setTimesDialogOpen} onOpenChange={setSetTimesDialogOpen} dirty={timesChanged}>
                 <DialogContent className="sm:max-w-[420px]">
                     <DialogHeader>
-                        <DialogTitle>Set Journey Times</DialogTitle>
-                        <DialogDescription>
-                            Update ETA and ETD for {selectedJourneyForTimes?.papas?.full_name ?? 'this journey'}
-                        </DialogDescription>
+                        <DialogTitle>Journey times</DialogTitle>
+                        <DialogDescription>For {papaName(selectedJourneyForTimes?.papas ?? null)}</DialogDescription>
                     </DialogHeader>
-                    <div className="space-y-4 py-4">
-                        <div className="space-y-2">
-                            <label htmlFor="ops-monitor-eta" className="text-sm font-medium">ETA — Estimated Time of Arrival</label>
-                            <input
-                                id="ops-monitor-eta"
-                                type="datetime-local"
-                                value={timesForm.eta}
-                                onChange={(e) => setTimesForm(prev => ({ ...prev, eta: e.target.value }))}
-                                className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/60"
-                            />
-                        </div>
-                        <div className="space-y-2">
-                            <label htmlFor="ops-monitor-etd" className="text-sm font-medium">ETD — Estimated Time of Departure</label>
-                            <input
-                                id="ops-monitor-etd"
-                                type="datetime-local"
-                                value={timesForm.etd}
-                                onChange={(e) => setTimesForm(prev => ({ ...prev, etd: e.target.value }))}
-                                className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/60"
-                            />
-                        </div>
+                    <div className="mt-4 space-y-4">
+                        <Field label="Leaves (ETD)" id="ops-monitor-etd">
+                            {control => <Input {...control} type="datetime-local" value={timesForm.etd} onChange={(e) => setTimesForm(prev => ({ ...prev, etd: e.target.value }))} />}
+                        </Field>
+                        <Field label="Arrives (ETA)" id="ops-monitor-eta">
+                            {control => <Input {...control} type="datetime-local" value={timesForm.eta} onChange={(e) => setTimesForm(prev => ({ ...prev, eta: e.target.value }))} />}
+                        </Field>
                     </div>
-                    <div className="flex gap-2 justify-end">
+                    <DialogFooter className="mt-4">
                         <DialogClose>Cancel</DialogClose>
-                        <Button type="button" onClick={handleSaveTimes} pending={savingTimes}>
-                            Save Times
-                        </Button>
-                    </div>
+                        <Button type="button" size="lg" onClick={handleSaveTimes} pending={savingTimes}>Save times</Button>
+                    </DialogFooter>
                 </DialogContent>
             </Dialog>
 
@@ -1507,5 +1618,6 @@ export default function JourneyStatusTable() {
                 canManage={isLeadership}
             />
         </div>
+        </>
     )
 }

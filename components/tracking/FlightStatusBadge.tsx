@@ -1,9 +1,7 @@
 'use client'
 
 import { useQuery } from '@tanstack/react-query'
-import { Badge } from '@/components/ui/badge'
 import { Plane, PlaneTakeoff } from 'lucide-react'
-import { cn } from '@/lib/utils'
 import { flightBadge, flightSignalFrom, flightSignalKey, shouldAskForFlight, type FlightSignal } from '@/components/tracking/flight-badge'
 import {
     Tooltip,
@@ -14,10 +12,7 @@ import {
 
 const REFRESH_MS = 3 * 60_000
 
-const TONES = {
-    live: { Icon: Plane, className: 'border-info/30 bg-info/10 text-info' },
-    schedule: { Icon: PlaneTakeoff, className: 'border-border bg-muted text-muted-foreground' },
-} as const
+const ICONS = { live: Plane, schedule: PlaneTakeoff } as const
 
 export default function FlightStatusBadge({ flightNumber, departureTime, arrivalTime, now }: {
     flightNumber: string | undefined | null
@@ -51,16 +46,16 @@ export default function FlightStatusBadge({ flightNumber, departureTime, arrival
     if (!flightNumber) return null
 
     const { tone, label, signal } = flightBadge(times, data ?? null, isFetched, now)
-    const { Icon, className } = TONES[tone]
+    const Icon = ICONS[tone]
 
     return (
         <TooltipProvider>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <Badge variant="outline" className={cn('mt-1 max-w-full cursor-default whitespace-normal px-2 py-0.5 text-left text-caption', className)}>
-                        <Icon className="mr-1 h-3 w-3 shrink-0" aria-hidden="true" />
-                        <span>{label ? `${flightNumber} · ${label}` : flightNumber}</span>
-                    </Badge>
+                    <span className="inline-flex max-w-full items-start gap-1.5 text-left text-caption font-semibold text-foreground">
+                        <Icon className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
+                        <span className="min-w-0 break-words">{label ? `${flightNumber} · ${label}` : flightNumber}</span>
+                    </span>
                 </TooltipTrigger>
                 <TooltipContent>
                     <div className="space-y-1 text-caption">

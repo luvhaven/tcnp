@@ -5,10 +5,10 @@ import LiveTrackingMap from '@/components/tracking/LiveTrackingMap'
 import { canViewLiveTracking } from '@/lib/utils'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { ErrorState } from '@/components/ui/error-state'
-import { EmptyState } from '@/components/ui/empty-state'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { PageHood } from '@/components/route/PageHood'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
-import { MapPin } from 'lucide-react'
 import LiveTrackingLoading from './loading'
 
 export default function LiveTrackingPage() {
@@ -24,29 +24,38 @@ export default function LiveTrackingPage() {
   // A failed refresh keeps the profile already held, and the map with it.
   if (clearanceUnknown && !currentUser) {
     return (
-      <ErrorState
-        title="We couldn't confirm your clearance"
-        description="Live Tracking needs your profile, and it did not load. Check your connection and try again."
-        onRetry={() => { void refetch() }}
-        retrying={isFetching}
-      />
+      <>
+        <PageHood title="Live map" />
+        <ErrorState
+          title="We couldn't confirm your clearance"
+          description="The live map needs your profile, and it did not load. Check your connection and try again."
+          onRetry={() => { void refetch() }}
+          retrying={isFetching}
+        />
+      </>
     )
   }
 
   if (!hasAccess) {
     return (
-      <EmptyState
-        icon={MapPin}
-        title="The live map is for Command and leadership"
-        description="Ask Command if you need to know where an officer is."
-        action={<Button asChild variant="outline"><Link href="/dashboard">Back to the dashboard</Link></Button>}
-      />
+      <>
+        <PageHood title="Live map" />
+        <RoadMessage
+          state="cancelled"
+          title="The live map is for Command and leadership"
+          action={<Button asChild variant="outline"><Link href="/dashboard">Back to the dashboard</Link></Button>}
+        >
+          Ask Command if you need to know where an officer is.
+        </RoadMessage>
+      </>
     )
   }
 
   return (
-    <div className="live-tracking-frame flex flex-col h-[calc(var(--app-h)-4rem-var(--safe-top)-var(--bottom-nav-h)-var(--safe-bottom)-1.5rem)] -mx-3 -mb-4 p-2 sm:-mx-4 sm:-mb-6 sm:px-3 overflow-hidden bg-background">
-      <LiveTrackingMap />
+    // globals.css gives the frame what is left under the title strip. The least
+    // height keeps the map usable while Broken Arrow stands above it.
+    <div className="live-tracking-frame flex min-h-[22rem] flex-col overflow-hidden">
+      <LiveTrackingMap hood />
     </div>
   )
 }

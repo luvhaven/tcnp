@@ -2,11 +2,14 @@
 
 import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
-import { Activity, Columns2, MapPin, Maximize2, X } from 'lucide-react'
+import { ChevronLeft, Columns2, Map as MapIcon, Maximize2, Radar, X, type LucideIcon } from 'lucide-react'
 import JourneyStatusTable from '@/components/operations/JourneyStatusTable'
 import LiveTrackingMap from '@/components/tracking/LiveTrackingMap'
+import { PageHood } from '@/components/route/PageHood'
+import { Segmented } from '@/components/route/PageParts'
 import { Button } from '@/components/ui/button'
 import { ErrorState } from '@/components/ui/error-state'
+import { useNavWide } from '@/components/route/shell'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { canAccessCommandCentre, canViewLiveTracking, cn } from '@/lib/utils'
 import {
@@ -19,15 +22,15 @@ import {
   type WatchView,
 } from '@/lib/watch-view'
 
-const PANES: Record<WatchPane, { title: string; icon: typeof Activity }> = {
-  monitor: { title: 'Operations Monitor', icon: Activity },
-  map: { title: 'Live Tracking', icon: MapPin },
+const PANES: Record<WatchPane, string> = {
+  monitor: 'Ops Monitor',
+  map: 'Live map',
 }
 
-const VIEWS: Array<{ view: WatchView; label: string; icon: typeof Activity }> = [
-  { view: 'split', label: 'Side by side', icon: Columns2 },
-  { view: 'monitor', label: 'Monitor', icon: Activity },
-  { view: 'map', label: 'Map', icon: MapPin },
+const VIEWS: Array<{ view: WatchView; label: string; icon: LucideIcon }> = [
+  { view: 'split', label: 'Both', icon: Columns2 },
+  { view: 'monitor', label: 'Monitor', icon: Radar },
+  { view: 'map', label: 'Map', icon: MapIcon },
 ]
 
 // Tailwind's lg: from here the two panes sit side by side.
@@ -65,10 +68,13 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
 
   if (isLoading) {
     return (
-      <div className="space-y-3" aria-busy="true">
-        <div className="h-10 w-72 max-w-full animate-pulse rounded-lg bg-muted" />
-        <div className="h-[60dvh] animate-pulse rounded-xl border bg-muted" />
-      </div>
+      <>
+        <PageHood title="Command Watch" />
+        <div className="grid h-[60vh] gap-3 lg:grid-cols-2" role="status" aria-label="Loading Command Watch">
+          <div className="skeleton rounded-xl" />
+          <div className="skeleton hidden rounded-xl lg:block" />
+        </div>
+      </>
     )
   }
 
@@ -76,12 +82,15 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
   // failed refresh keeps the profile already held, and both panes with it.
   if (isError && !currentUser) {
     return (
-      <ErrorState
-        title="We couldn't confirm your clearance"
-        description="This screen needs your profile, and it did not load. Check your connection and try again."
-        onRetry={() => { void refetch() }}
-        retrying={isFetching}
-      />
+      <>
+        <PageHood title="Command Watch" />
+        <ErrorState
+          title="We couldn't confirm your clearance"
+          description="This screen needs your profile, and it did not load. Check your connection and try again."
+          onRetry={() => { void refetch() }}
+          retrying={isFetching}
+        />
+      </>
     )
   }
 
@@ -95,11 +104,11 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
       onClose={close}
       onLeave={leave}
       renderPane={(pane, split) => pane === 'monitor' ? (
-        <div className="min-h-0 flex-1 overflow-auto overscroll-contain p-3">
+        <div className="min-h-0 flex-1 overflow-auto overscroll-contain bg-background p-3 [--sf:var(--background)]">
           <JourneyStatusTable />
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-hidden p-2">
+        <div className="min-h-0 flex-1 overflow-hidden nav:p-2.5">
           {/* The officer list starts closed in a half-width pane so the map has room. */}
           <LiveTrackingMap startListClosed={split} />
         </div>
@@ -122,75 +131,65 @@ export function WatchFrame({ view, canViewMap, canSplit, exitLabel, onShow, onCl
 }) {
   const split = view === 'split'
   // A closed pane is unmounted, so it stops loading in the background.
+  const navWide = useNavWide()
+  const choice = canViewMap ? (
+    <Segmented
+      label="What to show"
+      value={view}
+      onChange={onShow}
+      className={cn(!navWide && 'flex w-full shrink-0')}
+      options={VIEWS.filter(({ view: option }) => canSplit || option !== 'split').map(({ view: option, label, icon }) => ({ value: option, label, icon }))}
+    />
+  ) : undefined
   const panes: WatchPane[] = split ? ['monitor', 'map'] : [view]
 
   return (
-    <div className="-mx-3 -mb-4 flex h-[calc(var(--app-h)-4rem-var(--safe-top)-var(--bottom-nav-h)-var(--safe-bottom)-1.5rem)] flex-col gap-2 overflow-hidden bg-background px-2 pb-2 sm:-mx-4 sm:-mb-6 sm:px-3">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        {canViewMap ? (
-          <div role="group" aria-label="What to show" className="inline-flex rounded-lg border border-border bg-card p-0.5">
-            {VIEWS.filter(({ view: option }) => canSplit || option !== 'split').map(({ view: option, label, icon: Icon }) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={view === option}
-                onClick={() => onShow(option)}
-                className={cn(
-                  'inline-flex min-h-10 items-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  view === option ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+    <>
+      <PageHood
+        title="Command Watch"
+        description={canViewMap ? undefined : 'The live map is available to Command and leadership.'}
+        actions={navWide ? choice : undefined}
+        // Closing returns to where they came from, so it stands where a back button does.
+        leading={(
+          <Button variant="ghost" size="icon" aria-label={exitLabel} title={exitLabel} onClick={onLeave}>
+            <ChevronLeft className="!size-6" aria-hidden="true" />
+          </Button>
+        )}
+      />
+      {/* What is left under the title strip. The least height keeps the panes
+          usable while Broken Arrow stands above them; the page then scrolls. */}
+      <div className="sheet-bleed sheet-bleed-top !mb-[-1.5rem] h-[calc(var(--app-h)-var(--strip-h)-var(--bottom-nav-h)-var(--safe-bottom))] min-h-[26rem] flex flex-col gap-2 px-2 py-2 sm:px-3">
+        {/* On a phone the choice belongs to this screen's own height, or the panes would run under the tab bar. */}
+        {!navWide && choice}
+        <div
+          className={cn(
+            'grid min-h-0 flex-1 gap-2',
+            split && 'grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]',
+          )}
+        >
+          {panes.map((pane) => {
+            const title = PANES[pane]
+            return (
+              <section key={pane} aria-label={title} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card [--sf:var(--card)]">
+                {split && (
+                  <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border py-1 pl-3.5 pr-1.5">
+                    <h2 className="min-w-0 truncate text-[1.0625rem] font-extrabold leading-[1.375rem]">{title}</h2>
+                    <div className="flex shrink-0 items-center">
+                      <Button variant="ghost" size="icon" aria-label={`Show only ${title}`} title="Full screen" onClick={() => onShow(pane)}>
+                        <Maximize2 aria-hidden="true" />
+                      </Button>
+                      <Button variant="ghost" size="icon" aria-label={`Close ${title}`} title="Close" onClick={() => onClose(pane)}>
+                        <X aria-hidden="true" />
+                      </Button>
+                    </div>
+                  </header>
                 )}
-              >
-                <Icon className="h-4 w-4" aria-hidden="true" />
-                {label}
-              </button>
-            ))}
-          </div>
-        ) : (
-          <p className="text-sm text-muted-foreground">The live map is available to Command and leadership.</p>
-        )}
-        <Button variant="outline" size="sm" className="min-h-10 max-sm:min-w-11" aria-label={exitLabel} onClick={onLeave}>
-          <X aria-hidden="true" />
-          <span className="max-sm:hidden">{exitLabel}</span>
-        </Button>
+                {renderPane(pane, split)}
+              </section>
+            )
+          })}
+        </div>
       </div>
-
-      <div
-        className={cn(
-          'grid min-h-0 flex-1 gap-2',
-          split && 'grid-rows-[minmax(0,1fr)_minmax(0,1fr)] lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)]',
-        )}
-      >
-        {panes.map((pane) => {
-          const { title, icon: Icon } = PANES[pane]
-          return (
-            <section key={pane} aria-label={title} className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border border-border bg-card">
-              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-1.5">
-                <h2 className="flex min-w-0 items-center gap-2 truncate text-sm font-semibold">
-                  <Icon className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  {title}
-                </h2>
-                <div className="flex shrink-0 items-center gap-1">
-                  {split ? (
-                    <Button variant="ghost" size="sm" className="min-h-9" onClick={() => onShow(pane)}>
-                      <Maximize2 aria-hidden="true" />
-                      Full screen
-                    </Button>
-                  ) : canViewMap && canSplit && (
-                    <Button variant="ghost" size="sm" className="min-h-9" onClick={() => onShow('split')}>
-                      <Columns2 aria-hidden="true" />
-                      Side by side
-                    </Button>
-                  )}
-                  <Button variant="ghost" size="sm" className="min-h-9 px-2" aria-label={`Close ${title}`} onClick={() => onClose(pane)}>
-                    <X aria-hidden="true" />
-                  </Button>
-                </div>
-              </header>
-              {renderPane(pane, split)}
-            </section>
-          )
-        })}
-      </div>
-    </div>
+    </>
   )
 }

@@ -2,10 +2,10 @@
 
 import { useEffect, useState } from "react"
 import Link from "next/link"
-import { ShieldAlert } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/ui/error-state"
-import CommandHome, { type CommandStats } from "@/components/command/CommandHome"
+import { RoadMessage } from "@/components/route/EmptyRoad"
+import CommandHome, { CommandHood, type CommandStats } from "@/components/command/CommandHome"
 import { createClient } from "@/lib/supabase/client"
 import { canAccessCommandCentre, canViewLiveTracking, isPlatformAdministrator } from "@/lib/utils"
 import { OFFICER_ONLINE_WINDOW_MS, OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
@@ -72,14 +72,16 @@ export default function CommandPage() {
 
   if (userLoading) {
     return (
-      <div className="mx-auto w-full max-w-5xl space-y-6 page-enter" role="status" aria-label="Loading Command Centre">
-        <div className="h-12 w-64 max-w-full rounded-xl skeleton" />
-        <div className="h-24 rounded-xl skeleton" />
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="h-64 rounded-xl skeleton" />
-          <div className="h-64 rounded-xl skeleton" />
+      <>
+        <CommandHood />
+        <div className="space-y-6" role="status" aria-label="Loading Command Centre">
+          <div className="h-24 rounded-xl skeleton" />
+          <div className="grid gap-6 lg:grid-cols-2 lg:gap-4">
+            <div className="h-64 rounded-xl skeleton" />
+            <div className="h-64 rounded-xl skeleton" />
+          </div>
         </div>
-      </div>
+      </>
     )
   }
 
@@ -88,30 +90,30 @@ export default function CommandPage() {
   // profile already held, and the page with it.
   if (clearanceUnknown && !currentUser) {
     return (
-      <ErrorState
-        className="h-[60vh]"
-        title="We couldn't confirm your clearance"
-        description="The Command Centre needs your profile, and it did not load. Check your connection and try again."
-        onRetry={() => { void refetchCurrentUser() }}
-        retrying={refetchingUser}
-      />
+      <>
+        <CommandHood />
+        <ErrorState
+          title="We couldn't confirm your clearance"
+          description="The Command Centre needs your profile, and it did not load. Check your connection and try again."
+          onRetry={() => { void refetchCurrentUser() }}
+          retrying={refetchingUser}
+        />
+      </>
     )
   }
 
   if (!hasAccess) {
     return (
-      <div className="flex h-[60vh] flex-col items-center justify-center p-8 text-center">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-full bg-muted text-muted-foreground">
-          <ShieldAlert className="h-7 w-7" aria-hidden="true" />
-        </div>
-        <h1 className="text-xl font-semibold tracking-tight">The Command Centre is for Admin and Command</h1>
-        <p className="mt-2 max-w-md text-sm text-muted-foreground">
+      <>
+        <CommandHood />
+        <RoadMessage
+          state="cancelled"
+          title="The Command Centre is for Admin and Command"
+          action={<Button asChild variant="outline"><Link href="/dashboard">Back to dashboard</Link></Button>}
+        >
           Your account does not have that access. If it should, ask an administrator.
-        </p>
-        <Button asChild variant="outline" className="mt-5 min-h-11">
-          <Link href="/dashboard">Back to dashboard</Link>
-        </Button>
-      </div>
+        </RoadMessage>
+      </>
     )
   }
 

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useSyncExternalStore } from 'react'
-import { MapPin } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
 import { getServerSharing, getServerSharingSnapshot, subscribeToServerSharing } from '@/lib/location-toggle'
@@ -20,12 +20,12 @@ export function LocationResumePrompt() {
   const [hidden, setHidden] = useState(false)
   if (hidden || serverSharing !== true || enabled || pending) return null
   return (
-    <div className="pointer-events-auto w-full rounded-xl border border-warning-edge/40 bg-card p-4 shadow-elevation-lg" role="alert">
-      <p className="flex items-center gap-2 text-sm font-semibold"><MapPin className="h-4 w-4 text-warning-text" aria-hidden />Your location is not being shared from this phone</p>
-      <p className="mt-1 text-sm text-muted-foreground">Location sharing is on for your account, so Command expects to see you on the map, but this phone is not sending your location.</p>
+    <div className="pointer-events-auto w-full rounded-xl border border-border bg-card p-4 text-card-foreground" role="alert">
+      <p className="flex items-start gap-2 text-row"><TriangleAlert className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />Your location is not being shared from this phone</p>
+      <p className="mt-1 text-caption text-muted-foreground">Location sharing is on for your account, so Command expects to see you on the map, but this phone is not sending your location.</p>
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="button" size="sm" onClick={() => setEnabled(true)}>Share from this phone</Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => { setEnabled(false); setHidden(true) }}>Turn sharing off</Button>
+        <Button type="button" variant="dark" onClick={() => setEnabled(true)}>Share from this phone</Button>
+        <Button type="button" variant="outline" onClick={() => { setEnabled(false); setHidden(true) }}>Turn sharing off</Button>
       </div>
     </div>
   )

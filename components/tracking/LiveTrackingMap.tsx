@@ -5,17 +5,17 @@ import dynamic from 'next/dynamic'
 import 'leaflet/dist/leaflet.css'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { Card, CardContent } from '@/components/ui/card'
+import { CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import {
-  MapPin, Users, Navigation, Search,
-  Wifi, WifiOff, Radio, Battery, Gauge, Signal, ChevronDown, ChevronUp, RefreshCw
-} from 'lucide-react'
+import { AlertTriangle, Check, ChevronDown, ChevronUp, RefreshCw, Search, TrafficCone, Users } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { CallSignKey, getCallSignLabel, getCallSignColor, CALL_SIGNS } from '@/lib/constants/call-signs'
+import { CallSignKey, getCallSignLabel, CALL_SIGNS } from '@/lib/constants/call-signs'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
+import { CallSignGlyph } from '@/components/route/CallSignGlyph'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { PageHood } from '@/components/route/PageHood'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
 import { Switch } from '@/components/ui/switch'
 import { Label } from '@/components/ui/label'
@@ -48,7 +48,7 @@ type LiveTrackingLeafletProps = {
   center: [number, number]
   locations: UserLocation[]
   getUserStatus: (location: { seen_at?: number }) => { label: string; color: string; fresh: boolean; lastSeen: string }
-  getRoleDisplay: (role?: string | null) => { label: string; color: string }
+  getRoleDisplay: (role?: string | null) => { label: string }
   showTraffic?: boolean
   trafficTileUrl?: string
   emergencyUserIds?: ReadonlySet<string>
@@ -77,27 +77,27 @@ const JOURNEY_PHASE_SET = new Set<string>(
   CALL_SIGNS.filter(cs => cs.category === 'movement').map(cs => cs.key)
 )
 
-const ROLE_METADATA: Record<string, { label: string; color: string }> = {
-  delta_oscar: { label: 'Delta Oscar', color: '#2563EB' },
-  tango_oscar: { label: 'Tango Oscar', color: '#059669' },
-  alpha_oscar: { label: 'Alpha Oscar', color: '#0F766E' },
-  victor_oscar: { label: 'Victor Oscar', color: '#D97706' },
-  november_oscar: { label: 'November Oscar', color: '#4338CA' },
-  noscar_den: { label: 'November (Den)', color: '#4338CA' },
-  head_noscar_den: { label: 'Head, November (Den)', color: '#3730A3' },
-  noscar_nest: { label: 'November (Nest)', color: '#4F46E5' },
-  head_noscar_nest: { label: 'Head, November (Nest)', color: '#4338CA' },
-  captain: { label: 'Captain', color: '#16A34A' },
-  vice_captain: { label: 'Vice Captain', color: '#22C55E' },
-  head_tango_oscar: { label: 'Head, Tango Oscar', color: '#0EA5E9' },
-  head_of_operations: { label: 'Head of Operations', color: '#DB2777' },
-  head_of_command: { label: 'Head of Command', color: '#0F172A' },
-  command: { label: 'Command', color: '#1D4ED8' },
-  admin: { label: 'Admin', color: '#1F2937' },
-  dev_admin: { label: 'Dev Admin', color: '#111827' },
-  prof: { label: 'Prof', color: '#0F766E' },
-  duchess: { label: 'Duchess', color: '#DB2777' },
-  viewer: { label: 'Viewer', color: '#6B7280' },
+const ROLE_LABELS: Record<string, string> = {
+  delta_oscar: 'Delta Oscar',
+  tango_oscar: 'Tango Oscar',
+  alpha_oscar: 'Alpha Oscar',
+  victor_oscar: 'Victor Oscar',
+  november_oscar: 'November Oscar',
+  noscar_den: 'November (Den)',
+  head_noscar_den: 'Head, November (Den)',
+  noscar_nest: 'November (Nest)',
+  head_noscar_nest: 'Head, November (Nest)',
+  captain: 'Captain',
+  vice_captain: 'Vice Captain',
+  head_tango_oscar: 'Head, Tango Oscar',
+  head_of_operations: 'Head of Operations',
+  head_of_command: 'Head of Command',
+  command: 'Command',
+  admin: 'Admin',
+  dev_admin: 'Dev Admin',
+  prof: 'Prof',
+  duchess: 'Duchess',
+  viewer: 'Viewer',
 }
 
 const toTitleCase = (value: string) =>
@@ -105,23 +105,12 @@ const toTitleCase = (value: string) =>
 
 const formatRole = (role?: string | null) => {
   if (!role || role === 'unassigned') return 'Unassigned'
-  return ROLE_METADATA[role]?.label ?? toTitleCase(role)
+  return ROLE_LABELS[role] ?? toTitleCase(role)
 }
 
-const getRoleColor = (role?: string | null) =>
-  ROLE_METADATA[role ?? '']?.color ?? '#4B5563'
+const getRoleDisplayMeta = (role?: string | null) => ({ label: formatRole(role) })
 
-const getRoleDisplayMeta = (role?: string | null) => ({
-  label: formatRole(role),
-  color: getRoleColor(role)
-})
-
-const getCallSignBackgroundClass = (value: string): string => {
-  const classes = getCallSignColor(value)
-  return classes.split(' ').find(c => c.startsWith('bg-')) ?? 'bg-muted'
-}
-
-/** Collapsible accordion section used in the sidebar */
+/** A part of the panel that folds away. */
 function SidebarSection({
   title,
   defaultOpen = true,
@@ -134,22 +123,27 @@ function SidebarSection({
   const [open, setOpen] = useState(defaultOpen)
   return (
     // shrink-0: without it the flex column squashes (and clips) sections instead of scrolling the panel.
-    <div className="shrink-0 rounded-xl border border-border/60 bg-card shadow-sm overflow-hidden">
+    <div className="shrink-0 overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)]">
       <button
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(v => !v)}
-        className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold hover:bg-muted/50 transition-colors"
+        className="flex min-h-12 w-full items-center justify-between gap-2 px-3.5 text-left text-[1.0625rem] font-extrabold leading-[1.375rem] hover:bg-muted/50 focus-visible:outline-offset-[-3px]"
       >
-        <span>{title}</span>
+        <span className="min-w-0 break-words">{title}</span>
         {open
-          ? <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" />
-          : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
+          ? <ChevronUp className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          : <ChevronDown className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
       </button>
-      {open && <div className="px-4 pb-4">{children}</div>}
+      {open && <div className="px-3.5 pb-3.5">{children}</div>}
     </div>
   )
 }
+
+/** The colour of the pin on the map. The word always stands beside it. */
+const FreshnessDot = ({ state }: { state: StatusCategory }) => (
+  <span className={cn('h-2.5 w-2.5 shrink-0 rounded-full', STATUS_METADATA[state].colorClass)} aria-hidden="true" />
+)
 
 /** The browser's geolocation permission, kept current, without requesting a fix. */
 function useGeolocationPermission(): PermissionState | 'unknown' {
@@ -167,7 +161,11 @@ function useGeolocationPermission(): PermissionState | 'unknown' {
   return state
 }
 
-export default function LiveTrackingMap({ startListClosed = false }: { startListClosed?: boolean } = {}) {
+export default function LiveTrackingMap({ startListClosed = false, hood = false }: {
+  startListClosed?: boolean
+  /** On its own page the map draws the title strip, because only it knows whether it is live. */
+  hood?: boolean
+} = {}) {
   const { enabled: sharingEnabled, checked: sharingChecked, pending: sharingPending, error: sharingError, setEnabled: setSharingEnabled } = useLocationSharing()
   const { data: currentUser } = useCurrentUser()
   const supabase = createClient()
@@ -496,49 +494,71 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
     setFocus({ userId })
   }
 
+  const delayed = feedDelayed(confirmedAt, now)
+  const troubled = Boolean(locationError) || delayed
+  const officerCount = `${stats.users} ${stats.users === 1 ? 'officer' : 'officers'}`
+  const title = hood && (
+    <PageHood
+      title="Live map"
+      badge={(
+        <span className={cn('inline-flex items-center gap-2 text-row font-normal', troubled ? 'text-warning-text' : 'text-muted-foreground')}>
+          <span className={cn('h-2 w-2 shrink-0 rounded-full', troubled ? 'bg-warning-text' : loading ? 'bg-input' : 'bg-success-text')} aria-hidden="true" />
+          <span>
+            {loading ? 'Loading' : locationError ? 'Not updating' : delayed ? 'Delayed' : 'Live'}
+            {!loading && <span className="hidden nav:inline">, {officerCount}</span>}
+          </span>
+        </span>
+      )}
+    />
+  )
+
   // ─── Loading skeleton ────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex h-full min-h-0 flex-col gap-3 animate-pulse" role="status" aria-label="Loading the map">
-        <div className="flex items-center justify-between">
-          <div className="space-y-1.5">
-            <div className="h-5 w-36 rounded-lg bg-muted" />
-            <div className="h-3 w-52 rounded-lg bg-muted" />
+      <>
+        {title}
+        <div className="flex h-full min-h-0 flex-col gap-2" role="status" aria-label="Loading the map">
+          <div className="flex min-h-14 shrink-0 items-center justify-between gap-2 px-3 nav:px-0">
+            <div className="skeleton h-9 w-44 rounded-md" />
+            <div className="skeleton h-11 w-28 rounded-md" />
           </div>
-          <div className="flex gap-2">
-            <div className="h-7 w-24 rounded-full bg-muted" />
-            <div className="h-7 w-7 rounded-full bg-muted" />
-          </div>
-        </div>
-        <div className="flex flex-1 min-h-0 gap-3">
-          <div className="flex-1 rounded-xl bg-muted" />
-          <div className="hidden lg:flex lg:w-64 flex-col gap-3">
-            <div className="h-36 rounded-xl bg-muted" />
-            <div className="h-52 rounded-xl bg-muted" />
-            <div className="h-28 rounded-xl bg-muted" />
+          <div className="flex min-h-0 flex-1 gap-3">
+            <div className="skeleton flex-1 nav:rounded-xl" />
+            {!startListClosed && <div className="skeleton hidden rounded-xl lg:block lg:w-72" />}
           </div>
         </div>
-      </div>
+      </>
     )
   }
 
+  const notice = 'flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 bg-warning-wash px-3.5 py-2 text-row font-normal nav:rounded-lg'
+
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 animate-fade-in">
-      {(locationError || journeyError) && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{locationError} {locationError && confirmedAt !== null && 'The pins are the last known positions.'} {journeyError} <button type="button" className="underline" onClick={handleManualRefresh}>Retry</button></div>}
-      {feedDelayed(confirmedAt, now) && !locationError && (
-        <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-          Positions are delayed. Last confirmed at {lastUpdated}; pins may have moved since.
+    <>
+    {title}
+    <div className="flex h-full min-h-0 flex-col gap-2">
+      {(locationError || journeyError) && (
+        <div role="alert" className={notice}>
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
+          <p className="min-w-0 flex-[1_1_12rem]">{locationError} {locationError && confirmedAt !== null && 'The pins are the last known positions.'} {journeyError}</p>
+          <Button type="button" variant="outline" size="sm" onClick={handleManualRefresh} pending={refreshing}>Retry</Button>
+        </div>
+      )}
+      {delayed && !locationError && (
+        <div role="status" className={notice}>
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
+          <p className="min-w-0 flex-1">Positions are delayed. Last confirmed at {lastUpdated}; pins may have moved since.</p>
         </div>
       )}
       {emergencies.length > 0 && (
-        <div role="alert" className="shrink-0 space-y-1 rounded-lg bg-destructive px-3 py-2 text-sm text-destructive-foreground">
+        <div role="alert" className="shrink-0 bg-destructive px-3.5 py-2 text-row font-normal text-destructive-foreground nav:rounded-lg">
           {emergencies.map(emergency => {
             const pin = userLocations.find(location => emergency.team.includes(location.user_id) && location.latitude && location.longitude)
             return (
-              <div key={emergency.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <p className="min-w-0 break-words font-semibold">Broken Arrow: {emergency.papa ?? pin?.papa_name ?? 'a Papa'}</p>
+              <div key={emergency.id} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3">
+                <p className="flex min-w-0 items-center gap-2.5 font-bold"><CallSignGlyph sign="broken_arrow" white /><span className="min-w-0 break-words">Broken Arrow: {emergency.papa ?? pin?.papa_name ?? 'a Papa'}</span></p>
                 {pin ? (
-                  <button type="button" className="min-h-9 rounded px-1 font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive-foreground" onClick={() => showOnMap(pin.user_id)}>
+                  <button type="button" className="min-h-11 text-left font-bold underline underline-offset-4 focus-visible:outline-destructive-foreground" onClick={() => showOnMap(pin.user_id)}>
                     Show {pin.full_name} on the map
                   </button>
                 ) : <span>No officer on this journey is sharing a position</span>}
@@ -548,84 +568,39 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
         </div>
       )}
 
-      {/* ── Top bar ─────────────────────────────────────────────────────── */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-lg font-bold tracking-tight sm:text-xl">Live Tracking</h1>
-          {lastUpdated && <p className="text-caption text-muted-foreground">Positions confirmed at {lastUpdated}</p>}
+      {/* ── What this phone sends, and the map's own controls ───────────── */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 px-3 pt-1.5 nav:px-0 nav:pt-0">
+        <div className="flex min-h-11 min-w-0 items-center gap-2.5">
+          <Switch id="map-location-sharing" checked={sharingChecked} onCheckedChange={setSharingEnabled} />
+          <div className="min-w-0">
+            <Label htmlFor="map-location-sharing">Share my location</Label>
+            {sharingPending ? (
+              <p className="text-caption text-muted-foreground" role="status">{sharingChecked ? 'Enabling location sharing…' : 'Hiding your shared location…'}</p>
+            ) : sharingError ? null : !sharingEnabled ? (
+              <p className="text-caption text-muted-foreground" role="status">Off. Your pin is hidden</p>
+            ) : broadcast === 'live' ? (
+              <p className="flex items-center gap-1 text-caption text-muted-foreground">
+                <Check className="h-4 w-4 shrink-0 text-success-text" aria-hidden="true" />
+                On the map now
+              </p>
+            ) : broadcast === 'finding' ? (
+              <p className="text-caption text-muted-foreground" role="status">Finding your location…</p>
+            ) : null}
+          </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 rounded-full border px-3 py-1.5">
-            <Label htmlFor="map-location-sharing" className="text-caption">Share my location</Label>
-            <Switch id="map-location-sharing" checked={sharingChecked} onCheckedChange={setSharingEnabled} />
-          </div>
-          {/* Location sharing indicator */}
-          {sharingError ? (
-            <span className="text-caption text-destructive" role="alert">{sharingError} <button type="button" className="underline" onClick={() => setSharingEnabled(false)}>Retry</button></span>
-          ) : sharingPending ? (
-            <span className="text-caption text-muted-foreground" role="status">{sharingChecked ? 'Enabling location sharing…' : 'Hiding your shared location…'}</span>
-          ) : !sharingEnabled ? (
-            <span className="text-caption text-muted-foreground" role="status">Location sharing is off — your pin is hidden</span>
-          ) : broadcast === 'live' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 border border-success/30 px-3 py-1 text-caption font-medium text-success select-none">
-              <span className="relative flex h-2 w-2">
-                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
-              </span>
-              Broadcasting location
-            </span>
-          ) : broadcast === 'blocked' ? (
-            <button
-              onClick={handleEnableLocation}
-              className="inline-flex items-center gap-1.5 rounded-full bg-destructive/10 border border-destructive/30 px-3 py-1 text-caption font-medium text-destructive hover:bg-destructive/20 transition-colors"
-            >
-              <WifiOff className="h-3 w-3" />
-              Location blocked — tap to fix
-            </button>
-          ) : broadcast === 'finding' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-muted px-3 py-1 text-caption font-medium text-muted-foreground" role="status">
-              <RefreshCw className="h-3 w-3 animate-spin" />
-              Finding your location…
-            </span>
-          ) : (
-            // The app-wide tracker asks for location on the next tap (iOS needs a
-            // real gesture), so tapping here is enough to bring up the prompt.
-            <button
-              type="button"
-              onClick={handleEnableLocation}
-              className="inline-flex items-center gap-1.5 rounded-full bg-warning/10 border border-warning/40 px-3 py-1 text-caption font-medium text-warning hover:bg-warning/20 transition-colors"
-            >
-              <Wifi className="h-3 w-3" />
-              Waiting for location — tap to allow
-            </button>
-          )}
+        {/* One line of facts on its own page, where there is room. */}
+        {hood && (
+          <p className="hidden min-w-0 flex-1 text-caption tabular-nums text-muted-foreground xl:block">
+            {stats.active} of {officerCount} active, {stats.journeys} {stats.journeys === 1 ? 'journey' : 'journeys'} under way{lastUpdated && `. Positions confirmed at ${lastUpdated}`}
+          </p>
+        )}
 
-          {/* Stat pills */}
-          <div className="hidden sm:flex items-center gap-1.5 text-caption">
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-success" />
-              <span className="font-semibold text-success">{stats.active}</span>
-              <span className="text-muted-foreground">active</span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-              <Navigation className="h-3 w-3 text-warning" aria-hidden="true" />
-              <span className="font-semibold text-foreground">{stats.journeys}</span>
-              <span className="text-muted-foreground">journeys</span>
-            </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-              <Users className="h-3 w-3 text-primary" />
-              <span className="font-semibold text-primary">{stats.users}</span>
-              <span className="text-muted-foreground">tracked</span>
-            </span>
-          </div>
-
-          {/* Traffic toggle */}
+        <div className="ml-auto flex shrink-0 items-center gap-1.5">
           <Button
             type="button"
-            variant={showTraffic ? 'default' : 'outline'}
-            size="sm"
-            className="h-8 gap-1.5 text-caption"
+            variant={showTraffic ? 'dark' : 'outline'}
+            className="max-sm:w-11 max-sm:px-0"
             onClick={() => {
               if (!trafficAvailable) {
                 toast.info('Live traffic is temporarily unavailable. Map tracking remains active.')
@@ -634,61 +609,70 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
               setShowTraffic(v => !v)
             }}
             aria-pressed={showTraffic}
+            aria-label="Traffic"
             disabled={trafficAvailable === null}
-            title={trafficAvailable === false ? 'Live traffic is not configured' : 'Toggle live TomTom traffic'}
+            title={trafficAvailable === false ? 'Live traffic is not configured' : 'Show live traffic'}
           >
-            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-            Traffic
+            <TrafficCone aria-hidden="true" />
+            <span className="max-sm:hidden">Traffic</span>
           </Button>
-
-          {/* Refresh */}
+          <Button type="button" variant="outline" size="icon" onClick={handleManualRefresh} aria-label="Refresh map" title="Refresh map">
+            <RefreshCw className={cn(refreshing && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
+          </Button>
           <Button
             type="button"
-            variant="outline"
-            size="icon"
-            className="h-8 w-8 rounded-full"
-            onClick={handleManualRefresh}
-            aria-label="Refresh map"
-          >
-            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
-          </Button>
-
-          {/* Sidebar toggle */}
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            className="h-8 gap-1.5 text-caption"
+            variant={sidebarOpen ? 'dark' : 'outline'}
+            className="max-sm:w-11 max-sm:px-0"
             onClick={() => setSidebarOpen(v => !v)}
             aria-expanded={sidebarOpen}
+            aria-label={sidebarOpen ? 'Hide officers' : 'Show officers'}
           >
-            <Users className="h-3.5 w-3.5" aria-hidden="true" />
-            {sidebarOpen ? 'Hide officers' : 'Show officers'}
+            <Users aria-hidden="true" />
+            <span className="max-sm:hidden">Officers</span>
           </Button>
         </div>
+
+        {/* In a pane there is no title strip to say the map is live. */}
+        {!hood && lastUpdated && <p className="w-full text-caption tabular-nums text-muted-foreground">Positions confirmed at {lastUpdated}</p>}
+
+        {/* Something to put right takes a line of its own. */}
+        {sharingError ? (
+          <p className="flex w-full flex-wrap items-center gap-x-2.5 text-caption font-semibold text-warning-text" role="alert">
+            <span className="min-w-0">{sharingError}</span>
+            <Button type="button" variant="outline" size="sm" onClick={() => setSharingEnabled(false)}>Retry</Button>
+          </p>
+        ) : sharingPending || !sharingEnabled || broadcast === 'live' || broadcast === 'finding' ? null : broadcast === 'blocked' ? (
+          <button type="button" onClick={handleEnableLocation} className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-warning-wash px-3.5 text-left text-caption font-semibold text-warning-text sm:w-auto">
+            <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            Location blocked — tap to fix
+          </button>
+        ) : (
+          // The app-wide tracker asks for location on the next tap (iOS needs a
+          // real gesture), so tapping here is enough to bring up the prompt.
+          <button type="button" onClick={handleEnableLocation} className="flex min-h-11 w-full items-center gap-2 rounded-lg bg-warning-wash px-3.5 text-left text-caption font-semibold text-warning-text sm:w-auto">
+            <AlertTriangle className="h-5 w-5 shrink-0" aria-hidden="true" />
+            Waiting for location — tap to allow
+          </button>
+        )}
       </div>
 
-      {/* ── Map + sidebar layout ─────────────────────────────────────────── */}
-      <div className="flex flex-1 min-h-0 flex-col gap-3 lg:flex-row">
+      {/* ── Map + officers ──────────────────────────────────────────────── */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
 
         {/* Map column */}
         <div className={cn(
-          'min-w-0 transition-all duration-300 ease-in-out',
+          'min-w-0',
           // On phones the panel stacks below the map, so give the map a fixed share and let the panel scroll.
-          sidebarOpen ? 'h-[42dvh] min-h-[260px] shrink-0 lg:h-auto lg:min-h-0 lg:shrink lg:flex-[0.74]' : 'flex-1 min-h-[300px]'
+          sidebarOpen ? 'h-[calc(var(--app-h)*0.42)] min-h-[220px] shrink-0 lg:h-auto lg:min-h-0 lg:shrink lg:flex-[0.74]' : 'min-h-[220px] flex-1'
         )}>
-          <Card className="flex flex-col h-full overflow-hidden shadow-lg border border-border/70">
-            <CardContent className="flex-1 p-0 relative min-h-0 lg:min-h-[360px]">
+          <div className="isolate flex h-full flex-col overflow-hidden bg-card text-card-foreground nav:rounded-xl">
+            <CardContent className="relative min-h-0 flex-1 p-0">
               <div className="absolute inset-0">
                 {isClient && (
                   <ErrorBoundary fallback={
-                    <div className="flex items-center justify-center h-full bg-muted/50 rounded-lg">
-                      <div className="text-center space-y-2 p-6">
-                        <MapPin className="h-8 w-8 text-muted-foreground mx-auto" />
-                        <p className="text-sm font-medium">Map display issue</p>
-                        <Button variant="outline" size="sm" onClick={() => window.location.reload()}>Reload Map</Button>
-                      </div>
-                    </div>
+                    <RoadMessage state="failed" title="The map could not be drawn" action={<Button type="button" variant="outline" onClick={() => window.location.reload()}>Reload the page</Button>}>
+                      The officers are still listed beside it.
+                    </RoadMessage>
                   }>
                     <LiveTrackingLeaflet
                       center={mapCenter}
@@ -706,49 +690,90 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
 
               {/* Empty state */}
               {filteredLocations.length === 0 && !locationError && (
-                <div role="status" className="absolute bottom-16 left-3 right-16 z-[450] flex max-w-sm items-start gap-2 rounded-lg border border-border bg-background/95 p-3 shadow-sm pointer-events-none">
-                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div>
-                    <p className="text-sm font-semibold">No matching locations</p>
-                    <p className="mt-1 text-caption text-muted-foreground">
-                      The map is ready to explore. Check your filters or ask your team to enable location sharing.
-                    </p>
-                  </div>
+                <div role="status" className="pointer-events-none absolute bottom-12 left-3 right-16 z-[450] max-w-sm rounded-lg border border-border bg-card p-3">
+                  <p className="text-row">{userLocations.length === 0 ? 'Nobody is on the map yet' : 'No officer matches'}</p>
+                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    {userLocations.length === 0 ? 'Officers appear here once they share their location.' : 'Change the filters to see the others.'}
+                  </p>
                 </div>
               )}
             </CardContent>
-          </Card>
+          </div>
         </div>
 
-        {/* Sidebar column */}
+        {/* Officers and filters */}
         <div
           className={cn(
-            'flex-1 min-h-0 lg:flex-[0.26] w-full lg:w-auto flex flex-col gap-3 overflow-y-auto overscroll-contain pb-2 transition-all duration-300 ease-in-out [-webkit-overflow-scrolling:touch]',
-            sidebarOpen ? 'min-w-[240px] opacity-100' : 'hidden lg:flex invisible pointer-events-none opacity-0 lg:max-w-0 lg:min-w-0 lg:overflow-hidden'
+            'flex min-h-0 w-full flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pb-2 [-webkit-overflow-scrolling:touch] nav:px-0 lg:w-auto lg:flex-[0.26]',
+            sidebarOpen ? 'lg:min-w-[17rem]' : 'hidden'
           )}
-          style={{ willChange: 'opacity, max-width' }}
         >
+          {/* Officers first: finding a person is what this list is for. */}
+          <SidebarSection title={`Officers ${recentLocations.length}`} defaultOpen>
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" aria-hidden="true" />
+              <Input
+                type="search"
+                placeholder="Name, Oscar or role"
+                aria-label="Find an officer by name, Oscar or role"
+                value={searchTerm}
+                onChange={e => setSearchTerm(e.target.value)}
+                className="pl-11"
+              />
+            </div>
+            {hood && lastUpdated && <p className="mt-2 text-caption tabular-nums text-muted-foreground xl:hidden">Positions confirmed at {lastUpdated}</p>}
+            {recentLocations.length === 0 ? (
+              <p className="pt-3 text-caption text-muted-foreground">{userLocations.length === 0 ? 'Nobody is sharing a location.' : 'No officer matches the search and filters.'}</p>
+            ) : (
+              <ul className="-mx-3.5 mt-2">
+                {recentLocations.map(loc => {
+                  const cat = freshnessOf(loc.seen_at, now)
+                  const facts = [
+                    loc.speed != null && loc.speed > 0 ? `${Math.round(loc.speed * 3.6)} km/h` : null,
+                    Number.isFinite(loc.accuracy) ? `within ${Math.round(loc.accuracy)} m` : null,
+                    loc.battery_level != null ? `battery ${Math.round(loc.battery_level)}%` : null,
+                  ].filter(Boolean).join(', ')
 
-          {/* Filters */}
-          <SidebarSection title="Filters" defaultOpen>
-            <div className="flex flex-col gap-3 pt-1">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                <Input
-                  placeholder="Name, Oscar or role"
-                  aria-label="Find an officer by name, Oscar or role"
-                  value={searchTerm}
-                  onChange={e => setSearchTerm(e.target.value)}
-                  className="pl-9 h-10 text-base sm:h-8 sm:text-sm"
-                />
-              </div>
+                  return (
+                    <li key={loc.user_id} className="relative px-3.5 py-2.5 before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border hover:bg-muted/50">
+                      {/* The whole row is the button; its text stays readable to a screen reader. */}
+                      <button
+                        type="button"
+                        className="absolute inset-0 z-10 focus-visible:outline-offset-[-3px]"
+                        aria-label={`Show ${loc.full_name} on the map`}
+                        onClick={() => showOnMap(loc.user_id)}
+                      />
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="min-w-0 break-words text-row">{loc.full_name}</p>
+                        <span className={cn('inline-flex shrink-0 items-center gap-1.5 text-caption font-semibold', cat !== 'active' && 'text-warning-text')}>
+                          <FreshnessDot state={cat} />
+                          {STATUS_METADATA[cat].label}
+                        </span>
+                      </div>
+                      {emergencyUserIds.has(loc.user_id) && <p className="my-0.5 flex items-center gap-2 text-caption font-bold text-destructive-text"><CallSignGlyph sign="broken_arrow" width={34} />Broken Arrow</p>}
+                      {loc.papa_name && <p className="break-words text-caption font-semibold">With {loc.papa_name}</p>}
+                      <p className="break-words text-caption text-muted-foreground">
+                        {formatRole(loc.role)}{loc.oscar ? `, ${loc.oscar}` : ''}
+                      </p>
+                      <p className="text-caption tabular-nums text-muted-foreground">
+                        {cat === 'active' ? `Updated ${ageLabel(loc.seen_at, now)}` : `Last seen ${new Date(loc.seen_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}, ${ageLabel(loc.seen_at, now)}`}
+                        {facts && <span className="block">{facts.charAt(0).toUpperCase() + facts.slice(1)}</span>}
+                      </p>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </SidebarSection>
 
+          <SidebarSection title={roleFilter !== 'all' || statusFilter !== 'all' ? 'Filters on' : 'Filters'} defaultOpen={false}>
+            <div className="flex flex-col gap-3">
               <Select value={roleFilter} onValueChange={setRoleFilter}>
-                <SelectTrigger className="h-8 text-sm" aria-label="Filter by role">
-                  <SelectValue placeholder="All Roles" />
+                <SelectTrigger aria-label="Filter by role">
+                  <SelectValue placeholder="All roles" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Roles</SelectItem>
+                  <SelectItem value="all">All roles</SelectItem>
                   {roleOptions.map(role => (
                     <SelectItem key={role} value={role}>
                       {formatRole(role)}{roleCounts[role] ? ` (${roleCounts[role]})` : ''}
@@ -757,27 +782,27 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                 </SelectContent>
               </Select>
 
-              {/* Status pills */}
-              <div className="flex flex-wrap gap-1.5">
+              {/* How old a position may be. The marks are the ones on the map. */}
+              <div role="group" aria-label="Filter by last position" className="grid grid-cols-1 gap-2">
                 {(['all', 'active', 'stale', 'offline'] as StatusFilter[]).map(key => {
-                  const count = key === 'all' ? userLocations.length : statusCounts[key as StatusCategory]
-                  const dot = key !== 'all' ? STATUS_METADATA[key as StatusCategory].colorClass : null
+                  const chosen = statusFilter === key
                   return (
                     <button
                       key={key}
                       type="button"
-                      aria-pressed={statusFilter === key}
+                      aria-pressed={chosen}
                       onClick={() => setStatusFilter(key)}
                       className={cn(
-                        'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-medium border transition-colors',
-                        statusFilter === key
-                          ? 'bg-foreground text-background border-foreground'
-                          : 'bg-muted/50 text-muted-foreground border-border hover:bg-muted'
+                        'flex min-h-11 items-center gap-2.5 rounded-md border-[1.5px] px-3 text-left text-caption font-semibold',
+                        chosen ? 'border-foreground bg-muted' : 'border-input hover:bg-muted'
                       )}
                     >
-                      {dot && <span className={cn('h-1.5 w-1.5 rounded-full', dot)} />}
-                      {key === 'all' ? 'All' : STATUS_METADATA[key as StatusCategory].label}
-                      <span className="rounded-full bg-muted px-1 py-0.5 text-caption font-semibold">{count}</span>
+                      {key !== 'all' && <FreshnessDot state={key} />}
+                      <span className="min-w-0 flex-1">
+                        {key === 'all' ? 'All' : STATUS_METADATA[key].label}
+                        {key !== 'all' && <span className="font-normal text-muted-foreground"> {STATUS_METADATA[key].range}</span>}
+                      </span>
+                      <span className="tabular-nums">{key === 'all' ? userLocations.length : statusCounts[key]}</span>
                     </button>
                   )
                 })}
@@ -785,125 +810,35 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
             </div>
           </SidebarSection>
 
-          {/* Team Snapshot */}
-          <SidebarSection title={`Officers (${recentLocations.length})`} defaultOpen>
-            {recentLocations.length === 0 ? (
-              <p className="text-caption text-muted-foreground pt-1">No matching officers yet.</p>
-            ) : (
-              <div className="flex flex-col gap-2 pt-1">
-                {recentLocations.map(loc => {
-                  const cat = freshnessOf(loc.seen_at, now)
-                  const meta = STATUS_METADATA[cat]
-                  const speedKmh = loc.speed != null && loc.speed > 0 ? `${Math.round(loc.speed * 3.6)} km/h` : null
-                  const accuracy = Number.isFinite(loc.accuracy) ? `±${Math.round(loc.accuracy)}m` : null
-                  const battery = loc.battery_level != null ? `${Math.round(loc.battery_level)}%` : null
-
-                  return (
-                    <div key={loc.user_id} className={cn('relative rounded-lg border border-border/60 bg-card p-3 shadow-sm transition-colors hover:bg-muted/50', emergencyUserIds.has(loc.user_id) && 'border-destructive')}>
-                      {/* The whole card is the button; its text stays readable to a screen reader. */}
-                      <button
-                        type="button"
-                        className="absolute inset-0 z-10 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                        aria-label={`Show ${loc.full_name} on the map`}
-                        onClick={() => showOnMap(loc.user_id)}
-                      />
-                      <div className={cn('absolute left-0 top-0 bottom-0 w-1 rounded-l-lg', meta.colorClass)} />
-                      <div className="pl-2.5">
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-sm font-semibold truncate">{loc.full_name}</p>
-                            <p className="text-caption text-muted-foreground truncate">
-                              {formatRole(loc.role)}{loc.oscar ? ` · ${loc.oscar}` : ''}
-                            </p>
-                            {loc.papa_name && (
-                              <p className="text-caption mt-0.5 font-medium text-info">With {loc.papa_name}</p>
-                            )}
-                          </div>
-                          {/* Coloured by freshness, like the stripe and the pin, not by role. */}
-                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-caption font-semibold">
-                            <span className={cn('h-1.5 w-1.5 rounded-full', meta.colorClass)} aria-hidden="true" />
-                            {meta.label}
-                          </span>
-                        </div>
-
-                        {(speedKmh || accuracy || battery) && (
-                          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-                            {speedKmh && <span className="flex items-center gap-1"><Gauge className="h-3 w-3" />{speedKmh}</span>}
-                            {accuracy && <span className="flex items-center gap-1"><Signal className="h-3 w-3" />{accuracy}</span>}
-                            {battery && <span className="flex items-center gap-1"><Battery className="h-3 w-3" />{battery}</span>}
-                          </div>
-                        )}
-
-                        <p className="mt-1.5 text-caption text-muted-foreground">
-                          {cat === 'active' ? `Updated ${ageLabel(loc.seen_at, now)}` : `Last seen ${new Date(loc.seen_at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })} · ${ageLabel(loc.seen_at, now)}`}
-                        </p>
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </SidebarSection>
-
-          {/* Active Roles */}
           {roleEntries.length > 0 && (
-            <SidebarSection title="Active Roles" defaultOpen={false}>
-              <div className="flex flex-wrap gap-2 pt-1">
-                {roleEntries.map(([role, count]) => {
-                  const display = getRoleDisplayMeta(role === 'unassigned' ? null : role)
-                  return (
-                    <span
-                      key={role}
-                      className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-semibold text-white shadow-sm"
-                      style={{ backgroundColor: display.color }}
-                    >
-                      {display.label}
-                      <span className="rounded-full bg-black/20 px-1.5 py-0.5 text-caption">{count}</span>
-                    </span>
-                  )
-                })}
-              </div>
+            <SidebarSection title="Roles on the map" defaultOpen={false}>
+              <ul className="space-y-1.5 text-caption">
+                {roleEntries.map(([role, count]) => (
+                  <li key={role} className="flex items-baseline justify-between gap-3">
+                    <span className="min-w-0 break-words">{formatRole(role)}</span>
+                    <span className="font-semibold tabular-nums">{count}</span>
+                  </li>
+                ))}
+              </ul>
             </SidebarSection>
           )}
 
-          {/* Journey Call Signs */}
-          <SidebarSection title="Journey Call Signs" defaultOpen={false}>
-            <div className="flex flex-wrap gap-2 pt-1">
-              {CALL_SIGNS.filter(cs => cs.category === 'movement').map(cs => {
-                const label = getCallSignLabel(cs.key)
-                const bgClass = getCallSignBackgroundClass(cs.key)
-                const count = journeyPhaseCounts[cs.key] ?? 0
-                return (
-                  <div key={cs.key} className="flex items-center gap-1.5">
-                    <div className={cn('w-2.5 h-2.5 rounded-full', bgClass)} />
-                    <span className="text-caption text-muted-foreground">{label}{count > 0 ? ` (${count})` : ''}</span>
-                  </div>
-                )
-              })}
-            </div>
-          </SidebarSection>
-
-          {/* Status Legend */}
-          <SidebarSection title="Status Legend" defaultOpen={false}>
-            <div className="flex flex-col gap-2 pt-1">
-              {Object.entries(STATUS_METADATA).map(([key, meta]) => (
-                <div key={key} className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <div className={cn('w-2.5 h-2.5 rounded-full', meta.colorClass)} />
-                    <span className="text-caption font-medium">{meta.label}</span>
-                  </div>
-                  <span className="text-caption text-muted-foreground">
-                    {meta.range}
-                  </span>
-                </div>
+          <SidebarSection title={`Journeys under way ${stats.journeys}`} defaultOpen={false}>
+            <ul className="space-y-2 text-caption">
+              {CALL_SIGNS.filter(cs => cs.category === 'movement').map(cs => (
+                <li key={cs.key} className="flex items-center gap-2.5">
+                  <CallSignGlyph sign={cs.key} width={34} />
+                  <span className="min-w-0 flex-1">{getCallSignLabel(cs.key)}</span>
+                  <span className={cn('tabular-nums', journeyPhaseCounts[cs.key] ? 'font-semibold' : 'text-muted-foreground')}>{journeyPhaseCounts[cs.key] ?? 0}</span>
+                </li>
               ))}
-            </div>
+            </ul>
           </SidebarSection>
 
-          {/* Traffic legend */}
+          {/* The colours are TomTom's own: they have to match the picture it sends. */}
           {showTraffic && (
-            <SidebarSection title="Traffic Conditions" defaultOpen>
-              <div className="flex flex-col gap-2 pt-1">
+            <SidebarSection title="Traffic" defaultOpen>
+              <ul className="space-y-2 text-caption">
                 {[
                   { color: '#00b200', label: 'Free flow', desc: 'Road clear' },
                   { color: '#92b300', label: 'Mostly free', desc: 'Minor slowdowns' },
@@ -912,19 +847,19 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                   { color: '#cc0000', label: 'Very heavy', desc: 'Severe slowdown' },
                   { color: '#4a0000', label: 'Standstill', desc: 'Near-stationary' },
                 ].map(({ color, label, desc }) => (
-                  <div key={label} className="flex items-center gap-2.5">
-                    <div className="h-3 w-3 shrink-0 rounded-sm" style={{ backgroundColor: color }} />
-                    <span className="text-caption font-semibold">{label}</span>
-                    <span className="text-caption text-muted-foreground">{desc}</span>
-                  </div>
+                  <li key={label} className="flex items-baseline gap-2.5">
+                    <span className="h-1.5 w-6 shrink-0 self-center rounded-sm ring-1 ring-border" style={{ backgroundColor: color }} aria-hidden="true" />
+                    <span className="font-semibold">{label}</span>
+                    <span className="min-w-0 text-muted-foreground">{desc}</span>
+                  </li>
                 ))}
-                <p className="mt-1 text-caption text-muted-foreground border-t pt-1.5">Powered by TomTom</p>
-              </div>
+              </ul>
+              <p className="mt-2 text-caption text-muted-foreground">Traffic by TomTom</p>
             </SidebarSection>
           )}
-
         </div>
       </div>
     </div>
+    </>
   )
 }

@@ -53,6 +53,7 @@ async function screen(t, { user, answer, mocks = {}, width = 390, address = '/' 
   window.HTMLElement.prototype.scrollIntoView = () => {}
   window.HTMLElement.prototype.hasPointerCapture = () => false
   window.HTMLElement.prototype.getBoundingClientRect = () => ({ width, height: 600, top: 0, left: 0, right: width, bottom: 600, x: 0, y: 0 })
+  Object.defineProperty(window.HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => width })
   window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   Object.defineProperty(window.HTMLElement.prototype, 'offsetParent', { configurable: true, get() { return this.parentElement } })
   const names = ['window', 'document', 'navigator', 'HTMLElement', 'HTMLInputElement', 'Element', 'Node', 'NodeFilter', 'MutationObserver', 'getComputedStyle', 'requestAnimationFrame', 'cancelAnimationFrame', 'Event', 'CustomEvent', 'KeyboardEvent', 'PointerEvent', 'DocumentFragment', 'ResizeObserver', 'IS_REACT_ACT_ENVIRONMENT']

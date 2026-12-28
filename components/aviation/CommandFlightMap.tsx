@@ -3,10 +3,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import dynamic from "next/dynamic"
 import L from "leaflet"
-import { AlertCircle, Clock3, Loader2, Plane, Radar, RefreshCw, Signal, SignalLow } from "lucide-react"
+import { RefreshCw } from "lucide-react"
+import { Section } from "@/components/route/PageParts"
+import { LEAFLET_LOOK } from "@/components/tracking/leaflet-look"
+import { PanelNotice } from "@/components/units/panel-parts"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { formatLagosDateTime } from "@/lib/lagos-date"
 import { friendlyErrorMessage, UserFacingError } from "@/lib/notify"
@@ -55,15 +58,15 @@ type FlightWatch = {
 const EMPTY_FLIGHTS: TrackedFlight[] = []
 
 function formatAge(ageSeconds: number | null | undefined) {
-  if (ageSeconds == null) return "Position time unavailable"
-  if (ageSeconds < 60) return `${ageSeconds}s ago`
-  return `${Math.floor(ageSeconds / 60)}m ago`
+  if (ageSeconds == null) return "position time not known"
+  if (ageSeconds < 60) return `${ageSeconds} sec ago`
+  return `${Math.floor(ageSeconds / 60)} min ago`
 }
 
 function flightMarker(heading: number | null, stale: boolean, selected: boolean) {
   const rotation = Number.isFinite(heading) ? Math.round(heading as number) : 0
   const color = stale ? "#4C5762" : "#06080B"
-  const ring = selected ? "0 0 0 4px rgba(230,85,0,.45)" : "0 4px 14px rgba(15,23,42,.25)"
+  const ring = selected ? "0 0 0 4px #E65500" : "none"
   return L.divIcon({
     className: "tcnp-flight-marker",
     iconSize: [38, 38],
@@ -74,11 +77,11 @@ function flightMarker(heading: number | null, stale: boolean, selected: boolean)
 }
 
 function toFeet(meters: number | null) {
-  return meters == null ? "—" : `${Math.round(meters * 3.28084).toLocaleString()} ft`
+  return meters == null ? "Height not known" : `${Math.round(meters * 3.28084).toLocaleString()} ft high`
 }
 
 function toKnots(metersPerSecond: number | null) {
-  return metersPerSecond == null ? "—" : `${Math.round(metersPerSecond * 1.94384)} kts`
+  return metersPerSecond == null ? "speed not known" : `${Math.round(metersPerSecond * 1.94384)} kts`
 }
 
 export default function CommandFlightMap() {
@@ -130,152 +133,113 @@ export default function CommandFlightMap() {
   const selectedFlight = flights.find((flight) => flight.id === selectedId) ?? null
 
   return (
-    <Card className="overflow-hidden border-border/70">
-      <CardHeader className="gap-4 border-b bg-muted/20 pb-4 sm:flex-row sm:items-start sm:justify-between">
-        <div className="space-y-1">
-          <CardTitle className="flex items-center gap-2 text-lg tracking-tight">
-            <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-info/10 text-info">
-              <Radar className="h-[18px] w-[18px]" />
-            </span>
-            Live Papa flight map
-          </CardTitle>
-          <CardDescription className="max-w-2xl text-caption leading-relaxed">
-            Live ADS-B positions for active Papa itineraries. Pins are matched by exact aircraft address or callsign; an itinerary or schedule alone is never shown as a live position.
-          </CardDescription>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline" className="h-7 gap-1.5 bg-background text-caption font-semibold uppercase tracking-wider">
-            <Plane className="h-3 w-3" /> {watch ? flights.length : "–"} tracked
-          </Badge>
-          <Badge variant="outline" className="h-7 gap-1.5 border-success/30 bg-success/10 text-caption font-semibold text-success">
-            <Signal className="h-3 w-3" /> {watch ? liveFlights.length : "–"} live now
-          </Badge>
-          <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-caption" onClick={() => void refresh(true)} disabled={refreshing}>
-            {refreshing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+    <Section
+      title="Papa flights on the map"
+      actions={(
+        <>
+          {watch && <p className="text-caption tabular-nums text-muted-foreground">{flights.length} followed, {liveFlights.length} live now</p>}
+          <Button type="button" variant="outline" size="sm" onClick={() => void refresh(true)} pending={refreshing}>
+            {!refreshing && <RefreshCw aria-hidden="true" />}
             Refresh
           </Button>
-        </div>
-      </CardHeader>
-
-      {error && watch && (
-        <div role="status" className="flex items-start gap-2 border-b border-warning/30 bg-warning/10 px-4 py-3 text-caption">
-          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-          <span>{error} Showing the last positions received.</span>
-        </div>
+        </>
       )}
+    >
+      {error && watch && <PanelNotice className="mb-3">{error} Showing the last positions received.</PanelNotice>}
 
-      <CardContent className="p-0">
-        <div className="grid sm:min-h-[28rem] lg:grid-cols-[minmax(0,1fr)_20rem]">
-          <div className="relative h-64 bg-muted/30 sm:h-auto sm:min-h-[28rem]" role="region" aria-label="Map of live Papa flight positions">
-            {loading && !watch ? (
-              <div className="absolute inset-0 z-10 grid place-items-center bg-background/70 text-sm text-muted-foreground">
-                <span className="flex items-center gap-2"><Loader2 className="h-4 w-4 animate-spin" /> Connecting to flight tracking…</span>
-              </div>
-            ) : null}
-            {/* On phones one finger scrolls the page instead of panning the map
-                (pinch still zooms); otherwise a 16rem map traps the scroll. */}
-            <MapContainer
-              center={[20, 0]}
-              zoom={2}
-              minZoom={2}
-              maxZoom={12}
-              worldCopyJump
-              dragging={!L.Browser.mobile}
-              className="h-64 w-full sm:h-[28rem]"
-            >
-              <TileLayer
-                attribution={OSM_ATTRIBUTION_HTML}
-                url={OSM_TILE_URL}
-                maxZoom={19}
-              />
-              <MapBounds positions={positionedFlights.map((flight) => [flight.state!.latitude!, flight.state!.longitude!] as [number, number])} />
-              {positionedFlights.map((flight) => {
-                const state = flight.state!
-                const isStale = (state.ageSeconds ?? Infinity) > 120
-                return (
-                  <Marker
-                    key={flight.id}
-                    position={[state.latitude!, state.longitude!]}
-                    icon={flightMarker(state.heading, isStale, selectedId === flight.id)}
-                    eventHandlers={{ click: () => setSelectedId(flight.id) }}
-                  >
-                    <Popup>
-                      <strong>{flight.papaTitle ? `${flight.papaTitle} ` : ""}{flight.papaName}</strong><br />
-                      {flight.flightNumber} · {state.callsign || flight.callsign || "Callsign unavailable"}<br />
-                      {state.onGround ? "On ground" : "Airborne"} · {formatAge(state.ageSeconds)}
-                    </Popup>
-                  </Marker>
-                )
-              })}
-            </MapContainer>
-            <div className="pointer-events-none absolute bottom-3 left-3 z-[400] rounded-lg border bg-background/95 px-2.5 py-2 text-caption text-muted-foreground shadow-sm backdrop-blur">
-              © OpenStreetMap contributors
-            </div>
-          </div>
+      <div className="overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)] lg:grid lg:grid-cols-[minmax(0,1fr)_20rem]">
+        <div className={cn("relative isolate h-64 bg-muted sm:h-[28rem]", LEAFLET_LOOK)} role="region" aria-label="Map of live Papa flight positions">
+          {loading && !watch ? (
+            <div role="status" className="absolute inset-0 z-[500] grid place-items-center bg-muted px-4 text-center text-row font-normal">Reading the flights…</div>
+          ) : null}
+          {/* On phones one finger scrolls the page instead of panning the map
+              (pinch still zooms); otherwise a 16rem map traps the scroll. */}
+          <MapContainer
+            center={[20, 0]}
+            zoom={2}
+            minZoom={2}
+            maxZoom={12}
+            worldCopyJump
+            dragging={!L.Browser.mobile}
+            className="h-64 w-full sm:h-[28rem]"
+          >
+            <TileLayer
+              attribution={OSM_ATTRIBUTION_HTML}
+              url={OSM_TILE_URL}
+              maxZoom={19}
+            />
+            <MapBounds positions={positionedFlights.map((flight) => [flight.state!.latitude!, flight.state!.longitude!] as [number, number])} />
+            {positionedFlights.map((flight) => {
+              const state = flight.state!
+              const isStale = (state.ageSeconds ?? Infinity) > 120
+              return (
+                <Marker
+                  key={flight.id}
+                  position={[state.latitude!, state.longitude!]}
+                  icon={flightMarker(state.heading, isStale, selectedId === flight.id)}
+                  eventHandlers={{ click: () => setSelectedId(flight.id) }}
+                >
+                  <Popup>
+                    <strong>{flight.papaTitle ? `${flight.papaTitle} ` : ""}{flight.papaName}</strong><br />
+                    {flight.flightNumber}, {state.callsign || flight.callsign || "callsign not known"}<br />
+                    {state.onGround ? "On the ground" : "In the air"}, {formatAge(state.ageSeconds)}
+                  </Popup>
+                </Marker>
+              )
+            })}
+          </MapContainer>
+        </div>
 
-          <aside className="flex flex-col border-t bg-card sm:min-h-[28rem] lg:border-l lg:border-t-0">
-            <div className="border-b px-4 py-3">
-              <p className="text-caption font-semibold">Papa flights in tracking window</p>
-              <p className="mt-1 text-caption leading-relaxed text-muted-foreground">
-                {`Live positions · refreshes every ${refreshAfterSeconds} seconds`}
-              </p>
-            </div>
-            <div className="flex-1 space-y-2 p-3 lg:max-h-[21rem] lg:overflow-y-auto">
-              {error && !watch ? (
-                <ErrorState title="We couldn't load Papa flights" description={error} onRetry={() => void refresh(true)} retrying={refreshing} />
-              ) : flights.length === 0 && !loading ? (
-                <div className="flex h-full min-h-40 flex-col items-center justify-center px-4 text-center">
-                  <SignalLow className="h-7 w-7 text-muted-foreground/50" />
-                  <p className="mt-2 text-caption font-semibold">No Papa flights to display</p>
-                  <p className="mt-1 text-caption leading-relaxed text-muted-foreground">Active flight legs appear here within six hours of departure. Confirm the itinerary and ADS-B callsign in the Papa record.</p>
-                </div>
-              ) : flights.map((flight) => {
+        <div className="flex min-w-0 flex-col border-t border-border lg:h-[28rem] lg:border-l lg:border-t-0">
+          {error && !watch ? (
+            <ErrorState title="We couldn't load Papa flights" description={error} onRetry={() => void refresh(true)} retrying={refreshing} />
+          ) : flights.length === 0 && !loading ? (
+            <EmptyState title="No Papa flights now" description="A flight appears here from six hours before it departs. Check the itinerary and callsign on the Papa's record." />
+          ) : (
+            <ul role="list" className="min-h-0 flex-1 lg:overflow-y-auto">
+              {flights.map((flight) => {
                 const state = flight.state
                 const positioned = state?.latitude != null && state.longitude != null
                 const stale = (state?.ageSeconds ?? Infinity) > 120
                 const selected = selectedId === flight.id
                 return (
-                  <button
-                    key={flight.id}
-                    type="button"
-                    onClick={() => setSelectedId(flight.id)}
-                    className={cn(
-                      "w-full rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      selected ? "border-primary/50 bg-primary/5" : "border-border/60 hover:bg-muted/40"
-                    )}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <p className="truncate text-caption font-semibold">{flight.papaTitle ? `${flight.papaTitle} ` : ""}{flight.papaName}</p>
-                        <p className="mt-1 font-mono text-caption font-semibold">{flight.flightNumber}</p>
-                      </div>
-                      <span className={cn("inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-caption font-semibold", positioned && !stale ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}>
-                        {positioned && !stale ? <Signal className="h-3 w-3" /> : <SignalLow className="h-3 w-3" />}
-                        {positioned ? (stale ? "Last known" : state.onGround ? "On ground" : "Live") : "No contact"}
+                  <li key={flight.id} className="relative before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+                    <button
+                      type="button"
+                      aria-expanded={selected}
+                      onClick={() => setSelectedId(flight.id)}
+                      className={cn(
+                        "block min-h-[60px] w-full px-3.5 py-3 text-left focus-visible:outline-offset-[-3px]",
+                        selected ? "bg-primary-wash shadow-[inset_4px_0_0_hsl(var(--marker))]" : "hover:bg-muted/50"
+                      )}
+                    >
+                      <span className="flex flex-wrap items-start justify-between gap-x-2 gap-y-1">
+                        <span className="min-w-0 break-words text-row">{flight.papaTitle ? `${flight.papaTitle} ` : ""}{flight.papaName}</span>
+                        <Badge variant={!positioned || stale ? "warning" : "success"}>
+                          {positioned ? (stale ? "Last known" : state.onGround ? "On the ground" : "Live") : "No contact"}
+                        </Badge>
                       </span>
-                    </div>
-                    <p className="mt-2 truncate text-caption text-muted-foreground">
-                      {flight.departureAirport || "Origin pending"} → {flight.arrivalAirport || "Destination pending"}
-                    </p>
-                    {selected && state && positioned && (
-                      <div className="mt-3 grid grid-cols-3 gap-2 border-t pt-2 text-caption">
-                        <span><span className="block text-muted-foreground">Altitude</span><strong>{toFeet(state.altitudeMeters)}</strong></span>
-                        <span><span className="block text-muted-foreground">Speed</span><strong>{toKnots(state.speedMetersPerSecond)}</strong></span>
-                        <span><span className="block text-muted-foreground">Track</span><strong>{state.heading == null ? "—" : `${Math.round(state.heading)}°`}</strong></span>
-                      </div>
-                    )}
-                    {selected && <p className="mt-2 flex items-center gap-1 text-caption text-muted-foreground"><Clock3 className="h-3 w-3" />Position {formatAge(state?.ageSeconds)}</p>}
-                  </button>
+                      <span className="mt-0.5 block break-words text-[0.875rem] leading-[1.25rem]">
+                        <span className="font-semibold tabular-nums">{flight.flightNumber}</span>, {flight.departureAirport || "origin not known"} to {flight.arrivalAirport || "destination not known"}
+                      </span>
+                      {selected && state && positioned && (
+                        <span className="mt-1 block text-[0.875rem] leading-[1.25rem] tabular-nums">
+                          {toFeet(state.altitudeMeters)}, {toKnots(state.speedMetersPerSecond)}{state.heading != null && `, heading ${Math.round(state.heading)}°`}
+                        </span>
+                      )}
+                      {selected && <span className="block text-[0.875rem] leading-[1.25rem]">{state?.ageSeconds == null ? "Position time not known" : `Position ${formatAge(state.ageSeconds)}`}</span>}
+                    </button>
+                  </li>
                 )
               })}
-            </div>
-            <div className="border-t px-4 py-3 text-caption leading-relaxed text-muted-foreground">
-              <p>Sources: <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://adsb.lol/" target="_blank" rel="noreferrer">ADSB.lol</a> live feed, with <a className="font-medium text-primary underline-offset-2 hover:underline" href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a> as fallback. Flight numbers are matched to the code the aircraft broadcasts (BA 75 → BAW75). ADS-B coverage varies by route; positions are informational.</p>
-              {watch?.providerDataAt && <p className="mt-1">Positions as of {formatLagosDateTime(watch.providerDataAt)}</p>}
-            </div>
-          </aside>
+            </ul>
+          )}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+      <p className="mt-2 px-2 text-caption text-muted-foreground nav:px-0">
+        {watch?.providerDataAt && `Positions as of ${formatLagosDateTime(watch.providerDataAt)}. `}
+        Refreshes every {refreshAfterSeconds} seconds. A pin is the aircraft&apos;s own signal, matched by its address or callsign (BA 75 is BAW75), never a schedule. Coverage varies by route. Sources: <a className="font-semibold text-foreground underline underline-offset-4" href="https://adsb.lol/" target="_blank" rel="noreferrer">ADSB.lol</a>, then <a className="font-semibold text-foreground underline underline-offset-4" href="https://opensky-network.org/" target="_blank" rel="noreferrer">OpenSky Network</a>.
+      </p>
+    </Section>
   )
 }

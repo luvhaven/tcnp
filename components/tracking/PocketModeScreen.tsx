@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { Check, TriangleAlert } from 'lucide-react'
 
 const HOLD_MS = 1500
 const QUIET_AFTER_MS = 90_000
@@ -50,10 +51,10 @@ export function PocketModeScreen({ lastSentAt, screenHeld, onExit }: { lastSentA
       style={{ touchAction: 'none' }}
       onContextMenu={event => event.preventDefault()}
     >
-      <p className="text-5xl font-light tabular-nums text-muted-foreground">{clock}</p>
+      <p className="text-[3rem] font-bold leading-none tabular-nums text-muted-foreground">{clock}</p>
       <div className="space-y-1">
-        <p className={`flex items-center justify-center gap-2 text-sm font-medium ${quiet ? 'text-warning-text' : 'text-success-text'}`}>
-          <span className={`inline-flex h-2 w-2 rounded-full ${quiet ? 'bg-warning-edge' : 'bg-success animate-pulse'}`} />
+        <p className={`flex items-center justify-center gap-2 text-row ${quiet ? 'text-warning-text' : 'text-foreground'}`}>
+          {quiet ? <TriangleAlert className="h-5 w-5 shrink-0" aria-hidden="true" /> : <Check className="h-5 w-5 shrink-0 text-success-text" aria-hidden="true" />}
           {quiet ? 'Waiting for a location' : 'Sharing your location'}
         </p>
         <p className="text-caption" role="status">
@@ -65,7 +66,7 @@ export function PocketModeScreen({ lastSentAt, screenHeld, onExit }: { lastSentA
       <p className="max-w-xs text-caption">Keep TCNP open like this and your location keeps sending. Do not lock the phone or switch apps.</p>
       <button
         type="button"
-        className={`min-h-14 rounded-full border px-6 text-sm font-medium transition-colors ${holding ? 'border-foreground bg-muted text-foreground' : 'border-border text-muted-foreground'}`}
+        className={`min-h-14 rounded-md border-[1.5px] px-6 text-row ${holding ? 'border-foreground bg-muted text-foreground' : 'border-border text-muted-foreground'}`}
         onPointerDown={startHold}
         onPointerUp={cancelHold}
         onPointerLeave={cancelHold}

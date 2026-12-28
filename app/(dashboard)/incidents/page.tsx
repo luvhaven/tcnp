@@ -7,9 +7,11 @@ import Link from 'next/link'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { PageHeader } from '@/components/ui/page-header'
+import { CallSignGlyph } from '@/components/route/CallSignGlyph'
+import { HoodTabs } from '@/components/route/HoodTabs'
+import { PageHood } from '@/components/route/PageHood'
+import { Fact, Facts, Section } from '@/components/route/PageParts'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Badge } from '@/components/ui/badge'
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -19,18 +21,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { EmptyState } from '@/components/ui/empty-state'
 import { ListState } from '@/components/ui/list-state'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  AlertTriangle,
-  Plus,
-  Radio,
-  CheckCircle2,
-  Clock,
-  MapPin,
-  Pencil,
-  Trash2,
-  User,
-  Download
-} from 'lucide-react'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { Download, Info, Pencil, Plus, Trash2 } from 'lucide-react'
 import { isAdmin, cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
@@ -115,19 +107,34 @@ const INCIDENT_COLUMNS_BEFORE_ACKNOWLEDGEMENT = INCIDENT_COLUMNS
   .replace(/,\s*acknowledger:acknowledged_by \(full_name\)/, '')
 const isUnknownColumn = (error: { code?: string } | null) => error?.code === '42703' || error?.code === 'PGRST200'
 
+// Weight, not colour: red is only for Broken Arrow, amber for something late.
 const SEVERITY_CONFIG: Record<Severity, { label: string; className: string }> = {
-  low: { label: 'Low', className: 'border-border bg-muted text-muted-foreground' },
-  medium: { label: 'Medium', className: 'border-warning/40 bg-warning/10 text-warning' },
-  high: { label: 'High', className: 'border-destructive/40 bg-destructive/10 text-destructive' },
-  critical: { label: 'Critical', className: 'border-transparent bg-destructive text-destructive-foreground' }
+  low: { label: 'Low', className: 'border-transparent bg-secondary text-secondary-foreground' },
+  medium: { label: 'Medium', className: 'border-transparent bg-secondary text-secondary-foreground' },
+  high: { label: 'High', className: 'border-foreground bg-transparent text-foreground' },
+  critical: { label: 'Critical', className: 'border-foreground bg-foreground text-card' }
 }
 
-const STATUS_CONFIG: Record<IncidentStatus, { label: string; className: string; icon: typeof Clock }> = {
-  open: { label: 'Open', className: 'bg-warning/10 text-warning border border-warning/40', icon: Clock },
-  in_progress: { label: 'In progress', className: 'bg-info/10 text-info border border-info/30', icon: Radio },
-  resolved: { label: 'Resolved', className: 'bg-muted text-muted-foreground border border-border', icon: CheckCircle2 },
-  closed: { label: 'Closed', className: 'bg-success/10 text-success border border-success/30', icon: CheckCircle2 }
+const STATUS_CONFIG: Record<IncidentStatus, { label: string }> = {
+  open: { label: 'Open' },
+  in_progress: { label: 'In progress' },
+  resolved: { label: 'Resolved' },
+  closed: { label: 'Closed' }
 }
+
+/** With the title in front, unless the name already starts with it. */
+const papaName = (papa: { full_name: string; title: string } | null | undefined) =>
+  papa?.title && papa.full_name && !papa.full_name.toLowerCase().startsWith(papa.title.toLowerCase()) ? `${papa.title} ${papa.full_name}` : papa?.full_name
+
+const severityOf = (incident: Pick<Incident, 'severity'>) => SEVERITY_CONFIG[incident.severity] ?? SEVERITY_CONFIG.medium
+const statusOf = (incident: Pick<Incident, 'status'>) => STATUS_CONFIG[incident.status] ?? STATUS_CONFIG.open
+const SeverityBadge = ({ incident }: { incident: Incident }) => (
+  <Badge variant="outline" className={severityOf(incident).className}>{severityOf(incident).label}<span className="sr-only"> severity</span></Badge>
+)
+/** "Resolved" and "Closed" with a tick; an open one in plain words. */
+const StatusBadge = ({ incident }: { incident: Incident }) => (
+  <Badge variant={isClosedStatus(incident.status) ? 'success' : 'secondary'}>{statusOf(incident).label}</Badge>
+)
 
 // ─── URL filters ──────────────────────────────────────────────────────────────
 
@@ -158,38 +165,29 @@ export default function IncidentsPage() {
   )
 }
 
+const TITLE = 'Incidents'
+const ABOUT = 'What went wrong, and what was done.'
+
 function IncidentsSkeleton() {
   return (
-    <div className="space-y-6" role="status" aria-label="Loading incidents">
-      <div>
-        <Skeleton className="h-7 w-64 max-w-full" />
-        <Skeleton className="mt-2 h-4 w-80 max-w-full" />
-      </div>
-
-      <Card>
-        <CardHeader>
-          <Skeleton className="h-5 w-40" />
-        </CardHeader>
-        <CardContent>
-          <div className="space-y-3">
-            {[...Array(4)].map((_, index) => (
-              <div
-                key={index}
-                className="flex items-center justify-between gap-4 py-2 border-b last:border-b-0"
-              >
-                <div className="min-w-0 flex-1 space-y-2">
-                  <Skeleton className="h-4 w-40 max-w-full" />
-                  <Skeleton className="h-3 w-72 max-w-full" />
-                </div>
-                <Skeleton className="h-5 w-20 shrink-0" />
-              </div>
-            ))}
-          </div>
-        </CardContent>
-      </Card>
-    </div>
+    <Tabs value="open">
+      <PageHood title={TITLE} description={ABOUT} tabs={<HoodTabs label="Filter by status" items={STATUS_FILTERS} />} />
+      <div role="status" aria-label="Loading incidents"><IncidentRowsSkeleton /></div>
+    </Tabs>
   )
 }
+
+const IncidentRowsSkeleton = () => (
+  <div className="rounded-xl bg-card px-3.5" aria-hidden="true">
+    {[...Array(4)].map((_, index) => (
+      <div key={index} className="space-y-2 border-b border-border py-4 last:border-b-0">
+        <Skeleton className="h-4 w-40 max-w-full" />
+        <Skeleton className="h-4 w-72 max-w-full" />
+        <Skeleton className="h-3.5 w-56 max-w-full" />
+      </div>
+    ))}
+  </div>
+)
 
 function IncidentsContent() {
   const supabase = createClient()
@@ -557,72 +555,63 @@ function IncidentsContent() {
     setDialogOpen(true)
   }
 
+  const heading = statusFilter === 'open' ? 'Open incidents' : statusFilter === 'resolved' ? 'Resolved incidents' : 'All incidents'
   const renderList = () => {
     if (visibleIncidents.length === 0) {
       return severityFilter !== 'all' ? (
         <EmptyState
-          icon={AlertTriangle}
           title="No incidents match these filters"
           action={<Button variant="outline" onClick={() => setFilter('severity', 'all')}>Show every severity</Button>}
         />
       ) : (
         <EmptyState
-          icon={statusFilter === 'open' ? CheckCircle2 : AlertTriangle}
+          road={statusFilter === 'open' ? 'finished' : 'empty'}
+          description={statusFilter === 'open' ? 'Everything reported has been resolved.' : undefined}
           title={statusFilter === 'open' ? 'No open incidents' : statusFilter === 'resolved' ? 'No resolved incidents' : 'No incidents reported'}
         />
       )
     }
     return (
       <>
-      {/* Phones: one card per incident. The table needs eight columns, which
-          put Status, Time and Resolve off the side of a phone screen. */}
-      <ul className="divide-y md:hidden">
+      <ul role="list" aria-label={heading} className="min-w-0 overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)]">
         {visibleIncidents.map((incident) => {
-          const severityConfig = SEVERITY_CONFIG[incident.severity] ?? SEVERITY_CONFIG.medium
-          const statusConfig = STATUS_CONFIG[incident.status] ?? STATUS_CONFIG.open
-          const StatusIcon = statusConfig.icon
           const isBrokenArrow = incident.type === BROKEN_ARROW
-          const route = [incident.journeys?.origin, incident.journeys?.destination].filter(Boolean).join(' → ')
+          const route = [incident.journeys?.origin, incident.journeys?.destination].filter(Boolean).join(' to ')
+          const cheetah = incident.journeys?.cheetahs
           return (
-            <li key={incident.id} className={isBrokenArrow ? 'bg-destructive/5' : undefined}>
-              <button type="button" onClick={() => setViewing(incident)} className="block w-full px-4 pb-4 pt-4 text-left active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
-                <span className="flex items-start justify-between gap-3">
-                  <span className={`min-w-0 break-words text-base font-semibold ${isBrokenArrow ? 'text-destructive' : ''}`}>
-                    {typeLabel(incident.type)}
-                  </span>
-                  <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-caption font-medium ${statusConfig.className}`}>
-                    <StatusIcon className="h-3 w-3" aria-hidden="true" />
-                    {statusConfig.label}
-                  </span>
+            <li key={incident.id} className="relative flex flex-wrap items-center hover:bg-muted/50 before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+              <button type="button" onClick={() => setViewing(incident)} className="min-w-0 flex-[1_1_16rem] px-3.5 py-3 text-left active:bg-muted focus-visible:outline-offset-[-3px]">
+                <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                  {isBrokenArrow && <CallSignGlyph sign="broken_arrow" />}
+                  <span className={cn('min-w-0 break-words text-row', isBrokenArrow && 'text-destructive-text')}>{typeLabel(incident.type)}</span>
+                  <SeverityBadge incident={incident} />
+                  {/* On the Open tab "Open" says nothing new. */}
+                  {(statusFilter !== 'open' || statusOf(incident) !== STATUS_CONFIG.open) && <StatusBadge incident={incident} />}
                 </span>
-                <span className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                  <Badge variant="outline" className={severityConfig.className}>{severityConfig.label}</Badge>
-                  <span>{formatLagosDateTime(incident.created_at)}</span>
+                {incident.description && <span className="mt-1 line-clamp-2 break-words text-row font-normal">{incident.description}</span>}
+                <span className="mt-1 block break-words text-[0.875rem] leading-[1.25rem] text-muted-foreground">
+                  <span className={cn(incident.journeys?.papas?.full_name && 'font-semibold text-foreground')}>{incident.journeys?.papas?.full_name ?? 'No Papa linked'}</span>
+                  {cheetah?.call_sign && `, ${cheetah.call_sign}`}
+                  {route && `, ${route}`}
                 </span>
-                {incident.description && <span className="mt-2 line-clamp-2 break-words text-sm">{incident.description}</span>}
-                <span className="mt-1 block text-sm">
-                  <span className="font-medium">{incident.journeys?.papas?.full_name ?? 'No Papa linked'}</span>
-                  {incident.reporter?.full_name && <span className="text-muted-foreground"> · reported by {incident.reporter.full_name}</span>}
+                <span className="block break-words text-[0.875rem] leading-[1.25rem] tabular-nums text-muted-foreground">
+                  {formatLagosDateTime(incident.created_at)}
+                  {incident.reporter?.full_name && `, reported by ${incident.reporter.full_name}`}
+                  {incident.resolved_at && `. Resolved ${formatLagosDateTime(incident.resolved_at)}`}
                 </span>
-                {route && (
-                  <span className="mt-1 flex items-start gap-1 text-sm text-muted-foreground">
-                    <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                    <span className="min-w-0 break-words">{route}</span>
-                  </span>
-                )}
               </button>
               {/* Only leadership can change an incident (the database refuses
                   everyone else), so only leadership is offered Resolve. */}
               {canManage && !isClosedStatus(incident.status) && (
-                <div className="px-4 pb-4">
+                <div className="shrink-0 px-3.5 pb-3 sm:py-3">
                   <Button
+                    type="button"
                     variant="outline"
-                    className="h-11 w-full"
+                    size="sm"
                     aria-label={`Resolve incident ${typeLabel(incident.type)}`}
                     pending={resolvingId === incident.id}
                     onClick={() => { void handleQuickResolve(incident) }}
                   >
-                    {resolvingId !== incident.id && <CheckCircle2 aria-hidden="true" />}
                     Resolve
                   </Button>
                 </div>
@@ -631,176 +620,8 @@ function IncidentsContent() {
           )
         })}
       </ul>
-      <div className="hidden overflow-x-auto md:block">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b bg-muted/40">
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Papa</th>
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Reporter</th>
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Cheetah</th>
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Location</th>
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Type / Severity</th>
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Status</th>
-              <th className="text-left py-3 px-4 font-semibold text-caption uppercase tracking-wide">Time</th>
-              <th className="text-right py-3 px-4 font-semibold text-caption uppercase tracking-wide">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visibleIncidents.map((incident) => {
-              const severityConfig = SEVERITY_CONFIG[incident.severity] ?? SEVERITY_CONFIG.medium
-              const statusConfig = STATUS_CONFIG[incident.status] ?? STATUS_CONFIG.open
-              const StatusIcon = statusConfig.icon
-              const isBrokenArrow = incident.type === BROKEN_ARROW
-
-              return (
-                <tr
-                  key={incident.id}
-                  className={`border-b cursor-pointer transition-colors ${isBrokenArrow
-                    ? 'bg-destructive/5 hover:bg-destructive/10'
-                    : 'hover:bg-muted/50'
-                    }`}
-                  onClick={() => setViewing(incident)}
-                >
-                  {/* Papa */}
-                  <td className="py-4 px-4">
-                    <div className="flex flex-col">
-                      <span className="font-semibold">
-                        {incident.journeys?.papas?.full_name ?? '—'}
-                      </span>
-                      <span className="text-caption text-muted-foreground">
-                        {incident.journeys?.papas?.title ?? ''}
-                      </span>
-                    </div>
-                  </td>
-
-                  {/* DO / Reporter */}
-                  <td className="py-4 px-4">
-                    <div className="flex flex-col">
-                      <span className="font-medium">
-                        {incident.reporter?.full_name ?? '—'}
-                      </span>
-                      {incident.reporter?.oscar && (
-                        <span className="text-caption text-muted-foreground uppercase">
-                          {incident.reporter.oscar}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-
-                  {/* Cheetah & Driver */}
-                  <td className="py-4 px-4">
-                    <div className="flex flex-col">
-                      <span className="font-medium flex items-center gap-1">
-                        <Radio className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                        {incident.journeys?.cheetahs?.call_sign ?? '—'}
-                      </span>
-                      {incident.journeys?.cheetahs?.driver_name && (
-                        <span className="text-caption text-muted-foreground flex items-center gap-1">
-                          <User className="h-3 w-3" aria-hidden="true" />
-                          {incident.journeys.cheetahs.driver_name}
-                        </span>
-                      )}
-                      {incident.journeys?.cheetahs?.registration_number && (
-                        <span className="text-caption text-muted-foreground">
-                          {incident.journeys.cheetahs.registration_number}
-                        </span>
-                      )}
-                    </div>
-                  </td>
-
-                  {/* Location */}
-                  <td className="py-4 px-4">
-                    {incident.journeys?.origin || incident.journeys?.destination ? (
-                      <div className="flex flex-col text-caption text-muted-foreground">
-                        {incident.journeys?.origin && (
-                          <span className="flex items-center gap-1">
-                            <MapPin className="h-3 w-3 flex-shrink-0" aria-hidden="true" />
-                            From: {incident.journeys.origin}
-                          </span>
-                        )}
-                        {incident.journeys?.destination && (
-                          <span className="flex items-center gap-1">
-                            <MapPin className="h-3 w-3 flex-shrink-0 text-primary" aria-hidden="true" />
-                            To: {incident.journeys.destination}
-                          </span>
-                        )}
-                      </div>
-                    ) : (
-                      <span className="text-muted-foreground text-caption">—</span>
-                    )}
-                  </td>
-
-                  {/* Type / Severity */}
-                  <td className="py-4 px-4">
-                    <div className="flex flex-col items-start gap-1">
-                      {/* A button, so the row also opens from the keyboard. */}
-                      <button
-                        type="button"
-                        onClick={(e) => { e.stopPropagation(); setViewing(incident) }}
-                        className={cn('rounded text-left text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', isBrokenArrow && 'text-destructive')}
-                      >
-                        {typeLabel(incident.type)}
-                      </button>
-                      <Badge variant="outline" className={severityConfig.className}>{severityConfig.label}</Badge>
-                      {incident.description && <p className="line-clamp-2 max-w-xs break-words text-caption text-muted-foreground">{incident.description}</p>}
-                    </div>
-                  </td>
-
-                  {/* Status */}
-                  <td className="py-4 px-4">
-                    <span className={`inline-flex items-center gap-1.5 text-caption font-medium px-2 py-1 rounded-full ${statusConfig.className}`}>
-                      <StatusIcon className="h-3 w-3" aria-hidden="true" />
-                      {statusConfig.label}
-                    </span>
-                    {incident.resolved_at && (
-                      <div className="text-caption text-muted-foreground mt-1">
-                        {formatLagosDateTime(incident.resolved_at)}
-                      </div>
-                    )}
-                  </td>
-
-                  {/* Time */}
-                  <td className="py-4 px-4 text-sm text-muted-foreground whitespace-nowrap">
-                    {formatLagosDateTime(incident.created_at)}
-                  </td>
-
-                  {/* Actions */}
-                  <td className="py-4 px-4">
-                    <div className="flex justify-end gap-1.5">
-                      {canManage && !isClosedStatus(incident.status) && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-9 text-caption"
-                          aria-label={`Resolve incident ${typeLabel(incident.type)}`}
-                          pending={resolvingId === incident.id}
-                          onClick={(e) => { e.stopPropagation(); void handleQuickResolve(incident) }}
-                        >
-                          {resolvingId !== incident.id && <CheckCircle2 aria-hidden="true" />}
-                          Resolve
-                        </Button>
-                      )}
-                      {canManage && (
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-9 text-caption"
-                          aria-label={`Delete incident ${typeLabel(incident.type)}`}
-                          onClick={(e) => { e.stopPropagation(); void handleDelete(incident) }}
-                        >
-                          Delete
-                        </Button>
-                      )}
-                    </div>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
       {moreResolved && (
-        <div className="flex justify-center px-4 py-4">
+        <div className="mt-3 flex justify-center">
           <Button variant="outline" pending={resolvedQuery.isFetchingNextPage} onClick={() => { void resolvedQuery.fetchNextPage() }}>
             Show older incidents
           </Button>
@@ -811,73 +632,53 @@ function IncidentsContent() {
   }
 
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <PageHeader
-        icon={AlertTriangle}
-        tone="destructive"
-        title="Incident Management"
-        badge="Safety & Distress"
-        description="What has gone wrong on the road, and what has been done about it."
+    <Tabs value={statusFilter} onValueChange={value => setFilter('status', value)}>
+      <PageHood
+        title={TITLE}
+        description={ABOUT}
         actions={
           <>
-            <Button variant="outline" onClick={() => { void handleExportCSV() }} disabled={visibleIncidents.length === 0} pending={exporting}>
+            <Button variant="outline" className="max-sm:w-11 max-sm:px-0" aria-label="Export CSV" title="Export CSV" onClick={() => { void handleExportCSV() }} disabled={visibleIncidents.length === 0} pending={exporting}>
               {!exporting && <Download aria-hidden="true" />}
-              Export CSV
+              <span className="max-sm:hidden">Export CSV</span>
             </Button>
-            <Button variant="destructive" onClick={() => openDialog()}>
+            <Button className="max-sm:order-first" onClick={() => openDialog()}>
               <Plus aria-hidden="true" />
               Report incident
             </Button>
           </>
         }
+        tabs={(
+          <HoodTabs
+            label="Filter by status"
+            items={STATUS_FILTERS.map(option => ({ ...option, count: option.value === 'open' ? openQuery.data?.length : undefined }))}
+          />
+        )}
       />
 
-      {/* Incidents Table */}
-      <Card>
-        <CardHeader className="gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <CardTitle>
-            {statusFilter === 'open' ? 'Open incidents' : statusFilter === 'resolved' ? 'Resolved incidents' : 'All incidents'}
-          </CardTitle>
-          <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-            <div role="group" aria-label="Filter by status" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
-              {STATUS_FILTERS.map(option => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={statusFilter === option.value}
-                  onClick={() => setFilter('status', option.value)}
-                  className={cn(
-                    'h-9 flex-1 whitespace-nowrap rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none',
-                    statusFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
-                  )}
-                >
-                  {option.label}{option.value === 'open' && openQuery.data ? ` (${openQuery.data.length})` : ''}
-                </button>
-              ))}
-            </div>
+      <TabsContent value={statusFilter} className="mt-0">
+        <Section
+          title={heading}
+          actions={(
             <Select value={severityFilter} onValueChange={(value) => setFilter('severity', value)}>
-              <SelectTrigger className="h-9 w-full sm:w-[180px]" aria-label="Filter by severity">
+              <SelectTrigger className="w-[11rem]" aria-label="Filter by severity">
                 <SelectValue placeholder="All severities" />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All severities</SelectItem>
                 {Object.entries(SEVERITY_CONFIG).map(([key, config]) => (
-                  <SelectItem key={key} value={key}>
-                    {config.label}
-                  </SelectItem>
+                  <SelectItem key={key} value={key}>{config.label}</SelectItem>
                 ))}
               </SelectContent>
             </Select>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <ListState query={listQuery} isEmpty={false} empty={null} errorTitle="We couldn't load incidents">
+          )}
+        >
+          <ListState query={listQuery} isEmpty={false} empty={null} errorTitle="We couldn't load incidents" skeleton={<IncidentRowsSkeleton />}>
             {renderList()}
           </ListState>
-          {updatedAt > 0 && <p className="mt-3 text-caption text-muted-foreground">Updated {formatLagosTime(updatedAt)}</p>}
-        </CardContent>
-      </Card>
+          {updatedAt > 0 && <p className="mt-3 px-2 text-caption text-muted-foreground nav:px-0">Updated {formatLagosTime(updatedAt)}</p>}
+        </Section>
+      </TabsContent>
 
       {/* Read first: anyone can open an incident, only leadership can change it. */}
       <Dialog open={!!details} onOpenChange={(open) => { if (!open) setViewing(null) }}>
@@ -885,40 +686,31 @@ function IncidentsContent() {
           {details && (
             <>
               <DialogHeader>
-                <DialogTitle className={cn(details.type === BROKEN_ARROW && 'text-destructive')}>{typeLabel(details.type)}</DialogTitle>
+                <DialogTitle className={cn('flex flex-wrap items-center gap-2.5', details.type === BROKEN_ARROW && 'text-destructive-text')}>
+                  {details.type === BROKEN_ARROW && <CallSignGlyph sign="broken_arrow" width={52} />}
+                  {typeLabel(details.type)}
+                </DialogTitle>
                 <DialogDescription>
                   Reported {formatLagosDateTime(details.created_at)}{details.reporter?.full_name ? ` by ${details.reporter.full_name}` : ''}
                 </DialogDescription>
               </DialogHeader>
-              <div className="space-y-4">
-                <div className="flex flex-wrap gap-2">
-                  <Badge variant="outline" className={(SEVERITY_CONFIG[details.severity] ?? SEVERITY_CONFIG.medium).className}>
-                    {(SEVERITY_CONFIG[details.severity] ?? SEVERITY_CONFIG.medium).label}
-                  </Badge>
-                  <Badge variant="outline" className={(STATUS_CONFIG[details.status] ?? STATUS_CONFIG.open).className}>
-                    {(STATUS_CONFIG[details.status] ?? STATUS_CONFIG.open).label}
-                  </Badge>
-                </div>
-                <p className="whitespace-pre-line break-words">{details.description || 'No description was given.'}</p>
-                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
-                  {([
-                    ['Papa', details.journeys?.papas?.full_name],
-                    ['Route', [details.journeys?.origin, details.journeys?.destination].filter(Boolean).join(' → ')],
-                    ['Cheetah', [details.journeys?.cheetahs?.call_sign, details.journeys?.cheetahs?.registration_number].filter(Boolean).join(' · ')],
-                    ['Driver', details.journeys?.cheetahs?.driver_name],
-                    ['Acknowledged', details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
-                    ['Resolved', formatLagosDateTime(details.resolved_at)],
-                  ] as const).filter(([, value]) => value).map(([label, value]) => (
-                    <div key={label} className="contents">
-                      <dt className="text-muted-foreground">{label}</dt>
-                      <dd className="min-w-0 break-words font-medium">{value}</dd>
-                    </div>
-                  ))}
-                </dl>
-              </div>
+              <p className="mt-4 whitespace-pre-line break-words rounded-lg bg-muted p-4 text-body">{details.description || 'No description was given.'}</p>
+              <Facts className="mt-1">
+                <Fact name="Severity"><SeverityBadge incident={details} /></Fact>
+                <Fact name="Status"><StatusBadge incident={details} /></Fact>
+                {([
+                  ['Papa', papaName(details.journeys?.papas)],
+                  ['Route', [details.journeys?.origin, details.journeys?.destination].filter(Boolean).join(' to ')],
+                  ['Cheetah', [details.journeys?.cheetahs?.call_sign, details.journeys?.cheetahs?.registration_number].filter(Boolean).join(', ')],
+                  ['Driver', details.journeys?.cheetahs?.driver_name],
+                  ['Reporter', [details.reporter?.full_name, details.reporter?.oscar].filter(Boolean).join(', ')],
+                  ['Seen by Command', details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
+                  ['Resolved', formatLagosDateTime(details.resolved_at)],
+                ] as const).filter(([, value]) => value).map(([label, value]) => <Fact key={label} name={label}>{value}</Fact>)}
+              </Facts>
               {canManage && (
-                <DialogFooter>
-                  <Button variant="ghost" className="text-destructive sm:mr-auto" onClick={() => { void handleDelete(details) }}>
+                <DialogFooter className="mt-4">
+                  <Button variant="destructive" className="sm:mr-auto" onClick={() => { void handleDelete(details) }}>
                     <Trash2 aria-hidden="true" />
                     Delete
                   </Button>
@@ -927,7 +719,7 @@ function IncidentsContent() {
                     Edit
                   </Button>
                   {!isClosedStatus(details.status) && (
-                    <Button pending={resolvingId === details.id} onClick={() => { void handleQuickResolve(details) }}>
+                    <Button variant="dark" pending={resolvingId === details.id} onClick={() => { void handleQuickResolve(details) }}>
                       Resolve
                     </Button>
                   )}
@@ -944,11 +736,14 @@ function IncidentsContent() {
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit incident' : 'Report an incident'}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             {!editing && (
-              <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+              <p className="flex items-start gap-2.5 rounded-lg bg-muted px-3.5 py-2.5 text-row font-normal">
+                <Info className="h-5 w-5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0">
                 This form does not sound an alarm. If someone is in danger, use the Broken Arrow button on your journey in{' '}
-                <Link href="/my-operations" className="font-medium underline underline-offset-2">My Operations</Link>, or call Command.
+                <Link href="/my-operations" className="font-bold underline underline-offset-4">My Ops</Link>, or call Command.
+                </span>
               </p>
             )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -967,9 +762,9 @@ function IncidentsContent() {
                         <SelectItem key={journey.id} value={journey.id}>
                           {[
                             journey.papas?.full_name || 'Unknown Papa',
-                            [journey.origin, journey.destination].filter(Boolean).join(' → '),
+                            [journey.origin, journey.destination].filter(Boolean).join(' to '),
                             journey.cheetahs?.call_sign,
-                          ].filter(Boolean).join(' · ')}
+                          ].filter(Boolean).join(', ')}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -986,7 +781,7 @@ function IncidentsContent() {
                       setFormData({ ...formData, type: value, severity: editing || severityChosen ? formData.severity : severityFor(value) })
                     }}
                   >
-                    <SelectTrigger {...control} ref={typeTriggerRef} aria-required="true" className={cn(typeError && 'border-destructive')}>
+                    <SelectTrigger {...control} ref={typeTriggerRef} aria-required="true">
                       <SelectValue placeholder="Select type" />
                     </SelectTrigger>
                     <SelectContent>
@@ -1057,13 +852,13 @@ function IncidentsContent() {
 
             <DialogFooter>
               <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saving}>
+              <Button type="submit" size="lg" pending={saving}>
                 {editing ? 'Save changes' : 'Report incident'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }
