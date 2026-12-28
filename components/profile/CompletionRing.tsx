@@ -1,13 +1,4 @@
-"use client"
-
-import { useEffect } from "react"
-import { motion, useMotionValue, useReducedMotion, useSpring, useTransform } from "framer-motion"
-
-/**
- * Animated circular progress ring for profile completion.
- * The stroke springs to `percent` and the number counts up in sync.
- * Colour shifts from red to gold to green as completeness rises.
- */
+/** How much of a profile is filled in: a still ring in the ink of the page, and the number. */
 export function CompletionRing({
   percent,
   size = 120,
@@ -23,68 +14,21 @@ export function CompletionRing({
 }) {
   const radius = (size - strokeWidth) / 2
   const circumference = 2 * Math.PI * radius
-
-  const reduceMotion = useReducedMotion()
-  const progress = useMotionValue(0)
-  const spring = useSpring(progress, { stiffness: 90, damping: 20 })
-  const dashOffset = useTransform(spring, (v) => circumference - (v / 100) * circumference)
-
-  useEffect(() => {
-    const value = Math.max(0, Math.min(100, percent))
-    progress.set(value)
-    if (reduceMotion) spring.jump(value)
-  }, [percent, progress, spring, reduceMotion])
-
-  // Colour by completion band
-  const color = `hsl(var(--${percent >= 100 ? "success" : percent >= 60 ? "warning" : "destructive"}-text))`
-
-  const fontSizeClass =
-    size >= 110
-      ? "text-2xl font-bold"
-      : size >= 80
-      ? "text-base font-bold"
-      : size >= 55
-      ? "text-caption font-bold"
-      : "text-caption font-bold"
-
-  const showInnerLabel = showLabel && !!label && size >= 80
+  const value = Math.round(Math.max(0, Math.min(100, percent)))
 
   return (
-    <div className="relative inline-flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
+      <svg width={size} height={size} fill="none" strokeWidth={strokeWidth} className="-rotate-90" aria-hidden="true" focusable="false">
+        <circle cx={size / 2} cy={size / 2} r={radius} className="stroke-border" />
         <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          strokeWidth={strokeWidth}
-          className="stroke-muted/40"
-        />
-        <motion.circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          fill="none"
-          strokeWidth={strokeWidth}
-          strokeLinecap="round"
-          stroke={color}
-          strokeDasharray={circumference}
-          style={{ strokeDashoffset: dashOffset }}
+          cx={size / 2} cy={size / 2} r={radius} className="stroke-foreground"
+          strokeDasharray={circumference} strokeDashoffset={circumference * (1 - value / 100)}
         />
       </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center p-0.5 text-center pointer-events-none">
-        <AnimatedPercent spring={spring} className={fontSizeClass} />
-        {showInnerLabel && (
-          <span className="text-caption font-medium uppercase tracking-wider text-muted-foreground leading-none mt-0.5">
-            {label}
-          </span>
-        )}
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center p-0.5 text-center">
+        <span className={`font-extrabold leading-none tabular-nums ${size >= 110 ? "text-title-lg" : size >= 80 ? "text-body-lg" : "text-caption"}`}>{value}%</span>
+        {showLabel && !!label && size >= 80 && <span className="mt-0.5 text-caption text-muted-foreground">{label}</span>}
       </div>
     </div>
   )
-}
-
-function AnimatedPercent({ spring, className }: { spring: ReturnType<typeof useSpring>; className?: string }) {
-  const rounded = useTransform(spring, (v) => `${Math.round(v)}%`)
-  return <motion.span className={`stat-figure leading-none ${className || "text-2xl font-bold"}`}>{rounded}</motion.span>
 }

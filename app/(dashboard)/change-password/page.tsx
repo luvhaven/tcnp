@@ -1,76 +1,18 @@
 "use client"
 
 import { useRef, useState } from "react"
-import { ShieldCheck, Lock, Loader2, KeyRound, ArrowLeft, Eye, EyeOff } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Card, CardContent } from "@/components/ui/card"
+import { Field } from "@/components/ui/field"
+import { PasswordInput } from "@/components/profile/PasswordInput"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { useRouter } from "next/navigation"
 import { startForgotPasswordFlow } from '@/lib/password-reset-handoff'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { PASSWORD_HINT, passwordProblem } from '@/app/api/auth/password-rule'
-
-/** A password input with a lock icon and a show/hide toggle. */
-function PasswordField({
-    id, label, value, onChange, autoComplete, placeholder, hint, error, labelAction, inputRef,
-}: {
-    id: string
-    label: string
-    value: string
-    onChange: (value: string) => void
-    autoComplete: string
-    placeholder?: string
-    hint?: string
-    /** Replaces the hint while there is something to correct. */
-    error?: string
-    labelAction?: React.ReactNode
-    inputRef?: React.Ref<HTMLInputElement>
-}) {
-    const [visible, setVisible] = useState(false)
-    return (
-        <div className="space-y-2">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-                <Label htmlFor={id}>{label}</Label>
-                {labelAction}
-            </div>
-            <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input
-                    ref={inputRef}
-                    id={id}
-                    type={visible ? "text" : "password"}
-                    autoComplete={autoComplete}
-                    value={value}
-                    onChange={(e) => onChange(e.target.value)}
-                    className="pl-9 pr-11"
-                    placeholder={placeholder}
-                    aria-describedby={error || hint ? `${id}-note` : undefined}
-                    aria-invalid={error ? true : undefined}
-                    required
-                />
-                <button
-                    type="button"
-                    onClick={() => setVisible(v => !v)}
-                    aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-                    aria-pressed={visible}
-                    aria-controls={id}
-                    className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                >
-                    {visible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
-                </button>
-            </div>
-            {(error || hint) && (
-                <p id={`${id}-note`} role={error ? "alert" : undefined} className={error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
-                    {error || hint}
-                </p>
-            )}
-        </div>
-    )
-}
 
 export default function ChangePasswordPage() {
     const router = useRouter()
@@ -148,79 +90,73 @@ export default function ChangePasswordPage() {
     }
 
     return (
-        <div className="space-y-6 max-w-lg mx-auto">
+        <div className="space-y-6">
             <PageHeader
-                title="Change Password"
-                description="Update your account credentials."
+                title="Change password"
+                description="You stay signed in on this device"
                 leading={
-                    <Button aria-label="Go back" variant="ghost" size="icon" onClick={goBack} className="h-10 w-10 shrink-0">
+                    <Button aria-label="Go back" variant="ghost" size="icon" onClick={goBack} className="h-11 w-11 shrink-0">
                         <ArrowLeft aria-hidden="true" />
                     </Button>
                 }
             />
 
-            <Card>
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                        <ShieldCheck className="h-5 w-5 text-primary" aria-hidden="true" />
-                        Set New Password
-                    </CardTitle>
-                    <CardDescription>
-                        You stay signed in on this device after changing it.
-                    </CardDescription>
-                </CardHeader>
+            <Card className="max-w-xl">
                 <CardContent>
                     <form onSubmit={handlePasswordChange} className="space-y-5">
-                        <PasswordField
-                            id="current-password"
-                            label="Current Password"
-                            value={currentPassword}
-                            onChange={value => { setCurrentPassword(value); setCurrentError("") }}
-                            error={currentError || undefined}
-                            inputRef={currentRef}
-                            autoComplete="current-password"
-                            labelAction={
-                                <button
-                                    type="button"
-                                    disabled={askingForReset}
-                                    onClick={() => void forgotPassword()}
-                                    className="-mr-2 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                                >
-                                    Forgot password?
-                                </button>
-                            }
-                        />
+                        <div>
+                            <Field id="current-password" label="Current password" error={currentError || undefined}>
+                                {control => (
+                                    <PasswordInput
+                                        {...control}
+                                        ref={currentRef}
+                                        name="current password"
+                                        autoComplete="current-password"
+                                        value={currentPassword}
+                                        onChange={e => { setCurrentPassword(e.target.value); setCurrentError("") }}
+                                        required
+                                    />
+                                )}
+                            </Field>
+                            <Button type="button" variant="link" disabled={askingForReset} onClick={() => void forgotPassword()} className="min-h-11 px-0">
+                                Forgot password?
+                            </Button>
+                        </div>
 
-                        <PasswordField
-                            id="new-password"
-                            label="New Password"
-                            value={password}
-                            onChange={setPassword}
-                            autoComplete="new-password"
-                            hint={PASSWORD_HINT}
-                            error={weak ?? undefined}
-                        />
+                        <Field id="new-password" label="New password" hint={PASSWORD_HINT} error={weak ?? undefined}>
+                            {control => (
+                                <PasswordInput
+                                    {...control}
+                                    name="new password"
+                                    autoComplete="new-password"
+                                    value={password}
+                                    onChange={e => setPassword(e.target.value)}
+                                    required
+                                />
+                            )}
+                        </Field>
 
-                        <PasswordField
-                            id="confirm-password"
-                            label="Confirm Password"
-                            value={confirmPassword}
-                            onChange={setConfirmPassword}
-                            autoComplete="new-password"
-                            placeholder="Re-type your new password"
-                            error={mismatch ? "Passwords do not match" : undefined}
-                        />
+                        <Field id="confirm-password" label="New password again" error={mismatch ? "Passwords do not match" : undefined}>
+                            {control => (
+                                <PasswordInput
+                                    {...control}
+                                    name="the second password"
+                                    autoComplete="new-password"
+                                    value={confirmPassword}
+                                    onChange={e => setConfirmPassword(e.target.value)}
+                                    required
+                                />
+                            )}
+                        </Field>
 
                         <Button
                             type="submit"
-                            disabled={loading || !currentPassword || !password || !confirmPassword || password !== confirmPassword || !!weak}
+                            size="lg"
+                            pending={loading}
+                            disabled={!currentPassword || !password || !confirmPassword || password !== confirmPassword || !!weak}
                             className="w-full"
                         >
-                            {loading ? (
-                                <><Loader2 className="h-4 w-4 animate-spin mr-2" aria-hidden="true" /> Updating...</>
-                            ) : (
-                                <><KeyRound className="h-4 w-4 mr-2" aria-hidden="true" /> Update Password</>
-                            )}
+                            {loading ? "Saving" : "Save new password"}
                         </Button>
                     </form>
                 </CardContent>

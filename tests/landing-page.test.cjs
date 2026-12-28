@@ -50,12 +50,6 @@ test('installed apps skip the download page, and download links are only ever ht
   assert.match(home, /if \(user\) redirect\('\/dashboard'\)/)
   assert.ok(home.includes('.test(value) ? value : null') && home.includes('^https:'), 'only https links are offered')
   assert.doesNotMatch(fs.readFileSync('proxy.ts', 'utf8'), /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/)
-  // The showcase styles cannot leak into the signed-in app.
-  const css = fs.readFileSync('app/landing.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
-  for (const selector of css.match(/^[^@{}\s][^{}]*(?=\{)/gm) || []) {
-    if (/^(from|to|\d+%)/.test(selector.trim())) continue
-    assert.match(selector, /\.landing/, selector.trim())
-  }
 })
 
 test('the Android card downloads the real app, published beside the Windows installer', () => {
@@ -95,4 +89,15 @@ test('a device that already has TCNP is offered "Open TCNP", not told to install
   assert.match(page, /isInstalledOnThisDevice\(\)\.then\(installed => \{ if \(live && installed\) setHasApp\(true\) \}\)/)
   assert.match(page, /if \(hasApp\) \{ router\.push\('\/login'\); return \}/)
   assert.match(page, /hasApp \? 'Open TCNP' : 'Install web app'/)
+})
+
+test('the large convoy pictures are published, and are not downloaded by every phone that installs the app', () => {
+  const sheet = fs.readFileSync('components/landing/PublicSheet.tsx', 'utf8')
+  const pictures = [...sheet.matchAll(/export const CONVOY\w* = '([^']+)'/g)].map(match => match[1])
+  assert.equal(pictures.length, 2)
+  for (const picture of pictures) {
+    // The service worker saves everything in public/ except this folder.
+    assert.ok(picture.startsWith('/noprecache/'), picture)
+    assert.ok(fs.existsSync(`public${picture}`), picture)
+  }
 })

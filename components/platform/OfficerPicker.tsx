@@ -82,10 +82,10 @@ export function OfficerPicker({
 
   return (
     <div className="space-y-2">
-      <label htmlFor={searchId} className="text-sm font-medium">{label}</label>
+      <label htmlFor={searchId} className="text-label font-semibold">{label}</label>
       <div className="relative">
-        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-        <Input id={searchId} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" className="pl-9" disabled={disabled} autoComplete="off" />
+        <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" aria-hidden />
+        <Input id={searchId} value={search} onChange={event => setSearch(event.target.value)} placeholder="Search by name" className="pl-11" disabled={disabled} autoComplete="off" />
       </div>
       {!isPending && !(isError && officers.length === 0) && (showAll || total > matches.length) && (
         <p className="text-caption text-muted-foreground" role="status">
@@ -94,39 +94,35 @@ export function OfficerPicker({
             : `${matches.length} officer${matches.length === 1 ? '' : 's'}${search.trim() ? ' match' + (matches.length === 1 ? 'es' : '') : ''}`}
         </p>
       )}
-      <div className={cn('overflow-y-auto rounded-md border', showAll ? 'max-h-[45vh]' : 'max-h-52')} role="group" aria-label={label}>
+      <div className={cn('overflow-y-auto overscroll-contain rounded-lg border', showAll ? 'max-h-[45vh]' : 'max-h-64')} role="group" aria-label={label}>
         {isPending && (
-          <p role="status" className="p-3 text-sm text-muted-foreground">
-            {fetchStatus === 'paused' ? 'You are offline. Officers will load when you have a connection.' : 'Loading officers…'}
+          <p role="status" className="p-3.5 text-body text-muted-foreground">
+            {fetchStatus === 'paused' ? 'You are offline. Officers will load when you have a connection.' : 'Loading officers'}
           </p>
         )}
         {isError && officers.length === 0 && (
-          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-3">
-            <p className="text-sm text-destructive">Officers could not be loaded.</p>
-            <Button type="button" variant="outline" size="sm" onClick={() => void refetch()} pending={isFetching}>Try again</Button>
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-2 p-3.5">
+            <p className="text-body font-semibold text-warning-text">Officers could not be loaded.</p>
+            <Button type="button" variant="outline" onClick={() => void refetch()} pending={isFetching}>Try again</Button>
           </div>
         )}
         {!isPending && !isError && matches.length === 0 && (
-          <p className="p-3 text-sm text-muted-foreground">{search.trim() ? 'No officer matches that name.' : 'No officers to show.'}</p>
+          <p className="p-3.5 text-body text-muted-foreground">{search.trim() ? 'No officer matches that name.' : 'No officers to show.'}</p>
         )}
         {matches.map(officer => {
           const ticked = selected.includes(officer.id)
           const badge = marked?.get(officer.id) ?? (officer.status === 'inactive' ? 'Deactivated' : null)
-          const detail = [officer.oscar, officer.role ? officerRoleLabel(officer.role) : null, officer.status === 'pending' ? 'Awaiting approval' : null].filter(Boolean).join(' · ')
+          const detail = [officer.oscar, officer.role ? officerRoleLabel(officer.role) : null, officer.status === 'pending' ? 'Awaiting approval' : null].filter(Boolean).join(', ')
           if (badge) {
             // Listed so the administrator can see them, but there is nothing to tick.
             return (
-              <div key={officer.id} className="flex min-h-[44px] w-full items-center justify-between gap-3 border-b bg-muted/30 px-3 py-2 text-sm last:border-b-0">
+              <div key={officer.id} className="flex min-h-[56px] w-full items-center justify-between gap-3 border-b px-3.5 py-2 last:border-b-0">
                 <span className="min-w-0">
-                  <span className="block truncate font-medium text-muted-foreground">{officer.full_name || 'Unnamed officer'}</span>
-                  <span className="block truncate text-caption text-muted-foreground">{detail}</span>
+                  <span className="block break-words text-row text-muted-foreground">{officer.full_name || 'Unnamed officer'}</span>
+                  <span className="block break-words text-caption text-muted-foreground">{detail}</span>
                 </span>
-                <span className={cn(
-                  'shrink-0 rounded-full border px-2 py-0.5 text-caption font-semibold',
-                  marked?.has(officer.id)
-                    ? 'border-success/30 bg-success/10 text-success'
-                    : 'border-border bg-muted text-muted-foreground',
-                )}>
+                <span className="flex max-w-[45%] shrink-0 items-center gap-1.5 text-right text-caption font-semibold">
+                  {marked?.has(officer.id) && <Check className="h-4 w-4 shrink-0 text-success-text" aria-hidden />}
                   {badge}
                 </span>
               </div>
@@ -141,16 +137,16 @@ export function OfficerPicker({
               disabled={disabled}
               onClick={() => onToggle(officer)}
               className={cn(
-                'flex min-h-[44px] w-full items-center justify-between gap-3 border-b px-3 py-2 text-left text-sm last:border-b-0 hover:bg-muted/60 disabled:opacity-60',
-                ticked && 'bg-primary/5',
+                'flex min-h-[56px] w-full items-center justify-between gap-3 border-b px-3.5 py-2 text-left last:border-b-0 focus-visible:outline-offset-[-3px] disabled:opacity-60',
+                ticked ? 'bg-muted' : 'hover:bg-muted/50 active:bg-muted',
               )}
             >
               <span className="min-w-0">
-                <span className="block truncate font-medium">{officer.full_name || 'Unnamed officer'}</span>
-                <span className="block truncate text-caption text-muted-foreground">{detail}</span>
+                <span className="block break-words text-row">{officer.full_name || 'Unnamed officer'}</span>
+                <span className="block break-words text-caption text-muted-foreground">{detail}</span>
               </span>
-              <span className={cn('flex h-5 w-5 shrink-0 items-center justify-center rounded border', ticked ? 'border-primary bg-primary text-primary-foreground' : 'border-input')} aria-hidden>
-                {ticked && <Check className="h-3.5 w-3.5" />}
+              <span className={cn('flex h-6 w-6 shrink-0 items-center justify-center rounded-sm border-[1.5px]', ticked ? 'border-foreground bg-foreground text-card' : 'border-input')} aria-hidden>
+                {ticked && <Check className="h-4 w-4" />}
               </span>
             </button>
           )

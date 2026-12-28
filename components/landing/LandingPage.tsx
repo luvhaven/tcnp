@@ -1,15 +1,13 @@
 'use client'
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import Image from 'next/image'
+import { useEffect, useState, type ReactNode } from 'react'
+import Image, { getImageProps } from 'next/image'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import {
-  ArrowRight, BellRing, Calendar, Camera, Car, CheckCircle2, ClipboardCheck, Download, FileText, Globe, GraduationCap, Home, Hotel, Landmark, Laptop, LockKeyhole,
-  MapPinned, MessageCircle, Monitor, Plane, Radar, Radio, Route, ShieldCheck, Shirt, Siren, Smartphone, TabletSmartphone, UserCheck, Users, UtensilsCrossed, Volume2, WifiOff,
-} from 'lucide-react'
-import { PlatformMockup } from '@/components/landing/PlatformMockup'
+import { ArrowRight, Download } from 'lucide-react'
+import { CONVOY, CONVOY_TALL } from '@/components/landing/PublicSheet'
 import { PWAInstallModal } from '@/components/pwa/PWAInstallModal'
+import { Button } from '@/components/ui/button'
 import { usePWAInstall, type PWAPlatform } from '@/hooks/usePWAInstall'
 import { useBrowserSnapshot } from '@/hooks/useBrowserSnapshot'
 import { isDesktopShell, isNativeShell } from '@/lib/native-shell'
@@ -30,27 +28,20 @@ export interface LandingPageProps {
 }
 
 /**
- * The unit workspaces, in sidebar order (components/layout/nav-config.ts).
- * This page is public, so each unit goes by what it does: never by its
- * codename, and no call signs anywhere on the page.
+ * What the app does, in the order of a programme. This page is public: no unit
+ * names and no call signs anywhere on it.
  */
-const UNITS: { name: string; line: string; icon: ReactNode }[] = [
-  { name: 'Airport', line: 'Airport reception and live flight watch for every guest arrival.', icon: <Plane className="h-6 w-6" /> },
-  { name: 'Transport', line: 'Vehicles, assigned drivers and safety checks before every move.', icon: <Car className="h-6 w-6" /> },
-  { name: 'Venues & seating', line: 'Venues, hall layouts and seat arrangements, session by session.', icon: <Landmark className="h-6 w-6" /> },
-  { name: 'Accommodation', line: 'Guest rooms, readiness checks and the officers assigned to each hotel.', icon: <Hotel className="h-6 w-6" /> },
-  { name: 'Guest hospitality', line: 'Plan the programme, run the floor and keep what was learned.', icon: <Home className="h-6 w-6" /> },
-  { name: 'Media', line: 'Capture, edit and publish the moments that matter, from lens to post.', icon: <Camera className="h-6 w-6" /> },
-  { name: 'Sound & AV', line: 'Sound and multimedia equipment, readiness briefings and pre-event checklists.', icon: <Volume2 className="h-6 w-6" /> },
-  { name: 'Dress & grooming', line: 'Outfit of the day, event dress codes and grooming standards.', icon: <Shirt className="h-6 w-6" /> },
-  { name: 'Welfare', line: 'Meal plans for every programme, and an alert when food is ready.', icon: <UtensilsCrossed className="h-6 w-6" /> },
-  { name: 'Training', line: 'The operating manual and every training session: topics, venues and speakers.', icon: <GraduationCap className="h-6 w-6" /> },
+const STAGES: { title: string; points: string[] }[] = [
+  { title: 'Plan the programme', points: ['Programmes, schedules and rosters', 'Guest ministers, their needs and flights', 'Availability requests: see who is free, assign in one go', 'Every movement, with its duty officers'] },
+  { title: 'Run the day', points: ['A live map of officers and vehicles', 'Step-by-step progress on every movement', 'Distress alerts and incident reports', 'Chat for every programme and team'] },
+  { title: 'Report after it', points: ['A report from every duty officer', 'A record of who changed what', 'Finance documents, private to leadership', 'Approvals for new members'] },
 ]
 
-const MARQUEE = ['Leadership', ...UNITS.map(unit => unit.name)]
-
-/** Generic movement checkpoints for the illustrations (not the real call signs). */
-const CHECKPOINTS = ['Landed', 'Collected', 'En route', 'Arrived']
+const PROMISES: { title: string; body: string }[] = [
+  { title: 'Works without signal', body: 'Reports and updates are saved on your device and sent when you are back online.' },
+  { title: 'Reaches you', body: 'Assignments, requests and emergencies arrive on your lock screen.' },
+  { title: 'Private', body: 'Your location is shared only while you switch it on, and only with your team.' },
+]
 
 function detectDevice(): Device | null {
   const ua = navigator.userAgent
@@ -64,11 +55,8 @@ function detectDevice(): Device | null {
 /** The manual steps to show when a visitor picks a device they are not on. */
 const STEPS_FOR: Record<Device, PWAPlatform> = { android: 'android', ios: 'ios', windows: 'desktop-chrome', mac: 'mac-safari' }
 
-const TAG = 'rounded-full border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-semibold text-white/75'
-
 export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }: LandingPageProps) {
   const router = useRouter()
-  const rootRef = useRef<HTMLDivElement>(null)
   const { isInstalled, install, platform } = usePWAInstall()
   const device = useBrowserSnapshot<Device | null>(detectDevice, null)
   const [steps, setSteps] = useState<PWAPlatform | null>(null)
@@ -87,23 +75,6 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
   useEffect(() => {
     if (isInstalled || isNativeShell() || isDesktopShell()) router.replace('/login')
   }, [isInstalled, router])
-
-  // Sections rise into view as they are scrolled to. Without JavaScript, or
-  // with reduced motion, everything is simply shown.
-  useEffect(() => {
-    const root = rootRef.current
-    if (!root || !('IntersectionObserver' in window) || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    root.classList.add('landing-js')
-    const observer = new IntersectionObserver(entries => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue
-        entry.target.classList.add('is-in')
-        observer.unobserve(entry.target)
-      }
-    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.1 })
-    root.querySelectorAll('[data-reveal]').forEach(element => observer.observe(element))
-    return () => observer.disconnect()
-  }, [])
 
   const native: Record<Device, string | null> = { android: androidUrl || null, ios: iosUrl || null, windows: windowsUrl || null, mac: macUrl || null }
 
@@ -139,390 +110,156 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
     } finally { setBusy(null) }
   }
 
-  const heroLabel = openHere ? 'Open TCNP'
-    : device === 'android' ? (native.android ? 'Get it for Android' : 'Install on Android')
-    : device === 'ios' ? (native.ios ? 'Get it for iPhone' : 'Install on iPhone')
-    : device === 'windows' ? (native.windows ? 'Download for Windows' : 'Install on Windows')
-    : device === 'mac' ? (native.mac ? 'Download for Mac' : 'Install on Mac')
-    : 'Get the app'
+  const heroLabel = openHere ? 'Open TCNP' : 'Get the app'
 
-  const downloads: { id: Device; name: string; icon: ReactNode; line: string; action: string; tag: string; note?: string }[] = [
+  const downloads: { id: Device; name: string; line: string; action: string; note?: string }[] = [
     {
-      id: 'android', name: 'Android', icon: <Smartphone className="h-7 w-7" />,
+      id: 'android', name: 'Android',
       line: native.android ? 'The full app. Shares your location even with the phone locked.' : 'Installs from Chrome in one tap. The full app with locked-screen tracking is on its way.',
-      action: native.android ? 'Download .apk' : 'Install', tag: native.android ? 'Native app' : 'Available now',
+      action: native.android ? 'Download .apk' : 'Install',
       // The app comes from this site, not Google Play, so Android asks first.
       // Alerts with the app closed are not built into it yet, and saying so
       // here stops an officer swapping the web app for it and missing them.
       note: native.android ? 'Open the downloaded file and, when Android asks, allow your browser to install apps. Alerts while the app is closed are coming in an update; keep the web app too if you rely on them.' : undefined,
     },
     {
-      id: 'ios', name: 'iPhone & iPad', icon: <TabletSmartphone className="h-7 w-7" />,
+      id: 'ios', name: 'iPhone and iPad',
       line: native.ios ? 'The full app. Shares your location even with the phone locked.' : 'Add it to your Home Screen from Safari. The full App Store app is on its way.',
-      action: native.ios ? 'Open in App Store' : 'Show me how', tag: native.ios ? 'Native app' : 'Available now',
+      action: native.ios ? 'Open in App Store' : 'Show me how',
     },
     {
-      id: 'windows', name: 'Windows', icon: <Monitor className="h-7 w-7" />,
-      line: native.windows ? 'A real Windows program. Run the installer and TCNP is in your Start menu, with its own window and alerts.' : 'Installs from Edge or Chrome with its own window, taskbar icon and alerts.',
-      action: native.windows ? 'Download installer' : 'Install', tag: native.windows ? 'Desktop app' : 'Available now',
+      id: 'windows', name: 'Windows',
+      line: native.windows ? 'Run the installer and TCNP is in your Start menu, with its own window and alerts.' : 'Installs from Edge or Chrome with its own window, taskbar icon and alerts.',
+      action: native.windows ? 'Download installer' : 'Install',
       // The installer is not yet signed with a paid certificate, so Windows asks first.
       note: native.windows ? 'If Windows shows “Windows protected your PC”, choose More info, then Run anyway.' : undefined,
     },
     {
-      id: 'mac', name: 'Mac', icon: <Laptop className="h-7 w-7" />,
-      line: native.mac ? 'A real Mac app. Open the download and drag TCNP into Applications.' : 'Installs from Chrome, Edge or Safari and lives in your Dock.',
-      action: native.mac ? 'Download for Mac' : 'Install', tag: native.mac ? 'Desktop app' : 'Available now',
+      id: 'mac', name: 'Mac',
+      line: native.mac ? 'Open the download and drag TCNP into Applications.' : 'Installs from Chrome, Edge or Safari and lives in your Dock.',
+      action: native.mac ? 'Download for Mac' : 'Install',
     },
   ]
+  // The visitor's own device first.
+  const offered = [...downloads.filter(item => item.id === device), ...downloads.filter(item => item.id !== device)]
 
   return (
-    <div ref={rootRef} className="landing min-h-dvh">
-      {/* ── Navigation ─────────────────────────────────────────── */}
-      <header className="absolute inset-x-0 top-0 z-30">
-        <nav className="mx-auto flex max-w-7xl items-center justify-between px-5 py-5 sm:px-8" aria-label="Main">
-          <Link href="/" className="flex items-center gap-3 rounded-lg">
-            <Image src="/icon-192.png" alt="" width={44} height={44} className="h-11 w-11 drop-shadow-[0_4px_18px_rgba(0,0,0,0.6)]" priority />
-            <span className="leading-tight">
-              <span className="block text-base font-bold tracking-tight">TCN Protocol</span>
-              <span className="block text-[11px] font-medium uppercase tracking-[0.2em] text-white/60">Central</span>
-            </span>
-          </Link>
-          <div className="flex items-center gap-1 sm:gap-2">
-            <a href="#platform" className="hidden rounded-full px-4 py-2 text-sm font-medium text-white/75 hover:text-white md:block">Platform</a>
-            <a href="#units" className="hidden rounded-full px-4 py-2 text-sm font-medium text-white/75 hover:text-white md:block">Units</a>
-            <a href="#download" className="hidden rounded-full px-4 py-2 text-sm font-medium text-white/75 hover:text-white sm:block">Download</a>
-            <Link href="/login" className="landing-ghost ml-1 rounded-full px-5 py-2.5 text-sm font-semibold">Sign in</Link>
-          </div>
-        </nav>
-      </header>
-
+    <div className="hood dark min-h-[var(--app-h)] bg-hood text-hood-foreground">
       <main>
-        {/* ── Hero ─────────────────────────────────────────────── */}
-        <section className="relative isolate flex min-h-[100svh] items-center overflow-hidden pb-28 pt-28 lg:pb-20">
-          <div className="absolute inset-0 -z-10">
-            <Image src="/tcnp_cinematic_bg.png" alt="" fill priority sizes="100vw" className="landing-hero-image object-cover object-[62%_center] saturate-[0.85]" />
-            <div className="landing-aurora absolute inset-0" />
-            <div className="absolute inset-0 bg-[linear-gradient(100deg,rgba(5,7,12,0.95)_0%,rgba(5,7,12,0.8)_40%,rgba(5,7,12,0.45)_72%,rgba(5,7,12,0.6)_100%)]" />
-            <div className="landing-grid absolute inset-0" />
-            <div className="absolute inset-x-0 bottom-0 h-64 bg-gradient-to-t from-[#05070c] to-transparent" />
-          </div>
-
-          <div className="mx-auto grid w-full max-w-7xl items-center gap-16 px-5 sm:px-8 lg:grid-cols-[0.95fr_1.05fr] lg:gap-12">
-            <div>
-              <p className="landing-rise inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-3.5 py-1.5 text-xs font-semibold backdrop-blur">
-                <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ffb347] opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[#ffb347]" /></span>
-                The Covenant Nation Protocol team
-              </p>
-              <h1 className="landing-rise landing-rise-2 mt-6 text-[2.6rem] font-extrabold leading-[1.02] tracking-tight sm:text-6xl xl:text-7xl">
-                Every programme.
-                <span className="block">Every unit.</span>
-                <span className="landing-gradient-text block">One central app.</span>
-              </h1>
-              <p className="landing-rise landing-rise-3 mt-6 max-w-xl text-lg leading-relaxed text-white/75 sm:text-xl">
-                TCNP Central is where the Protocol team plans each programme, runs every unit&apos;s work, keeps watch on live operations and files the reports after, on every device you carry.
-              </p>
-              <div className="landing-rise landing-rise-4 mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
-                <button type="button" onClick={() => void get(device ?? 'windows', 'hero')} disabled={busy === 'hero'} className="landing-cta inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full px-8 text-base font-bold text-white disabled:opacity-70">
-                  {openHere ? <ArrowRight className="h-5 w-5" aria-hidden="true" /> : <Download className="h-5 w-5" aria-hidden="true" />}
-                  {busy === 'hero' ? 'Opening…' : heroLabel}
-                </button>
-                <Link href="/login" className="landing-ghost inline-flex min-h-14 items-center justify-center gap-2 rounded-full px-7 text-base font-semibold">
-                  Sign in <ArrowRight className="h-4 w-4" aria-hidden="true" />
-                </Link>
+        {/* The first screen: the picture edge to edge, the headline in its sky, and the
+            line along the black strip under it, into the button. svh keeps it still
+            while the browser's own bars come and go. */}
+        <section className="flex min-h-[100vh] flex-col supports-[height:100svh]:min-h-[100svh]">
+          <div className="relative flex flex-1 flex-col overflow-hidden nav:min-h-[30rem]">
+            <header className="relative z-10 flex items-center gap-2 pb-0.5 pl-3.5 pr-4 pt-[calc(var(--safe-top)+0.375rem)] nav:gap-3 nav:pl-[3.25rem] nav:pt-5">
+              <Image src="/icon-192.png" alt="" width={60} height={60} loading="eager" className="crest h-[52px] w-[52px] nav:h-[60px] nav:w-[60px]" />
+              <p className="text-[1.125rem] font-extrabold leading-6 nav:text-[1.25rem]">TCN Protocol</p>
+            </header>
+            <h1 className="relative z-10 mt-3 px-5 text-[length:min(3.0625rem,12.5vw)] font-extrabold leading-[1.02] tracking-[-0.03em] [text-wrap:wrap] nav:mt-5 nav:px-14 nav:text-[length:clamp(2.5rem,4.58vw,5.5rem)] nav:leading-[1.03] max-nav:[@media(max-height:749px)]:text-[length:min(2.75rem,12.5vw)]">
+              Every guest,<br className="nav:hidden" /> met<br className="hidden nav:inline" /> and moved<br className="nav:hidden" /> on time.
+            </h1>
+            {/* On a phone the picture hangs from the headline, so its horizon stays under the last
+                line on every size of screen: a short one loses wet tarmac at the foot, never the convoy. */}
+            <div className="relative min-h-[64vw] flex-1 nav:static nav:min-h-0 max-nav:[@media(max-height:500px)]:min-h-[48vw]">
+              <div className="absolute inset-x-0 -top-[110vw] bottom-0 nav:top-0">
+                <Convoy />
               </div>
-              <p className="landing-rise landing-rise-4 mt-4 text-sm text-white/75">
-                New to the team?{' '}
-                <Link href="/login?mode=signup" className="inline-flex min-h-11 items-center font-semibold text-white underline underline-offset-4">Request access</Link>
-              </p>
-              <p className="landing-rise landing-rise-4 mt-2 flex items-center gap-2 text-sm text-white/70">
-                <ShieldCheck className="h-4 w-4 shrink-0 text-[#ffb347]" aria-hidden="true" />
-                {hasApp ? 'TCNP is already installed on this device. You can also open it from your apps.' : 'Members only. Every account is approved by leadership.'}
-              </p>
             </div>
-            <PlatformMockup className="landing-rise landing-rise-3 mx-auto w-full max-w-[640px] lg:mr-0" />
-          </div>
-        </section>
-
-        {/* ── Units marquee ────────────────────────────────────── */}
-        <section aria-label="Units" className="relative border-y border-white/10 bg-white/[0.02] py-5">
-          <div className="flex overflow-hidden [mask-image:linear-gradient(90deg,transparent,black_12%,black_88%,transparent)]">
-            <ul className="landing-marquee flex shrink-0 items-center gap-10 pr-10 text-sm font-semibold uppercase tracking-[0.22em] text-white/45">
-              {[...MARQUEE, ...MARQUEE].map((unit, index) => (
-                <li key={`${unit}-${index}`} aria-hidden={index >= MARQUEE.length} className="flex items-center gap-10 whitespace-nowrap">
-                  {unit}<span className="h-1 w-1 rounded-full bg-[#f26522]" />
-                </li>
-              ))}
-            </ul>
-          </div>
-        </section>
-
-        {/* ── Plan · Run · Review ──────────────────────────────── */}
-        <section id="platform" className="relative mx-auto max-w-7xl scroll-mt-10 px-5 py-24 sm:px-8 sm:py-32">
-          <div className="absolute left-1/2 top-16 -z-10 h-80 w-[48rem] max-w-full -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(242,101,34,0.12),transparent)] blur-2xl" />
-          <div data-reveal className="mx-auto max-w-3xl text-center">
-            <span className="landing-pill">More than journeys</span>
-            <h2 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-6xl">From the first plan <span className="landing-gradient-text">to the final report.</span></h2>
-            <p className="mx-auto mt-5 max-w-2xl text-lg text-white/65">It began as journey management. Today it runs the whole programme, before, during and after.</p>
           </div>
 
-          <div className="mt-16 grid gap-5 lg:grid-cols-3">
-            <Phase
-              step="Plan" title="Build the programme" icon={<Calendar className="h-6 w-6" />} delay={0}
-              points={['Programmes, schedules and rosters', 'Guest ministers, their needs and flights', 'Availability requests: see who is free, assign in one go', 'Every movement, with its duty officers']}
-            >
-              <div className="rounded-2xl border border-white/10 bg-white/[0.05] p-4">
-                <div className="flex items-center justify-between text-xs"><span className="font-semibold">Availability request</span><span className="text-white/50">Day 2</span></div>
-                <div className="mt-3 flex h-2.5 overflow-hidden rounded-full bg-white/10"><span className="w-[84%] bg-gradient-to-r from-[#f26522] to-[#ffb347]" /></div>
-                <div className="mt-2 flex justify-between text-[11px] text-white/55"><span>38 available</span><span>4 away</span></div>
-              </div>
-            </Phase>
-            <Phase
-              step="Run" title="Run the day live" icon={<Radar className="h-6 w-6" />} delay={120}
-              points={['Live map of officers and vehicles', 'Step-by-step progress on every movement', 'Distress alerts and incident reports', 'Chat rooms for every programme and team']}
-            >
-              <div className="rounded-2xl border border-white/10 bg-white/[0.05] p-4">
-                <div className="flex items-center justify-between text-xs"><span className="flex items-center gap-2 font-semibold"><span className="h-2 w-2 rounded-full bg-[#ffb347]" />Guest arrival</span><span className="font-bold text-[#ffb347]">8 min</span></div>
-                <div className="mt-3 flex gap-1">
-                  {CHECKPOINTS.map((step, index) => (
-                    <span key={step} className={`flex-1 truncate rounded-full px-1 py-1 text-center text-[10px] font-semibold ${index < 2 ? 'bg-[#f26522] text-white' : 'bg-white/[0.08] text-white/45'}`}>{step}</span>
-                  ))}
-                </div>
-              </div>
-            </Phase>
-            <Phase
-              step="Review" title="Close it out properly" icon={<ClipboardCheck className="h-6 w-6" />} delay={240}
-              points={['Post-event reports from every duty officer', 'An audit log of who changed what', 'Finance documents, private to leadership', 'Approvals for new members and programme additions']}
-            >
-              <ul className="space-y-2 rounded-2xl border border-white/10 bg-white/[0.05] p-4">
-                {[['Post-event report · Airport', true], ['Post-event report · Transport', true], ['Post-event report · Accommodation', false]].map(([label, done]) => (
-                  <li key={label as string} className="flex items-center gap-2.5 text-xs">
-                    <CheckCircle2 className={`h-4 w-4 ${done ? 'text-[#ffb347]' : 'text-white/25'}`} aria-hidden="true" />
-                    <span className={done ? 'text-white/85' : 'text-white/45'}>{label}</span>
-                  </li>
-                ))}
-              </ul>
-            </Phase>
-          </div>
-        </section>
-
-        {/* ── Units ────────────────────────────────────────────── */}
-        <section id="units" className="relative scroll-mt-10 overflow-hidden border-y border-white/10 bg-[#070a11] py-24 sm:py-32">
-          <div className="landing-grid absolute inset-0 -z-0 opacity-60" aria-hidden="true" />
-          <div className="absolute -right-40 top-0 h-[34rem] w-[34rem] rounded-full bg-[radial-gradient(closest-side,rgba(242,101,34,0.16),transparent)] blur-2xl" aria-hidden="true" />
-          <div className="relative mx-auto max-w-7xl px-5 sm:px-8">
-            <div data-reveal className="flex flex-col justify-between gap-6 lg:flex-row lg:items-end">
-              <div className="max-w-2xl">
-                <span className="landing-pill">Every unit</span>
-                <h2 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-6xl">A workspace for <span className="landing-gradient-text">every unit.</span></h2>
-              </div>
-              <p className="max-w-md text-lg text-white/60">Each unit gets its own page, tools and chat. Officers see the units they belong to; leadership sees them all.</p>
+          <div className="relative z-10 bg-hood px-3 pb-[calc(1.25rem+var(--safe-bottom))] nav:flex nav:items-start nav:justify-between nav:gap-10 nav:px-14 nav:pb-6 max-nav:[@media(max-height:749px)]:pb-[calc(0.625rem+var(--safe-bottom))]">
+            <span aria-hidden="true" className="absolute left-0 right-[176px] top-1 h-2 bg-hood-foreground nav:right-[610px]" />
+            <div className="relative min-w-0">
+              <p className="min-h-[96px] pb-[18px] pl-2 pr-[88px] pt-[30px] text-[1.0625rem] leading-6 text-foreground/90 nav:min-h-0 nav:max-w-[29rem] nav:p-0 nav:pt-[38px] nav:text-[1.125rem] nav:leading-[1.625rem]">
+                One app for the protocol team of The Covenant Nation<span className="hidden nav:inline">, from the airport to the auditorium</span>.
+              </p>
+              <LineOnPhone />
             </div>
-
-            <div className="mt-14 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              {/* Leadership: the hub over every unit */}
-              <article data-reveal className="landing-unit relative overflow-hidden rounded-3xl p-7 sm:col-span-2 lg:row-span-2">
-                <div className="absolute -bottom-24 -right-24 h-72 w-72 rounded-full bg-[radial-gradient(closest-side,rgba(242,101,34,0.35),transparent)]" aria-hidden="true" />
-                <span className="landing-unit-icon"><Radar className="h-7 w-7" /></span>
-                <p className="landing-unit-role mt-6 text-xs font-semibold uppercase tracking-[0.2em]">The whole picture</p>
-                <h3 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Leadership</h3>
-                <p className="mt-3 max-w-md text-base leading-relaxed text-white/65">An operations monitor, live tracking and every movement in one view, with approvals, officers and the audit log close at hand.</p>
-                <div className="relative mt-8 grid grid-cols-2 gap-3 sm:max-w-md">
-                  {[['Operations monitor', 'All active work'], ['Live tracking', 'Officers & vehicles'], ['Movements', 'Step-by-step progress'], ['Approvals', 'Members & additions']].map(([title, body]) => (
-                    <div key={title} className="rounded-2xl border border-white/10 bg-white/[0.05] p-3.5 backdrop-blur">
-                      <p className="text-sm font-semibold">{title}</p>
-                      <p className="text-xs text-white/50">{body}</p>
-                    </div>
-                  ))}
-                </div>
-              </article>
-
-              {UNITS.map((unit, index) => (
-                <article key={unit.name} data-reveal className="landing-unit relative overflow-hidden rounded-3xl p-6" style={{ '--d': `${(index % 4) * 70}ms` } as CSSProperties}>
-                  <span className="landing-unit-icon">{unit.icon}</span>
-                  <h3 className="mt-5 text-xl font-bold tracking-tight">{unit.name}</h3>
-                  <p className="mt-2 text-sm leading-relaxed text-white/60">{unit.line}</p>
-                </article>
-              ))}
-
-              {/* Teams cut across the units and complete the grid */}
-              <article data-reveal className="landing-unit relative overflow-hidden rounded-3xl p-6 sm:col-span-2" style={{ '--d': '140ms' } as CSSProperties}>
-                <div className="flex h-full flex-col justify-between gap-6 sm:flex-row sm:items-center">
-                  <div>
-                    <p className="landing-unit-role text-[11px] font-semibold uppercase tracking-[0.18em]">Across every unit</p>
-                    <h3 className="mt-1.5 text-xl font-bold tracking-tight">Teams with their own room</h3>
-                    <p className="mt-2 max-w-xs text-sm leading-relaxed text-white/60">Every officer serves in a team with its own head and its own private chat.</p>
-                  </div>
-                  <div className="flex shrink-0 items-center">
-                    {['bg-[#f26522]', 'bg-[#ff8a3d]', 'bg-[#ffb347]', 'bg-white/30', 'bg-white/15'].map((tone, index) => (
-                      <span key={tone} className={`-ml-3 h-12 w-12 rounded-full border-[3px] border-[#0c1018] first:ml-0 ${tone}`} style={{ zIndex: 5 - index }} />
-                    ))}
-                  </div>
-                </div>
-              </article>
+            <div className="relative flex flex-col gap-2.5 nav:shrink-0 nav:flex-row nav:gap-4 nav:pt-[30px]">
+              <LineOnDesktop />
+              <button
+                type="button" onClick={() => void get(device ?? 'windows', 'hero')} disabled={busy === 'hero'} aria-busy={busy === 'hero' || undefined}
+                className="relative flex min-h-16 items-center overflow-hidden rounded-[14px] bg-primary py-2 pl-5 pr-[76px] text-left text-[1.25rem] font-extrabold leading-6 text-primary-foreground transition-colors duration-fast hover:bg-primary-press active:bg-primary-press nav:min-h-[60px] nav:min-w-[252px] nav:pl-6 nav:pr-[84px] nav:text-[1.1875rem]"
+              >
+                {busy === 'hero' ? 'Opening' : heroLabel}
+                <RingEnd />
+              </button>
+              <Link href="/login" className="flex min-h-[52px] items-center justify-center rounded-[14px] border-[1.5px] border-hood-foreground/80 px-6 text-[1.0625rem] font-bold leading-6 transition-colors duration-fast hover:bg-hood-2 active:bg-hood-2 nav:min-h-[60px] nav:min-w-[176px] nav:text-[1.125rem] max-nav:[@media(max-height:749px)]:min-h-[50px]">
+                Sign in
+              </Link>
             </div>
           </div>
         </section>
 
-        {/* ── Built for the field ──────────────────────────────── */}
-        <section className="mx-auto max-w-7xl px-5 py-24 sm:px-8 sm:py-32">
-          <div data-reveal className="mx-auto max-w-3xl text-center">
-            <span className="landing-pill">Built for the field</span>
-            <h2 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-6xl">At the airport, in the hall, <span className="landing-gradient-text">in your pocket.</span></h2>
+        <section id="download" aria-labelledby="download-title" className="mx-auto max-w-[88rem] scroll-mt-4 px-3 pt-14 nav:px-14 nav:pt-24">
+          <div className="px-2 nav:px-0">
+            <h2 id="download-title" className="text-[1.875rem] font-extrabold leading-[2.125rem] tracking-[-0.025em] nav:text-[2.5rem] nav:leading-[2.75rem]">Choose your device</h2>
+            <p className="mt-2 max-w-xl text-[1.0625rem] leading-6 text-muted-foreground">
+              {hasApp ? 'TCNP is already installed on this device. You can also open it from your apps.' : 'It takes under a minute. Sign in with the account you already have.'}
+            </p>
           </div>
-          <div className="mt-14 grid gap-5 lg:grid-cols-6">
-            <Tile className="lg:col-span-4" icon={<MapPinned className="h-5 w-5" />} title="Live operations on one map" body="Officers, vehicles and movements as they happen, from arrival to departure.">
-              <MapStrip />
-            </Tile>
-            <Tile className="lg:col-span-2" icon={<BellRing className="h-5 w-5" />} title="Alerts that reach you" body="Assignments, availability requests and emergencies arrive on your lock screen.">
-              <div className="mt-6 space-y-2.5">
-                {[[<Siren key="i" className="h-4 w-4" />, 'Distress alert', 'An officer needs help now.', true], [<ClipboardCheck key="i" className="h-4 w-4" />, 'New duty assignment', 'Open My Operations to acknowledge.', false], [<UtensilsCrossed key="i" className="h-4 w-4" />, 'Food is ready', 'Welfare has called mealtime.', false]].map(([icon, title, body, urgent], index) => (
-                  <div key={title as string} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-3" style={{ transform: `translateX(${index * 10}px)` }}>
-                    <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-xl ${urgent ? 'bg-[#f26522] text-white' : 'bg-white/10 text-[#ffb347]'}`}>{icon}</span>
-                    <span className="min-w-0"><span className="block truncate text-sm font-semibold">{title}</span><span className="block truncate text-xs text-white/55">{body}</span></span>
-                  </div>
-                ))}
-              </div>
-            </Tile>
-            <Tile className="lg:col-span-3" icon={<MessageCircle className="h-5 w-5" />} title="Every conversation in its place" body="Rooms for each programme, each guest and each team, so the right people are always in the loop.">
-              <div className="mt-6 space-y-2.5">
-                {[['Programme · Day 2', 'Briefing at 6:30, main gate.', false], ['You', 'Seat plan is live.', true], ['My team', 'Copy that, on our way.', false]].map(([room, line, mine]) => (
-                  <div key={room as string} className={`flex ${mine ? 'justify-end' : ''}`}>
-                    <div className={`max-w-[80%] rounded-2xl px-3.5 py-2.5 ${mine ? 'rounded-br-md bg-[#f26522]/90' : 'rounded-bl-md border border-white/10 bg-white/[0.06]'}`}>
-                      <p className={`text-[11px] font-semibold ${mine ? 'text-white/85' : 'text-[#ffb347]'}`}>{room}</p>
-                      <p className="text-sm">{line}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </Tile>
-            <Tile className="lg:col-span-3" icon={<WifiOff className="h-5 w-5" />} title="Keeps working without signal" body="Reports and updates are saved on your device and sent the moment you are back online.">
-              <div className="mt-6 rounded-2xl border border-white/10 bg-white/[0.05] p-4">
-                <div className="flex items-center justify-between text-sm"><span className="font-semibold">Submission outbox</span><span className="rounded-full bg-[#f26522]/15 px-2.5 py-0.5 text-[11px] font-semibold text-[#ffb347]">2 waiting</span></div>
-                <ul className="mt-3 space-y-2 text-xs text-white/60">
-                  <li className="flex items-center justify-between"><span>Movement update</span><span className="text-[#ffb347]">Saved</span></li>
-                  <li className="flex items-center justify-between"><span>Post-event report</span><span className="text-[#ffb347]">Saved</span></li>
-                  <li className="flex items-center justify-between"><span>Arrival photo</span><span className="text-white/45">Sent</span></li>
-                </ul>
-              </div>
-            </Tile>
-            <Tile className="lg:col-span-2" icon={<Route className="h-5 w-5" />} title="Every movement, step by step" body="Each guest's movement passes clear checkpoints the whole team can follow.">
-              <ol className="mt-6 space-y-3">
-                {CHECKPOINTS.map((label, index) => (
-                  <li key={label} className="flex items-center gap-3 text-sm font-medium">
-                    <CheckCircle2 className={`h-5 w-5 ${index < 2 ? 'text-[#ffb347]' : 'text-white/20'}`} aria-hidden="true" />
-                    <span className={index < 2 ? '' : 'text-white/45'}>{label}</span>
-                  </li>
-                ))}
-              </ol>
-            </Tile>
-            <Tile className="lg:col-span-2" icon={<Users className="h-5 w-5" />} title="Everyone sees their part" body="Officers get their units and assignments. Heads run their unit. Leadership sees it all.">
-              <div className="mt-6 space-y-2">
-                {[['Officer', 'My units & duties', 'w-1/3'], ['Unit head', 'Their whole unit', 'w-2/3'], ['Leadership', 'Everything', 'w-full']].map(([role, scope, width]) => (
-                  <div key={role}>
-                    <div className="flex justify-between text-xs"><span className="font-semibold">{role}</span><span className="text-white/50">{scope}</span></div>
-                    <div className="mt-1 h-1.5 rounded-full bg-white/10"><div className={`h-full rounded-full bg-gradient-to-r from-[#f26522] to-[#ffb347] ${width}`} /></div>
-                  </div>
-                ))}
-              </div>
-            </Tile>
-            <Tile className="lg:col-span-2" icon={<LockKeyhole className="h-5 w-5" />} title="Private by design" body="Your location is shared only while you switch it on, and only with your team.">
-              <div className="mt-6 flex items-center justify-between rounded-2xl border border-white/10 bg-white/[0.06] p-4">
-                <span><span className="block text-sm font-semibold">Share my location</span><span className="block text-xs text-white/55">You are in control</span></span>
-                <span className="flex h-7 w-12 items-center rounded-full bg-[#f26522] p-1"><span className="ml-auto h-5 w-5 rounded-full bg-white shadow" /></span>
-              </div>
-            </Tile>
-          </div>
-
-          {/* The rest of the toolkit, at a glance */}
-          <ul data-reveal className="mt-10 flex flex-wrap justify-center gap-2.5">
-            {[[<Siren key="i" className="h-4 w-4" />, 'Incident reports'], [<FileText key="i" className="h-4 w-4" />, 'Audit log'], [<UserCheck key="i" className="h-4 w-4" />, 'Member approvals'], [<ClipboardCheck key="i" className="h-4 w-4" />, 'Post-event reports'], [<GraduationCap key="i" className="h-4 w-4" />, 'Operating manual'], [<Calendar key="i" className="h-4 w-4" />, 'Training schedule']].map(([icon, label]) => (
-              <li key={label as string} className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-sm font-medium text-white/70">
-                <span className="text-[#ffb347]">{icon}</span>{label}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {/* ── Download ─────────────────────────────────────────── */}
-        <section id="download" className="relative mx-auto max-w-7xl scroll-mt-10 px-5 pb-24 sm:px-8 sm:pb-32">
-          <div className="absolute left-1/2 top-0 -z-10 h-72 w-[42rem] max-w-full -translate-x-1/2 rounded-full bg-[radial-gradient(closest-side,rgba(242,101,34,0.22),transparent)] blur-2xl" />
-          <div data-reveal className="text-center">
-            <span className="landing-pill">Download</span>
-            <h2 className="mt-5 text-4xl font-extrabold tracking-tight sm:text-5xl">Get TCNP Central on your device</h2>
-            <p className="mx-auto mt-4 max-w-xl text-lg text-white/65">Pick yours. It takes under a minute, and you sign in with the account you already have.</p>
-          </div>
-          <div className="mt-12 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            {downloads.map(item => {
+          <ul className="mt-6 divide-y divide-border rounded-xl bg-card px-4 nav:mt-8 nav:px-6">
+            {offered.map(item => {
               const mine = item.id === device
               const installed = mine && hasApp && !native[item.id]
               return (
-                <article key={item.id} className={`landing-card relative flex flex-col rounded-3xl p-6 ${mine ? 'ring-2 ring-[#f26522]' : ''}`}>
-                  {mine && <span className="absolute -top-3 left-6 rounded-full bg-[#f26522] px-3 py-1 text-[11px] font-bold uppercase tracking-wide text-white">Your device</span>}
-                  <div className="flex items-center justify-between">
-                    <span className="grid h-14 w-14 place-items-center rounded-2xl bg-gradient-to-br from-white/15 to-white/5 text-[#ffb347]">{item.icon}</span>
-                    <span className={TAG}>{installed ? 'Installed' : item.tag}</span>
-                  </div>
-                  <h3 className="mt-5 text-xl font-bold">{item.name}</h3>
-                  <p className="mt-2 flex-1 text-sm leading-relaxed text-white/60">{item.line}</p>
-                  {item.note && <p className="mt-3 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs leading-relaxed text-white/80">{item.note}</p>}
-                  <button type="button" onClick={() => void get(item.id, item.id)} disabled={busy === item.id} className={`mt-6 inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-5 text-sm font-bold disabled:opacity-70 ${mine ? 'landing-cta text-white' : 'landing-ghost'}`}>
-                    {installed ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-                    {busy === item.id ? 'Opening…' : installed ? 'Open TCNP' : item.action}
-                  </button>
-                </article>
+                <DownloadRow key={item.id} name={item.name} tag={installed ? 'Installed on this device' : mine ? 'Your device' : undefined} line={item.line} note={item.note}>
+                  <Button type="button" variant={mine ? 'dark' : 'outline'} className={ROW_BUTTON} onClick={() => void get(item.id, item.id)} pending={busy === item.id}>
+                    {busy !== item.id && (installed ? <ArrowRight aria-hidden="true" /> : <Download aria-hidden="true" />)}
+                    {busy === item.id ? 'Opening' : installed ? 'Open TCNP' : item.action}
+                  </Button>
+                </DownloadRow>
               )
             })}
-          </div>
-
-          {/* The web app: a fifth option that never goes away */}
-          <article id="web-app" className="landing-card mt-5 flex flex-col gap-6 rounded-3xl p-6 sm:p-7 lg:flex-row lg:items-center lg:justify-between">
-            <div className="flex items-start gap-5">
-              <span className="grid h-14 w-14 shrink-0 place-items-center rounded-2xl bg-gradient-to-br from-white/15 to-white/5 text-[#ffb347]"><Globe className="h-7 w-7" aria-hidden="true" /></span>
-              <div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <h3 className="text-xl font-bold">Web app</h3>
-                  <span className={TAG}>{hasApp ? 'Installed on this device' : 'Works on every device'}</span>
-                </div>
-                <p className="mt-2 max-w-2xl text-sm leading-relaxed text-white/60">
-                  No store and nothing to download. Install TCNP straight from your browser and it opens like any other app, with its own icon, and keeps itself up to date. Or just open it and sign in.
-                </p>
-              </div>
-            </div>
-            <div className="flex shrink-0 flex-col gap-3 sm:flex-row">
-              <button type="button" onClick={() => void installWeb()} disabled={busy === 'web'} className="landing-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-bold text-white disabled:opacity-70">
-                {hasApp ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : <Download className="h-4 w-4" aria-hidden="true" />}
-                {busy === 'web' ? 'Opening…' : hasApp ? 'Open TCNP' : 'Install web app'}
-              </button>
-              <Link href="/login" className="landing-ghost inline-flex min-h-12 items-center justify-center gap-2 rounded-full px-6 text-sm font-semibold">
-                Open in browser <ArrowRight className="h-4 w-4" aria-hidden="true" />
-              </Link>
-            </div>
-          </article>
+            {/* The web app is always on offer, whatever native downloads exist. */}
+            <DownloadRow
+              id="web-app" name="Web app" tag={hasApp ? 'Installed on this device' : undefined}
+              line="Works on every device, with no store and no file. Install it from your browser and it opens like any other app and keeps itself up to date. Or just open it and sign in."
+            >
+              <Button type="button" variant={device ? 'outline' : 'dark'} className={ROW_BUTTON} onClick={() => void installWeb()} pending={busy === 'web'}>
+                {busy !== 'web' && (hasApp ? <ArrowRight aria-hidden="true" /> : <Download aria-hidden="true" />)}
+                {busy === 'web' ? 'Opening' : hasApp ? 'Open TCNP' : 'Install web app'}
+              </Button>
+              <Button asChild variant="ghost" className={ROW_BUTTON}><Link href="/login">Open in browser</Link></Button>
+            </DownloadRow>
+          </ul>
+          <p className="mt-5 px-2 text-[1.0625rem] leading-6 text-muted-foreground nav:px-0">
+            New to the team?{' '}
+            <Link href="/login?mode=signup" className="inline-flex min-h-11 items-center font-bold text-foreground underline underline-offset-4">Request access</Link>
+            <span className="block">Members only. Every account is approved by leadership.</span>
+          </p>
         </section>
 
-        {/* ── Closing call ─────────────────────────────────────── */}
-        <section className="relative isolate mx-5 mb-16 overflow-hidden rounded-[2.5rem] border border-white/10 sm:mx-8 lg:mx-auto lg:max-w-7xl">
-          <div className="absolute inset-0 -z-10">
-            <Image src="/tcnp_cinematic_bg.png" alt="" fill sizes="100vw" className="object-cover object-[50%_70%] opacity-55 blur-[2px] saturate-[0.85]" />
-            <div className="landing-aurora absolute inset-0 opacity-70" />
-            <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(5,7,12,0.55),rgba(5,7,12,0.92))]" />
+        <section aria-labelledby="work-title" className="mx-auto max-w-[88rem] px-5 pb-16 pt-14 nav:px-14 nav:pb-24 nav:pt-24">
+          <h2 id="work-title" className="max-w-[22ch] text-[1.875rem] font-extrabold leading-[2.125rem] tracking-[-0.025em] nav:text-[2.5rem] nav:leading-[2.75rem]">From the first plan to the final report</h2>
+          <div className="mt-8 grid gap-10 nav:mt-12 nav:grid-cols-3">
+            {STAGES.map(stage => (
+              <div key={stage.title}>
+                <h3 className="text-title font-extrabold">{stage.title}</h3>
+                <ul className="mt-3 space-y-2 text-body-lg text-muted-foreground">
+                  {stage.points.map(point => <li key={point}>{point}</li>)}
+                </ul>
+              </div>
+            ))}
           </div>
-          <div data-reveal className="px-6 py-16 text-center sm:py-24">
-            <Radio className="mx-auto h-9 w-9 text-[#ffb347]" aria-hidden="true" />
-            <h2 className="mx-auto mt-5 max-w-3xl text-4xl font-extrabold tracking-tight sm:text-6xl">Plan it. Run it. <span className="landing-gradient-text">Report it.</span></h2>
-            <p className="mx-auto mt-4 max-w-lg text-lg text-white/65">The whole Protocol team, working from one app.</p>
-            <div className="mt-9 flex flex-col items-center justify-center gap-3 sm:flex-row">
-              <a href="#download" className="landing-cta inline-flex min-h-14 items-center justify-center gap-2.5 rounded-full px-8 text-base font-bold text-white"><Download className="h-5 w-5" aria-hidden="true" />Get the app</a>
-              <Link href="/login" className="landing-ghost inline-flex min-h-14 items-center justify-center rounded-full px-7 text-base font-semibold">Sign in</Link>
-            </div>
-          </div>
+          <dl className="mt-12 grid gap-6 border-t pt-8 nav:grid-cols-3 nav:gap-10">
+            {PROMISES.map(promise => (
+              <div key={promise.title}>
+                <dt className="text-body-lg font-bold">{promise.title}</dt>
+                <dd className="mt-1 text-body-lg text-muted-foreground">{promise.body}</dd>
+              </div>
+            ))}
+          </dl>
         </section>
       </main>
 
-      <footer className="border-t border-white/10">
-        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 px-5 py-8 text-sm text-white/50 sm:flex-row sm:px-8">
-          <p className="flex items-center gap-3"><Image src="/icon-192.png" alt="" width={28} height={28} className="h-7 w-7" />© {new Date().getFullYear()} The Covenant Nation Protocol</p>
-          <p className="flex flex-wrap items-center justify-center gap-5"><a href="#platform" className="hover:text-white">Platform</a><a href="#units" className="hover:text-white">Units</a><a href="#download" className="hover:text-white">Download</a><Link href="/login" className="hover:text-white">Sign in</Link><span>Version {version}</span></p>
+      <footer className="border-t">
+        <div className="mx-auto flex max-w-[88rem] flex-wrap items-center justify-between gap-x-6 gap-y-1 px-5 pb-[calc(1.25rem+var(--safe-bottom))] pt-4 text-caption text-muted-foreground nav:px-14">
+          <p>© {new Date().getFullYear()} The Covenant Nation Protocol, version {version}</p>
+          <p className="flex gap-5">
+            <a href="#download" className="inline-flex min-h-11 items-center font-semibold hover:text-foreground">Get the app</a>
+            <Link href="/login" className="inline-flex min-h-11 items-center font-semibold hover:text-foreground">Sign in</Link>
+          </p>
         </div>
       </footer>
 
@@ -531,68 +268,82 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
   )
 }
 
-/** One stage of a programme (plan, run, review) with a small slice of the app. */
-function Phase({ step, title, icon, delay, points, children }: { step: string; title: string; icon: ReactNode; delay: number; points: string[]; children: ReactNode }) {
+/** Full width on a phone; the words wrap when the text is enlarged. */
+const ROW_BUTTON = 'h-auto min-h-11 w-full whitespace-normal py-2 nav:w-48'
+
+/** One way to have the app: its name, what to expect, and its button. */
+function DownloadRow({ id, name, tag, line, note, children }: { id?: string; name: string; tag?: string; line: string; note?: string; children: ReactNode }) {
   return (
-    <article data-reveal className="landing-unit relative flex flex-col rounded-3xl p-7" style={{ '--d': `${delay}ms` } as CSSProperties}>
-      <div className="flex items-center gap-4">
-        <span className="landing-unit-icon">{icon}</span>
-        <span className="landing-unit-role text-sm font-bold uppercase tracking-[0.2em]">{step}</span>
+    <li id={id} className="flex flex-col gap-4 py-5 nav:flex-row nav:items-center nav:gap-10">
+      <div className="min-w-0 flex-1">
+        <h3 className="flex flex-wrap items-center gap-x-3 gap-y-1 text-title-sm font-extrabold">
+          {name}
+          {tag && <span className="rounded-sm bg-muted px-2 py-[3px] text-caption font-semibold ring-1 ring-inset ring-border">{tag}</span>}
+        </h3>
+        <p className="mt-1 max-w-2xl text-body text-muted-foreground">{line}</p>
+        {note && <p className="mt-2 max-w-2xl text-body">{note}</p>}
       </div>
-      <h3 className="mt-6 text-2xl font-bold tracking-tight">{title}</h3>
-      <ul className="mt-4 flex-1 space-y-2.5">
-        {points.map(point => (
-          <li key={point} className="flex gap-2.5 text-[15px] leading-snug text-white/70">
-            <CheckCircle2 className="landing-unit-role mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />{point}
-          </li>
-        ))}
-      </ul>
-      <div className="mt-7">{children}</div>
-    </article>
+      <div className="flex shrink-0 flex-col gap-1">{children}</div>
+    </li>
   )
 }
 
-function Tile({ icon, title, body, className = '', children }: { icon: ReactNode; title: string; body: string; className?: string; children: ReactNode }) {
+/** One picture for a phone, with more sky for the headline, and one for a wide screen. Only the right one is fetched. */
+function Convoy() {
+  const alt = 'Protocol officers walking a guest from a private jet to a waiting convoy at dusk'
+  const wide = getImageProps({ alt, src: CONVOY, width: 2048, height: 2048, sizes: '100vw' }).props
+  // The original is a small photograph, so a phone gains nothing from three pixels to the point.
+  const { alt: words, ...tall } = getImageProps({ alt, src: CONVOY_TALL, width: 1280, height: 2450, sizes: '70vw', loading: 'eager', fetchPriority: 'high' }).props
   return (
-    <article data-reveal className={`landing-card overflow-hidden rounded-3xl p-7 ${className}`}>
-      <span className="grid h-10 w-10 place-items-center rounded-xl bg-[#f26522]/15 text-[#ffb347]">{icon}</span>
-      <h3 className="mt-5 text-2xl font-bold tracking-tight">{title}</h3>
-      <p className="mt-2 max-w-md text-[15px] leading-relaxed text-white/60">{body}</p>
-      {children}
-    </article>
+    <picture>
+      <source media="(min-width: 860px)" srcSet={wide.srcSet} sizes={wide.sizes} />
+      <img {...tall} alt={words} className="h-full w-full object-cover object-top nav:object-[50%_47%]" />
+    </picture>
   )
 }
 
-/** A wide strip of live map for the tracking tile. */
-function MapStrip() {
-  const route = 'M-10 150 C 90 150, 120 60, 230 78 S 380 170, 470 110 S 620 40, 760 70'
+const AHEAD = 'hsl(var(--hood-muted) / 0.85)'
+
+/** The last report: an orange marker, outlined in the ground it stands on so the line seems to pass behind it. */
+function Marker({ x }: { x: number }) {
   return (
-    <div className="relative -mx-7 -mb-7 mt-7 h-56 overflow-hidden border-t border-white/10" aria-hidden="true">
-      <svg viewBox="0 0 750 220" preserveAspectRatio="xMidYMid slice" className="h-full w-full">
-        <defs>
-          <linearGradient id="ls-route" x1="0" x2="1"><stop offset="0" stopColor="#f26522" /><stop offset="1" stopColor="#ffb347" /></linearGradient>
-          <radialGradient id="ls-glow"><stop offset="0" stopColor="#f26522" stopOpacity="0.55" /><stop offset="1" stopColor="#f26522" stopOpacity="0" /></radialGradient>
-        </defs>
-        <rect width="750" height="220" fill="#0d1524" />
-        <g fill="#131d30">
-          {[[10, 12, 120, 70], [150, -10, 110, 60], [280, 14, 150, 52], [450, -6, 120, 70], [590, 16, 170, 60], [-10, 100, 90, 130], [100, 118, 130, 110], [250, 100, 110, 60], [380, 130, 150, 100], [550, 100, 90, 130], [660, 112, 100, 120], [250, 176, 110, 60]].map(([x, y, w, h]) => (
-            <rect key={`${x}-${y}`} x={x} y={y} width={w} height={h} rx="8" />
-          ))}
-        </g>
-        <path d={route} fill="none" stroke="#f26522" strokeOpacity="0.16" strokeWidth="12" strokeLinecap="round" />
-        <path d={route} fill="none" stroke="url(#ls-route)" strokeWidth="3.5" strokeLinecap="round" className="landing-route" />
-        {[[160, 44], [330, 150], [520, 70], [640, 150], [80, 190]].map(([cx, cy]) => (
-          <g key={`${cx}-${cy}`}>
-            <circle cx={cx} cy={cy} r="7" fill="#ffffff" opacity="0.25" className="landing-ping" />
-            <circle cx={cx} cy={cy} r="5" fill="#e2e8f0" stroke="#0d1524" strokeWidth="2" />
-          </g>
-        ))}
-        <g className="landing-travel" style={{ offsetPath: `path('${route}')`, offsetRotate: '0deg' }}>
-          <circle r="20" fill="url(#ls-glow)" />
-          <circle r="8" fill="#f26522" stroke="#fff" strokeWidth="3" />
-        </g>
-      </svg>
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-[#0a0f18] to-transparent" />
-    </div>
+    <>
+      <circle cx={x} cy="8" r="14.4" fill="hsl(var(--primary))" stroke="hsl(var(--hood))" strokeWidth="4" />
+      <path d={`M${x - 2.9} 2.6l5.8 5.4l-5.8 5.4`} stroke="hsl(var(--primary-foreground))" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" />
+    </>
+  )
+}
+
+/* The road ahead. Both drawings are fixed to the right edge, over the ring in the
+   button; only the white line behind the marker grows with the screen. */
+
+function LineOnPhone() {
+  return (
+    <svg width="200" fill="none" aria-hidden="true" focusable="false" className="pointer-events-none absolute -right-3 top-0 h-full overflow-visible nav:hidden">
+      <path d="M44.8 8H122a30 30 0 0 1 30 30" stroke={AHEAD} strokeWidth="8" strokeDasharray="14.94 8.97" />
+      {/* The same dashes carried on, as far down as the words beside it reach. */}
+      <line x1="152" y1="38" x2="152" y2="100%" stroke={AHEAD} strokeWidth="8" strokeDasharray="14.94 8.97" strokeDashoffset="4.8" />
+      <Marker x={24} />
+    </svg>
+  )
+}
+
+function LineOnDesktop() {
+  return (
+    <svg width="640" height="30" fill="none" aria-hidden="true" focusable="false" className="pointer-events-none absolute -right-14 top-0 hidden overflow-visible nav:block">
+      <path d="M50.8 8H334a18 18 0 0 1 18 18V30" stroke={AHEAD} strokeWidth="8" strokeDasharray="16.5 10.68" />
+      <Marker x={30} />
+    </svg>
+  )
+}
+
+/** Where the line ends: two dashes over the button's edge, then the ring. */
+function RingEnd() {
+  return (
+    <svg width="44" height="64" viewBox="0 0 44 64" fill="none" stroke="currentColor" aria-hidden="true" focusable="false" className="pointer-events-none absolute right-[14px] top-0 nav:-top-[3px] nav:right-[18px]">
+      <path d="M22 0V21" strokeWidth="8" strokeDasharray="9 5" />
+      <circle cx="22" cy="34" r="11.5" strokeWidth="4.2" />
+      <circle cx="22" cy="34" r="4.3" fill="currentColor" stroke="none" />
+    </svg>
   )
 }
