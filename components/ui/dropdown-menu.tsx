@@ -56,14 +56,41 @@ const DropdownMenuSubContent = React.forwardRef<
 DropdownMenuSubContent.displayName =
   DropdownMenuPrimitive.SubContent.displayName
 
+/**
+ * A closing menu gives the keyboard back to its button. When the choice opened
+ * a dialog, that button is behind it: the keyboard goes to the dialog, and to
+ * the button once the dialog has closed.
+ */
+function leaveFocusInDialog(event: Event) {
+  const page = document.documentElement
+  if (!page.hasAttribute("data-dialog-open")) return
+  event.preventDefault()
+  // The open menu took the keyboard back when the dialog asked for it.
+  const dialogs = document.querySelectorAll<HTMLElement>('[role="dialog"], [role="alertdialog"]')
+  const dialog = dialogs[dialogs.length - 1]
+  if (dialog && !dialog.contains(document.activeElement)) dialog.focus()
+  const button = document.getElementById((event.target as HTMLElement).getAttribute("aria-labelledby") ?? "")
+  if (!button) return
+  const watcher = new MutationObserver(() => {
+    if (page.hasAttribute("data-dialog-open")) return
+    watcher.disconnect()
+    if (document.activeElement === document.body && button.isConnected) button.focus()
+  })
+  watcher.observe(page, { attributes: true, attributeFilter: ["data-dialog-open"] })
+}
+
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
+>(({ className, sideOffset = 4, onCloseAutoFocus, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      onCloseAutoFocus={(event) => {
+        onCloseAutoFocus?.(event)
+        if (!event.defaultPrevented) leaveFocusInDialog(event)
+      }}
       className={cn(
         "z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[calc(100vw-1rem)] min-w-[8rem] overflow-y-auto overflow-x-hidden rounded-lg border bg-popover p-1 text-popover-foreground shadow-elevation-lg data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2",
         className

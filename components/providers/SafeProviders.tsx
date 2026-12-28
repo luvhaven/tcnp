@@ -17,14 +17,16 @@ import { useIsClient } from "@/hooks/useIsClient"
  *  (--strip-h holds the height of both, the notch included);
  *  visibleToasts 3 stops a burst of failures from burying the page. */
 const TOAST_OFFSET = 'calc(max(var(--strip-h), var(--safe-top)) + 0.75rem)'
+/** For a message that asks to stand at the bottom: above the tab bar and the pinned Broken Arrow button. */
+const TOAST_FOOT = 'calc(var(--bottom-nav-h) + var(--pinned-h) + var(--safe-bottom) + 0.75rem)'
 
 function ThemedToaster() {
     const { theme } = useTheme()
     return (
         <Toaster
             position="top-center"
-            offset={TOAST_OFFSET}
-            mobileOffset={{ top: TOAST_OFFSET, left: '1rem', right: '1rem' }}
+            offset={{ top: TOAST_OFFSET, bottom: TOAST_FOOT }}
+            mobileOffset={{ top: TOAST_OFFSET, bottom: TOAST_FOOT, left: '1rem', right: '1rem' }}
             visibleToasts={3}
             closeButton
             theme={theme === 'auto' ? 'system' : theme}

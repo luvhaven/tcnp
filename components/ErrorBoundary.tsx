@@ -4,8 +4,8 @@ import React from 'react'
 import * as Sentry from '@sentry/nextjs'
 import { reportError } from '@/lib/monitoring/report-error'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { AlertTriangle } from 'lucide-react'
+import { Card } from '@/components/ui/card'
+import { RoadMessage } from '@/components/route/EmptyRoad'
 
 interface ErrorBoundaryProps {
     children: React.ReactNode
@@ -51,32 +51,29 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             }
 
             return (
-                <div className="pointer-events-auto flex min-h-[60vh] w-full items-center justify-center p-4">
-                    <Card className="max-w-md w-full">
-                        <CardHeader>
-                            <CardTitle className="flex items-center gap-2 text-destructive">
-                                <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                                Something went wrong
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent className="space-y-4">
-                            <p className="text-sm text-muted-foreground">
-                                This page stopped working. Refresh it to carry on.
-                            </p>
+                <Card className="pointer-events-auto w-full">
+                    <RoadMessage
+                        state="failed"
+                        className="py-10 nav:py-16"
+                        title="Something went wrong"
+                        action={
                             <Button
+                                variant="dark"
                                 onClick={() => {
                                     this.setState({ hasError: false, error: null })
                                     if (typeof window !== 'undefined') {
                                         window.location.reload()
                                     }
                                 }}
-                                className="w-full"
                             >
                                 Refresh page
                             </Button>
-                        </CardContent>
-                    </Card>
-                </div>
+                        }
+                    >
+                        <p>This page stopped working. Refresh it to carry on.</p>
+                        <p>Reports saved on this phone are kept.</p>
+                    </RoadMessage>
+                </Card>
             )
         }
 

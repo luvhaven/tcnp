@@ -389,13 +389,13 @@
 
 @media (max-width: 768px) {
 
-  /* 16px form controls stop iOS Safari from auto-zooming on focus,
-     which lets us keep pinch-zoom enabled (WCAG 1.4.4) */
+  /* Form text of 16px or more stops iOS Safari from zooming in on focus, which
+     lets us keep pinch-zoom enabled (WCAG 1.4.4). It still grows with the text size. */
   input,
   select,
   textarea {
     /* !important: a text-sm on one field must not bring the zoom back. */
-    font-size: 16px !important;
+    font-size: max(16px, 1rem) !important;
   }
 }
 
@@ -418,14 +418,17 @@
 /* ─── Toast ───────────────────────────────────────────────────────────────── */
 
 /* The messages sonner shows. Its own colours are variables on the list, set per
-   theme; two classes here outweigh its one attribute. */
-[data-sonner-toaster].route-toaster {
+   theme by two attributes in a style it adds last, so `html` goes before ours. */
+html [data-sonner-toaster].route-toaster {
   --normal-bg: hsl(var(--hood));
   --normal-text: hsl(var(--hood-foreground));
   --normal-border: hsl(var(--hood-line));
   --border-radius: 12px;
   font-family: inherit;
 }
+
+/* A message at the bottom would lie over the choices of an open sheet: it waits behind it. */
+html[data-dialog-open] [data-sonner-toaster][data-y-position="bottom"] { z-index: 49; }
 
 .dark [data-sonner-toaster].route-toaster {
   --normal-bg: hsl(var(--popover));
@@ -526,17 +529,6 @@
 }
 
 /* Chat message bubble */
-.chat-bubble {
-  max-width: 70%;
-  word-wrap: break-word;
-}
-
-@media (max-width: 640px) {
-  .chat-bubble {
-    max-width: 85%;
-  }
-}
-
 /* Loading: still grey blocks in the shape of what is coming. */
 .skeleton {
   background: hsl(var(--muted));

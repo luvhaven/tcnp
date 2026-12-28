@@ -95,7 +95,7 @@ const headerFallback = (
 )
 
 /** Pages the menu does not list, for the title strip of a page that has no hood of its own. */
-const OTHER_TITLES: Record<string, string> = { "/tracking": "Live map", "/operations-monitor": "Operations Monitor", "/my-assignments": "My Operations" }
+const OTHER_TITLES: Record<string, string> = { "/tracking": "Live map", "/operations-monitor": "Ops Monitor", "/my-assignments": "My Ops" }
 function pageTitle(pathname: string) {
   const inMenu = ALL_NAV.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`))?.name
   return inMenu ?? Object.entries(OTHER_TITLES).find(([href]) => pathname.startsWith(href))?.[1] ?? "TCN Protocol"
