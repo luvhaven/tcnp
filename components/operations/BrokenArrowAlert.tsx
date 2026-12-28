@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { callName } from '@/lib/call-name'
 import { MapPin, Phone, Volume2, VolumeX, X } from 'lucide-react'
 import { EmergencyBands, type EmergencyIncident } from '@/components/route/EmergencyBand'
 import { useNavWide, useShell } from '@/components/route/shell'
@@ -64,10 +65,6 @@ const sameSpelling = (iso: string | null) => {
   const at = Date.parse(iso ?? '')
   return Number.isNaN(at) ? null : new Date(at).toISOString()
 }
-
-const TITLE = /\.$|^(pastor|pst|rev|reverend|dr|mr|mrs|miss|ms|sis|sister|bro|brother|deacon|deaconess|elder|minister|apostle|bishop|evangelist)$/i
-/** "Call Ada". A name that starts with a title is said in full. */
-const callName = (name: string) => { const first = name.trim().split(/\s+/)[0]; return TITLE.test(first) ? name.trim() : first }
 
 /**
  * Every open Broken Arrow, as a red band directly under the title of whatever

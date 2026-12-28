@@ -48,8 +48,8 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Overview",
     items: [
       { name: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-      { name: "My Operations", href: "/my-operations", icon: Navigation },
-      { name: "Submission Outbox", href: "/outbox", icon: ClipboardList },
+      { name: "My Ops", href: "/my-operations", icon: Navigation },
+      { name: "Outbox", href: "/outbox", icon: ClipboardList },
       { name: "Command", href: "/command", icon: Radar },
     ],
   },
@@ -96,23 +96,23 @@ export const NAV_SECTIONS: NavSection[] = [
     label: "Knowledge",
     items: [
       { name: "Guide", href: "/guide", icon: BookOpen },
-      { name: "SOP Manual", href: "/sop", icon: ScrollText },
+      { name: "SOP manual", href: "/sop", icon: ScrollText },
     ],
   },
   {
     label: "Governance",
     items: [
       { name: "Finance", href: "/finance", icon: Banknote },
-      { name: "Audit Log", href: "/audit-logs", icon: FileText },
-      { name: "After-Op Reports", href: "/after-op-reports", icon: ClipboardList },
+      { name: "Audit log", href: "/audit-logs", icon: FileText },
+      { name: "After-op reports", href: "/after-op-reports", icon: ClipboardList },
     ],
   },
   {
     label: "Account",
     items: [
-      { name: "My Profile", href: "/profile", icon: UserCircle },
+      { name: "My profile", href: "/profile", icon: UserCircle },
       { name: "Settings", href: "/settings", icon: Settings },
-      { name: "Change Password", href: "/change-password", icon: KeyRound },
+      { name: "Change password", href: "/change-password", icon: KeyRound },
     ],
   },
 ]

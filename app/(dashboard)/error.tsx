@@ -4,8 +4,9 @@ import { useEffect, useState, useTransition } from 'react'
 import Link from 'next/link'
 import { reportError } from '@/lib/monitoring/report-error'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { AlertTriangle, Home, RefreshCcw } from 'lucide-react'
+import { Card } from '@/components/ui/card'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { RefreshCcw } from 'lucide-react'
 
 /**
  * Route-segment error boundary for every page under (dashboard).
@@ -14,13 +15,17 @@ import { AlertTriangle, Home, RefreshCcw } from 'lucide-react'
  * `reset` (re-renders without re-fetching). Recovery tries them in that order
  * first; if the boundary is still showing after an in-place attempt, the next
  * click falls back to a full reload.
+ *
+ * The page and its hood are gone, so the frame shows the page's menu name as
+ * the title; this says what happened to it.
  */
-export default function Error({
+export default function DashboardError({
     error,
     retry,
     reset,
 }: {
-    error: Error & { digest?: string }
+    /** What was thrown: in a client component it need not be an Error. */
+    error: unknown
     retry?: () => void
     reset?: () => void
 }) {
@@ -44,42 +49,32 @@ export default function Error({
         window.location.reload()
     }
 
+    const digest = (error as { digest?: unknown } | null)?.digest
+
     return (
-        <div className="flex min-h-[50vh] items-center justify-center p-4">
-            <Card className="max-w-md w-full border-destructive/30">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-destructive">
-                        <AlertTriangle className="h-5 w-5" aria-hidden="true" />
-                        Something went wrong
-                    </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <p className="text-sm text-muted-foreground">
-                        This page hit an unexpected problem and couldn&apos;t be shown. Reports saved on this phone are
-                        kept. Try again, or go back to the dashboard.
-                    </p>
-                    {process.env.NODE_ENV === 'development' && (
-                        <div className="rounded-md bg-muted p-2 text-caption font-mono text-destructive overflow-auto max-h-32">
-                            {error.message}
-                        </div>
-                    )}
-                    {error.digest && (
-                        <p className="text-caption text-muted-foreground">Reference: {error.digest}</p>
-                    )}
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                        <Button onClick={recover} pending={isPending} className="flex-1 gap-2">
-                            {!isPending && <RefreshCcw className="h-4 w-4" aria-hidden="true" />}
+        <Card>
+            <RoadMessage
+                state="failed"
+                className="py-10 nav:py-16"
+                title={<span role="heading" aria-level={1}>This page did not load</span>}
+                action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                        <Button variant="dark" onClick={recover} pending={isPending}>
+                            {!isPending && <RefreshCcw aria-hidden="true" />}
                             {attempts === 0 ? 'Try again' : 'Reload page'}
                         </Button>
-                        <Button asChild variant="outline" className="flex-1 gap-2">
-                            <Link href="/dashboard">
-                                <Home className="h-4 w-4" aria-hidden="true" />
-                                Go to dashboard
-                            </Link>
-                        </Button>
+                        <Button asChild variant="outline"><Link href="/dashboard">Go to the dashboard</Link></Button>
                     </div>
-                </CardContent>
-            </Card>
-        </div>
+                }
+            >
+                <p>Reports saved on this phone are kept.</p>
+                {typeof digest === 'string' && digest && <p className="mt-1 break-words text-caption">Reference: {digest}</p>}
+                {process.env.NODE_ENV === 'development' && (
+                    <p className="mt-3 max-h-32 overflow-auto break-words rounded-lg bg-muted p-3 text-left text-caption text-foreground">
+                        {String(error)}
+                    </p>
+                )}
+            </RoadMessage>
+        </Card>
     )
 }

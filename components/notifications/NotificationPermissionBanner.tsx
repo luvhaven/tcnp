@@ -66,7 +66,7 @@ export default function NotificationPermissionBanner() {
     if (remember && sessionKey.current) try { sessionStorage.setItem(NOTIFICATION_REMINDER_KEY, sessionKey.current) } catch {}
   }
   if (!visible) return null
-  return <div className="notification-reminder pointer-events-auto relative w-full rounded-lg border border-border bg-popover p-4 pr-12 text-popover-foreground shadow-elevation-lg" role="dialog" aria-label="Turn on notifications">
+  return <div className="notification-reminder pointer-events-auto relative w-full rounded-xl bg-popover p-4 pr-12 text-popover-foreground shadow-elevation-lg" role="dialog" aria-label="Turn on notifications">
     <button type="button" aria-label="Close" onClick={() => hide(true)} className="absolute right-1 top-1 grid h-11 w-11 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"><X className="h-5 w-5" aria-hidden /></button>
     <DeviceNotificationControl compact onEnabled={() => { enabled.current = true; hide(false) }} />
     <button type="button" className="mt-1 min-h-11 rounded-sm text-left text-caption text-muted-foreground underline underline-offset-4 hover:text-foreground" onClick={() => hide(true)}>Not now. Remind me next time I sign in</button>

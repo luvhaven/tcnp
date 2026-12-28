@@ -5,6 +5,7 @@ import { createPortal } from "react-dom"
 import { useNotifications, AppNotification, NotificationType, resolveNotificationRoute } from "@/hooks/useNotifications"
 import { Button } from "@/components/ui/button"
 import { EmptyRoad } from "@/components/route/EmptyRoad"
+import { CallSignGlyph } from "@/components/route/CallSignGlyph"
 import { syncAppBadge } from "@/lib/device-push"
 import { createClient } from "@/lib/supabase/client"
 import { motion, AnimatePresence } from "framer-motion"
@@ -34,13 +35,16 @@ import { OPEN_NOTIFICATIONS_EVENT, UNREAD_NOTIFICATIONS_EVENT } from "@/lib/sign
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
+/** Broken Arrow has one mark everywhere: the snapped line. */
+const BrokenArrowMark = () => <CallSignGlyph sign="broken_arrow" width={28} />
+
 /** The icon says what kind it is. Red is for Broken Arrow alone, amber for what is late or needs care. */
 const TYPE_META: Record<NotificationType, { icon: React.ElementType; color: string }> = {
   info:              { icon: Info,          color: "text-muted-foreground" },
   success:           { icon: CheckCircle2,  color: "text-success-text" },
   warning:           { icon: AlertTriangle, color: "text-warning-text" },
-  error:             { icon: AlertOctagon,  color: "text-destructive-text" },
-  broken_arrow:      { icon: AlertOctagon,  color: "text-destructive-text" },
+  error:             { icon: AlertOctagon,  color: "text-warning-text" },
+  broken_arrow:      { icon: BrokenArrowMark, color: "text-destructive-text" },
   call_sign:         { icon: Radio,         color: "text-muted-foreground" },
   chat:              { icon: MessageCircle, color: "text-muted-foreground" },
   announcement:      { icon: Megaphone,     color: "text-muted-foreground" },
@@ -92,16 +96,16 @@ function NotificationItem({
       )}
     >
       {/* Type Icon */}
-      <div className={cn("mt-0.5 flex-shrink-0", meta.color)}>
+      <div className={cn("flex h-5 w-7 flex-shrink-0 items-center justify-center", meta.color)}>
         <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
 
       {/* Content */}
       <button
         type="button"
-        // Clear of the buttons beside it: 44px each on a phone, 32px from sm up.
+        // Clear of the buttons beside it: 44px each, 32px with a mouse.
         className={cn(
-          "min-w-0 flex-1 cursor-pointer rounded-sm text-left sm:pr-16",
+          "min-w-0 flex-1 cursor-pointer rounded-sm text-left [@media(hover:hover)_and_(min-width:640px)]:pr-16",
           notification.is_read ? "pr-12" : "pr-24"
         )}
         aria-expanded={route ? undefined : expanded}
@@ -144,7 +148,7 @@ function NotificationItem({
             title="Mark as read"
             aria-label="Mark notification as read"
             onClick={(e) => { e.stopPropagation(); onMarkRead(notification.id) }}
-            className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
+            className="grid h-11 w-11 [@media(hover:hover)_and_(min-width:640px)]:h-8 [@media(hover:hover)_and_(min-width:640px)]:w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
           >
             <CheckCheck className="h-4 w-4" />
           </button>
@@ -154,7 +158,7 @@ function NotificationItem({
           title="Dismiss"
           aria-label="Dismiss notification"
           onClick={(e) => { e.stopPropagation(); onDelete(notification.id) }}
-          className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-destructive-text"
+          className="grid h-11 w-11 [@media(hover:hover)_and_(min-width:640px)]:h-8 [@media(hover:hover)_and_(min-width:640px)]:w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-destructive-text"
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -490,7 +494,8 @@ export default function NotificationCenter() {
                   </div>
                 ) : filtered.length === 0 && (list.status === "failed" || (error && filter === "all")) ? (
                   <div role="alert" className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-                    <p className="text-sm text-muted-foreground">Notifications couldn&apos;t load. Check your connection.</p>
+                    <EmptyRoad state="failed" />
+                    <p className="text-body text-muted-foreground">Notifications couldn&apos;t load. Check your connection.</p>
                     <button type="button" onClick={() => { void reload(); void list.reload() }} className="min-h-11 rounded-md px-4 text-row shadow-[inset_0_0_0_1.5px_hsl(var(--input))] hover:bg-muted">
                       Retry
                     </button>

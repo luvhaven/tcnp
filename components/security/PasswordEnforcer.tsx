@@ -173,7 +173,7 @@ export function PasswordEnforcer() {
                             type="button"
                             disabled={askingForReset}
                             onClick={() => void forgotPassword()}
-                            className="inline-flex min-h-11 items-center rounded-md text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                            className="inline-flex min-h-11 items-center rounded-md text-row text-primary-text underline-offset-4 hover:underline disabled:opacity-60"
                         >
                             Forgot password?
                         </button>
@@ -195,15 +195,15 @@ export function PasswordEnforcer() {
                                     onClick={() => setShowPassword(shown => !shown)}
                                     aria-label={showPassword ? 'Hide new password' : 'Show new password'}
                                     aria-pressed={showPassword}
-                                    className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                    className="absolute right-0 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-md text-foreground hover:bg-muted"
                                 >
-                                    {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
+                                    {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
                                 </button>
                             </div>
                         )}
                     </Field>
 
-                    <Button type="submit" className="w-full" pending={loading}>
+                    <Button type="submit" size="lg" className="w-full" pending={loading}>
                         {loading ? 'Updating…' : 'Update password'}
                     </Button>
                 </form>

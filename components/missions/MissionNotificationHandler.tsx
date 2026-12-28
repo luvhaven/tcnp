@@ -5,7 +5,7 @@ import { usePathname, useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
-import { ShieldAlert, CheckCircle2, XCircle } from "lucide-react"
+import { Check } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
@@ -17,7 +17,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Button } from "@/components/ui/button"
 
-const ALREADY_CHANGED = 'This assignment has already changed. Open My Operations to see your duties.'
+const ALREADY_CHANGED = 'This assignment has already changed. Open My Ops to see your duties.'
 const CLOSED = ['completed', 'cancelled']
 
 /**
@@ -119,7 +119,7 @@ export default function MissionNotificationHandler() {
             broadcastJourneyUpdate(data?.journey_id, 'acknowledged')
         },
         onSuccess: () => {
-            toast.success("Assignment accepted", { action: { label: 'My Operations', onClick: () => router.push('/my-operations') } })
+            toast.success("Assignment accepted", { action: { label: 'My Ops', onClick: () => router.push('/my-operations') } })
         },
         onError: (e: unknown) => notifyError(e, "The assignment was not accepted"),
         onSettled: refresh,
@@ -145,7 +145,7 @@ export default function MissionNotificationHandler() {
             title: 'Decline this assignment?',
             message: 'Command will see that you declined and will need to assign another duty officer.',
             confirmText: 'Decline assignment',
-            variant: 'destructive',
+            variant: 'dark',
         })) return
         rejectMutation.mutate(assignmentId)
     }
@@ -166,59 +166,54 @@ export default function MissionNotificationHandler() {
     if (pathname?.startsWith('/my-operations')) return null
 
     return (
-        <div className="pointer-events-auto flex max-h-[calc(var(--app-h)*0.6)] w-full flex-col gap-4 overflow-y-auto overscroll-contain">
+        // The room around it is for the shadow, which a scrolling box cuts off at its edge.
+        // Only the cards take a touch: that room lies over the page and the next notice.
+        <div className="-m-3 flex max-h-[calc(var(--app-h)*0.6)] flex-col gap-2 overflow-y-auto overscroll-contain p-3">
             <AnimatePresence>
                 {pendingAssignments.map((assignment: any) => {
                     const journey = assignment.journeys
                     const papa = journey?.papas
                     const papaName = [papa?.title, papa?.full_name].filter(Boolean).join(' ') || 'Name not available'
-                    const details = [
-                        ['Papa', papaName],
-                        ['Your role', assignment.is_lead ? 'Lead duty officer' : 'Duty officer'],
-                        ['Leaves', formatLagosDateTime(journey?.etd ?? journey?.scheduled_departure, 'Time not set yet')],
-                        ['Route', [journey?.origin, journey?.destination].filter(Boolean).join(' to ') || 'Not set yet'],
-                    ]
+                    const role = assignment.is_lead ? 'Lead duty officer' : 'Duty officer'
+                    const leaves = formatLagosDateTime(journey?.etd ?? journey?.scheduled_departure)
+                    const route = [journey?.origin, journey?.destination].filter(Boolean).join(' to ')
 
                     return (
                         <motion.section
                             aria-label={`Duty assignment: ${papaName}`}
-                            initial={{ opacity: 0, y: 50, scale: 0.95 }}
-                            animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95 }}
+                            initial={{ opacity: 0, y: 16 }}
+                            animate={{ opacity: 1, y: 0 }}
+                            exit={{ opacity: 0 }}
+                            transition={{ duration: 0.2, ease: 'easeOut' }}
                             key={assignment.id}
-                            className="mission-assignment-alert relative flex shrink-0 flex-col overflow-hidden rounded-xl border border-l-4 border-primary bg-card text-card-foreground shadow-elevation-xl"
+                            className="mission-assignment-alert pointer-events-auto shrink-0 rounded-xl bg-popover p-4 text-popover-foreground shadow-elevation-md"
                         >
-                            <div className="p-4">
-                                <h3 className="flex items-center gap-2 text-base font-semibold">
-                                    <ShieldAlert className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
-                                    New duty assignment
-                                </h3>
-                                <dl className="mt-3 space-y-1.5 text-sm">
-                                    {details.map(([label, value]) => (
-                                        <div key={label} className="flex gap-3">
-                                            <dt className="w-20 shrink-0 text-muted-foreground">{label}</dt>
-                                            <dd className="min-w-0 break-words font-medium">{value}</dd>
-                                        </div>
-                                    ))}
-                                </dl>
-                            </div>
+                            <h2 className="text-title-sm">New assignment</h2>
+                            <p className="mt-2 break-words text-row">{papaName}</p>
+                            <p className="mt-0.5 break-words text-body text-muted-foreground">
+                                {role}, {leaves ? `leaves ${leaves}` : 'departure time not set yet'}
+                            </p>
+                            <p className="break-words text-body text-muted-foreground">{route || 'Route not set yet'}</p>
 
-                            {/* Apart from each other, so a thumb aimed at one does not land on the other. */}
-                            <div className="flex items-center justify-between gap-4 border-t bg-muted/40 p-3">
+                            {/* Decline asks once more, so a thumb that lands on it by mistake changes nothing. */}
+                            <div className="mt-3.5 flex flex-wrap gap-3">
                                 <Button
-                                    variant="outline"
-                                    onClick={() => void decline(assignment.id)}
-                                    disabled={answering}
-                                >
-                                    <XCircle aria-hidden="true" /> Decline
-                                </Button>
-
-                                <Button
+                                    variant="dark"
+                                    className="h-12 flex-[1.3_1_8rem] text-body-lg font-bold"
                                     onClick={() => acceptMutation.mutate(assignment.id)}
                                     pending={acceptMutation.isPending && acceptMutation.variables === assignment.id}
                                     disabled={answering}
                                 >
-                                    <CheckCircle2 aria-hidden="true" /> Accept
+                                    {!(acceptMutation.isPending && acceptMutation.variables === assignment.id) && <Check aria-hidden="true" />}
+                                    Accept
+                                </Button>
+                                <Button
+                                    variant="outline"
+                                    className="h-12 flex-[1_1_6rem] text-body-lg font-bold"
+                                    onClick={() => void decline(assignment.id)}
+                                    disabled={answering}
+                                >
+                                    Decline
                                 </Button>
                             </div>
                         </motion.section>

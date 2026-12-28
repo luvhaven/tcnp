@@ -57,7 +57,7 @@ export function PlatformStateBanner() {
             <FlaskConical className="h-5 w-5 shrink-0 text-warning-text" aria-hidden />
             <span><strong>Test mode is on.</strong> You are seeing test records only, and what you create is hidden from every officer outside the test.</span>
           </p>
-          <span className="flex shrink-0 items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
             <Button asChild variant="ghost" size="sm"><Link href="/settings">Test settings</Link></Button>
             <Button type="button" variant="outline" size="sm" disabled={leaveTestMode.isPending} onClick={() => leaveTestMode.mutate()}>Leave test mode</Button>
           </span>
