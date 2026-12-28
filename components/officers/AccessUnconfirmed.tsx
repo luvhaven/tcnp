@@ -13,6 +13,7 @@ export function AccessUnconfirmed() {
   const [retrying, startRetry] = useTransition()
   return (
     <ErrorState
+      className="rounded-xl bg-card text-card-foreground"
       title="We couldn't confirm your access"
       description="This page needs your profile, and it did not load. Check your connection and try again."
       onRetry={() => startRetry(() => router.refresh())}

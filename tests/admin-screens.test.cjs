@@ -112,9 +112,24 @@ test('the title dialog opens on the title held, and cannot save when nothing cha
       return { data: [], error: null }
     },
   })
-  await page.click(page.button('Title'))
+  await page.click(page.button('Title of Ada'))
   assert.match(page.text(), /Now: Transport Lead\./)
   assert.equal(page.button('Save title assignment').disabled, true)
+})
+
+test('a choice in the menu of a row names the officer, opens its dialog, and the keyboard returns to that row', { skip }, async t => {
+  const { page } = await officersPage(t, { address: '/officers?tab=manage' })
+  const { document, KeyboardEvent } = page.window
+  const key = (node, name) => page.act(async () => { node.dispatchEvent(new KeyboardEvent('keydown', { key: name, bubbles: true })) })
+  await key(page.button('More for Ada'), 'Enter')
+  const items = [...document.querySelectorAll('[role="menuitem"]')]
+  assert.ok(items.every(item => item.getAttribute('aria-label') === `${item.textContent.trim()} Ada`), 'what is seen is what is read out, with the name')
+  await page.click(items.find(item => item.textContent.trim() === 'Role and title'))
+  assert.match(document.querySelector('[role="dialog"]').textContent, /Ada/)
+  await key(document.activeElement, 'Escape')
+  await page.settle()
+  assert.ok(!document.querySelector('[role="dialog"]'))
+  assert.ok(document.activeElement === page.button('More for Ada'), document.activeElement?.getAttribute('aria-label') ?? 'nothing')
 })
 
 const reset = { id: 'r1', user_id: 'ada', email: 'ada@x.test', status: 'pending', requested_at: '2026-12-27T08:00:00Z', expires_at: '2026-12-27T10:00:00Z', ip_address: '102.0.0.1', user_agent: 'Mozilla/5.0 (Linux; Android 14) Chrome/120 Mobile Safari/537', user: { id: 'ada', full_name: 'Ada Obi', email: 'ada@x.test', phone: '+234 801 000', role: 'viewer', oscar: null, unit: null, photo_url: null } }

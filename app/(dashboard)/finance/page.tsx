@@ -10,23 +10,22 @@ import { useProgrammes } from '@/lib/use-programmes'
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { canAccessFinance } from "@/lib/utils"
+import { formatLagosDate } from "@/lib/lagos-date"
+import { ListSkeleton } from "@/components/journeys/ListSkeleton"
+import { PageHood } from "@/components/route/PageHood"
+import { Rows, SearchField, Toolbar } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import {
-  Banknote, Upload, Download, Trash2, FileText, Lock, Loader2, FileSpreadsheet, Receipt, FileBarChart, Search,
-} from "lucide-react"
+import { Upload, Download, Trash2 } from "lucide-react"
 import { UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
@@ -51,12 +50,12 @@ type FinanceDoc = {
 }
 
 const CATEGORIES = [
-  { value: "report", label: "Report", icon: FileBarChart },
-  { value: "budget", label: "Budget", icon: FileSpreadsheet },
-  { value: "receipt", label: "Receipt", icon: Receipt },
-  { value: "invoice", label: "Invoice", icon: FileText },
-  { value: "statement", label: "Statement", icon: FileText },
-  { value: "other", label: "Other", icon: FileText },
+  { value: "report", label: "Report" },
+  { value: "budget", label: "Budget" },
+  { value: "receipt", label: "Receipt" },
+  { value: "invoice", label: "Invoice" },
+  { value: "statement", label: "Statement" },
+  { value: "other", label: "Other" },
 ]
 
 const EMPTY_FORM = {
@@ -198,195 +197,161 @@ export default function FinancePage() {
     onError: (err: any) => notifyError(err, "Delete failed"),
   })
 
-  if (userLoading) {
-    return <div className="flex items-center justify-center py-24" role="status"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" /><span className="sr-only">Loading</span></div>
-  }
+  const hood = (more: { description?: React.ReactNode; actions?: React.ReactNode; quick?: React.ReactNode } = {}) => <PageHood title="Finance" badge="Leadership only" {...more} />
+
+  if (userLoading) return <>{hood()}<ListSkeleton label="Loading" /></>
 
   // Signed in but no profile: it did not load, which is not "not allowed".
   if (!currentUser) {
-    return <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+    return (
+      <>
+        {hood()}
+        <ErrorState className="rounded-xl bg-card" title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+      </>
+    )
   }
 
   if (!allowed) {
     return (
-      <div className="empty-state">
-        <Lock className="h-12 w-12" aria-hidden="true" />
-        <h2 className="text-lg font-semibold">Finance is restricted</h2>
-        <p className="max-w-sm text-sm text-muted-foreground">
-          Financial records are limited to Command, Captains, Vice Captains and Admins.
-        </p>
-      </div>
+      <>
+        {hood()}
+        <EmptyState className="rounded-xl bg-card" title="Finance is restricted" description="Financial records are limited to Command, Captains, Vice Captains and Admins." />
+      </>
     )
   }
 
+  const listMissing = listFailed && docs.length === 0
+
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <PageHeader
-        icon={Banknote}
-        title="Finance"
-        badge="Leadership only"
-        description="Financial reports, budgets and receipts. Only leadership can open them."
-        actions={
-          <Button onClick={() => setDialogOpen(true)}>
-            <Upload aria-hidden="true" /> Upload document
-          </Button>
-        }
-      />
+    <>
+      {hood({
+        description: isLoading || listMissing ? undefined : `${docs.length} ${docs.length === 1 ? "document" : "documents"}`,
+        actions: <Button onClick={() => setDialogOpen(true)}><Upload aria-hidden="true" />Upload document</Button>,
+        quick: <Button size="icon" aria-label="Upload document" onClick={() => setDialogOpen(true)}><Upload aria-hidden="true" /></Button>,
+      })}
 
-      {/* Filter */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-        <div className="relative min-w-0 sm:w-[260px]">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search titles"
-            aria-label="Search document titles"
-            className="h-9 pl-9"
-          />
-        </div>
-        <div className="flex min-w-0 items-center gap-2">
-          <Select value={filterCategory} onValueChange={setFilterCategory}>
-            <SelectTrigger aria-label="Filter by category" className="h-9 min-w-0 flex-1 sm:w-[170px] sm:flex-none"><SelectValue placeholder="Category" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All categories</SelectItem>
-              {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          <p className="shrink-0 text-sm text-muted-foreground">{filtered.length} document{filtered.length === 1 ? "" : "s"}</p>
-        </div>
-      </div>
+      <Toolbar className="gap-x-2">
+        <SearchField label="Search document titles" placeholder="Document title" value={search} onChange={(e) => setSearch(e.target.value)} className="flex-[1_1_12rem] nav:flex-none" />
+        <Select value={filterCategory} onValueChange={setFilterCategory}>
+          <SelectTrigger aria-label="Filter by category" className="h-12 min-w-0 flex-[1_1_10rem] sm:h-11 nav:max-w-[13rem]"><SelectValue placeholder="Category" /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All categories</SelectItem>
+            {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        {filtersActive && !isLoading && !listMissing && <p role="status" className="px-1 text-body tabular-nums text-muted-foreground">{filtered.length} of {docs.length}</p>}
+      </Toolbar>
 
-      {/* Documents */}
-      {isLoading ? (
-        <div className="space-y-3">
-          {Array.from({ length: 4 }).map((_, i) => <div key={i} className="skeleton h-20 rounded-xl" />)}
-        </div>
-      ) : listFailed ? (
-        <ErrorState onRetry={() => { void refetchList() }} retrying={listRetrying} />
-      ) : filtered.length === 0 && docs.length > 0 && filtersActive ? (
-        <EmptyState
-          icon={Search}
-          title="No documents match these filters"
-          description="Try another title or category."
-          action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
-          className="rounded-xl border py-10"
-        />
-      ) : filtered.length === 0 ? (
-        <div className="empty-state rounded-xl border">
-          <FileText className="h-10 w-10" aria-hidden="true" />
-          <p className="font-medium">No documents yet</p>
-          <p className="text-sm text-muted-foreground">Upload the first financial report or receipt.</p>
-        </div>
-      ) : (
-        <div className="space-y-3">
-            {filtered.map(doc => {
-              const catMeta = CATEGORIES.find(c => c.value === doc.category) ?? CATEGORIES[5]
-              return (
-                <div key={doc.id}>
-                  <Card className="card-hover">
-                    <CardContent className="flex items-start gap-3 p-4 sm:gap-4">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-success/10 text-success">
-                        <catMeta.icon className="h-5 w-5" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 break-words font-medium">{doc.title}</p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
-                          <Badge variant="secondary" className="text-caption uppercase">{catMeta.label}</Badge>
-                          {doc.period && <span>{doc.period}</span>}
-                          {doc.programs?.name && <span>· {doc.programs.name}</span>}
-                          <span className="min-w-0 break-all">· {doc.file_name}{doc.file_size ? ` (${formatBytes(doc.file_size)})` : ""}</span>
-                          {doc.users?.full_name && <span>· by {doc.users.full_name}</span>}
-                        </div>
-                        {doc.notes && <p className="mt-1 whitespace-pre-line break-words text-caption text-muted-foreground">{doc.notes}</p>}
-                      </div>
-                      <div className="flex shrink-0 gap-1">
-                        <Button variant="outline" size="sm" className="gap-1" onClick={() => download(doc)} pending={openingId === doc.id} disabled={openingId !== null} aria-label={`Download ${doc.title}`}>
-                          {openingId !== doc.id && <Download className="h-3.5 w-3.5" aria-hidden="true" />} <span className="hidden sm:inline">Download</span>
-                        </Button>
-                        <Button aria-label={`Delete ${doc.title}`}
-                          variant="ghost" size="icon" className="h-9 w-9 text-destructive"
-                          pending={deleteMutation.isPending && deleteMutation.variables?.id === doc.id}
-                          disabled={deleteMutation.isPending}
-                          onClick={async () => {
-                            const ok = await confirm({ title: "Delete document?", message: `"${doc.title}" will be permanently removed.`, confirmText: "Delete", variant: "destructive" })
-                            if (ok) deleteMutation.mutate(doc)
-                          }}
-                        >
-                          {!(deleteMutation.isPending && deleteMutation.variables?.id === doc.id) && <Trash2 className="h-4 w-4" aria-hidden="true" />}
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                </div>
-              )
-            })}
+      {listFailed && !listMissing && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+          <span className="min-w-0 flex-[1_1_14rem]"><b className="font-bold">The list could not be refreshed.</b> This is the last one we loaded.</span>
+          <Button variant="outline" onClick={() => { void refetchList() }} pending={listRetrying}>Try again</Button>
         </div>
       )}
 
-      {/* Upload dialog */}
+      {isLoading ? (
+        <ListSkeleton label="Loading documents" />
+      ) : listMissing ? (
+        <ErrorState className="rounded-xl bg-card" onRetry={() => { void refetchList() }} retrying={listRetrying} />
+      ) : filtered.length === 0 && docs.length > 0 && filtersActive ? (
+        <EmptyState
+          className="rounded-xl bg-card"
+          title="No documents match these filters"
+          description="Try another title or category."
+          action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
+        />
+      ) : filtered.length === 0 ? (
+        <EmptyState className="rounded-xl bg-card" title="No documents yet" description="Upload the first financial report or receipt." />
+      ) : (
+        <Rows aria-label="Financial documents">
+          {filtered.map(doc => {
+            const category = (CATEGORIES.find(c => c.value === doc.category) ?? CATEGORIES[5]).label
+            const deleting = deleteMutation.isPending && deleteMutation.variables?.id === doc.id
+            return (
+              <li key={doc.id} className="relative flex items-start gap-3 px-3.5 py-3 before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden nav:px-4">
+                <div className="min-w-0 flex-1">
+                  <p className="break-words text-row">{doc.title}</p>
+                  <p className="break-words text-caption">{[category, doc.period, doc.programs?.name].filter(Boolean).join(", ")}</p>
+                  <p className="break-words text-caption text-muted-foreground">
+                    Added {formatLagosDate(doc.created_at)}{doc.users?.full_name && ` by ${doc.users.full_name}`}. <span className="break-all">{doc.file_name}</span>{doc.file_size ? `, ${formatBytes(doc.file_size)}` : ""}
+                  </p>
+                  {doc.notes && <p className="mt-1 max-w-prose whitespace-pre-line break-words text-body">{doc.notes}</p>}
+                </div>
+                <div className="flex shrink-0 gap-2">
+                  <Button variant="outline" className="max-sm:w-11 max-sm:px-0" onClick={() => download(doc)} pending={openingId === doc.id} disabled={openingId !== null} aria-label={`Download ${doc.title}`}>
+                    {openingId !== doc.id && <Download aria-hidden="true" />}<span className="hidden sm:inline">Download</span>
+                  </Button>
+                  <Button
+                    aria-label={`Delete ${doc.title}`}
+                    variant="ghost" size="icon"
+                    pending={deleting}
+                    disabled={deleteMutation.isPending}
+                    onClick={async () => {
+                      const ok = await confirm({ title: "Delete document?", message: `"${doc.title}" will be permanently removed.`, confirmText: "Delete", variant: "destructive" })
+                      if (ok) deleteMutation.mutate(doc)
+                    }}
+                  >
+                    {!deleting && <Trash2 aria-hidden="true" />}
+                  </Button>
+                </div>
+              </li>
+            )
+          })}
+        </Rows>
+      )}
+
       <Dialog
         open={dialogOpen}
         // Closing during an upload would hide whether it worked.
         onOpenChange={open => { if (open || !uploading) { setDialogOpen(open); if (!open) setForm(EMPTY_FORM) } }}
         dirty={formDirty && !uploading}
       >
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Upload financial document</DialogTitle>
             <DialogDescription>Only leadership can view or download it.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleUpload} className="mt-2 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="finance-file">File *</Label>
-              <Input id="finance-file" type="file" accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,image/*" className="cursor-pointer" required
-                onChange={(e) => setForm({ ...form, file: e.target.files?.[0] ?? null })} />
+          <form onSubmit={handleUpload} className="mt-4 space-y-4">
+            <Field id="finance-file" label="File" required>
+              {control => <Input {...control} type="file" accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,image/*" className="cursor-pointer" required onChange={(e) => setForm({ ...form, file: e.target.files?.[0] ?? null })} />}
+            </Field>
+            <Field id="finance-title" label="Title" required>
+              {control => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Q2 2026 operations budget" required />}
+            </Field>
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field id="finance-category" label="Category" required>
+                {control => (
+                  <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>{CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="finance-period" label="Period">
+                {control => <Input {...control} value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} placeholder="Q2 2026" />}
+              </Field>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="finance-title">Title *</Label>
-              <Input id="finance-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Q2 2026 Operations Budget" required />
-            </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="finance-category">Category *</Label>
-                <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                  <SelectTrigger id="finance-category"><SelectValue /></SelectTrigger>
+            <Field id="finance-programme" label="Programme">
+              {control => (
+                <Select value={form.program_id || "none"} onValueChange={(v) => setForm({ ...form, program_id: v === "none" ? "" : v })}>
+                  <SelectTrigger {...control}><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
-                    {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                    <SelectItem value="none">None</SelectItem>
+                    {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="finance-period">Period</Label>
-                <Input id="finance-period" value={form.period} onChange={(e) => setForm({ ...form, period: e.target.value })} placeholder="e.g. Q2 2026" />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="finance-programme">Programme</Label>
-              <Select value={form.program_id || "none"} onValueChange={(v) => setForm({ ...form, program_id: v === "none" ? "" : v })}>
-                <SelectTrigger id="finance-programme"><SelectValue placeholder="None" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="finance-notes">Notes</Label>
-              <Textarea id="finance-notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <DialogClose className="flex-1" disabled={uploading}>Cancel</DialogClose>
-              <Button type="submit" className="flex-1 gap-2" pending={uploading}>
-                {!uploading && <Upload className="h-4 w-4" aria-hidden="true" />}
-                {uploading ? "Uploading…" : "Upload"}
-              </Button>
-            </div>
+              )}
+            </Field>
+            <Field id="finance-notes" label="Notes">
+              {control => <Textarea {...control} rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg" disabled={uploading}>Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={uploading}>{uploading ? "Uploading…" : "Upload"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

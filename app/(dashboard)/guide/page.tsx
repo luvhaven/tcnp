@@ -3,52 +3,39 @@
 import { Suspense, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { ListSkeleton } from '@/components/journeys/ListSkeleton'
+import { TopicList, TopicStrip } from '@/components/reading/TopicNav'
+import { PageHood } from '@/components/route/PageHood'
+import { SearchField, Section, Toolbar } from '@/components/route/PageParts'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Input } from '@/components/ui/input'
-import { PageHeader } from '@/components/ui/page-header'
-import { Skeleton } from '@/components/ui/skeleton'
-import {
-  BookOpen, Search, MapPin, MessageCircle, Shield, Bell, ChevronRight,
-  BarChart2, Navigation, Smartphone, HelpCircle, Home, Users,
-} from 'lucide-react'
 
 const sections = [
   {
     id: 'on-duty',
-    icon: Navigation,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
     title: 'On duty today',
-    badge: 'Start here',
     content: [
       {
         heading: 'Before the trip',
-        body: '1. Open **My Operations**. Your journey, your Papa and your Cheetah are there\n2. Work through the **Pre-op checklists**\n3. Turn on **Location sharing** in your **Profile**, so Command can see where you are\n\nNo journey yet? It appears in My Operations as soon as one is assigned to you.',
+        body: '1. Open **My Ops**. Your journey, your Papa and your Cheetah are there\n2. Work through the **Pre-op checklists**\n3. Turn on **Location sharing** in your **Profile**, so Command can see where you are\n\nNo journey yet? It appears in My Ops as soon as one is assigned to you.',
       },
       {
         heading: 'During the trip',
-        body: 'Send a call sign from **My Operations** as each part happens, for example **First Course** when you leave the Nest and **Chapman** at the Theatre gate. Command follows the trip from what you send.\n\nFor a major incident, send **Broken Arrow**. It sounds the alarm for everyone.',
+        body: 'Send a call sign from **My Ops** as each part happens, for example **First Course** when you leave the Nest and **Chapman** at the Theatre gate. Command follows the trip from what you send.\n\nFor a major incident, send **Broken Arrow**. It sounds the alarm for everyone.',
       },
       {
         heading: 'After the trip',
-        body: 'Complete duty only when you have seen Papa settled at the Nest, or board his flight. Then rate the driver. When the last trip for your Papa is done, My Operations asks for your **post-op report**.',
+        body: 'Complete duty only when you have seen Papa settled at the Nest, or board his flight. Then rate the driver. When the last trip for your Papa is done, My Ops asks for your **post-op report**.',
       },
       {
         heading: 'No signal',
-        body: 'A report you send without a connection is saved on your phone. It waits in **Submission Outbox** and is sent when you are back online. Open it to check that nothing is still waiting.',
+        body: 'A report you send without a connection is saved on your phone. It waits in **Outbox** and is sent when you are back online. Open it to check that nothing is still waiting.',
       },
     ],
   },
   {
     id: 'overview',
-    icon: BookOpen,
-    color: 'text-info',
-    bg: 'bg-info/10',
     title: 'Platform Overview',
-    badge: 'Basics',
     content: [
       {
         heading: 'What is TCNP?',
@@ -66,15 +53,11 @@ const sections = [
   },
   {
     id: 'journeys',
-    icon: Navigation,
-    color: 'text-success',
-    bg: 'bg-success/10',
     title: 'Journey Management',
-    badge: 'Core Feature',
     content: [
       {
         heading: 'Creating a Journey',
-        body: '1. Open **Journeys** in the sidebar\n2. Click **Create Journey**\n3. Choose the programme, then where the trip starts and ends\n4. Choose the Papa, the Cheetah and the Duty Officers\n5. Set the ETD (departure) and ETA (arrival). You can change them later\n6. Add notes if needed, then click **Create Journey**',
+        body: '1. Open **Journeys** in the sidebar\n2. Click **Create journey**\n3. Choose the programme, then where the trip starts and ends\n4. Choose the Papa, the Cheetah and the Duty Officers\n5. Set the ETD (departure) and ETA (arrival). You can change them later\n6. Add notes if needed, then click **Create journey**',
       },
       {
         heading: 'Call Signs',
@@ -82,15 +65,15 @@ const sections = [
       },
       {
         heading: 'Updating Call Signs',
-        body: 'Duty Officers and admins can update call signs from the **Ops Monitor** page. Click the call sign badge on any active journey row, select the new status, and confirm. A chime sound plays on successful update.',
+        body: 'Duty Officers and admins can update call signs from the **Ops Monitor** page. Open the **…** menu at the end of a journey’s row, choose **Update call sign**, select the new one and confirm. A chime sound plays on successful update.',
       },
       {
         heading: 'DO responsibility through completion',
-        body: 'The DO remains with their Papa at the theatre, throughout the engagement, and during the return escort. After Papa finishes on stage, record the return to the Nest or Eagle Square in **My Operations**. Complete duty only after personally confirming that Papa is settled at the Nest, or has boarded his flight. The plane does not have to take off first. Theatre arrival is a checkpoint, not the end of the DO assignment.',
+        body: 'The DO remains with their Papa at the theatre, throughout the engagement, and during the return escort. After Papa finishes on stage, record the return to the Nest or Eagle Square in **My Ops**. Complete duty only after personally confirming that Papa is settled at the Nest, or has boarded his flight. The plane does not have to take off first. Theatre arrival is a checkpoint, not the end of the DO assignment.',
       },
       {
         heading: 'Several journeys for one Papa',
-        body: 'Create one journey for each trip: Eagle Square to the Nest, the Nest to the Theatre and back, and so on. The DO finishes each journey and rates its driver.\n\nWhen Papa boards at Eagle Square, the DO says which it is:\n• **His sessions are over** — his operation has ended, and the DO’s post-op report opens\n• **For another city, still with us** — the report waits, and you create his next journey\n\nThe post-op report also waits while any other journey for the same Papa is planned or under way. For a Papa who does not fly, it opens when the programme ends.',
+        body: 'Create one journey for each trip: Eagle Square to the Nest, the Nest to the Theatre and back, and so on. The DO finishes each journey and rates its driver.\n\nWhen Papa boards at Eagle Square, the DO says which it is:\n• **Papa has boarded his flight and his sessions are over** — his operation has ended, and the DO’s post-op report opens\n• **Papa has boarded for another city and is still with us** — the report waits, and you create his next journey\n\nThe post-op report also waits while any other journey for the same Papa is planned or under way. For a Papa who does not fly, it opens when the programme ends.',
       },
       {
         heading: 'Music Ministers',
@@ -98,29 +81,25 @@ const sections = [
       },
       {
         heading: 'Setting ETA / ETD',
-        body: 'In the Ops Monitor, click the **Set Times** or **Edit Times** button on any journey row. A dialog appears with datetime pickers for both ETA (Estimated Arrival) and ETD (Estimated Departure). Only admins and assigned DOs can edit times.',
+        body: 'In the Ops Monitor, open a journey’s **…** menu and choose **Set times** or **Edit times**. Set the ETA (estimated arrival) and the ETD (estimated departure). Only admins and assigned DOs can edit times.',
       },
     ],
   },
   {
     id: 'ops-monitor',
-    icon: BarChart2,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
-    title: 'Operations Monitor',
-    badge: 'Key Screen',
+    title: 'Ops Monitor',
     content: [
       {
         heading: 'What You See',
-        body: 'The Ops Monitor shows every journey that is not completed or cancelled. Each row shows: Papa name, vehicle call sign, assigned DO, current call sign status, and action buttons.',
+        body: 'The Ops Monitor shows every journey that is not completed or cancelled. Each row shows the Papa and their Duty Officer, the Cheetah, how far along the route they are, the last call sign, the planned time and the last report. Select a name for the journey details; the **…** menu holds what you can do.',
       },
       {
         heading: 'Live updates',
-        body: 'When anyone updates a journey, its row flashes and changes by itself. You do not need to refresh the page.',
+        body: 'When anyone updates a journey, its row changes by itself and stays tinted for two seconds. You do not need to refresh the page.',
       },
       {
         heading: 'Broken Arrow Response',
-        body: 'When a journey reports **Broken Arrow**, a full-screen red alert opens on every phone and computer using TCNP, with an alarm sound and vibration.\n\n• **Acknowledge for Command** — for Command only. It records that Command has the incident and stops the alarm for everyone\n• **Close alarm** — for everyone. It closes the alarm on your own device only. It does not tell anyone that the incident is being handled',
+        body: 'When a journey reports **Broken Arrow**, a red alert opens under the page title on every phone and computer using TCNP, with an alarm sound and vibration. The page below still works.\n\n• **Acknowledge for Command** — for Command only. It records that Command has the incident and stops the alarm for everyone\n• **Close alarm** — for everyone. It closes the alarm on your own device only. It does not tell anyone that the incident is being handled',
       },
       {
         heading: 'Access Control',
@@ -130,19 +109,15 @@ const sections = [
   },
   {
     id: 'live-tracking',
-    icon: MapPin,
-    color: 'text-destructive',
-    bg: 'bg-destructive/10',
-    title: 'Live Tracking',
-    badge: 'GPS',
+    title: 'Live map',
     content: [
       {
         heading: 'Location Sharing',
-        body: 'Location sharing is **off** until you turn it on. Open **Profile** (or **Settings**) and switch on **Location sharing**. Your browser then asks for location permission: allow it.\n\nWhile sharing is on and the app is open, your position is sent as you move and you appear on the Live Tracking map. Turn the switch off at any time: tracking stops and your pin is hidden. The choice is saved on each device separately, so turn it on again on a new phone or browser.',
+        body: 'Location sharing is **off** until you turn it on. Open **Profile** (or **Settings**) and switch on **Location sharing**. Your browser then asks for location permission: allow it.\n\nWhile sharing is on and the app is open, your position is sent as you move and you appear on the Live map. Turn the switch off at any time: tracking stops and your pin is hidden. The choice is saved on each device separately, so turn it on again on a new phone or browser.',
       },
       {
         heading: 'Who Sees the Map',
-        body: 'The Live Tracking map is for admins and Command. Each officer shows as **Active** (updated in the last 2 minutes), **Stale** (2 to 10 minutes) or **Offline** (more than 10 minutes). Select an officer to see their role, last update and, where the device reports them, speed and battery.',
+        body: 'The Live map is for admins and Command. Each officer shows as **Active** (updated in the last 2 minutes), **Stale** (2 to 10 minutes) or **Offline** (more than 10 minutes). Select an officer to see their role, last update and, where the device reports them, speed and battery.',
       },
       {
         heading: 'Filters',
@@ -156,15 +131,11 @@ const sections = [
   },
   {
     id: 'chat',
-    icon: MessageCircle,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
     title: 'Chat',
-    badge: 'Communications',
     content: [
       {
         heading: 'Choosing a Room',
-        body: 'At the top of the Chat page, choose **Programmes** or **Teams**.\n• **Programmes** — pick the programme, then the room under **Room**: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programmes are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
+        body: 'On a phone, tap **All chats** at the top of the Chat page; on a computer the list is on the left.\n• **Programmes** — under the programme\'s name: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programmes are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
       },
       {
         heading: 'Mentions',
@@ -190,11 +161,7 @@ const sections = [
   },
   {
     id: 'notifications',
-    icon: Bell,
-    color: 'text-warning',
-    bg: 'bg-warning/10',
     title: 'Notifications',
-    badge: 'Alerts',
     content: [
       {
         heading: 'Notification Types',
@@ -212,11 +179,7 @@ const sections = [
   },
   {
     id: 'units',
-    icon: Users,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
     title: 'Unit Pages',
-    badge: 'Units',
     content: [
       {
         heading: 'Which unit pages you see',
@@ -224,7 +187,7 @@ const sections = [
       },
       {
         heading: 'Tasks tab',
-        body: 'Every unit page has a **Tasks** tab. The unit head or a sub-lead adds tasks for a programme, gives each one an owner and a deadline, and edits them. If a task is yours, mark it in progress or done. You get a notification when a task is given to you and a reminder before it is due. All your tasks across units also appear in **My Operations**.',
+        body: 'Every unit page has a **Tasks** tab. The unit head or a sub-lead adds tasks for a programme, gives each one an owner and a deadline, and edits them. If a task is yours, mark it in progress or done. You get a notification when a task is given to you and a reminder before it is due. All your tasks across units also appear in **My Ops**.',
       },
       {
         heading: 'Programme team tab',
@@ -234,19 +197,15 @@ const sections = [
   },
   {
     id: 'den',
-    icon: Home,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
     title: 'November (Den)',
-    badge: 'Unit',
     content: [
       {
         heading: 'Choose the programme first',
         body: 'Open **November (Den)** and pick the programme in the **Programme** box beside the title. The plan, tasks, roster and reports then show that programme.',
       },
       {
-        heading: 'Tasks & Checklists',
-        body: 'Your Den tasks and shifts also appear under **My Den work** on the Dashboard. Mark a task done there or on the **Tasks & Checklists** tab.',
+        heading: 'Tasks and checklists',
+        body: 'Your Den tasks and shifts also appear under **My Den work** on the Dashboard. Mark a task done there or on the **Today, Tasks** tab.',
       },
       {
         heading: 'Roster check-in',
@@ -260,11 +219,7 @@ const sections = [
   },
   {
     id: 'pwa',
-    icon: Smartphone,
-    color: 'text-primary',
-    bg: 'bg-primary/10',
     title: 'Install as an app',
-    badge: 'Mobile',
     content: [
       {
         heading: 'Android & Desktop',
@@ -282,11 +237,7 @@ const sections = [
   },
   {
     id: 'security',
-    icon: Shield,
-    color: 'text-muted-foreground',
-    bg: 'bg-muted',
     title: 'Security & Access',
-    badge: 'Admin',
     content: [
       {
         heading: 'Access by Role and Unit',
@@ -351,193 +302,87 @@ function GuideContent() {
     if (content && content.getBoundingClientRect().top < 0) content.scrollIntoView({ block: 'start' })
   }
 
-  const renderBody = (body: string) => {
-    return body.split('\n').map((line, i) => {
-      const parts = line.split(/\*\*(.*?)\*\*/g)
-      return (
-        <p key={i} className={`text-sm text-muted-foreground leading-relaxed ${i > 0 ? 'mt-1.5' : ''}`}>
-          {parts.map((part, j) =>
-            j % 2 === 1 ? (
-              <strong key={j} className="font-semibold text-foreground">
-                {part}
-              </strong>
-            ) : (
-              part
-            )
-          )}
-        </p>
-      )
-    })
-  }
+  // **Bold** parts, and lines that start with "•" or "1." set as list lines.
+  const withBold = (text: string) => text.split(/\*\*(.*?)\*\*/g).map((part, i) =>
+    i % 2 === 1 ? <strong key={i} className="font-bold">{part}</strong> : part
+  )
+  const renderBody = (body: string) => body.split('\n').map((line, i) => {
+    if (line.trim() === '') return <div key={i} className="h-2" />
+    const listed = line.match(/^(•|\d+\.)\s+(.*)$/)
+    if (!listed) return <p key={i}>{withBold(line)}</p>
+    return (
+      <p key={i} className="flex gap-1">
+        <span className="w-5 shrink-0 tabular-nums text-muted-foreground">{listed[1]}</span>{' '}
+        <span className="min-w-0 flex-1">{withBold(listed[2])}</span>
+      </p>
+    )
+  })
 
-  const ActiveIcon = activeSection.icon
+  const items = query ? results : activeSection.content.map((c) => ({ ...c, topic: null as string | null, key: c.heading }))
+  const chosen = query ? null : active
 
   return (
-    <div className="space-y-5 page-enter">
-      <PageHeader
-        icon={BookOpen}
-        title="Guide"
-        description="How TCNP works, topic by topic."
-        actions={
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input
-              type="search"
-              placeholder="Search the guide..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-10 pl-9 text-base sm:text-sm"
-              aria-label="Search the guide"
-            />
-          </div>
-        }
-      />
+    <>
+      <PageHood title="Guide" description="How TCNP works, topic by topic" />
 
-      <div className="flex flex-col gap-6 md:flex-row md:items-start">
-        {/* Topic list (tablet and up); phones get the grid under the content */}
-        <aside className="hidden w-64 shrink-0 flex-col gap-3 md:sticky md:top-0 md:flex">
-          <nav aria-label="Guide topics" className="space-y-0.5">
-            {filtered.map((section) => {
-              const Icon = section.icon
-              const isActive = !query && active === section.id
-              return (
-                <button
-                  key={section.id}
-                  type="button"
-                  onClick={() => selectTopic(section.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`flex min-h-10 w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors ${
-                    isActive
-                      ? 'bg-primary/10 text-primary font-medium'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                >
-                  <div className={`flex-shrink-0 rounded-md p-1.5 ${section.bg}`}>
-                    <Icon className={`h-3.5 w-3.5 ${section.color}`} aria-hidden="true" />
-                  </div>
-                  <span className="flex-1 truncate">{section.title}</span>
-                  {isActive && <ChevronRight className="h-3.5 w-3.5 flex-shrink-0" aria-hidden="true" />}
-                </button>
-              )
-            })}
-          </nav>
+      <Toolbar>
+        <SearchField label="Search the guide" placeholder="Search the guide" value={search} onChange={(e) => setSearch(e.target.value)} />
+      </Toolbar>
 
-          {/* Help footer */}
-          <div className="rounded-lg border bg-muted/40 p-3">
-            <div className="flex items-center gap-2 mb-1">
-              <HelpCircle className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-              <span className="text-caption font-medium">Need help?</span>
-            </div>
-            <p className="text-caption text-muted-foreground">
-              Contact your system administrator or Super Admin for account issues.
-            </p>
-          </div>
+      <div className="nav:flex nav:items-start nav:gap-6">
+        {/* Topic list; phones get a row above the article and the full list under it */}
+        <aside className="hidden w-60 shrink-0 nav:sticky nav:top-[calc(var(--strip-h)+1.25rem)] nav:block nav:max-h-[calc(var(--app-h)-var(--strip-h)-2.5rem)] nav:overflow-y-auto nav:overscroll-contain">
+          <TopicList label="Guide topics" topics={filtered} active={chosen} onPick={selectTopic} />
+          <p className="px-3.5 pt-3 text-caption text-muted-foreground">
+            For trouble with your account, contact your system administrator or Super Admin.
+          </p>
         </aside>
 
-        {/* Content area */}
-        <div ref={contentRef} className="min-w-0 flex-1 scroll-mt-4">
-          {/* Phones: change topic from the top. The full list sits under the
-              article, a long scroll away on a phone. */}
-          <nav aria-label="Guide topics" className="-mx-3 mb-4 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden">
-            {sections.map((section) => {
-              const isActive = !query && active === section.id
-              return (
-                <button
-                  key={section.id}
-                  type="button"
-                  onClick={() => selectTopic(section.id)}
-                  aria-current={isActive ? 'page' : undefined}
-                  className={`min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors active:bg-muted ${isActive ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground'}`}
-                >
-                  {section.title}
-                </button>
-              )
-            })}
-          </nav>
+        <div ref={contentRef} className="min-w-0 flex-1 scroll-mt-[calc(var(--strip-h)+0.75rem)] space-y-4 nav:max-w-3xl">
+          <TopicStrip label="Guide topics" topics={sections} active={chosen} onPick={selectTopic} className="nav:hidden" />
+
           {query && results.length === 0 ? (
             <EmptyState
-              icon={Search}
+              className="rounded-xl bg-card"
               title={<>No results for &ldquo;{search.trim()}&rdquo;</>}
               description="Try a different word, or browse the topics."
-              action={<Button variant="outline" size="sm" className="h-9" onClick={() => setSearch('')}>Clear search</Button>}
+              action={<Button variant="outline" onClick={() => setSearch('')}>Clear search</Button>}
             />
           ) : (
-            <div className="max-w-3xl space-y-6 pb-4">
-              {/* Section heading */}
-              <div>
-                <div className="flex items-center gap-3">
-                  {query ? (
-                    <div className="rounded-xl bg-muted p-2.5">
-                      <Search className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
-                    </div>
-                  ) : (
-                    <div className={`rounded-xl p-2.5 ${activeSection.bg}`}>
-                      <ActiveIcon className={`h-5 w-5 ${activeSection.color}`} aria-hidden="true" />
-                    </div>
-                  )}
-                  <div className="flex min-w-0 flex-wrap items-center gap-2">
-                    <h2 className="text-xl font-bold">{query ? 'Search results' : activeSection.title}</h2>
-                    <Badge variant="secondary" className="text-caption">
-                      {query ? `${results.length} ${results.length === 1 ? 'match' : 'matches'}` : activeSection.badge}
-                    </Badge>
-                  </div>
-                </div>
-                <div className="h-px bg-border mt-4" />
+            <Section title={query ? 'Search results' : activeSection.title} count={query ? results.length : null}>
+              <div className="divide-y divide-border rounded-xl bg-card px-4 text-card-foreground nav:px-6">
+                {items.map((item) => (
+                  <article key={item.key} className="py-4 nav:py-5">
+                    {item.topic && <p className="text-caption text-muted-foreground">{item.topic}</p>}
+                    <h3 className="text-title-sm font-extrabold">{item.heading}</h3>
+                    <div className="mt-1.5 max-w-prose space-y-1.5 break-words text-base leading-relaxed">{renderBody(item.body)}</div>
+                  </article>
+                ))}
               </div>
-
-              {/* Section content */}
-              {(query ? results : activeSection.content.map((c) => ({ ...c, topic: null as string | null, key: c.heading }))).map((item) => (
-                <Card key={item.key} className="border-border/60 shadow-sm">
-                  <CardHeader className="pb-3">
-                    {item.topic && <p className="text-caption font-medium text-muted-foreground">{item.topic}</p>}
-                    <CardTitle className="text-base font-semibold">{item.heading}</CardTitle>
-                  </CardHeader>
-                  <CardContent className="pt-0 space-y-1">
-                    {renderBody(item.body)}
-                  </CardContent>
-                </Card>
-              ))}
               {!query && active === 'on-duty' && (
-                <Button asChild className="w-full sm:w-auto"><Link href="/my-operations">Open My Operations</Link></Button>
+                <Button asChild size="lg" className="mt-4 w-full sm:w-auto"><Link href="/my-operations">Open My Ops</Link></Button>
               )}
-            </div>
+            </Section>
           )}
 
           {/* Phones: every topic, under the content */}
-          <nav aria-label="All guide topics" className="mt-6 border-t pt-4 md:hidden">
-            <p className="text-caption text-muted-foreground font-medium mb-3">All Topics</p>
-            <div className="grid grid-cols-2 gap-2">
-              {sections.map((section) => {
-                const Icon = section.icon
-                const isActive = !query && active === section.id
-                return (
-                  <button
-                    key={section.id}
-                    type="button"
-                    onClick={() => selectTopic(section.id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={`flex min-h-11 min-w-0 items-center gap-2 rounded-lg border p-3 text-left text-sm transition-colors ${
-                      isActive ? 'border-primary/40 bg-primary/10 text-primary' : 'hover:bg-muted'
-                    }`}
-                  >
-                    <div className={`shrink-0 rounded-md p-1 ${section.bg}`}>
-                      <Icon className={`h-3 w-3 ${section.color}`} aria-hidden="true" />
-                    </div>
-                    <span className="truncate text-caption font-medium">{section.title}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </nav>
+          <div className="pt-2 nav:hidden">
+            <Section title="All topics">
+              <TopicList label="All guide topics" topics={sections} active={chosen} onPick={selectTopic} />
+              <p className="px-2 pt-3 text-caption text-muted-foreground">
+                For trouble with your account, contact your system administrator or Super Admin.
+              </p>
+            </Section>
+          </div>
         </div>
       </div>
-    </div>
+    </>
   )
 }
 
 export default function GuidePage() {
   return (
-    <Suspense fallback={<Skeleton className="h-96 rounded-2xl" aria-label="Loading the guide" />}>
+    <Suspense fallback={<><PageHood title="Guide" description="How TCNP works, topic by topic" /><ListSkeleton label="Loading the guide" /></>}>
       <GuideContent />
     </Suspense>
   )

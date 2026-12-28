@@ -4,16 +4,14 @@ import { toast } from 'sonner'
 import { saveFile } from '@/lib/save-file'
 import { useCallback, useState, useEffect, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent } from '@/components/ui/card'
+import { ListSkeleton } from '@/components/journeys/ListSkeleton'
+import { PageHood } from '@/components/route/PageHood'
+import { Rows, SearchField, Toolbar } from '@/components/route/PageParts'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
-import { PageHeader } from '@/components/ui/page-header'
-import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/ui/empty-state'
-import { ClipboardList, Star, Download, User, Calendar, MapPin, Gift, ChevronDown, Search, StickyNote } from 'lucide-react'
+import { Download, ChevronDown } from 'lucide-react'
 import Link from 'next/link'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { formatLagosDateTime, todayInLagos } from '@/lib/lagos-date'
@@ -62,18 +60,6 @@ function papaName(report: FeedbackReport) {
 /** Duty Officers write gifts under Finance: the form has no field of its own for them. */
 function hasGiftOrFinance(report: FeedbackReport) {
     return hasContent(report.monetary_gifts) || hasContent(report.finance_expenses)
-}
-
-function RatingStars({ rating }: { rating: number | null }) {
-    if (!rating) return <span className="text-caption text-muted-foreground">No rating</span>
-    return (
-        <span className="flex items-center gap-0.5" role="img" aria-label={`Rated ${rating} out of 5`}>
-            {[1, 2, 3, 4, 5].map(s => (
-                <Star key={s} aria-hidden="true" className={cn('h-3 w-3', s <= rating ? 'text-warning fill-warning' : 'text-muted-foreground')} />
-            ))}
-            <span className="text-caption ml-1 text-muted-foreground" aria-hidden="true">{rating}/5</span>
-        </span>
-    )
 }
 
 export default function AfterOpReportPage() {
@@ -201,13 +187,14 @@ export default function AfterOpReportPage() {
     const userRole = currentUser?.has_admin_access ? 'admin' : currentUser?.role ?? null
     const isUserAdmin = isCommandAuthority(userRole)
 
+    const listReady = Boolean(currentUser) && !loading && !loadFailed
+
     return (
-        <div className="space-y-6 animate-fade-in">
-            <PageHeader
-                icon={ClipboardList}
-                title="After-Op Reports"
-                description={isUserAdmin ? 'What Duty Officers reported after each trip.' : 'The post-op reports you have sent.'}
-                actions={reports.length > 0 && isUserAdmin && (
+        <>
+            <PageHood
+                title="After-op reports"
+                description={isUserAdmin ? 'What Duty Officers said after each trip' : 'The reports you have sent'}
+                actions={listReady && reports.length > 0 && isUserAdmin && (
                     <Button variant="outline" onClick={() => { void handleExportCSV() }} pending={exporting !== null}>
                         {exporting === null && <Download aria-hidden="true" />}{exporting === null ? 'Export CSV' : `Reading reports… ${exporting}`}
                     </Button>
@@ -216,144 +203,111 @@ export default function AfterOpReportPage() {
 
             {!currentUser && !userPending ? (
                 // Signed in but no profile: it did not load, which is not "no reports".
-                <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+                <ErrorState className="rounded-xl bg-card" title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
             ) : loading ? (
-                <div className="space-y-3" role="status" aria-label="Loading reports">
-                    {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
-                </div>
+                <ListSkeleton label="Loading reports" />
             ) : loadFailed ? (
-                <ErrorState title="Reports couldn't load" onRetry={() => { setLoading(true); setAttempt(n => n + 1) }} />
+                <ErrorState className="rounded-xl bg-card" title="Reports couldn't load" onRetry={() => { setLoading(true); setAttempt(n => n + 1) }} />
             ) : reports.length === 0 ? (
-                <Card>
-                    <CardContent className="flex flex-col items-center justify-center py-16 text-center">
-                        <ClipboardList className="h-12 w-12 text-muted-foreground/30 mb-4" aria-hidden="true" />
-                        <h2 className="font-semibold mb-1">No reports yet</h2>
-                        <p className="text-sm text-muted-foreground">Duty Officers send their post-op report from My Operations once the trip is over.</p>
-                        <Button asChild variant="outline" className="mt-4"><Link href="/my-operations">Open My Operations</Link></Button>
-                    </CardContent>
-                </Card>
+                <EmptyState
+                    className="rounded-xl bg-card"
+                    title="No reports yet"
+                    description="Duty Officers send their report from My Ops once the trip is over."
+                    action={<Button asChild variant="outline"><Link href="/my-operations">Open My Ops</Link></Button>}
+                />
             ) : (
-                <div className="space-y-3">
-                    <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
-                        <div className="relative min-w-0 sm:w-[300px]">
-                            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                            <Input
-                                type="search"
-                                value={search}
-                                onChange={e => setSearch(e.target.value)}
-                                placeholder="Search Duty Officer or Papa"
-                                aria-label="Search by Duty Officer or Papa name"
-                                className="pl-9"
-                            />
-                        </div>
-                        <div className="flex min-h-9 items-center gap-2">
-                            <Switch id="aor-notes-only" checked={notesOnly} onCheckedChange={setNotesOnly} />
-                            <Label htmlFor="aor-notes-only" className="cursor-pointer text-sm">Has notes</Label>
-                        </div>
-                        <div className="flex min-h-9 items-center gap-2">
-                            <Switch id="aor-gifts-only" checked={giftsOnly} onCheckedChange={setGiftsOnly} />
-                            <Label htmlFor="aor-gifts-only" className="cursor-pointer text-sm">Finance or gifts</Label>
-                        </div>
-                        <p className="text-sm text-muted-foreground sm:ml-auto" role="status">
+                <>
+                    <Toolbar>
+                        <SearchField label="Search by Duty Officer or Papa name" placeholder="Duty Officer or Papa" value={search} onChange={e => setSearch(e.target.value)} />
+                        <label htmlFor="aor-notes-only" className="flex min-h-11 cursor-pointer items-center gap-2.5 text-body font-semibold">
+                            <Switch id="aor-notes-only" checked={notesOnly} onCheckedChange={setNotesOnly} />Has notes
+                        </label>
+                        <label htmlFor="aor-gifts-only" className="flex min-h-11 cursor-pointer items-center gap-2.5 text-body font-semibold">
+                            <Switch id="aor-gifts-only" checked={giftsOnly} onCheckedChange={setGiftsOnly} />Finance or gifts
+                        </label>
+                        <p className="px-2 text-body tabular-nums text-muted-foreground nav:ml-auto nav:px-0" role="status">
                             {filtersActive ? `${visible.length} of ${reports.length} loaded` : `${reports.length} loaded`}
                         </p>
-                    </div>
+                    </Toolbar>
 
                     {visible.length === 0 ? (
                         <EmptyState
-                            icon={Search}
+                            className="rounded-xl bg-card"
                             title="No reports match these filters"
                             description={hasMore ? 'Only the loaded reports are searched. Load more to search older ones.' : undefined}
-                            action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
-                            className="rounded-xl border py-10"
+                            action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
                         />
-                    ) : visible.map(report => {
-                        const papa = papaName(report) || 'Unknown Papa'
-                        const hasNotes = hasContent(report.incidents)
-                        const hasGifts = hasGiftOrFinance(report)
-                        const isOpen = expanded.has(report.id)
-                        const panelId = `aor-${report.id}`
+                    ) : (
+                        <Rows aria-label="After-op reports, newest first">
+                            {visible.map(report => {
+                                const papa = papaName(report) || 'Unknown Papa'
+                                const hasNotes = hasContent(report.incidents)
+                                const hasGifts = hasGiftOrFinance(report)
+                                const isOpen = expanded.has(report.id)
+                                const panelId = `aor-${report.id}`
 
-                        return (
-                            <Card key={report.id} className="border-border/50">
-                                <button
-                                    type="button"
-                                    onClick={() => toggle(report.id)}
-                                    aria-expanded={isOpen}
-                                    aria-controls={panelId}
-                                    className="flex w-full items-start justify-between gap-3 rounded-xl p-4 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                >
-                                    <span className="block min-w-0 flex-1 space-y-1">
-                                        <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-                                            <span className="min-w-0 break-words">{papa}</span>
-                                            {/* The form asks for notes and incidents in one box, so this cannot say which. */}
-                                            {hasNotes && (
-                                                <Badge variant="outline" className="gap-1">
-                                                    <StickyNote className="h-3 w-3" aria-hidden="true" />Has notes
-                                                </Badge>
-                                            )}
-                                            {hasGifts && (
-                                                <Badge variant="outline" className="gap-1 border-warning/30 bg-warning/10 text-warning">
-                                                    <Gift className="h-3 w-3" aria-hidden="true" />Finance or gifts
-                                                </Badge>
-                                            )}
-                                        </span>
-                                        <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                                            <span className="flex items-center gap-1 text-caption text-muted-foreground">
-                                                <User className="h-3 w-3" aria-hidden="true" /><span className="sr-only">Duty Officer: </span>{report.submitted_by_name}
-                                            </span>
-                                            <span className="flex items-center gap-1 text-caption text-muted-foreground">
-                                                <Calendar className="h-3 w-3" aria-hidden="true" />{formatLagosDateTime(report.submitted_at)}
-                                            </span>
-                                            {report.journey && (
-                                                <span className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
-                                                    <MapPin className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="min-w-0 break-words">{report.journey.origin} → {report.journey.destination}</span>
+                                return (
+                                    <li key={report.id} className="relative before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+                                        <button
+                                            type="button"
+                                            onClick={() => toggle(report.id)}
+                                            aria-expanded={isOpen}
+                                            aria-controls={panelId}
+                                            className="flex min-h-[60px] w-full items-start gap-3 px-3.5 py-3 text-left hover:bg-muted/50 focus-visible:outline-offset-[-3px] active:bg-muted nav:px-4"
+                                        >
+                                            <span className="block min-w-0 flex-1">
+                                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                                    <span className="min-w-0 break-words text-row">{papa}</span>
+                                                    {/* The form asks for notes and incidents in one box, so this cannot say which. */}
+                                                    {hasNotes && <Badge variant="secondary">Has notes</Badge>}
+                                                    {hasGifts && <Badge variant="secondary">Finance or gifts</Badge>}
                                                 </span>
-                                            )}
-                                            <RatingStars rating={report.overall_rating} />
-                                        </span>
-                                    </span>
-                                    <ChevronDown className={cn('mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform', isOpen && 'rotate-180')} aria-hidden="true" />
-                                </button>
-                                {isOpen && (
-                                    <CardContent id={panelId} className="pt-0 space-y-2">
-                                        <div className="grid gap-2 text-caption">
-                                            {[
-                                                { label: 'Papa wellbeing', value: report.principal_wellbeing },
-                                                { label: 'What Went Well', value: report.what_went_well },
-                                                { label: 'What Didn\'t Go As Plan', value: report.what_didnt_go_as_plan },
-                                                { label: 'Team Feedback', value: report.team_feedback },
-                                                { label: 'Finance, expenses and gifts', value: report.finance_expenses, highlight: hasContent(report.finance_expenses), icon: Gift },
-                                                { label: 'Logistics', value: report.logistics_notes },
-                                                { label: 'Accommodation', value: report.accommodation_notes },
-                                                { label: 'Additional notes or incidents', value: report.incidents, highlight: hasNotes, icon: StickyNote },
-                                                { label: 'Monetary Gifts', value: report.monetary_gifts, highlight: true, icon: Gift },
-                                                { label: 'Required Improvements', value: report.improvements },
-                                            ].filter(f => !!f.value?.trim()).map(field => (
-                                                <div key={field.label} className={cn('rounded-md px-3 py-2', field.highlight ? 'bg-warning/10 border border-warning/20' : 'bg-muted/30 border border-border/30')}>
-                                                    <p className="mb-0.5 flex items-center gap-1 text-caption font-semibold uppercase tracking-wider text-muted-foreground">
-                                                        {field.icon && <field.icon className="h-3 w-3" aria-hidden="true" />}
-                                                        {field.label}
-                                                    </p>
-                                                    <p className="whitespace-pre-wrap break-words text-foreground leading-snug">{field.value}</p>
-                                                </div>
-                                            ))}
-                                        </div>
-                                    </CardContent>
-                                )}
-                            </Card>
-                        )
-                    })}
+                                                {report.journey && <span className="block break-words text-caption">{report.journey.origin} to {report.journey.destination}</span>}
+                                                <span className="block break-words text-caption text-muted-foreground">
+                                                    <span className="sr-only">Duty Officer: </span>{report.submitted_by_name}, {formatLagosDateTime(report.submitted_at)}
+                                                </span>
+                                            </span>
+                                            <span className="shrink-0 text-right">
+                                                {report.overall_rating
+                                                    ? <><span className="sr-only">Rated </span><b className="text-title tabular-nums">{report.overall_rating}</b><span className="text-caption text-muted-foreground"> of 5</span></>
+                                                    : <span className="text-caption text-muted-foreground">No rating</span>}
+                                            </span>
+                                            <ChevronDown className={cn('mt-0.5 h-5 w-5 shrink-0', isOpen && 'rotate-180')} aria-hidden="true" />
+                                        </button>
+                                        {isOpen && (
+                                            <dl id={panelId} className="mx-3.5 mb-3.5 divide-y divide-border rounded-lg bg-muted px-3.5 nav:mx-4">
+                                                {[
+                                                    { label: 'Papa wellbeing', value: report.principal_wellbeing },
+                                                    { label: 'Notes or incidents', value: report.incidents },
+                                                    { label: 'What did not go as planned', value: report.what_didnt_go_as_plan },
+                                                    { label: 'What went well', value: report.what_went_well },
+                                                    { label: 'Needs improving', value: report.improvements },
+                                                    { label: 'Finance, expenses and gifts', value: report.finance_expenses },
+                                                    { label: 'Monetary gifts', value: report.monetary_gifts },
+                                                    { label: 'Team feedback', value: report.team_feedback },
+                                                    { label: 'Logistics', value: report.logistics_notes },
+                                                    { label: 'Accommodation', value: report.accommodation_notes },
+                                                ].filter(f => !!f.value?.trim()).map(field => (
+                                                    <div key={field.label} className="py-3 nav:grid nav:grid-cols-[13rem_minmax(0,1fr)] nav:gap-4">
+                                                        <dt className="text-body font-bold">{field.label}</dt>
+                                                        <dd className="mt-0.5 max-w-prose whitespace-pre-wrap break-words text-body nav:mt-0">{field.value}</dd>
+                                                    </div>
+                                                ))}
+                                            </dl>
+                                        )}
+                                    </li>
+                                )
+                            })}
+                        </Rows>
+                    )}
 
                     {hasMore && (
-                        <div className="flex justify-center pt-2">
-                            <Button variant="outline" onClick={() => void loadMore()} pending={loadingMore}>
-                                Load more
-                            </Button>
+                        <div className="flex justify-center">
+                            <Button variant="outline" onClick={() => void loadMore()} pending={loadingMore}>Load more</Button>
                         </div>
                     )}
-                </div>
+                </>
             )}
-        </div>
+        </>
     )
 }
