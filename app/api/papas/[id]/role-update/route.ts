@@ -94,7 +94,7 @@ export async function PATCH(
 
     if (configs.length === 0) {
       return NextResponse.json(
-        { error: 'You do not have authority for this Papa or Programme.' },
+        { error: 'You do not have authority for this Papa or programme.' },
         { status: 403 }
       )
     }

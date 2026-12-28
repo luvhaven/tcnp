@@ -78,7 +78,6 @@ async function mount(t, build, imports = () => ({}), globals = {}) {
     sonner: { toast: { success: say('success'), error: say('error'), warning: say('warning'), info: say('info'), loading: () => 1, dismiss() {} } },
     '@/lib/notify': { notifyError: (error, fallback) => { said.push(['error', error?.userFacing ? error.message : fallback]) }, databaseRefusal: () => null, UserFacingError: class extends Error { userFacing = true } },
     '@/components/ui/card': passAll, '@/components/ui/badge': { Badge: pass }, '@/components/ui/tabs': passAll, '@/components/ui/select': passAll, '@/components/ui/skeleton': nothing,
-    '@/components/ui/stat-card': { StatGrid: pass, StatCard: ({ label, value, onClick }) => h(onClick ? 'button' : 'p', { onClick }, `${label}: ${value}`) },
     '@/components/ui/dropdown-menu': { ...Object.fromEntries(['DropdownMenu', 'DropdownMenuContent', 'DropdownMenuTrigger'].map(name => [name, pass])), DropdownMenuSeparator: () => null, DropdownMenuItem: tag('button') },
     '@/components/ui/button': { Button: tag('button') }, '@/components/ui/input': { Input: tag('input') }, '@/components/ui/textarea': { Textarea: tag('textarea') }, '@/components/ui/label': { Label: tag('label') },
     '@/components/ui/page-header': { PageHeader: ({ actions }) => h('header', null, actions) }, '@/components/ui/empty-state': nothing, '@/components/ui/call-sign-chip': nothing, '@/components/ui/date-time-picker': nothing,

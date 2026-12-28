@@ -14,12 +14,14 @@ async function openProgrammes(t, user) {
     '@/components/programs/ProgramSchedule': { __esModule: true, default: () => null }, '@/components/programs/AddProgramOfficersDialog': { AddProgramOfficersDialog: () => null },
     '@/components/missions/MissionAvailability': { RequestAvailabilityButton: () => null, AvailabilityRosterButton: () => null }, '@/components/platform/OfficerPicker': { OfficerPicker: () => null },
   }), { fetch: async (url, init) => { fetched.push([url, init?.method]); return { ok: true, json: async () => ({}) } } })
-  return { page, db, asked, fetched }
+  /** Tapping a row opens its panel, where the programme's own actions are. */
+  const row = async name => { const node = [...page.doc.querySelectorAll('li > button')].find(button => button.textContent.includes(name)); assert.ok(node, `row of ${name}`); await page.act(async () => node.click()); await page.settle() }
+  return { page, db, asked, fetched, row }
 }
 
-test('a Programme without an end date is saved with none, not with an empty text', skip, async t => {
+test('a programme without an end date is saved with none, not with an empty text', skip, async t => {
   const { page, db } = await openProgrammes(t, { id: 'boss', role: 'admin', has_admin_access: false })
-  await page.click('Add Programme')
+  await page.click('Add programme')
   assert.deepEqual(page.dirty(), [false])
   await page.set('name', 'Convention'); await page.set('start_date', '2026-12-30')
   assert.deepEqual(page.dirty(), [true])
@@ -31,22 +33,24 @@ test('a Programme without an end date is saved with none, not with an empty text
 test('the list opens on what is planned or running; the rest is one tap or a search away', skip, async t => {
   const { page } = await openProgrammes(t, { id: 'boss', role: 'admin', has_admin_access: false })
   assert.match(page.text(), /Retreat/); assert.doesNotMatch(page.text(), /Old Crusade/)
-  await page.set('Search Programmes', 'crusade'); await page.settle()
+  await page.set('Search programmes', 'crusade'); await page.settle()
   assert.match(page.text(), /Old Crusade/)
-  await page.set('Search Programmes', ''); await page.click('Show all Programmes')
+  await page.set('Search programmes', ''); await page.click('Show all programmes')
   assert.match(page.text(), /Old Crusade/)
 })
 
-test('deleting names the Programme and asks for its name; only those the database admits see the button', skip, async t => {
+test('deleting names the programme and asks for its name; only those the database admits see the button', skip, async t => {
   await t.test('Command', async t => {
-    const { page, asked, fetched } = await openProgrammes(t, { id: 'boss', role: 'admin', has_admin_access: false })
+    const { page, asked, fetched, row } = await openProgrammes(t, { id: 'boss', role: 'admin', has_admin_access: false })
+    await row('Retreat')
     await page.click('Delete Retreat')
     assert.match(asked[0].title, /Retreat/); assert.equal(asked[0].requireInput, 'Retreat'); assert.match(asked[0].message, /titles/)
     assert.deepEqual(fetched.at(-1), ['/api/programs/retreat', 'DELETE'])
   })
   for (const role of ['hod', 'hop', 'viewer']) await t.test(role, async t => {
-    const { page } = await openProgrammes(t, { id: 'x', role, has_admin_access: false })
-    assert.equal(page.buttons('Delete Retreat').length + page.buttons('Delete Programme').length + page.buttons('Export Programme').length, 0)
+    const { page, row } = await openProgrammes(t, { id: 'x', role, has_admin_access: false })
+    await row('Retreat')
+    assert.equal(page.buttons('Delete Retreat').length + page.buttons('Delete programme').length + page.buttons('Export programme').length, 0)
     assert.equal(page.buttons('Schedule').length, 1, 'the schedule is never inside the menu')
     if (role === 'viewer') assert.equal(page.buttons('Complete').length, 0, 'no step he would be refused')
   })
@@ -124,7 +128,7 @@ test('the export is one file, saved before it is recorded, and a failure is neve
       '@/lib/supabase/client': { createClient: () => db.client }, '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: 'boss', role: 'admin' } }) },
       '@/lib/save-file': { saveFileError: error => error.message, saveFile: async (blob, name) => { order.push('save'); saved.push([blob, name]); await save() } },
     }), { Uint8Array })
-    await page.click('Export Programme')
+    await page.click('Export programme')
     return { page, order, saved, db }
   }
   await t.test('done', async t => {

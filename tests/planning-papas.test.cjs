@@ -4,7 +4,7 @@ const skip = { skip: !JSDOM }
 
 const form = (t, props, sent) => mount(t, (h, load) => h(load('components/papas/PapaFormTabs.tsx').default, { events: [{ id: 'p1', name: 'Retreat' }], onSubmit: async data => { sent.push(plain(data)) }, ...props }))
 
-test('a Papa is never saved without a Programme, title or name, whatever tab is open', skip, async t => {
+test('a Papa is never saved without a programme, title or name, whatever tab is open', skip, async t => {
   const sent = [], dirty = []
   const page = await form(t, { onDirtyChange: value => dirty.push(value) }, sent)
   assert.equal(dirty.at(-1), false)
@@ -68,7 +68,7 @@ test('Alpha changes a flight time in a date and time field, and only that is sen
 test('Victor reads and edits speaking times as rows, and calls an assistant', skip, async t => {
   const { page, requests } = await openCard(t, 'head_victor_oscar')
   assert.doesNotMatch(page.text(), /[{}]|object Object|Not specified/)
-  assert.match(page.text(), /Friday · 10:00 AM/); assert.match(page.text(), /Not yet given: .*Microphone Preference/)
+  assert.match(page.text(), /Friday 10:00 AM/); assert.match(page.text(), /Not yet given: .*Microphone Preference/)
   assert.equal(page.doc.querySelector('a[href="tel:+2348001"]').textContent, '+234 800 1')
   await page.click('Edit briefing for Sam')
   await page.set('Speaking time 1, time', '11:00 AM')
@@ -136,9 +136,23 @@ test('arrivals: Lagos day and time, the next to land first', () => {
   assert.deepEqual([papa('Zed'), papa('Late', '2026-12-28T08:00:00Z'), papa('Soon', '2026-12-27T12:00:00Z'), papa('Abe')].sort(byArrival).map(row => row.full_name), ['Soon', 'Late', 'Abe', 'Zed'])
 })
 
-test('the Papa list opens on the one active Programme, with every Programme one tap away', skip, async t => {
+test('the list is grouped by day, the next to arrive first, and never says he has landed', () => {
+  const { arrivalParts, groupByArrival } = loader()('components/papas/papa-arrivals.ts')
+  const now = new Date('2026-12-27T10:00:00Z')
+  const papa = (full_name, flight_arrival_time = null) => ({ full_name, flight_arrival_time })
+  const groups = groupByArrival([papa('Zed'), papa('Early', '2026-12-26T08:00:00Z'), papa('Later', '2026-12-30T08:00:00Z'), papa('Evening', '2026-12-27T18:20:00Z'), papa('This morning', '2026-12-27T09:00:00Z'), papa('Noon', '2026-12-27T12:00:00Z'), papa('Night', '2026-12-27T23:30:00Z')], now)
+  assert.deepEqual(plain(groups.map(group => [group.key, group.papas.map(row => row.full_name)])), [
+    ['today', ['Noon', 'Evening']], ['tomorrow', ['Night']], ['later', ['Later']], ['passed', ['This morning', 'Early']], ['untimed', ['Zed']],
+  ], 'Lagos days: 23:30 UTC is tomorrow')
+  assert.deepEqual(plain(arrivalParts(papa('A', '2026-12-27T09:00:00Z'), now)), { time: '10:00', day: 'Today', due: true })
+  assert.deepEqual(plain(arrivalParts(papa('A', '2026-12-30T08:00:00Z'), now)), { time: '09:00', day: 'Wed 30 Dec', due: false })
+  assert.equal(arrivalParts(papa('A'), now), null)
+  assert.doesNotMatch(groups.map(group => group.title).join(), /land|here|with us/i)
+})
+
+test('the Papa list opens on the one active programme, with every programme one tap away', skip, async t => {
   const rows = [
-    { id: 'now', full_name: 'Now', title: '', program_id: 'live', phone: '', created_at: '' }, { id: 'then', full_name: 'Then', title: '', program_id: 'old', phone: '', created_at: '' },
+    { id: 'now', full_name: 'Now', title: '', program_id: 'live', phone: '', created_at: '' }, { id: 'then', full_name: 'Then', title: '', program_id: 'old', phone: '0801', created_at: '' },
   ]
   const programmes = [{ id: 'live', name: 'Retreat', status: 'active' }, { id: 'old', name: 'Crusade', status: 'completed' }]
   const open = async (t, address) => {
@@ -148,20 +162,32 @@ test('the Papa list opens on the one active Programme, with every Programme one 
       'next/navigation': { useSearchParams: () => new URLSearchParams(address) }, '@/lib/supabase/client': { createClient: () => db.client },
       '@/hooks/useUnitAccess': { useUnitAccess: () => alpha }, '@/components/papas/PapaPhotoStep': { __esModule: true, default: () => null }, '@/components/papas/PapaDetailsView': { __esModule: true, default: () => null },
     }))
-    return Object.assign(page, { writes: db.writes })
+    // A row opens the Papa beside the list; the form is opened from there.
+    const listed = name => [...page.doc.querySelectorAll('li button')].filter(node => node.textContent.includes(name))
+    const edit = async name => { await page.act(async () => listed(name)[0].click()); await page.settle(); await page.click('Add flight details') }
+    return Object.assign(page, { writes: db.writes, rows: listed, edit })
   }
   await t.test('default', async t => {
     const page = await open(t, '')
-    assert.equal(page.buttons('Edit Now').length, 1); assert.equal(page.buttons('Edit Then').length, 0)
-    await page.click('Show all Programmes')
-    assert.equal(page.buttons('Edit Then').length, 1)
+    assert.equal(page.rows('Now').length, 1); assert.equal(page.rows('Then').length, 0)
+    await page.click('Show all programmes')
+    assert.equal(page.rows('Then').length, 1)
+  })
+  await t.test('a search with no result can be cleared where it is said, and calling says who', async t => {
+    const page = await open(t, '')
+    await page.set('Search Papas', 'Nobody'); await page.settle()
+    assert.match(page.text(), /No Papas found/); assert.equal(page.buttons('Add First Papa').length, 0)
+    await page.click('Clear filters')
+    assert.equal(page.rows('Now').length, 1); assert.equal(page.rows('Then').length, 1)
+    await page.act(async () => page.rows('Then')[0].click()); await page.settle()
+    assert.equal(page.doc.querySelector('a[href="tel:0801"]').textContent, 'Call Then')
   })
   await t.test('a link wins, and a save that changed nothing is not called saved', async t => {
     const page = await open(t, 'programme=old')
-    assert.equal(page.buttons('Edit Now').length, 0)
-    await page.click('Edit Then')
+    assert.equal(page.rows('Now').length, 0)
+    await page.edit('Then')
     await page.set('title', 'Pastor'); await page.settle()
-    assert.deepEqual(page.dirty(), [true], 'closing the form asks first')
+    assert.equal(page.dirty().at(-1), true, 'closing the form asks first')
     await page.submit()
     assert.ok(page.said.some(([kind, message]) => kind === 'error' && /Nothing was saved/.test(message)), JSON.stringify(page.said))
     assert.ok(!page.said.some(([kind]) => kind === 'success'))

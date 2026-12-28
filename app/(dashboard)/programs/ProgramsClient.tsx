@@ -3,25 +3,21 @@
 import { useState, useMemo } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, MoreHorizontal, Megaphone, Users, UserPlus } from "lucide-react"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { Tabs } from "@/components/ui/tabs"
+import { Megaphone, MoreVertical, Plus, Trash2, Users } from "lucide-react"
 import { format, isValid, parseISO, startOfDay } from "date-fns"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
 import { isOpenProgramme } from '@/lib/use-programmes'
-import { motion, AnimatePresence } from "framer-motion"
 import ProgramExport, { canExportProgram } from "@/components/programs/ProgramExport"
 import ProgramSchedule from "@/components/programs/ProgramSchedule"
 import { AddProgramOfficersDialog } from "@/components/programs/AddProgramOfficersDialog"
@@ -32,6 +28,13 @@ import { isCommandAuthority } from "@/lib/unit-access"
 import { isProgrammeHead } from "@/lib/programme-head"
 import { OfficerPicker } from "@/components/platform/OfficerPicker"
 import { ErrorState } from "@/components/ui/error-state"
+import { RoadMessage } from "@/components/route/EmptyRoad"
+import { HoodTabs } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Fact, Facts, SearchField, SidePanel, Toolbar, WithSidePanel } from "@/components/route/PageParts"
+import { FormFooter, Notice } from "@/components/journeys/FormParts"
+import { Cell, GroupedList, ListGroup, ListRow } from "@/components/journeys/GroupedList"
+import { ListSkeleton } from "@/components/journeys/ListSkeleton"
 
 type Program = {
   id: string
@@ -55,9 +58,13 @@ function parseProgramDate(value: string | null | undefined): Date | null {
   return isValid(date) ? date : null
 }
 
-function formatProgramDate(value: string | null | undefined): string {
-  const date = parseProgramDate(value)
-  return date ? format(date, 'dd MMM yyyy') : '—'
+/** "Mon 28 Dec 2026", then "to Thu 31 Dec 2026" when it runs longer than a day. */
+function programmeDates(program: Pick<Program, 'start_date' | 'end_date'>): { from: string; until?: string } {
+  const start = parseProgramDate(program.start_date), end = parseProgramDate(program.end_date)
+  return {
+    from: start ? format(start, 'EEE d MMM yyyy') : 'No date',
+    until: end && (!start || end.getTime() !== start.getTime()) ? `to ${format(end, 'EEE d MMM yyyy')}` : undefined,
+  }
 }
 
 /**
@@ -78,6 +85,21 @@ function compareByStartDate(a: Program, b: Program, today: Date): number {
 
 /** 'open' is the working list: being planned or running. */
 type StatusFilter = 'open' | 'planning' | 'active' | 'completed' | 'archived' | 'all'
+
+const getStatusLabel = (status?: string | null) => status ? status.charAt(0).toUpperCase() + status.slice(1) : 'Unknown'
+
+/** What is running comes first, then what is being planned, then the past. The order inside a group is kept. */
+const STATUS_ORDER = ['active', 'planning', 'completed', 'archived']
+function groupByStatus(programs: Program[]): { status: string; programs: Program[] }[] {
+  const others = [...new Set(programs.map(program => program.status))].filter(status => !STATUS_ORDER.includes(status))
+  return [...STATUS_ORDER, ...others]
+    .map(status => ({ status, programs: programs.filter(program => program.status === status) }))
+    .filter(group => group.programs.length > 0)
+}
+
+/** Programme, dates, Theatre, and on a wide screen its HOP. */
+const COLUMNS = "nav:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)] min-[1320px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,0.9fr)]"
+const WIDE_ONLY = "hidden min-[1320px]:block"
 
 const BLANK_FORM = { name: '', description: '', theatre_id: '', start_date: '', end_date: '', status: 'planning' }
 
@@ -111,8 +133,7 @@ export default function ProgramsClient({
   // two extra roles isAdmin() admits.
   const canDeletePrograms = canRequestAvailability
   const canExport = canExportProgram(currentUser)
-  // One availability dialog per programme row; the phone overflow menu opens
-  // the same dialog the desktop button does.
+  // The panel's menu opens one of the two availability dialogs.
   const [availabilityDialog, setAvailabilityDialog] = useState<{ programId: string; kind: 'request' | 'roster' } | null>(null)
   // Adding named officers without an availability request. Platform
   // administrators only: /api/admin/bulk-assign-program refuses anyone else.
@@ -126,6 +147,8 @@ export default function ProgramsClient({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Program | null>(null)
   const [search, setSearch] = useState('')
+  /** The Programme whose panel is open. */
+  const [chosenId, setChosenId] = useState<string | null>(null)
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('open')
   const [formData, setFormData] = useState(BLANK_FORM)
   // What the form opened with, to know when closing it would lose something.
@@ -180,7 +203,7 @@ export default function ProgramsClient({
   // still refreshes all of them via React Query's key-prefix matching.
   // A failed server read seeds nothing (it is not a fresh empty list), so the
   // client fetches and an error shows instead of "No programs registered".
-  const { data: programs = [], isError: programsFailed, isFetching: programsFetching, refetch: refetchPrograms } = useQuery({
+  const { data: programs = [], isPending: programsPending, isError: programsFailed, isFetching: programsFetching, refetch: refetchPrograms } = useQuery({
     queryKey: ['programs', 'full'],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -222,7 +245,7 @@ export default function ProgramsClient({
   const saveMutation = useMutation({
     mutationFn: async (data: any) => {
       if (editing) {
-        await mustSave(supabase.from('programs').update(data).eq('id', editing.id).select('id'), 'You can no longer edit this Programme.')
+        await mustSave(supabase.from('programs').update(data).eq('id', editing.id).select('id'), 'You can no longer edit this programme.')
       } else {
         const { error } = await supabase.from('programs').insert([data])
         if (error) throw error
@@ -236,7 +259,7 @@ export default function ProgramsClient({
       resetForm()
     },
     onError: (error: any) => {
-      notifyError(error, 'We could not save this Programme')
+      notifyError(error, 'We could not save this programme')
     }
   })
 
@@ -248,7 +271,7 @@ export default function ProgramsClient({
       const response = await fetch(`/api/programs/${id}`, { method: 'DELETE' })
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { error?: string } | null
-        throw new UserFacingError(body?.error || 'The Programme could not be deleted.')
+        throw new UserFacingError(body?.error || 'The programme could not be deleted.')
       }
       return id
     },
@@ -258,7 +281,7 @@ export default function ProgramsClient({
       toast.success('Programme deleted')
     },
     onError: (error) => {
-      notifyError(error, 'We could not delete this Programme')
+      notifyError(error, 'We could not delete this programme')
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['programs'] })
@@ -292,7 +315,7 @@ export default function ProgramsClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!canManagePrograms && !isHop(editing)) {
-      toast.error('Only Command and leadership can create or edit a Programme.')
+      toast.error('Only Command and leadership can create or edit a programme.')
       return
     }
     const hopId = hop?.id ?? null
@@ -327,13 +350,13 @@ export default function ProgramsClient({
   // of action so a stale render or a console call still can't get through.
   const handleDelete = async (program: Program) => {
     if (!canDeletePrograms) {
-      toast.error('Only Command and leadership can delete a Programme.')
+      toast.error('Only Command and leadership can delete a programme.')
       return
     }
     if (!await confirm({
       title: `Delete ${program.name}?`,
       message: `Its schedule goes with it, and its officers lose the titles they hold on it. This cannot be undone. To keep the record, archive it instead.`,
-      confirmText: 'Delete Programme',
+      confirmText: 'Delete programme',
       requireInput: program.name.trim(),
       variant: 'destructive',
     })) return
@@ -343,17 +366,17 @@ export default function ProgramsClient({
   const handleStatusChange = async (id: string, newStatus: string, name?: string) => {
     const ownProgramme = newStatus !== 'archived' && isHop(programs.find(p => p.id === id) ?? null)
     if (!canManagePrograms && !ownProgramme) {
-      toast.error('Only Command and leadership can change a Programme’s status.')
+      toast.error('Only Command and leadership can change a programme’s status.')
       return
     }
     if (newStatus === 'completed' && !await confirm({
-      title: 'Complete Programme',
-      message: `Mark ${name ? `"${name}"` : 'this Programme'} as completed? It will no longer be treated as a live Programme.`,
+      title: 'Complete programme',
+      message: `Mark ${name ? `"${name}"` : 'this programme'} as completed? It will no longer be treated as a live programme.`,
       confirmText: 'Mark completed',
     })) return
     if (newStatus === 'archived' && !await confirm({
-      title: 'Archive Programme',
-      message: `Archive ${name ? `"${name}"` : 'this Programme'}? It moves out of the working list into the archive.`,
+      title: 'Archive programme',
+      message: `Archive ${name ? `"${name}"` : 'this programme'}? It moves out of the working list into the archive.`,
       confirmText: 'Archive',
     })) return
     statusMutation.mutate({ id, status: newStatus })
@@ -377,22 +400,6 @@ export default function ProgramsClient({
     setDialogOpen(true)
   }
 
-  const getStatusColor = (status?: string | null) => {
-    if (!status) return 'bg-input'
-    const colors: Record<string, string> = {
-      planning: 'bg-info',
-      active: 'bg-success',
-      completed: 'bg-success',
-      archived: 'bg-input'
-    }
-    return colors[status.toLowerCase()] || 'bg-input'
-  }
-
-  const getStatusLabel = (status?: string | null) => {
-    if (!status) return 'Unknown'
-    return status.charAt(0).toUpperCase() + status.slice(1)
-  }
-
   const filteredPrograms = useMemo(() => {
     const today = startOfDay(new Date())
     return programs.filter((program) => {
@@ -408,457 +415,319 @@ export default function ProgramsClient({
     }).sort((a, b) => compareByStartDate(a, b, today))
   }, [programs, search, statusFilter])
 
+  const counts = (status: StatusFilter) => status === 'all' ? programs.length : programs.filter(program => status === 'open' ? isOpenProgramme(program) : program.status === status).length
+  const nothingRead = programsFailed && programs.length === 0
+  const hiddenByList = statusFilter === 'open' && !search.trim() ? programs.length - filteredPrograms.length : 0
+  const chosen = chosenId ? filteredPrograms.find(program => program.id === chosenId) ?? null : null
+  const availabilityFor = availabilityDialog ? programs.find(program => program.id === availabilityDialog.programId) ?? null : null
+
+  /** The Programme chosen in the list: its facts, its schedule, and whatever this officer may do with it. */
+  const panelOf = (program: Program) => {
+    // The programme's own HOP runs it, except deleting and archiving.
+    const heads = isHop(program)
+    const canEditProgram = canManagePrograms || heads
+    const showAvailability = (canRequestAvailability || heads) && ['planning', 'active'].includes(program.status)
+    const showAddOfficers = (canAddOfficers || heads) && ['planning', 'active'].includes(program.status)
+    const hasOverflowActions = canExport || showAvailability || canDeletePrograms
+    const dates = programmeDates(program)
+
+    return (
+      <SidePanel
+        title={program.name}
+        detail={getStatusLabel(program.status)}
+        onClose={() => setChosenId(null)}
+        actions={(
+          <>
+            {/* What most officers come for, so it is never inside the menu. */}
+            <Button variant="dark" className="!basis-full" onClick={() => openSchedule(program)}>Schedule</Button>
+            {/* The next step of its life, for whoever may take it. */}
+            {canEditProgram && program.status === 'planning' && (
+              <Button variant="outline" className="!basis-full" onClick={() => handleStatusChange(program.id, 'active', program.name)}>Activate</Button>
+            )}
+            {canEditProgram && program.status === 'active' && (
+              <Button variant="outline" className="!basis-full" onClick={() => handleStatusChange(program.id, 'completed', program.name)}>Complete</Button>
+            )}
+            {canManagePrograms && program.status === 'completed' && (
+              <Button variant="outline" className="!basis-full" onClick={() => handleStatusChange(program.id, 'archived', program.name)}>Archive</Button>
+            )}
+            {showAddOfficers && (
+              <Button variant="outline" className="!basis-28" onClick={() => setAddOfficersTo({ id: program.id, name: program.name })}>Add officers</Button>
+            )}
+            {canEditProgram && (
+              <Button variant="outline" className="!basis-16" onClick={() => handleEdit(program)} aria-label={`Edit ${program.name}`}>Edit</Button>
+            )}
+            {hasOverflowActions && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="outline" size="icon" className="!flex-none" aria-label={`More actions for ${program.name}`}><MoreVertical aria-hidden="true" /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {showAvailability && (
+                    <>
+                      <DropdownMenuItem onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'request' })}>
+                        <Megaphone className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />Request availability
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'roster' })}>
+                        <Users className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />Availability roster
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {canExport && <ProgramExport programId={program.id} programName={program.name} />}
+                  {canDeletePrograms && (
+                    <DropdownMenuItem className="text-destructive-text focus:text-destructive-text" aria-label={`Delete ${program.name}`} onSelect={() => handleDelete(program)}>
+                      <Trash2 className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />Delete programme
+                    </DropdownMenuItem>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </>
+        )}
+      >
+        <Facts className="border-y border-border">
+          <Fact name="Dates" detail={dates.until}>{dates.from}</Fact>
+          <Fact name="Theatre">{program.theatres?.name ?? <span className={isOpenProgramme(program) ? 'text-warning-text' : 'font-normal text-muted-foreground'}>No Theatre chosen</span>}</Fact>
+          <Fact name="HOP" detail={heads ? 'This is you' : undefined}>
+            {program.hop_user_id ? hopNames[program.hop_user_id] ?? '…' : <span className="font-normal text-muted-foreground">No HOP chosen</span>}
+          </Fact>
+          {program.description && <Fact name="About"><span className="whitespace-pre-line font-normal">{program.description}</span></Fact>}
+        </Facts>
+      </SidePanel>
+    )
+  }
+
   return (
-    <div className="space-y-6 page-enter">
-      <PageHeader
-        icon={Calendar}
-        title="Programmes & Events"
-        description="Central registry of ministry Programmes, Theatre venues, schedules, and rosters."
+    <>
+      <PageHood
+        title="Programmes"
+        description={programs.length === 0 ? undefined : `${counts('active')} active, ${counts('planning')} being planned`}
         actions={canManagePrograms && (
           <Button onClick={openDialog}>
             <Plus aria-hidden="true" />
-            Add Programme
+            Add programme
           </Button>
         )}
+        quick={canManagePrograms ? (
+          <Button size="icon" aria-label="Add programme" onClick={openDialog}>
+            <Plus aria-hidden="true" />
+          </Button>
+        ) : undefined}
       />
 
-      {/* Stats */}
-      {/* Each card doubles as a status filter, so they are real buttons:
-          reachable by keyboard and announced as pressed when active. */}
-      <StatGrid>
-        {([
-          { status: 'planning', label: 'Planning', Icon: Calendar, tone: 'info' },
-          { status: 'active', label: 'Active', Icon: CheckCircle, tone: 'success' },
-          { status: 'completed', label: 'Completed', Icon: CheckCircle, tone: 'primary' },
-          { status: 'archived', label: 'Archived', Icon: Archive, tone: 'neutral' },
-        ] as const).map(({ status, label, Icon, tone }) => (
-          <StatCard
-            key={status}
-            label={label}
-            icon={Icon}
-            tone={tone}
-            value={programs.filter(p => p.status === status).length}
-            selected={statusFilter === status}
-            onClick={() => setStatusFilter(prev => prev === status ? 'open' : status)}
+      <div className="space-y-4">
+        <Toolbar>
+          <SearchField
+            label="Search programmes"
+            placeholder="Name, Theatre or description"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
           />
-        ))}
-      </StatGrid>
+          <Tabs value={statusFilter} onValueChange={next => setStatusFilter(next as StatusFilter)} className="min-w-0 max-w-full">
+            <HoodTabs
+              flush
+              label="Show programmes"
+              items={([
+                ['open', 'Current'], ['planning', 'Planning'], ['active', 'Active'], ['completed', 'Completed'], ['archived', 'Archived'], ['all', 'All'],
+              ] as const).map(([value, label]) => ({ value, label, count: nothingRead ? null : counts(value) }))}
+            />
+          </Tabs>
+        </Toolbar>
 
-      <Card className="border-border/60 overflow-hidden">
-        <CardHeader className="pb-3 border-b bg-muted/20">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <Calendar className="h-4 w-4 text-primary" />
-                <span>{statusFilter === 'all' ? 'All Programmes' : statusFilter === 'open' ? 'Planning and active' : `${getStatusLabel(statusFilter)} Programmes`}</span>
-              </CardTitle>
-              <CardDescription className="text-caption">
-                Operational lifecycle from initial planning to completion & archiving
-              </CardDescription>
-            </div>
-            {/* The cards above are the status filter; this only widens it. */}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-pressed={statusFilter === 'all'}
-              onClick={() => setStatusFilter(prev => prev === 'all' ? 'open' : 'all')}
-              className="h-11 self-start bg-background text-caption sm:h-9 sm:self-auto"
-            >
-              {statusFilter === 'all' ? 'Show planning and active only' : 'Show all Programmes'}
-            </Button>
-          </div>
+        {programsFailed && programs.length > 0 && (
+          <Notice role="alert" action={<Button variant="outline" pending={programsFetching} onClick={() => { void refetchPrograms() }}>Try again</Button>}>
+            <b className="font-bold">The list could not be refreshed.</b> This is the last one we loaded.
+          </Notice>
+        )}
 
-          {/* Search bar */}
-          <div className="mt-3 flex items-center gap-2">
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                placeholder="Search every Programme by name, Theatre or description…"
-                aria-label="Search Programmes"
-                className="pl-9 bg-background text-base sm:h-9 sm:text-caption"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
+        <WithSidePanel panel={chosen && panelOf(chosen)}>
+          {nothingRead ? (
+            <div className="rounded-xl bg-card">
+              <ErrorState
+                title="Programmes did not load"
+                onRetry={() => { void refetchPrograms() }}
+                retrying={programsFetching}
               />
             </div>
-            {search && (
-              <Button variant="ghost" size="sm" onClick={() => setSearch('')} className="h-11 text-caption sm:h-9">
-                Clear
-              </Button>
-            )}
-          </div>
-        </CardHeader>
-        <CardContent className="p-4 sm:p-6">
-          {programsFailed && programs.length === 0 ? (
-            <ErrorState
-              title="Couldn't load Programmes"
-              onRetry={() => { void refetchPrograms() }}
-              retrying={programsFetching}
-            />
-          ) : programs.length > 0 && filteredPrograms.length === 0 && statusFilter === 'open' ? (
-            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-              <p className="text-sm font-semibold">{search ? 'No matching Programmes found' : 'Nothing is being planned or running'}</p>
-              {!search && <Button variant="outline" size="sm" onClick={() => setStatusFilter('all')}>Show all Programmes</Button>}
-            </div>
-          ) : filteredPrograms.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="h-12 w-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground/60 mb-3">
-                <Calendar className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-semibold">{programs.length > 0 ? 'No matching Programmes found' : 'No Programmes registered'}</p>
-              <p className="text-caption text-muted-foreground max-w-sm mt-1">
-                {programs.length > 0 ? 'Try adjusting your search terms or status filter.' : 'Create your first Programme to start scheduling Papas, venues, and duties.'}
-              </p>
-              {canManagePrograms && programs.length === 0 && (
-                <Button className="mt-4 gap-1.5 text-caption font-semibold" size="sm" onClick={openDialog}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Add First Programme
-                </Button>
+          ) : programsPending ? <ListSkeleton label="Loading programmes" rows={4} />
+          : filteredPrograms.length === 0 ? (
+            <div className="rounded-xl bg-card">
+              {programs.length === 0 ? (
+                <RoadMessage
+                  title="No programmes yet"
+                  action={canManagePrograms && (
+                    <Button variant="outline" onClick={openDialog}>
+                      <Plus aria-hidden="true" />
+                      Add first programme
+                    </Button>
+                  )}
+                >
+                  {canManagePrograms ? 'Papas, journeys and duty teams all belong to a programme, so start with one.' : 'They are listed here once Command adds them.'}
+                </RoadMessage>
+              ) : search.trim() ? (
+                <RoadMessage title="No programmes found" action={<Button variant="outline" onClick={() => setSearch('')}>Clear search</Button>}>
+                  Nothing matched &ldquo;{search.trim()}&rdquo;. Check the spelling, or clear the search.
+                </RoadMessage>
+              ) : statusFilter === 'open' ? (
+                <RoadMessage title="Nothing is being planned or running" action={<Button variant="outline" onClick={() => setStatusFilter('all')}>Show all programmes</Button>}>
+                  Completed and archived programmes are still here.
+                </RoadMessage>
+              ) : (
+                <RoadMessage title={`No ${getStatusLabel(statusFilter).toLowerCase()} Programmes`} action={<Button variant="outline" onClick={() => setStatusFilter('open')}>Show current programmes</Button>} />
               )}
             </div>
           ) : (
-            <motion.div layout className="space-y-3">
-              <AnimatePresence>
-                {filteredPrograms.map((program) => {
-                  const statusBadges: Record<string, { label: string; className: string }> = {
-                    active: { label: 'Active', className: 'bg-success/10 text-success border-success/20' },
-                    planning: { label: 'Planning', className: 'bg-info/10 text-info border-info/20' },
-                    completed: { label: 'Completed', className: 'bg-muted text-muted-foreground border-border' },
-                    archived: { label: 'Archived', className: 'bg-muted text-muted-foreground border-border' },
-                  }
-                  const badgeInfo = statusBadges[program.status] || { label: program.status, className: 'bg-muted' }
-                  // The programme's own HOP runs it, except deleting and archiving.
-                  const heads = isHop(program)
-                  const canEditProgram = canManagePrograms || heads
-                  const showAvailability = (canRequestAvailability || heads) && ['planning', 'active'].includes(program.status)
-                  const showAddOfficers = (canAddOfficers || heads) && ['planning', 'active'].includes(program.status)
-                  const hasOverflowActions = canExport || showAvailability || showAddOfficers || canEditProgram
-
-                  return (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
-                      key={program.id}
-                      className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-border/70 p-4 transition-all hover:bg-card hover:border-primary/40 hover:shadow-xs sm:flex-row sm:items-start sm:justify-between"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 items-start gap-3">
-                          <div className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${getStatusColor(program.status)}`} />
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="min-w-0 break-words font-semibold text-base text-foreground">{program.name}</h3>
-                              <Badge variant="outline" className={`text-caption font-semibold uppercase tracking-wider ${badgeInfo.className}`}>
-                                {badgeInfo.label}
-                              </Badge>
-                            </div>
-                            <p className="mt-1 text-caption text-muted-foreground break-words flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              {program.theatres?.name ? (
-                                <span className="inline-flex items-center gap-1 font-medium text-foreground">
-                                  <Building2 className="h-3 w-3 text-muted-foreground" />
-                                  {program.theatres.name}
-                                </span>
-                              ) : (
-                                <span>No venue assigned</span>
-                              )}
-                              <span>•</span>
-                              <span>
-                                Starts {formatProgramDate(program.start_date)}
-                              </span>
-                              {program.end_date && (
-                                <>
-                                  <span aria-hidden="true">•</span>
-                                  <span>Ends {formatProgramDate(program.end_date)}</span>
-                                </>
-                              )}
-                            </p>
-                            {program.hop_user_id && (
-                              <p className="mt-1 text-caption text-muted-foreground">
-                                HOP: <span className="font-medium text-foreground">{hopNames[program.hop_user_id] ?? '…'}</span>
-                                {heads && ' (you)'}
-                              </p>
-                            )}
-                            {program.description && (
-                              <p className="mt-1.5 line-clamp-2 text-caption text-muted-foreground">{program.description}</p>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40">
-                        {showAvailability && (
-                          <>
-                            <RequestAvailabilityButton
-                              programId={program.id}
-                              programName={program.name}
-                              triggerClassName="hidden sm:inline-flex"
-                              open={availabilityDialog?.programId === program.id && availabilityDialog.kind === 'request'}
-                              onOpenChange={open => setAvailabilityDialog(open ? { programId: program.id, kind: 'request' } : null)}
-                            />
-                            <AvailabilityRosterButton
-                              programId={program.id}
-                              programName={program.name}
-                              canAssign={canAddOfficers || heads}
-                              triggerClassName="hidden sm:inline-flex"
-                              open={availabilityDialog?.programId === program.id && availabilityDialog.kind === 'roster'}
-                              onOpenChange={open => setAvailabilityDialog(open ? { programId: program.id, kind: 'roster' } : null)}
-                            />
-                          </>
-                        )}
-
-                        {showAddOfficers && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="hidden h-9 text-caption font-medium sm:inline-flex"
-                            onClick={() => setAddOfficersTo({ id: program.id, name: program.name })}
-                          >
-                            <UserPlus className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                            Add officers
-                          </Button>
-                        )}
-
-                        {/* The next lifecycle step stays visible on phones, for whoever may take it. */}
-                        {canEditProgram && program.status === 'planning' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-11 text-caption font-semibold text-info hover:bg-info/10 sm:h-9"
-                            onClick={() => handleStatusChange(program.id, 'active', program.name)}
-                          >
-                            Activate
-                          </Button>
-                        )}
-
-                        {canEditProgram && program.status === 'active' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-11 text-caption font-semibold text-success hover:bg-success/10 sm:h-9"
-                            onClick={() => handleStatusChange(program.id, 'completed', program.name)}
-                          >
-                            <CheckCircle className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                            Complete
-                          </Button>
-                        )}
-
-                        {canManagePrograms && program.status === 'completed' && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            className="h-11 text-caption font-semibold text-primary hover:bg-primary/10 sm:h-9"
-                            onClick={() => handleStatusChange(program.id, 'archived', program.name)}
-                          >
-                            <Archive className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
-                            Archive
-                          </Button>
-                        )}
-                        {/* What most officers come for, so it is never inside the menu. */}
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="h-11 text-caption font-medium sm:h-9"
-                          onClick={() => openSchedule(program)}
-                        >
-                          <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
-                          Schedule
-                        </Button>
-                        {canEditProgram && (
-                          <>
-                            <Button variant="ghost" size="icon" onClick={() => handleEdit(program)} className="hidden h-9 w-9 hover:bg-primary/10 sm:inline-flex" aria-label={`Edit ${program.name}`}>
-                              <Edit className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" aria-hidden="true" />
-                            </Button>
-                            {canDeletePrograms && (
-                              <Button variant="ghost" size="icon" onClick={() => handleDelete(program)} className="hidden h-9 w-9 hover:bg-destructive/10 text-destructive sm:inline-flex" aria-label={`Delete ${program.name}`}>
-                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                              </Button>
-                            )}
-                          </>
-                        )}
-
-                        {/* Phones: the remaining actions live in one menu. On wider screens it holds only the export. */}
-                        {hasOverflowActions && (
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="outline" size="icon" className={`h-11 w-11 shrink-0 sm:h-9 sm:w-9 ${canExport ? '' : 'sm:hidden'}`} aria-label={`More actions for ${program.name}`}>
-                                <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end">
-                              {showAvailability && (
-                                <>
-                                  <DropdownMenuItem className="sm:hidden" onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'request' })}>
-                                    <Megaphone className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Request availability
-                                  </DropdownMenuItem>
-                                  <DropdownMenuItem className="sm:hidden" onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'roster' })}>
-                                    <Users className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Availability roster
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                              {showAddOfficers && (
-                                <DropdownMenuItem className="sm:hidden" onSelect={() => setAddOfficersTo({ id: program.id, name: program.name })}>
-                                  <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />
-                                  Add officers
-                                </DropdownMenuItem>
-                              )}
-                              {canEditProgram && (
-                                <DropdownMenuItem className="sm:hidden" onSelect={() => handleEdit(program)}>
-                                  <Edit className="mr-2 h-4 w-4" aria-hidden="true" />
-                                  Edit Programme
-                                </DropdownMenuItem>
-                              )}
-                              {canExport && <ProgramExport programId={program.id} programName={program.name} />}
-                              {canDeletePrograms && (
-                                <>
-                                  <DropdownMenuSeparator className="sm:hidden" />
-                                  <DropdownMenuItem className="sm:hidden text-destructive focus:text-destructive" onSelect={() => handleDelete(program)}>
-                                    <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Delete Programme
-                                  </DropdownMenuItem>
-                                </>
-                              )}
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        )}
-                      </div>
-                    </motion.div>
-                  )
-                })}
-              </AnimatePresence>
-            </motion.div>
+            <GroupedList grid={COLUMNS} headings={[{ label: 'Programme' }, { label: 'Dates' }, { label: 'Theatre' }, { label: 'HOP', className: WIDE_ONLY }]}>
+              {groupByStatus(filteredPrograms).map(group => (
+                <ListGroup key={group.status} title={getStatusLabel(group.status)} count={group.programs.length}>
+                  {group.programs.map(program => {
+                    const selected = program.id === chosen?.id
+                    const dates = programmeDates(program)
+                    const hopName = program.hop_user_id ? `${hopNames[program.hop_user_id] ?? '…'}${isHop(program) ? ' (you)' : ''}` : null
+                    const noTheatre = !program.theatres?.name && isOpenProgramme(program)
+                    return (
+                      <ListRow key={program.id} grid={COLUMNS} selected={selected} onOpen={() => setChosenId(program.id)}>
+                        {/* A phone: the name with its dates and Theatre under it. */}
+                        <span className="block min-w-0 flex-1 nav:hidden">
+                          <Cell selected={selected} title={program.name} detail={[dates.from, dates.until].filter(Boolean).join(' ')} />
+                          <Cell selected={selected} detail={program.theatres?.name} missing={noTheatre ? 'No Theatre chosen' : undefined} />
+                          {hopName && <Cell selected={selected} detail={`HOP: ${hopName}`} />}
+                        </span>
+                        <Cell className="hidden nav:block" selected={selected} title={program.name} detail={program.description ? <span className="line-clamp-1">{program.description}</span> : undefined} />
+                        <Cell className="hidden nav:block" selected={selected} title={dates.from} detail={dates.until} />
+                        <Cell className="hidden nav:block" selected={selected} title={program.theatres?.name} detail={!program.theatres?.name && !noTheatre ? 'None' : undefined} missing={noTheatre ? 'No Theatre chosen' : undefined} />
+                        <Cell className={WIDE_ONLY} selected={selected} title={hopName ?? undefined} detail={hopName ? undefined : 'No HOP chosen'} />
+                      </ListRow>
+                    )
+                  })}
+                </ListGroup>
+              ))}
+            </GroupedList>
           )}
-        </CardContent>
-      </Card>
+          {hiddenByList > 0 && filteredPrograms.length > 0 && (
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 text-body text-muted-foreground nav:px-0">
+              <span>{hiddenByList} more {hiddenByList === 1 ? 'is' : 'are'} completed or archived.</span>
+              <Button variant="outline" onClick={() => setStatusFilter('all')}>Show all programmes</Button>
+            </div>
+          )}
+        </WithSidePanel>
+      </div>
+
+      {/* Opened from the panel's menu; only the dialog is wanted here, not its button. */}
+      {availabilityFor && (
+        <>
+          <RequestAvailabilityButton
+            programId={availabilityFor.id}
+            programName={availabilityFor.name}
+            triggerClassName="hidden"
+            open={availabilityDialog?.kind === 'request'}
+            onOpenChange={open => setAvailabilityDialog(open ? { programId: availabilityFor.id, kind: 'request' } : null)}
+          />
+          <AvailabilityRosterButton
+            programId={availabilityFor.id}
+            programName={availabilityFor.name}
+            canAssign={canAddOfficers || isHop(availabilityFor)}
+            triggerClassName="hidden"
+            open={availabilityDialog?.kind === 'roster'}
+            onOpenChange={open => setAvailabilityDialog(open ? { programId: availabilityFor.id, kind: 'roster' } : null)}
+          />
+        </>
+      )}
 
       {/* Create/Edit Dialog */}
       <Dialog open={dialogOpen && (!editing || programs.some(program => program.id === editing.id))} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(savedForm) || (hop?.id ?? null) !== (editing?.hop_user_id ?? null)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Programme' : 'Add New Programme'}</DialogTitle>
-            <DialogDescription>
-              {editing ? 'Update Programme information' : 'Create a new Programme or event'}
-            </DialogDescription>
+            <DialogTitle>{editing ? `Edit ${editing.name}` : 'Add a programme'}</DialogTitle>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="name">Programme Name *</Label>
-              <Input
-                id="name"
-                required
-                placeholder="e.g., WOFBEC 2026"
-                value={formData.name}
-                onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-              />
+          <form onSubmit={handleSubmit} className="mt-4 space-y-5">
+            <Field id="name" label="Name" required>
+              {(control) => <Input {...control} required placeholder="e.g. WOFBEC 2026" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} />}
+            </Field>
+
+            <div className="grid gap-x-4 gap-y-5 md:grid-cols-2">
+              <Field id="start_date" label="Starts" required>
+                {(control) => (
+                  <Input
+                    {...control}
+                    type="date"
+                    required
+                    value={formData.start_date}
+                    onChange={(e) => {
+                      const start = e.target.value
+                      // Keep a valid end date (dates are yyyy-MM-dd, so they compare as strings);
+                      // clear it only when the new start falls after it.
+                      setFormData(prev => ({
+                        ...prev,
+                        start_date: start,
+                        end_date: prev.end_date && start && prev.end_date < start ? '' : prev.end_date,
+                      }))
+                    }}
+                  />
+                )}
+              </Field>
+              <Field id="end_date" label="Ends">
+                {(control) => <Input {...control} type="date" min={formData.start_date || undefined} value={formData.end_date} onChange={(e) => setFormData({ ...formData, end_date: e.target.value })} />}
+              </Field>
+
+              <div>
+                <Field id="theatre_id" label="Theatre">
+                  {(control) => (
+                    <Select
+                      value={formData.theatre_id || 'unassigned'}
+                      onValueChange={(value) => setFormData({ ...formData, theatre_id: value === 'unassigned' ? '' : value })}
+                    >
+                      <SelectTrigger {...control}>
+                        <SelectValue placeholder="Choose a Theatre" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="unassigned">No Theatre</SelectItem>
+                        {theatres.map((theatre: any) => (
+                          <SelectItem key={theatre.id} value={theatre.id}>
+                            {theatre.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Field>
+                <Button type="button" variant="ghost" className="-ml-2 mt-1 px-2" onClick={() => setTheatreDialogOpen(true)}>
+                  <Plus aria-hidden="true" />
+                  Add a new Theatre
+                </Button>
+              </div>
+              <Field id="status" label="Status" required>
+                {(control) => (
+                  <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value })}>
+                    <SelectTrigger {...control}>
+                      <SelectValue placeholder="Choose a status" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="planning">Planning</SelectItem>
+                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="completed">Completed</SelectItem>
+                      {canManagePrograms && <SelectItem value="archived">Archived</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="description">Description</Label>
-              <Textarea
-                id="description"
-                placeholder="Programme details and objectives..."
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-              />
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <Label htmlFor="theatre_id">Theatre</Label>
-                  <button
-                    type="button"
-                    onClick={() => setTheatreDialogOpen(true)}
-                    className="-my-2 inline-flex min-h-11 items-center gap-1 px-2 text-caption text-primary hover:underline sm:my-0 sm:min-h-0 sm:px-0"
-                  >
-                    <Building2 className="h-3 w-3" />
-                    New Theatre
-                  </button>
-                </div>
-                <Select
-                  value={formData.theatre_id || 'unassigned'}
-                  onValueChange={(value) => setFormData({ ...formData, theatre_id: value === 'unassigned' ? '' : value })}
-                >
-                  <SelectTrigger id="theatre_id">
-                    <SelectValue placeholder="Select theatre" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned">No Theatre</SelectItem>
-                    {theatres.map((theatre: any) => (
-                      <SelectItem key={theatre.id} value={theatre.id}>
-                        {theatre.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="status">Status *</Label>
-                <Select
-                  value={formData.status}
-                  onValueChange={(value) => setFormData({ ...formData, status: value })}
-                >
-                  <SelectTrigger id="status">
-                    <SelectValue placeholder="Select status" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="planning">Planning</SelectItem>
-                    <SelectItem value="active">Active</SelectItem>
-                    <SelectItem value="completed">Completed</SelectItem>
-                    {canManagePrograms && <SelectItem value="archived">Archived</SelectItem>}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="start_date">Start Date *</Label>
-                <Input
-                  id="start_date"
-                  type="date"
-                  required
-                  value={formData.start_date}
-                  onChange={(e) => {
-                    const start = e.target.value
-                    // Keep a valid end date (dates are yyyy-MM-dd, so they compare as strings);
-                    // clear it only when the new start falls after it.
-                    setFormData(prev => ({
-                      ...prev,
-                      start_date: start,
-                      end_date: prev.end_date && start && prev.end_date < start ? '' : prev.end_date,
-                    }))
-                  }}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="end_date">End Date</Label>
-                <Input
-                  id="end_date"
-                  type="date"
-                  min={formData.start_date || undefined}
-                  value={formData.end_date}
-                  onChange={(e) => setFormData({ ...formData, end_date: e.target.value })}
-                />
-              </div>
-            </div>
+            <Field id="description" label="Description">
+              {(control) => <Textarea {...control} placeholder="What it is for, in a line or two" value={formData.description} onChange={(e) => setFormData({ ...formData, description: e.target.value })} />}
+            </Field>
 
             {canChooseHop && (
-              <div className="space-y-2 rounded-lg border border-border/70 p-3">
-                <p className="text-sm font-medium">Head of Operations (HOP)</p>
+              <div role="group" aria-labelledby="hop-label" className="space-y-2.5 rounded-lg bg-muted px-3.5 py-3 [--sf:var(--muted)]">
+                <p id="hop-label" className="text-body font-semibold">Head of Operations (HOP)</p>
                 <p className="text-caption text-muted-foreground">
-                  Runs this Programme with administrator rights over it only: its details, schedule, officers, journeys and duty teams. The rights end when the Programme is completed.
+                  Runs this programme with administrator rights over it only: its details, schedule, officers, journeys and duty teams. The rights end when the programme is completed.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="min-w-0 flex-1 truncate text-sm">{hop ? hop.name : 'No HOP chosen'}</span>
+                  <span className="min-w-0 flex-[1_1_10rem] break-words text-row">{hop ? hop.name : 'No HOP chosen'}</span>
                   {hop && (
-                    <Button type="button" variant="ghost" size="sm" onClick={() => setHop(null)}>Remove HOP</Button>
+                    <Button type="button" variant="ghost" onClick={() => setHop(null)}>Remove HOP</Button>
                   )}
-                  <Button type="button" variant="outline" size="sm" aria-expanded={choosingHop} onClick={() => setChoosingHop(open => !open)}>
+                  <Button type="button" variant="outline" aria-expanded={choosingHop} onClick={() => setChoosingHop(open => !open)}>
                     {choosingHop ? 'Close list' : hop ? 'Change HOP' : 'Choose HOP'}
                   </Button>
                 </div>
@@ -875,56 +744,39 @@ export default function ProgramsClient({
               </div>
             )}
 
-            <div className="flex justify-end gap-2">
+            <FormFooter>
               <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveMutation.isPending}>
-                {editing ? 'Update Programme' : 'Create Programme'}
+                {editing ? 'Save changes' : 'Create programme'}
               </Button>
-            </div>
+            </FormFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      {/* ── Quick-Create Theatre Dialog ─────────────────────────────────── */}
       <AddProgramOfficersDialog
         program={addOfficersTo && programs.some(program => program.id === addOfficersTo.id) ? addOfficersTo : null}
         onClose={() => setAddOfficersTo(null)}
       />
 
+      {/* ── Quick-Create Theatre Dialog ─────────────────────────────────── */}
       <Dialog open={theatreDialogOpen} onOpenChange={setTheatreDialogOpen} dirty={Boolean(newTheatreName || newTheatreLocation)}>
-        <DialogContent className="max-w-sm">
+        <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Building2 className="h-5 w-5" />
-              Create New Theatre
-            </DialogTitle>
-            <DialogDescription>Add a theatre directly without leaving the Programme form.</DialogDescription>
+            <DialogTitle>Add a Theatre</DialogTitle>
+            <DialogDescription>It is chosen for this programme as soon as it is added.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreateTheatre} className="space-y-4 mt-2">
-            <div className="space-y-2">
-              <Label htmlFor="new_theatre_name">Theatre Name *</Label>
-              <Input
-                id="new_theatre_name"
-                required
-                autoFocus
-                placeholder="e.g., Covenant Place Arena"
-                value={newTheatreName}
-                onChange={(e) => setNewTheatreName(e.target.value)}
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="new_theatre_location">Address / Location (optional)</Label>
-              <Input
-                id="new_theatre_location"
-                placeholder="e.g., 45 Shehu Shagari Way, Abuja"
-                value={newTheatreLocation}
-                onChange={(e) => setNewTheatreLocation(e.target.value)}
-              />
-            </div>
-            <div className="flex justify-end gap-2">
+          <form onSubmit={handleCreateTheatre} className="mt-4 space-y-5">
+            <Field id="new_theatre_name" label="Name" required>
+              {(control) => <Input {...control} required autoFocus placeholder="e.g. Covenant Place Arena" value={newTheatreName} onChange={(e) => setNewTheatreName(e.target.value)} />}
+            </Field>
+            <Field id="new_theatre_location" label="Address">
+              {(control) => <Input {...control} placeholder="e.g. 45 Shehu Shagari Way, Abuja" value={newTheatreLocation} onChange={(e) => setNewTheatreLocation(e.target.value)} />}
+            </Field>
+            <div className="flex justify-end gap-2 max-sm:[&>*]:flex-1">
               <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={creatingTheatre}>
-                Create & Select
+                Add Theatre
               </Button>
             </div>
           </form>
@@ -932,16 +784,14 @@ export default function ProgramsClient({
       </Dialog>
 
       <Dialog open={scheduleOpen && programs.some(program => program.id === scheduleProgram?.id)} onOpenChange={setScheduleOpen}>
-        <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Schedule: {scheduleProgram?.name}</DialogTitle>
-            <DialogDescription>
-              Days, sessions and speakers for this Programme.
-            </DialogDescription>
+            <DialogTitle>Schedule</DialogTitle>
+            <DialogDescription>{scheduleProgram?.name}</DialogDescription>
           </DialogHeader>
-          {scheduleProgram && <ProgramSchedule programId={scheduleProgram.id} canManage={canManagePrograms || isHop(scheduleProgram)} />}
+          {scheduleProgram && <div className="mt-4"><ProgramSchedule programId={scheduleProgram.id} canManage={canManagePrograms || isHop(scheduleProgram)} /></div>}
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

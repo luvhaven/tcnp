@@ -1,8 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
@@ -10,8 +9,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
-import { Edit2, Save, X, CheckCircle, User, Music } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { Fact, Facts } from '@/components/route/PageParts'
+import { papaInitials } from '@/components/papas/papa-facts'
 import { briefingConfigFor, withoutSpeakerDetails, type RoleBriefingConfig, type PapaField } from '@/lib/constants/papaBriefingFields'
 import { AssistantEditor, PapaAssistantList, SpeakingSlotEditor, SpeakingSlotList } from '@/components/papas/PapaLists'
 import { entourageOf, filledRows, isBlank, papaAssistants, speakingSlots, withOneEntourage } from '@/components/papas/briefing-values'
@@ -54,18 +55,18 @@ function renderValue(field: PapaField, value: any): React.ReactNode {
   switch (field.type) {
     case 'boolean':
       return value ? (
-        <span className="inline-flex items-center gap-1 text-sm font-medium text-success">
-          <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" /> Yes
+        <span className="inline-flex items-center gap-1.5">
+          <Check className="h-4 w-4 text-success-text" aria-hidden="true" /> Yes
         </span>
       ) : (
-        <span className="text-sm text-muted-foreground">No</span>
+        <span className="font-normal text-muted-foreground">No</span>
       )
     case 'datetime':
-      return <span className="text-sm font-medium">{formatLagosDateTime(value, String(value))}</span>
+      return formatLagosDateTime(value, String(value))
     case 'jsonb':
       return field.key === 'personal_assistants' ? <PapaAssistantList value={value} /> : <SpeakingSlotList value={value} />
     default:
-      return <span className="whitespace-pre-wrap break-words text-sm font-medium">{String(value)}</span>
+      return <span className={cn('whitespace-pre-wrap break-words', field.type === 'textarea' && 'font-normal')}>{String(value)}</span>
   }
 }
 
@@ -109,7 +110,7 @@ function EditableField({
         onValueChange={(v) => onChange(field.key, v === 'yes')}
       >
         <SelectTrigger id={id}>
-          <SelectValue placeholder="Select..." />
+          <SelectValue placeholder="Choose" />
         </SelectTrigger>
         <SelectContent>
           <SelectItem value="yes">Yes</SelectItem>
@@ -127,7 +128,7 @@ function EditableField({
     return (
       <Select value={current} onValueChange={(v) => onChange(field.key, v)}>
         <SelectTrigger id={id}>
-          <SelectValue placeholder="Select..." />
+          <SelectValue placeholder="Choose" />
         </SelectTrigger>
         <SelectContent>
           {options.map((opt) => (
@@ -145,7 +146,6 @@ function EditableField({
         value={value ?? ''}
         onChange={(e) => onChange(field.key, e.target.value)}
         rows={2}
-        className="text-base sm:text-sm resize-none"
       />
     )
   }
@@ -266,101 +266,75 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
   const formId = `briefing-${papa.id}`
 
   return (
-    <Card className={cn(
-      'transition-all duration-200 hover:shadow-md',
-      editing && 'ring-2 ring-primary/30 shadow-md'
-    )}>
-      <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+    <Card className="p-4">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-caption font-bold">
             {papa.profile_photo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={papa.profile_photo_url}
-                alt=""
-                className="h-10 w-10 shrink-0 rounded-full object-cover object-top border"
-              />
-            ) : (
-              <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <User className="h-5 w-5 text-primary" aria-hidden="true" />
-              </div>
-            )}
-            <div className="min-w-0 break-words">
-              <CardTitle className="text-base">
-                {papa.title ? `${papa.title} ` : ''}{papa.full_name}
-              </CardTitle>
-              {papa.is_music_minister && (
-                <Badge variant="secondary" className="mt-1 gap-1 text-caption font-medium"><Music className="h-3 w-3" aria-hidden="true" />Music minister</Badge>
-              )}
-              {(papa.organization || papa.position) && (
-                <CardDescription className="text-caption">
-                  {[papa.position, papa.organization].filter(Boolean).join(' · ')}
-                </CardDescription>
-              )}
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 flex-shrink-0">
-            {!hasData && !editing && (
-              <Badge variant="outline" className="text-caption text-muted-foreground">
-                No data yet
-              </Badge>
-            )}
-            {canEdit && !editing && (
-              <Button type="button" size="sm" variant="outline" onClick={startEdit} className="min-h-11 gap-1 text-caption sm:min-h-8" aria-label={`Edit briefing for ${papa.full_name}`}>
-                <Edit2 className="h-3 w-3" aria-hidden="true" /> Edit
-              </Button>
-            )}
-            {editing && (
-              <>
-                <Button type="button" size="sm" variant="outline" onClick={cancelEdit} className="min-h-11 gap-1 text-caption sm:min-h-8" disabled={saving}>
-                  <X className="h-3 w-3" aria-hidden="true" /> Cancel
-                </Button>
-                <Button type="submit" form={formId} size="sm" className="min-h-11 gap-1 text-caption sm:min-h-8" pending={saving}>
-                  <Save className="h-3 w-3" aria-hidden="true" />
-                  Save
-                </Button>
-              </>
+              <img src={papa.profile_photo_url} alt="" className="h-full w-full object-cover object-top" />
+            ) : papaInitials(papa)}
+          </span>
+          <div className="min-w-0 break-words">
+            <h3 className="text-row">{papa.title ? `${papa.title} ` : ''}{papa.full_name}</h3>
+            {papa.is_music_minister && <p className="text-caption text-muted-foreground">Music minister</p>}
+            {(papa.organization || papa.position) && (
+              <p className="text-caption text-muted-foreground">{[papa.position, papa.organization].filter(Boolean).join(', ')}</p>
             )}
           </div>
         </div>
-      </CardHeader>
+        {canEdit && !editing && (
+          <Button type="button" variant="outline" onClick={startEdit} className="shrink-0" aria-label={`Edit briefing for ${papa.full_name}`}>
+            Edit
+          </Button>
+        )}
+      </div>
 
-      <CardContent className="space-y-3">
-        <form id={formId} onSubmit={handleSave} className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
-          {fieldsShown.map((field) => {
-            const fieldId = `${formId}-${field.key}`
-            const wide = field.type === 'textarea' || field.type === 'jsonb'
-            return (
-              <div key={field.key} className={cn('min-w-0 space-y-1', wide && 'sm:col-span-2')}>
-                {isEditable(field) && field.type !== 'jsonb' ? (
-                  <Label htmlFor={fieldId} className="text-caption font-medium text-primary">{field.label}</Label>
-                ) : (
-                  <p className={cn('text-caption font-medium', isEditable(field) ? 'text-primary' : 'text-muted-foreground')}>{field.label}</p>
-                )}
-                {isEditable(field) ? (
-                  <EditableField id={fieldId} isMusicMinister={Boolean(papa.is_music_minister)} field={field} value={draft[field.key]} onChange={handleChange} />
-                ) : (
-                  <div className="min-h-[1.5rem]">{renderValue(field, valueOf(field))}</div>
-                )}
-              </div>
-            )
-          })}
-        </form>
-        {notYetGiven.length > 0 && (
-          <p className="text-caption text-muted-foreground">Not yet given: {notYetGiven.map((field) => field.label).join(', ')}.</p>
+      <form id={formId} onSubmit={handleSave} className="mt-2">
+        {editing ? (
+          <div className="grid grid-cols-1 gap-4 pt-2 sm:grid-cols-2">
+            {fieldsShown.map((field) => {
+              const fieldId = `${formId}-${field.key}`
+              const wide = field.type === 'textarea' || field.type === 'jsonb'
+              return (
+                <div key={field.key} className={cn('min-w-0 space-y-1.5', wide && 'sm:col-span-2')}>
+                  {isEditable(field) && field.type !== 'jsonb'
+                    ? <Label htmlFor={fieldId}>{field.label}</Label>
+                    : <p className={cn('text-label', !isEditable(field) && 'font-normal text-muted-foreground')}>{field.label}</p>}
+                  {isEditable(field) ? (
+                    <EditableField id={fieldId} isMusicMinister={Boolean(papa.is_music_minister)} field={field} value={draft[field.key]} onChange={handleChange} />
+                  ) : (
+                    <div className="text-row">{renderValue(field, valueOf(field))}</div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        ) : hasData ? (
+          <Facts>
+            {fieldsShown.map((field) => <Fact key={field.key} name={field.label}>{renderValue(field, valueOf(field))}</Fact>)}
+          </Facts>
+        ) : null}
+        {editing && (
+          <div className="mt-4 flex justify-end gap-2 max-sm:[&>*]:flex-1">
+            <Button type="button" variant="outline" onClick={cancelEdit} disabled={saving}>Cancel</Button>
+            <Button type="submit" variant="dark" pending={saving}>Save</Button>
+          </div>
         )}
-        {passport && (
-          <PapaPassportPanel
-            papaId={papa.id}
-            papaName={papa.full_name}
-            state={passport}
-            canEdit={canEditPassport}
-            onSaved={onPassportSaved}
-            className="rounded-lg border border-warning/30 bg-warning/5 p-3"
-          />
-        )}
-      </CardContent>
+      </form>
+      {notYetGiven.length > 0 && (
+        <p className="mt-2 text-caption text-muted-foreground">Not yet given: {notYetGiven.map((field) => field.label).join(', ')}.</p>
+      )}
+      {passport && (
+        <PapaPassportPanel
+          papaId={papa.id}
+          papaName={papa.full_name}
+          state={passport}
+          canEdit={canEditPassport}
+          onSaved={onPassportSaved}
+          className="mt-3 rounded-lg bg-muted px-3.5 py-2 [--sf:var(--muted)]"
+        />
+      )}
     </Card>
   )
 }

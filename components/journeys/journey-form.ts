@@ -1,4 +1,4 @@
-/** The rules behind the Create and Edit Journey forms, kept apart so they can be tested. */
+/** The rules behind the Create and Edit journey forms, kept apart so they can be tested. */
 
 export const JOURNEY_PLACES = ['Eagle Square', 'Nest', 'Theatre', 'Self-Driven'] as const
 
@@ -36,7 +36,7 @@ export const journeyFormChanged = (before: JourneyForm, after: JourneyForm) => !
 /**
  * Only what the planner changed. Sending the whole row back undid whatever
  * happened while the form was open: an ETA the Ops Monitor had just corrected
- * went back to the old one. The times are left out because Edit Journey does
+ * went back to the old one. The times are left out because Edit journey does
  * not show them.
  */
 export function changedJourneyFields(before: JourneyForm, after: JourneyForm): Record<string, string | null> {

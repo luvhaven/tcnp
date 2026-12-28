@@ -4,39 +4,26 @@ import { useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Tabs } from "@/components/ui/tabs"
 import { ErrorState } from "@/components/ui/error-state"
 import { Skeleton } from "@/components/ui/skeleton"
-import {
-  Users,
-  Plus,
-  Edit,
-  Trash2,
-  Search,
-  Plane,
-  Phone,
-  Mail,
-  Sparkles,
-  Globe,
-  Mic,
-  Droplets,
-  Sliders,
-  Eye,
-  PlaneLanding,
-  Music,
-} from "lucide-react"
+import { RoadMessage } from "@/components/route/EmptyRoad"
+import { HoodTabs } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { SearchField, Toolbar, WithSidePanel } from "@/components/route/PageParts"
+import { Cell, GroupedList, ListGroup, ListRow } from "@/components/journeys/GroupedList"
+import { Plus, SlidersHorizontal } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import PapaFormTabs from "@/components/papas/PapaFormTabs"
-import { arrivalLine, byArrival, isArrivalFilter, matchesArrival, type ArrivalFilter } from "@/components/papas/papa-arrivals"
+import { arrivalParts, groupByArrival, isArrivalFilter, matchesArrival, type ArrivalFilter } from "@/components/papas/papa-arrivals"
+import { assistantNames, entourageLine, papaInitials, papaLine, papaName, stageNeeds } from "@/components/papas/papa-facts"
+import { entourageOf } from "@/components/papas/briefing-values"
+import { PapaPanel } from "@/components/papas/PapaPanel"
 import { mustSave } from "@/lib/save-check"
 import { useProgrammes } from "@/lib/use-programmes"
 import { papaColumns, withMusicMinisterMark } from "@/lib/music-ministers"
@@ -46,6 +33,7 @@ import PapaPhotoStep from "@/components/papas/PapaPhotoStep"
 import PapaDetailsView from "@/components/papas/PapaDetailsView"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { thumbImgProps } from "@/lib/photo-thumb"
+import { cn } from "@/lib/utils"
 import {
   canEditPapaPassport,
   canViewPapaPassport,
@@ -57,7 +45,10 @@ import {
   upsertPapaPrivateDetails,
   type PapaPrivateDetails,
 } from "@/lib/papa-privacy"
-import { motion, AnimatePresence } from "framer-motion"
+
+/** Papa, arrival, stage, and on a wide screen his entourage. */
+const COLUMNS = "nav:grid-cols-[minmax(0,1.7fr)_minmax(0,1.1fr)_minmax(0,1fr)] min-[1320px]:grid-cols-[minmax(0,1.6fr)_minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,0.8fr)]"
+const WIDE_ONLY = "hidden min-[1320px]:block"
 
 type Papa = {
   id: string
@@ -128,11 +119,15 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     // 'all' is written too: with nothing in the address the active Programme is shown.
     writeAddress('programme', next)
   }
-  const selectArrival = (next: ArrivalFilter) => {
-    const value = arrival === next ? null : next
+  const selectArrival = (next: string) => {
+    const value = isArrivalFilter(next) ? next : null
     setArrival(value)
     writeAddress('arriving', value)
   }
+  // On a phone the filters stand behind a button, so the first arrival is near the top.
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  // The Papa in the side panel (a sheet on a phone).
+  const [chosenId, setChosenId] = useState<string | null>(null)
   // After a Papa is created (or from the details view) we walk through photo → details.
   const [viewer, setViewer] = useState<{ papaId: string; step: 'photo' | 'details'; fromCreate?: boolean } | null>(null)
 
@@ -150,6 +145,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
   const {
     data: papas = [],
     isError: papasFailed,
+    isPending: papasPending,
     isFetching: papasFetching,
     refetch: refetchPapas,
   } = useQuery({
@@ -189,14 +185,12 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
   )
   const filteredPapas = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const matching = programmePapas.filter((p) => {
+    return programmePapas.filter((p) => {
       if (arrival && !matchesArrival(p, arrival)) return false
       if (!q) return true
       return [p.full_name, p.title, p.nationality, p.phone, p.email, p.flight_number, p.airline, p.is_music_minister && 'music minister']
         .filter(Boolean).join(' ').toLowerCase().includes(q)
     })
-    // Looking for arrivals: the next to land comes first.
-    return arrival ? matching.sort(byArrival) : matching
   }, [programmePapas, search, arrival])
   const hasFilters = !!search || programmeFilter !== 'all' || arrival !== null
   const clearFilters = () => {
@@ -396,296 +390,222 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     setDialogOpen(true)
   }
 
+  const now = new Date()
+  const programmeName = programmeFilter === 'all' ? null : programMap.get(programmeFilter)
+  const arrivingToday = programmePapas.filter(p => matchesArrival(p, 'today', now)).length
+  const withStageNeeds = programmePapas.map(withoutSpeakerDetails).filter(p => p.needs_water_on_stage || p.has_slides || p.uses_stage_props).length
+  const chosenPapa = chosenId ? filteredPapas.find(p => p.id === chosenId) ?? null : null
+  const nothingLoaded = papas.length === 0 && (papasPending || papasFailed)
+  const filterCount = (filter: ArrivalFilter) => programmePapas.filter(p => matchesArrival(p, filter, now)).length
+
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <PageHeader
-        icon={Users}
-        title="Papas & Guest Ministers"
-        description="VIP registry, personal protocols, stage requirements, and flight coordination."
+    <>
+      <PageHood
+        title="Papas"
+        description={papas.length === 0 ? undefined : [
+          programmeName,
+          `${programmePapas.length} ${programmePapas.length === 1 ? 'guest' : 'guests'}`,
+          arrivingToday > 0 && `${arrivingToday} arriving today`,
+          withStageNeeds > 0 && `${withStageNeeds} with stage needs`,
+        ].filter(Boolean).join(', ')}
         actions={canManage && (
           <Button onClick={openCreateDialog}>
             <Plus aria-hidden="true" />
             Add Papa
           </Button>
         )}
-      />
-
-      {/* Stats Cards */}
-      <StatGrid>
-        <StatCard label="Papas" value={programmePapas.length} icon={Users} />
-        <StatCard label="Arriving today" value={programmePapas.filter(p => matchesArrival(p, 'today')).length} icon={PlaneLanding} tone="info" onClick={() => selectArrival('today')} selected={arrival === 'today'} />
-        <StatCard label="No flight details" value={programmePapas.filter(p => matchesArrival(p, 'none')).length} icon={Plane} tone="warning" onClick={() => selectArrival('none')} selected={arrival === 'none'} />
-        <StatCard label="Stage Directives" value={programmePapas.map(withoutSpeakerDetails).filter(p => p.needs_water_on_stage || p.has_slides || p.uses_stage_props).length} icon={Sparkles} />
-      </StatGrid>
-
-      {/* Registry Card */}
-      <Card className="overflow-hidden border-border/60">
-        <CardHeader className="pb-3 border-b bg-muted/20">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div>
-              <CardTitle className="text-base font-semibold flex items-center gap-2">
-                <Users className="h-4 w-4 text-primary" />
-                <span>Guest Minister Directory</span>
-              </CardTitle>
-              <CardDescription className="text-caption">
-                Detailed dossiers, logistics preferences, and flight coordination
-              </CardDescription>
-            </div>
-            <Badge variant="outline" className="self-start sm:self-auto text-caption font-medium bg-background">
-              {filteredPapas.length} of {papas.length} Papas
-            </Badge>
-          </div>
-
-          {/* Search and filters */}
-          <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2">
-            <div className="relative min-w-[12rem] flex-1">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-              <Input
-                placeholder="Search by name, title, nationality, flight number…"
-                aria-label="Search Papas"
-                className="pl-9 bg-background text-base sm:h-9 sm:text-caption"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <Select value={programmeFilter} onValueChange={selectProgramme}>
-              <SelectTrigger className="w-full bg-background sm:h-9 sm:w-56 sm:text-caption" aria-label="Filter by Programme">
-                <SelectValue placeholder="All Programmes" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Programmes</SelectItem>
-                {programs.map(p => (
-                  <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
-                ))}
-                {/* A programme from the link that is not in the list (deleted, or not visible to you). */}
-                {programmeFilter !== 'all' && !programMap.has(programmeFilter) && (
-                  <SelectItem value={programmeFilter}>Unknown Programme</SelectItem>
-                )}
-              </SelectContent>
-            </Select>
-            <Button
-              type="button"
-              variant={arrival === '24h' ? 'default' : 'outline'}
-              size="sm"
-              aria-pressed={arrival === '24h'}
-              onClick={() => selectArrival('24h')}
-              className="h-11 gap-1.5 text-caption sm:h-9"
-            >
-              <PlaneLanding className="h-3.5 w-3.5" aria-hidden="true" />
-              Arriving in the next 24 hours
+        quick={(
+          <>
+            <Button variant="ghost" size="icon" aria-label="Filters" aria-expanded={filtersOpen || arrival !== null} aria-controls="papa-filters" onClick={() => setFiltersOpen(open => !open)}>
+              <SlidersHorizontal aria-hidden="true" />
             </Button>
-            {hasFilters && (
-              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-11 text-caption sm:h-9">
-                {!search && !arrival ? 'Show all Programmes' : 'Clear'}
+            {canManage && (
+              <Button size="icon" aria-label="Add Papa" onClick={openCreateDialog}>
+                <Plus aria-hidden="true" />
               </Button>
             )}
-          </div>
-        </CardHeader>
+          </>
+        )}
+      />
 
-        <CardContent className="p-4 sm:p-6">
-          {papasFailed && papas.length > 0 && (
-            <ErrorState
-              className="mb-4 rounded-xl border border-destructive/30 py-4"
-              title="Couldn't refresh the Papa list"
-              description="Showing the last list we loaded."
-              onRetry={() => { void refetchPapas() }}
-              retrying={papasFetching}
-            />
-          )}
-          {papasFailed && papas.length === 0 ? (
-            <ErrorState
-              title="Couldn't load Papas"
-              onRetry={() => { void refetchPapas() }}
-              retrying={papasFetching}
-            />
-          ) : filteredPapas.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <div className="h-12 w-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground/60 mb-3">
-                <Users className="h-6 w-6" />
-              </div>
-              <p className="text-sm font-semibold">{hasFilters ? 'No matching Papas found' : 'No Papas registered'}</p>
-              <p className="text-caption text-muted-foreground max-w-sm mt-1">
-                {search
-                  ? `No results matched "${search}". Try checking the spelling or search term.`
-                  : hasFilters
-                    ? 'No Papas match these filters. Try another Programme or clear the filters.'
-                    : 'Register guest ministers to track flights, stage preferences, and hotel nests.'}
-              </p>
-              {canManage && !hasFilters && (
-                <Button className="mt-4 gap-1.5 text-caption font-semibold" size="sm" onClick={openCreateDialog}>
-                  <Plus className="h-3.5 w-3.5" />
-                  Add First Papa
+      <div className="space-y-4">
+        <Toolbar className="nav:items-start">
+          <SearchField
+            label="Search Papas"
+            placeholder="Name, nationality or flight"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div id="papa-filters" className={cn('flex min-w-0 flex-[1_1_100%] flex-wrap items-center gap-x-4 gap-y-2.5 nav:flex-1', !filtersOpen && arrival === null && 'max-nav:hidden')}>
+            <Tabs value={arrival ?? 'all'} onValueChange={selectArrival} className="min-w-0 max-w-full">
+              <HoodTabs
+                flush
+                label="Show Papas"
+                items={[
+                  { value: 'all', label: 'All', count: nothingLoaded ? null : programmePapas.length },
+                  { value: '24h', label: 'Next 24 hours', count: nothingLoaded ? null : filterCount('24h') },
+                  { value: 'today', label: 'Today', count: nothingLoaded ? null : arrivingToday },
+                  { value: 'none', label: 'No flight details', count: nothingLoaded ? null : filterCount('none') },
+                ]}
+              />
+            </Tabs>
+            <div className="flex min-w-0 flex-[1_1_14rem] flex-wrap items-center gap-2 nav:justify-end">
+              {hasFilters && (
+                <Button variant="ghost" onClick={clearFilters}>
+                  {!search && !arrival ? 'Show all programmes' : 'Clear'}
                 </Button>
               )}
+              <Select value={programmeFilter} onValueChange={selectProgramme}>
+                <SelectTrigger className="h-11 min-w-0 flex-[1_1_10rem] nav:max-w-[14rem]" aria-label="Filter by programme">
+                  <SelectValue placeholder="All programmes" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All programmes</SelectItem>
+                  {programs.map(p => (
+                    <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
+                  ))}
+                  {/* A programme from the link that is not in the list (deleted, or not visible to you). */}
+                  {programmeFilter !== 'all' && !programMap.has(programmeFilter) && (
+                    <SelectItem value={programmeFilter}>Unknown programme</SelectItem>
+                  )}
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+        </Toolbar>
+
+        {papasFailed && papas.length > 0 && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+            <span className="min-w-0 flex-[1_1_14rem]"><b className="font-bold">The list could not be refreshed.</b> This is the last one we loaded.</span>
+            <Button variant="outline" onClick={() => { void refetchPapas() }} pending={papasFetching}>Try again</Button>
+          </div>
+        )}
+
+        <WithSidePanel panel={chosenPapa && (
+          <PapaPanel
+            papa={chosenPapa}
+            programName={chosenPapa.program_id ? programMap.get(chosenPapa.program_id) : null}
+            canManage={canManage}
+            onClose={() => setChosenId(null)}
+            onOpenProfile={() => setViewer({ papaId: chosenPapa.id, step: 'details' })}
+            onEdit={() => handleEdit(chosenPapa)}
+            onChangePhoto={() => setViewer({ papaId: chosenPapa.id, step: 'photo' })}
+            onDelete={() => { void handleDelete(chosenPapa) }}
+          />
+        )}>
+          {papasFailed && papas.length === 0 ? (
+            <div className="rounded-xl bg-card">
+              <ErrorState
+                title="Papas did not load"
+                onRetry={() => { void refetchPapas() }}
+                retrying={papasFetching}
+              />
+            </div>
+          ) : papasPending ? (
+            <div className="rounded-xl bg-card p-3.5" aria-busy="true" role="status">
+              <span className="sr-only">Loading Papas</span>
+              {[0, 1, 2, 3, 4, 5].map(row => (
+                <div key={row} className="flex min-h-[60px] items-center gap-3">
+                  <Skeleton className="h-10 w-10 shrink-0 rounded-full" />
+                  <div className="min-w-0 flex-1 space-y-2"><Skeleton className="h-4 w-2/3 max-w-60" /><Skeleton className="h-3.5 w-1/2 max-w-40" /></div>
+                </div>
+              ))}
+            </div>
+          ) : filteredPapas.length === 0 ? (
+            <div className="rounded-xl bg-card">
+              <RoadMessage
+                title={hasFilters ? 'No Papas found' : 'No Papas yet'}
+                action={hasFilters
+                  ? <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
+                  : canManage && (
+                    <Button variant="outline" onClick={openCreateDialog}>
+                      <Plus aria-hidden="true" />
+                      Add First Papa
+                    </Button>
+                  )}
+              >
+                {search
+                  ? `Nothing matched "${search}". Check the spelling, or clear the search.`
+                  : hasFilters
+                    ? 'Nobody matches these filters. Choose another programme or clear them.'
+                    : 'His flight, stage needs and entourage are kept here once he is added.'}
+              </RoadMessage>
             </div>
           ) : (
-            <motion.div layout className="grid grid-cols-1 gap-3 sm:gap-4">
-              <AnimatePresence>
-                {filteredPapas.map((papa) => {
-                  const programName = papa.program_id ? programMap.get(papa.program_id) : null
-                  const arrives = arrivalLine(papa)
-                  const initials = papa.full_name
-                    .split(' ')
-                    .map(n => n[0])
-                    .filter(Boolean)
-                    .slice(0, 2)
-                    .join('')
-                    .toUpperCase()
-
-                  return (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, y: 8 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
-                      key={papa.id}
-                      className="group relative flex min-w-0 flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 rounded-xl border border-border/70 bg-card hover:border-primary/40 hover:shadow-sm transition-all"
-                    >
-                      <div className="flex items-start gap-3.5 min-w-0 flex-1">
-                        {/* VIP photo, falling back to initials */}
-                        <button
-                          type="button"
-                          onClick={() => setViewer({ papaId: papa.id, step: 'details' })}
-                          className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-foreground font-bold text-sm shadow-xs"
-                          aria-label={`View ${papa.full_name}`}
-                        >
-                          {papa.profile_photo_url ? (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img {...thumbImgProps(papa.profile_photo_url)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover object-top" />
-                          ) : (
-                            initials || "VIP"
-                          )}
-                        </button>
-
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="min-w-0 break-words font-semibold text-base text-foreground">
-                              {papa.title} {papa.full_name}
-                            </h3>
-                            {programName && (
-                              <Badge variant="outline" className="text-caption font-medium bg-primary/5 text-primary border-primary/20">
-                                {programName}
-                              </Badge>
-                            )}
-                            {papa.is_music_minister && (
-                              <Badge variant="secondary" className="gap-1 text-caption font-medium">
-                                <Music className="h-3 w-3" aria-hidden="true" />
-                                Music minister
-                              </Badge>
-                            )}
-                          </div>
-
-                          {arrives && (
-                            <p className="mt-1 flex items-start gap-1.5 text-sm font-medium">
-                              <PlaneLanding className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
-                              {arrives}
-                            </p>
-                          )}
-                          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-                            {papa.nationality && (
-                              <span className="inline-flex items-center gap-1">
-                                <Globe className="h-3 w-3 text-muted-foreground/70" />
-                                {papa.nationality}
-                              </span>
-                            )}
-                            {papa.flight_number && (
-                              <span className="inline-flex items-center gap-1 text-info font-medium">
-                                <Plane className="h-3 w-3" />
-                                {papa.airline ? `${papa.airline} ` : ''}{papa.flight_number}
-                              </span>
-                            )}
-                            {papa.phone && (
-                              <span className="inline-flex items-center gap-1">
-                                <Phone className="h-3 w-3 text-muted-foreground/70" />
-                                {papa.phone}
-                              </span>
-                            )}
-                            {papa.email && (
-                              <span className="hidden md:inline-flex items-center gap-1">
-                                <Mail className="h-3 w-3 text-muted-foreground/70" />
-                                {papa.email}
-                              </span>
-                            )}
-                          </div>
-
-                          {/* Stage Requirements Tags */}
-                          {(papa.needs_water_on_stage || (papa.has_slides && !papa.is_music_minister) || papa.mic_preference || (papa.entourage_count || 0) > 0) && (
-                            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                              {papa.needs_water_on_stage && (
-                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-info-wash text-info-text border-0">
-                                  <Droplets className="h-2.5 w-2.5" />
-                                  Stage Water ({papa.water_temperature || "Room"})
-                                </Badge>
-                              )}
-                              {papa.has_slides && !papa.is_music_minister && (
-                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-primary/10 text-primary border-0">
-                                  <Sliders className="h-2.5 w-2.5" />
-                                  Slides Ready
-                                </Badge>
-                              )}
-                              {papa.mic_preference && (
-                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-warning-wash text-warning-text border-0">
-                                  <Mic className="h-2.5 w-2.5" />
-                                  Mic: {papa.mic_preference}
-                                </Badge>
-                              )}
-                              {(papa.entourage_count || 0) > 0 && (
-                                <Badge variant="secondary" className="text-caption font-medium gap-1 py-0 h-5 bg-success-wash text-success-text border-0">
-                                  <Users className="h-2.5 w-2.5" />
-                                  Entourage: {papa.entourage_count}
-                                </Badge>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* Actions */}
-                      <div className="flex w-full shrink-0 items-center justify-end gap-2 self-end border-t border-border/40 pt-2 sm:w-auto sm:gap-1.5 sm:self-center sm:border-t-0 sm:pt-0">
-                        <Button variant="outline" size="sm" onClick={() => setViewer({ papaId: papa.id, step: 'details' })} className="h-11 flex-1 gap-1 text-sm sm:h-9 sm:flex-none" aria-label={`View ${papa.full_name}`}>
-                          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>View</span>
-                        </Button>
-                        {papa.phone && (
-                          <Button asChild variant="outline" size="sm" className="h-11 flex-1 gap-1 text-sm text-success-text hover:bg-success-wash sm:h-9 sm:flex-none">
-                            <a href={`tel:${papa.phone}`} aria-label={`Call ${papa.full_name}`}>
-                              <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                              <span>Call</span>
-                            </a>
-                          </Button>
-                        )}
-                        {canManage && (
-                          <>
-                            <Button variant="ghost" size="icon" onClick={() => handleEdit(papa)} className="h-11 w-11 hover:bg-primary/10 sm:h-9 sm:w-9" aria-label={`Edit ${papa.full_name}`}>
-                              <Edit className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
-                            </Button>
-                            <Button variant="ghost" size="icon" onClick={() => handleDelete(papa)} className="h-11 w-11 hover:bg-destructive/10 text-destructive sm:h-9 sm:w-9" aria-label={`Delete ${papa.full_name}`}>
-                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                            </Button>
-                          </>
-                        )}
-                      </div>
-                    </motion.div>
-                  )
-                })}
-              </AnimatePresence>
-            </motion.div>
+            <GroupedList
+              grid={COLUMNS}
+              headings={[{ label: 'Papa' }, { label: 'Arrival' }, { label: 'Stage' }, { label: 'Entourage', className: WIDE_ONLY }]}
+            >
+              {groupByArrival(filteredPapas, now).map(group => (
+                <ListGroup key={group.key} title={group.title} count={group.papas.length}>
+                  {group.papas.map(storedPapa => {
+                    const papa = withoutSpeakerDetails(storedPapa)
+                    const selected = papa.id === chosenPapa?.id
+                    const flight = [papa.airline, papa.flight_number].filter(Boolean).join(' ')
+                    const arrives = arrivalParts(papa, now)
+                    const near = arrives?.day === 'Today' || arrives?.day === 'Tomorrow'
+                    const verb = !arrives ? '' : arrives.due ? 'Due' : papa.flight_number ? 'Lands' : 'Arrives'
+                    const when = arrives ? `${verb} ${near && !arrives.due ? '' : `${arrives.day}, `}${arrives.time}` : ''
+                    const needs = stageNeeds(papa)
+                    const people = entourageLine(papa, entourageOf(papa))
+                    return (
+                      <ListRow key={papa.id} grid={COLUMNS} selected={selected} onOpen={() => setChosenId(papa.id)}>
+                        <span className="flex min-w-0 flex-1 items-center gap-3">
+                          <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-caption font-bold">
+                            {papa.profile_photo_url ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img {...thumbImgProps(papa.profile_photo_url)} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover object-top" />
+                            ) : papaInitials(papa)}
+                          </span>
+                          <Cell
+                            selected={selected}
+                            title={papaName(papa)}
+                            detail={papaLine(papa, programmeFilter === 'all' && papa.program_id ? programMap.get(papa.program_id) : null)}
+                          />
+                        </span>
+                        {/* A phone has room for the time and the flight. */}
+                        <span className="max-w-[45%] shrink-0 text-right nav:hidden">
+                          {arrives && <span className="block text-title tabular-nums">{arrives.time}</span>}
+                          <Cell
+                            selected={selected}
+                            detail={arrives && !near ? arrives.day : papa.flight_number || (arrives ? arrives.day : undefined)}
+                            missing={!arrives && !papa.flight_number ? 'No flight' : undefined}
+                          />
+                        </span>
+                        <Cell
+                          className="hidden nav:block"
+                          selected={selected}
+                          title={flight || when || undefined}
+                          detail={flight ? when || undefined : when ? papa.arrival_city || undefined : undefined}
+                          missing={!flight && !when ? 'No flight details' : !when ? 'No arrival time' : undefined}
+                        />
+                        <Cell
+                          className="hidden nav:block"
+                          selected={selected}
+                          title={papa.mic_preference ? `Mic: ${papa.mic_preference}` : needs[0]}
+                          detail={(papa.mic_preference ? needs : needs.slice(1)).join(', ') || (papa.mic_preference || needs.length ? undefined : 'Not given')}
+                        />
+                        <Cell className={WIDE_ONLY} selected={selected} title={people || undefined} detail={assistantNames(papa) || (people ? undefined : 'Nobody recorded')} />
+                      </ListRow>
+                    )
+                  })}
+                </ListGroup>
+              ))}
+            </GroupedList>
           )}
-        </CardContent>
-      </Card>
+        </WithSidePanel>
+      </div>
 
       {/* Edit / Create Dialog */}
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeForm() }} dirty={formDirty}>
-        <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-4xl">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">{editingPapa ? 'Edit Papa Dossier' : 'Add New Guest Minister'}</DialogTitle>
+            <DialogTitle>{editingPapa ? `Edit ${editingPapa.full_name}` : 'Add a Papa'}</DialogTitle>
           </DialogHeader>
           {editingPapa && canViewPassport && !editPrivateLoaded && privateDetails.isLoading ? (
-            <div className="space-y-3" aria-busy="true" aria-label="Loading Papa details">
-              <Skeleton className="h-10 w-full" />
-              <Skeleton className="h-10 w-full" />
+            <div className="mt-4 space-y-4" aria-busy="true" role="status" aria-label="Loading Papa details">
+              <Skeleton className="h-11 w-full" />
+              <Skeleton className="h-11 w-full" />
               <Skeleton className="h-24 w-full" />
             </div>
           ) : (
@@ -707,7 +627,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               passportNotice={canEditPassport && !editPrivateLoaded ? (
                 <span className="flex flex-wrap items-center justify-between gap-2">
                   <span>Passport details couldn&apos;t load, so they are hidden and won&apos;t be changed by this save. Reloading them resets this form.</span>
-                  <Button type="button" variant="outline" size="sm" className="min-h-11 sm:min-h-9" onClick={() => { void privateDetails.refetch() }} pending={privateDetails.isFetching}>
+                  <Button type="button" variant="outline" onClick={() => { void privateDetails.refetch() }} pending={privateDetails.isFetching}>
                     Reload passport
                   </Button>
                 </span>
@@ -719,10 +639,10 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
       {/* Photo + details viewer */}
       <Dialog open={!!viewerPapa} onOpenChange={(open) => { if (!open) setViewer(null) }}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle className="text-xl font-bold">
-              {viewer?.step === 'photo' ? (viewer.fromCreate ? 'Papa Photo' : 'Change Papa Photo') : 'Papa Details'}
+            <DialogTitle>
+              {viewer?.step === 'photo' ? (viewer.fromCreate ? 'Papa photo' : 'Change photo') : 'Papa details'}
             </DialogTitle>
           </DialogHeader>
           {viewerPapa && viewer?.step === 'photo' && (
@@ -756,12 +676,12 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
             />
           )}
           {viewerPapa && viewer?.step === 'details' && alpha.loadFailed && !canViewPassport && (
-            <p className="text-caption text-muted-foreground" role="status">
+            <p className="mt-4 rounded-lg bg-warning-wash px-3.5 py-2.5 text-caption" role="status">
               We couldn&apos;t check your unit access, so any passport details stay hidden. Reload the page to try again.
             </p>
           )}
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

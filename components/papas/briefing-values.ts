@@ -21,6 +21,12 @@ const rows = (value: unknown): Record<string, unknown>[] => {
 }
 export const speakingSlots = (value: unknown): SpeakingSlot[] =>
   rows(value).map(row => ({ day: text(row.day), time: text(row.time), topic: text(row.topic) || text(row.text) }))
+const SPEAKING_DAY = new Intl.DateTimeFormat('en-GB', { timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short' })
+/** The day as somebody typed it, or "Mon 28 Dec" for a plain date like 2026-12-28. */
+export const speakingDay = (day: string): string => {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(day.trim()) ? Date.parse(day.trim()) : NaN
+  return Number.isNaN(at) ? day.trim() : SPEAKING_DAY.format(at).replace(',', '')
+}
 export const papaAssistants = (value: unknown): PapaAssistant[] =>
   rows(value).map(row => ({ name: text(row.name) || text(row.text), role: text(row.role), phone: text(row.phone) }))
 

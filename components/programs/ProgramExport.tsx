@@ -99,7 +99,7 @@ export default function ProgramExport({ programId, programName }: ProgramExportP
         toast.warning(`${programName} was exported, but the export could not be recorded.`)
       } else toast.success(`${programName} exported`)
     } catch (error) {
-      notifyError(error, 'We could not export this Programme')
+      notifyError(error, 'We could not export this programme')
     } finally {
       toast.dismiss(progress)
       running.delete(programId)
@@ -108,8 +108,8 @@ export default function ProgramExport({ programId, programName }: ProgramExportP
 
   return (
     <DropdownMenuItem onSelect={() => { void handleExport() }}>
-      <Download className="mr-2 h-4 w-4" aria-hidden="true" />
-      Export Programme
+      <Download className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
+      Export programme
     </DropdownMenuItem>
   )
 }
