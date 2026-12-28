@@ -1,5 +1,7 @@
 // The officer's home screens, rendered: the distress button, the unsent Broken
 // Arrow, driver ratings, the availability prompt and roster, and the dashboard.
+// The clock times below are Lagos times, whatever the machine is set to.
+process.env.TZ = 'Africa/Lagos'
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript')
 let JSDOM
 try { ({ JSDOM } = require(process.env.FORM_DOM_RUNTIME || path.resolve('.next/form-ui-qa/node_modules/jsdom'))) } catch {}
