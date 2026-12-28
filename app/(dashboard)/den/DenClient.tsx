@@ -244,8 +244,8 @@ export default function DenClient({ initialDens, initialDensError = false, initi
       />
 
       {/* The programme is the page's one global control. */}
-      <Toolbar className="flex-nowrap gap-x-2">
-        <div className="min-w-0 flex-1 nav:w-[19rem] nav:flex-none">
+      <Toolbar className="gap-x-2">
+        <div className="min-w-[11rem] flex-1 nav:w-[19rem] nav:flex-none">
           <Select value={selectedProgram} onValueChange={selectProgram}>
             <SelectTrigger id="den-program-filter" aria-label="Programme" className="h-11">
               {/* The address names the programme before its name is read: never an empty box. */}
