@@ -4,7 +4,7 @@ import type { Database } from '@/types/supabase'
 import { NextResponse } from 'next/server'
 import { isPlatformAdministrator, platformAuthorityRank, isExecutiveRole, OFFICER_TEAMS, oscarToRole } from '@/lib/utils'
 import { plainUnitOscar, unitOscarLabelForRole } from '@/lib/unit-access'
-import { OFFICER_ROLE_OPTIONS, adminNeedsOscar, ADMIN_NEEDS_OSCAR_MESSAGE } from '@/lib/officer-directory'
+import { OFFICER_ROLE_OPTIONS, adminNeedsOscar, ADMIN_NEEDS_OSCAR_MESSAGE, officerRoleLabel } from '@/lib/officer-directory'
 
 export async function POST(request: Request) {
   try {
@@ -87,14 +87,15 @@ export async function POST(request: Request) {
     // a MEMBER row; headship comes only from a head role), so an Oscar sent
     // with the request is kept as a plain unit label, with any head marker
     // dropped. Without one, unit roles get their plain unit label ('Alpha
-    // Oscar', never the raw 'head_alpha_oscar') and Executive its label.
+    // Oscar', never the raw 'head_alpha_oscar') and Executive its label. A
+    // viewer has no unit yet; any other role is named in words.
     const requestedOscar = typeof body.oscar === 'string' ? body.oscar.trim() : ''
     if (requestedOscar.length > 80) {
       return NextResponse.json({ error: 'Choose a valid Oscar' }, { status: 400 })
     }
     const oscar = requestedOscar
       ? plainUnitOscar(requestedOscar, oscarToRole)
-      : isExecutiveRole(role) ? 'Executive' : role === 'viewer' ? null : (unitOscarLabelForRole(role) ?? role)
+      : isExecutiveRole(role) ? 'Executive' : role === 'viewer' ? null : role === 'delta_oscar' ? 'Delta Oscar' : (unitOscarLabelForRole(role) ?? officerRoleLabel(role))
 
     // Insert into users table using the admin client (bypasses RLS, but route is already admin-guarded)
     const insertData: any = {

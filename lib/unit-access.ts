@@ -207,8 +207,10 @@ const COMMAND_OSCAR = /^(head[\s_,]*(of[\s_]+)?)?command([\s_]+(centre|center))?
  * the label never reads as a unit head. A raw role key ('head_alpha_oscar') or
  * a "Head ..." label becomes the plain unit label ('Alpha Oscar'); an Oscar
  * without a head marker, or one that names no unit ('Head of Operations'), is
- * returned unchanged. `resolveRole` is the label → role mapping (lib/utils
- * oscarToRole), passed in to keep this module pure.
+ * returned unchanged. An old 'OSCAR-<initials>-<ROLE>' code becomes the label
+ * of the unit its role part names, or null when it names none. `resolveRole` is
+ * the label → role mapping (lib/utils oscarToRole), passed in to keep this
+ * module pure.
  */
 export function plainUnitOscar(
   oscar: string | null | undefined,
@@ -218,6 +220,8 @@ export function plainUnitOscar(
   if (!trimmed) return null
   const direct = unitOscarLabelForRole(trimmed)
   if (direct) return direct
+  const code = /^oscar-[^-]*-?(.*)$/i.exec(trimmed)
+  if (code) return unitOscarLabelForRole(code[1].replace(/[-\s]+/g, '_'))
   if (!HEAD_MARKER.test(trimmed)) return trimmed
   if (COMMAND_OSCAR.test(trimmed)) return 'Command'
   const withoutHead = trimmed.replace(/head[\s_,]*(of[\s_]+)?/i, '').trim()

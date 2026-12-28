@@ -114,6 +114,18 @@ test('officer directory and status workbook label declined accounts', () => {
   assert.ok(tango && tango.includes('>Declined<'))
 })
 
+test('the status report accepts every Oscar the admin routes store for a role without a unit', () => {
+  const { unzipSync, strFromU8 } = require('fflate')
+  const report = (role, oscar) => {
+    const files = unzipSync(workbook.createOfficerStatusWorkbook([{ id: 'x', full_name: 'Some Officer', email: 'x@x.test', role, oscar, activation_status: 'active', is_active: true, created_at: '2026-11-01T10:00:00Z' }], new Date('2026-11-16T10:00:00Z'), new Uint8Array([137, 80, 78, 71])))
+    return Object.keys(files).filter(name => name.endsWith('.xml')).map(name => strFromU8(files[name])).join('')
+  }
+  assert.doesNotMatch(report('head_of_operations', 'Head of Operations'), /Legacy or unrecognized/)
+  assert.match(report('viewer', 'Nonsense'), /Legacy or unrecognized/, 'an unknown Oscar is still flagged')
+  // A Delta Oscar cannot fill in the Oscar themselves, so it must not be left empty.
+  assert.match(fs.readFileSync('app/api/admin/create-user/route.ts', 'utf8'), /role === 'delta_oscar' \? 'Delta Oscar'/)
+})
+
 // ─── signup-approvals route ─────────────────────────────────────────────────
 
 const json = (body, options = {}) => ({ body, status: options.status || 200 })
