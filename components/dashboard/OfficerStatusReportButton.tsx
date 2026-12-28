@@ -2,7 +2,7 @@
 
 import { saveFile } from '@/lib/save-file'
 import { useRef, useState } from "react"
-import { FileSpreadsheet, LoaderCircle } from "lucide-react"
+import { FileSpreadsheet } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 
@@ -37,11 +37,10 @@ export function OfficerStatusReportButton() {
     }
   }
 
-  const Icon = downloading ? LoaderCircle : FileSpreadsheet
   return (
-    <Button type="button" size="sm" onClick={download} disabled={downloading} aria-busy={downloading} className="gap-2 rounded-xl">
-      <Icon className={downloading ? "size-4 animate-spin" : "size-4"} aria-hidden="true" />
-      {downloading ? "Generating report…" : "Download officer status report"}
+    <Button type="button" variant="outline" onClick={download} pending={downloading}>
+      {!downloading && <FileSpreadsheet aria-hidden="true" />}
+      {downloading ? "Making the report" : "Officer status report"}
     </Button>
   )
 }

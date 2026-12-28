@@ -1,24 +1,11 @@
 "use client";
 
-import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section } from "@/components/route/PageParts";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { ErrorState } from "@/components/ui/error-state";
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  LineChart,
-  Line,
-  PieChart,
-  Pie,
-  Cell,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from "recharts";
 import { officerRoleLabel } from "@/lib/officer-directory";
 import { getCallSignLabel } from "@/lib/constants/tncpCallSigns";
 import { todayInLagos } from "@/lib/lagos-date";
@@ -98,16 +85,6 @@ const INCIDENT_SEVERITY_LABELS: Record<string, string> = {
 // never shows raw role keys such as "Head Noscar Den".
 const formatRoleLabel = (role: string) => (role === "unknown" ? "Unknown" : officerRoleLabel(role));
 
-const CHART_COLORS = {
-  primary: "hsl(var(--chart-1))",
-  primarySoft: "hsl(var(--border))",
-  amber: "hsl(var(--chart-4))",
-  green: "hsl(var(--chart-5))",
-  red: "hsl(var(--chart-2))",
-  critical: "hsl(var(--destructive))",
-  slate: "hsl(var(--chart-3))",
-};
-
 /** `refreshKey` changes when the officer taps Refresh; otherwise an answer is good for five minutes. */
 export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
   const supabase = createClient();
@@ -133,233 +110,90 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
       };
     },
   });
-  // The chart library's own animation, unless the phone asks for less motion.
-  const animate = useMemo(() => typeof window !== "undefined" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, []);
 
   if (!analytics.data && !analytics.isError) {
-    return (
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <div className="h-56 rounded-xl skeleton" />
-        <div className="h-56 rounded-xl skeleton" />
-        <div className="h-56 rounded-xl skeleton" />
-      </div>
-    );
+    return <div role="status"><Skeleton className="h-56 w-full rounded-xl" /><span className="sr-only">Loading the figures</span></div>;
   }
 
   if (!analytics.data) {
     return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Operational Analytics</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <ErrorState className="py-6" title="Could not load the analytics" onRetry={() => void analytics.refetch()} retrying={analytics.isFetching} />
-        </CardContent>
-      </Card>
+      <Section title="Operation in figures">
+        <Card className="p-0"><ErrorState title="Could not load the analytics" onRetry={() => void analytics.refetch()} retrying={analytics.isFetching} /></Card>
+      </Section>
     );
   }
 
-  const {
-    journeyStatus: journeyStatusData, incidentSeverity: incidentSeverityData, roles: roleData,
-    journeyTrend: journeyTrendData, incidentTrend: incidentTrendData,
-  } = analytics.data;
+  const { journeyStatus, incidentSeverity, roles, journeyTrend, incidentTrend } = analytics.data;
+  const severityOrder = Object.keys(INCIDENT_SEVERITY_LABELS).reverse();
 
   return (
-    <div
-      className="space-y-6 rounded-2xl border border-border bg-card/95 p-4 shadow-sm backdrop-blur-sm animate-fade-in"
-    >
-      <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
-        <div>
-          <h2 className="text-lg font-semibold tracking-tight">Operational Analytics</h2>
-          <p className="text-caption text-muted-foreground">
-            Journeys, incidents and officers across TCNP operations.{analytics.isError && " Could not refresh: these are the last figures loaded."}
-          </p>
-        </div>
+    <Section title="Operation in figures">
+      {analytics.isError && <p role="status" className="mb-3 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body text-foreground">Could not refresh. These are the last figures loaded.</p>}
+      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+        <Figure title="Journeys by call sign">
+          <Bars label="Journeys by call sign" empty="No journeys yet." rows={journeyStatus.map((row) => ({ name: journeyStatusLabel(row.status), count: row.count }))} />
+        </Figure>
+        <Figure title="Incidents by severity" detail="Open and closed">
+          <Bars
+            label="Incidents by severity"
+            empty="No incidents recorded yet."
+            rows={[...incidentSeverity].sort((a, b) => severityOrder.indexOf(a.severity) - severityOrder.indexOf(b.severity)).map((row) => ({ name: INCIDENT_SEVERITY_LABELS[row.severity] ?? row.severity, count: row.count }))}
+          />
+        </Figure>
+        <Figure title="Officers by role">
+          {/* A ranked list: roles are categories with no order between them. */}
+          <div className="max-h-72 overflow-y-auto">
+            <Bars label="Officers by role" empty="No officers found." rows={[...roles].sort((a, b) => b.count - a.count).map((row) => ({ name: formatRoleLabel(row.role), count: row.count }))} />
+          </div>
+        </Figure>
+        <Figure title="Journeys added, last 7 days"><Days label="Journeys added in the last 7 days" days={journeyTrend} /></Figure>
+        <Figure title="Incidents, last 7 days"><Days label="Incidents in the last 7 days" days={incidentTrend} /></Figure>
       </div>
+    </Section>
+  );
+}
 
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <Card className="relative overflow-hidden">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Journeys by Status</CardTitle>
-            <CardDescription className="text-caption">Distribution of journeys across key stages</CardDescription>
-          </CardHeader>
-          <CardContent className="h-56">
-            {journeyStatusData.length === 0 ? (
-              <p className="text-caption text-muted-foreground">No journeys yet.</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={journeyStatusData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                  <XAxis
-                    dataKey="status"
-                    tickFormatter={journeyStatusLabel}
-                    tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
-                    axisLine={false}
-                    tickLine={false}
-                  />
-                  <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                  <Tooltip
-                    cursor={{ fill: "hsl(var(--muted))" }}
-                    formatter={(value: any) => [value, "Journeys"]}
-                    labelFormatter={(label) => journeyStatusLabel(String(label))}
-                  />
-                  <Bar
-                    dataKey="count"
-                    fill={CHART_COLORS.primary}
-                    radius={[6, 6, 0, 0]}
-                    isAnimationActive={animate}
-                    animationDuration={700}
-                    animationEasing="ease-out"
-                  />
-                </BarChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="relative overflow-hidden">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Incidents by Severity</CardTitle>
-            <CardDescription className="text-caption">Open and historical incident distribution</CardDescription>
-          </CardHeader>
-          <CardContent className="h-56">
-            {incidentSeverityData.length === 0 ? (
-              <p className="text-caption text-muted-foreground">No incidents recorded yet.</p>
-            ) : (
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={incidentSeverityData}
-                    dataKey="count"
-                    nameKey="severity"
-                    innerRadius={50}
-                    outerRadius={80}
-                    paddingAngle={4}
-                    isAnimationActive={animate}
-                    animationDuration={800}
-                    animationEasing="ease-out"
-                  >
-                    {incidentSeverityData.map((entry, index) => {
-                      const severity = entry.severity;
-                      const color =
-                        severity === "low"
-                          ? CHART_COLORS.green
-                          : severity === "medium"
-                            ? CHART_COLORS.amber
-                            : severity === "high"
-                              ? CHART_COLORS.red
-                              : CHART_COLORS.critical;
-                      return <Cell key={`cell-${index}`} fill={color} />;
-                    })}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value: any, _name, ctx: any) => {
-                      const severity = ctx?.payload?.severity;
-                      return [value, INCIDENT_SEVERITY_LABELS[severity] ?? severity];
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card className="relative overflow-hidden">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium">Officers by Role</CardTitle>
-            <CardDescription className="text-caption">Distribution of command and protocol roles</CardDescription>
-          </CardHeader>
-          <CardContent className="h-56">
-            {roleData.length === 0 ? (
-              <p className="text-caption text-muted-foreground">No officers found.</p>
-            ) : (
-              // A ranked list, not a line: roles are categories with no order
-              // between them, and two dozen slanted axis labels overlapped
-              // into an unreadable band.
-              <ul className="h-full space-y-1.5 overflow-y-auto pr-1" aria-label="Officers by role">
-                {[...roleData].sort((x, y) => y.count - x.count).map((entry) => {
-                  const total = roleData.find((d) => d.role === entry.role)?.count ?? 0
-                  const max = Math.max(...roleData.map((d) => d.count), 1)
-                  return (
-                    <li key={entry.role} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2rem] items-center gap-2 text-caption">
-                      <span className="truncate text-muted-foreground" title={formatRoleLabel(entry.role)}>{formatRoleLabel(entry.role)}</span>
-                      <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                        <span className="block h-full rounded-full" style={{ width: `${Math.max((entry.count / max) * 100, total > 0 ? 3 : 0)}%`, backgroundColor: CHART_COLORS.primary }} />
-                      </span>
-                      <span className="text-right font-semibold tabular-nums text-foreground">{total}</span>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
-      </div>
-
-      {(journeyTrendData.length > 0 || incidentTrendData.length > 0) && (
-        <div className="grid gap-4 md:grid-cols-2">
-          <Card className="relative overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Journey Volume (7 days)</CardTitle>
-              <CardDescription className="text-caption">Daily journeys created</CardDescription>
-            </CardHeader>
-            <CardContent className="h-56">
-              {journeyTrendData.length === 0 ? (
-                <p className="text-caption text-muted-foreground">No journeys in the last 7 days.</p>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={journeyTrendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                    <Tooltip formatter={(value: any) => [value, "Journeys"]} />
-                    <Line
-                      type="monotone"
-                      dataKey="count"
-                      stroke={CHART_COLORS.primary}
-                      strokeWidth={2}
-                      dot={{ r: 3, strokeWidth: 1, stroke: "hsl(var(--card))" }}
-                      activeDot={{ r: 5 }}
-                      isAnimationActive={animate}
-                      animationDuration={700}
-                      animationEasing="ease-out"
-                    />
-                  </LineChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-
-          <Card className="relative overflow-hidden">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-sm font-medium">Incident Volume (7 days)</CardTitle>
-              <CardDescription className="text-caption">Daily incidents logged</CardDescription>
-            </CardHeader>
-            <CardContent className="h-56">
-              {incidentTrendData.length === 0 ? (
-                <p className="text-caption text-muted-foreground">No incidents in the last 7 days.</p>
-              ) : (
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={incidentTrendData}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} axisLine={false} tickLine={false} />
-                    <Tooltip formatter={(value: any) => [value, "Incidents"]} />
-                    <Bar
-                      dataKey="count"
-                      fill={CHART_COLORS.red}
-                      radius={[6, 6, 0, 0]}
-                      isAnimationActive={animate}
-                      animationDuration={700}
-                      animationEasing="ease-out"
-                    />
-                  </BarChart>
-                </ResponsiveContainer>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-      )}
+function Figure({ title, detail, children }: { title: string; detail?: string; children: React.ReactNode }) {
+  return (
+    <div className="min-w-0 rounded-xl bg-card p-4 text-card-foreground">
+      <h3 className="mb-3 text-row">{title}{detail && <span className="font-normal text-muted-foreground"> {detail}</span>}</h3>
+      {children}
     </div>
+  );
+}
+
+/** One bar for each name, its number at the end: nothing to hover, nothing told by colour. */
+function Bars({ label, rows, empty }: { label: string; rows: { name: string; count: number }[]; empty: string }) {
+  if (rows.length === 0) return <p className="text-body text-muted-foreground">{empty}</p>;
+  const most = Math.max(...rows.map((row) => row.count), 1);
+  return (
+    <ul className="space-y-2" aria-label={label}>
+      {rows.map((row) => (
+        <li key={row.name} className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] items-center gap-2 text-caption">
+          <span className="min-w-0 break-words">{row.name}</span>
+          <span className="h-2" aria-hidden="true"><span className="block h-full rounded-r-sm bg-foreground" style={{ width: `${Math.max((row.count / most) * 100, 2)}%` }} /></span>
+          <span className="text-right font-bold tabular-nums">{row.count}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Seven days side by side, today last, each with its number above it. */
+function Days({ label, days }: { label: string; days: TimeSeriesDatum[] }) {
+  const most = Math.max(...days.map((day) => day.count), 1);
+  return (
+    <ol className="grid grid-cols-7 gap-1.5" aria-label={label}>
+      {days.map((day) => (
+        <li key={day.date} className="flex min-w-0 flex-col items-center text-caption">
+          <span className="sr-only">{day.label}: {day.count}</span>
+          <span className="flex h-28 w-full flex-col items-center justify-end border-b border-input" aria-hidden="true">
+            <span className="font-bold tabular-nums">{day.count}</span>
+            {day.count > 0 && <span className="mt-1 block w-full max-w-8 rounded-t-sm bg-foreground" style={{ height: `${(day.count / most) * 5}rem` }} />}
+          </span>
+          <span className="mt-1 text-center leading-4 text-muted-foreground" aria-hidden="true">{day.label}</span>
+        </li>
+      ))}
+    </ol>
   );
 }

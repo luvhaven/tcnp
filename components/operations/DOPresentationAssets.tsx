@@ -1,15 +1,15 @@
 "use client"
 
 import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "react"
-import { Download, FileUp, Loader2, Presentation, ShieldCheck } from "lucide-react"
+import { Download } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { UserFacingError, notifyError } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
+import { Skeleton } from "@/components/ui/skeleton"
 
 const BUCKET = "papa-presentations"
 const MAX_FILE_SIZE = 25 * 1024 * 1024
@@ -131,69 +131,47 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
   }
 
   return (
-    <Card className="border-primary/15">
-      <CardHeader className="pb-3">
-        <div className="flex items-start gap-3">
-          <div className="grid h-9 w-9 place-items-center rounded-xl bg-primary/10 text-primary">
-            <Presentation className="h-4 w-4" />
-          </div>
-          <div>
-            <CardTitle className="text-sm">Presentation handoff</CardTitle>
-            <CardDescription className="mt-1 text-caption">
-              Securely send {papaName}&apos;s final slides to Victor Oscar.
-            </CardDescription>
-          </div>
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {loading ? (
-          <div className="flex items-center gap-2 text-caption text-muted-foreground">
-            <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading presentations…
-          </div>
-        ) : failed ? (
-          <ErrorState className="py-4" title="Could not load the presentations" onRetry={() => void load()} />
-        ) : assets.length > 0 ? (
-          <div className="space-y-2">
-            {assets.map((asset) => (
-              <button
-                key={asset.id}
-                type="button"
-                onClick={() => void download(asset)}
-                className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border bg-muted/15 px-3 py-2 text-left transition-colors hover:bg-muted/40"
-              >
-                <span className="min-w-0">
-                  <span className="block truncate text-sm font-medium">{asset.title}</span>
-                  <span className="text-caption text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
+    // Sits inside a section of My Operations, so it draws no card of its own.
+    <div className="space-y-3">
+      <p className="text-body text-muted-foreground">Send {papaName}&apos;s final slides to Victor Oscar. The file stays private.</p>
+      {loading ? (
+        <div role="status"><Skeleton className="h-14 w-full rounded-lg" /><span className="sr-only">Loading presentations…</span></div>
+      ) : failed ? (
+        <ErrorState className="py-4" title="Could not load the presentations" onRetry={() => void load()} />
+      ) : assets.length > 0 ? (
+        <ul role="list" className="divide-y divide-border">
+          {assets.map((asset) => (
+            <li key={asset.id}>
+              <button type="button" onClick={() => void download(asset)} className="flex min-h-14 w-full items-center gap-3 py-2 text-left hover:bg-muted/50 active:bg-muted">
+                <span className="min-w-0 flex-1">
+                  <span className="block break-words text-row">{asset.title}</span>
+                  <span className="block text-caption text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
                 </span>
-                <Download className="h-4 w-4 shrink-0 text-primary" />
+                <Download className="size-5 shrink-0" aria-hidden="true" />
+                <span className="sr-only">Download</span>
               </button>
-            ))}
-          </div>
-        ) : (
-          <p className="rounded-xl border border-dashed px-3 py-4 text-center text-caption text-muted-foreground">
-            No presentation has been uploaded yet.
-          </p>
-        )}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="text-body">No presentation has been uploaded yet.</p>
+      )}
 
-        {canUpload && (
-          <div className="grid gap-2 border-t pt-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-            <Input
-              ref={inputRef}
-              type="file"
-              accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
-              onChange={selectFile}
-              aria-label="Presentation file" className="min-h-11 text-sm"
-            />
-            <Button type="button" className="min-h-11" onClick={() => void upload()} disabled={!file || uploading}>
-              {uploading ? <Loader2 className="animate-spin" /> : <FileUp />}
-              {uploading ? "Uploading…" : "Send to Victor"}
-            </Button>
-            <p className="flex items-center gap-1.5 text-caption text-muted-foreground sm:col-span-2">
-              <ShieldCheck className="h-3 w-3" /> Private file · PDF/PPT/PPTX · 25 MB maximum
-            </p>
-          </div>
-        )}
-      </CardContent>
-    </Card>
+      {canUpload && (
+        <div className="grid gap-2 border-t border-border pt-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+          <Input
+            ref={inputRef}
+            type="file"
+            accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
+            onChange={selectFile}
+            aria-label="Presentation file"
+          />
+          <Button type="button" variant="dark" onClick={() => void upload()} disabled={!file} pending={uploading}>
+            {uploading ? "Sending" : "Send to Victor"}
+          </Button>
+          <p className="text-caption text-muted-foreground sm:col-span-2">PDF, PPT or PPTX, up to 25 MB.</p>
+        </div>
+      )}
+    </div>
   )
 }

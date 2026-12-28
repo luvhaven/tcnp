@@ -3,25 +3,18 @@ import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { DASHBOARD_JOURNEY_SELECT } from '@/lib/dashboard-queries'
 
 import { useEffect, useState, useCallback, useMemo, useRef } from "react"
-import { JourneyAlerts } from "@/components/dashboard/JourneyAlerts"
+import { AlsoNeedsYou, circuitJourneys, journeyHref, JourneysNotChecked, PlannedArrivals, roadCounts, useLiveJourneys, withoutDutyOfficer } from "@/components/dashboard/JourneyAlerts"
 import { OfficerStatusReportButton } from "@/components/dashboard/OfficerStatusReportButton"
 import dynamic from "next/dynamic"
 import { useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { cn, canAccessCommandCentre, canViewLiveTracking } from "@/lib/utils"
 import { memberUnitSlugs } from "@/lib/unit-access"
 import { useMyUnitMemberships } from "@/hooks/useUnitAccess"
 import { canDownloadOfficerStatusReport } from "@/lib/officer-status-access"
-import { getCallSignLabel, resolveCallSignKey } from "@/lib/constants/tncpCallSigns"
-import {
-  Users, Car, MapPin, AlertTriangle, Download, ChevronRight, ArrowRight, Radio,
-  MessageSquare, Zap, Shield, Plane, Landmark, Hotel, Home, Camera,
-  UtensilsCrossed, BookOpen, LayoutDashboard, RefreshCw, Columns2,
-} from "lucide-react"
+import { ChevronRight, CircleAlert, Clock, Columns2, RefreshCw } from "lucide-react"
 import { formatDistanceToNow } from "date-fns"
-import { PageHeader } from "@/components/ui/page-header"
 import { toast } from "sonner"
 import { usePWAInstall } from "@/hooks/usePWAInstall"
 import { PWAInstallModal } from "@/components/pwa/PWAInstallModal"
@@ -30,13 +23,20 @@ import MyDenWork from "@/components/den/MyDenWork"
 import { OnlineNow } from "@/components/dashboard/OnlineNow"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
-import { CountUp } from "@/components/ui/count-up"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { ErrorState } from "@/components/ui/error-state"
-import { EmptyState } from "@/components/ui/empty-state"
+import { Card } from "@/components/ui/card"
+import { ActionSign, RouteLink } from "@/components/route/ActionSign"
+import { CallSignLabel } from "@/components/route/CallSignGlyph"
+import { Circuit } from "@/components/route/Circuit"
+import { RoadMessage } from "@/components/route/EmptyRoad"
+import { Hood } from "@/components/route/Hood"
+import { useMedia, useNavWide } from "@/components/route/shell"
+import { Fact, Facts, Row, Rows, Section } from "@/components/route/PageParts"
+import { Skeleton } from "@/components/ui/skeleton"
 import { reportError } from "@/lib/monitoring/report-error"
 import { retryTransientRead } from "@/lib/supabase/error-utils"
 import { formatLagosTime, todayInLagos } from "@/lib/lagos-date"
+import { departureWords } from "@/lib/departure-words"
 import { isPreDeparture, orderMissions } from "@/lib/duty-workflow"
 import { isOpenProgramStatus } from "@/hooks/useMyOperations"
 import { useOnlineStatus } from "@/hooks/useBrowserSnapshot"
@@ -49,40 +49,9 @@ const DashboardCharts = dynamic(
   () => import("@/components/dashboard/DashboardCharts").then((m) => m.DashboardCharts),
   {
     ssr: false,
-    loading: () => (
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-        <div className="h-56 rounded-2xl skeleton" />
-        <div className="h-56 rounded-2xl skeleton" />
-        <div className="h-56 rounded-2xl skeleton" />
-      </div>
-    ),
+    loading: () => <Skeleton className="h-56 w-full rounded-xl" />,
   }
 )
-
-// ─── Executive Stat Definitions ────────────────────────────────────────────────
-
-const EXECUTIVE_STATS = [
-  { key: "totalPapas", label: "Total Papas", sub: "Registered VIP guests", Icon: Users, tone: "primary" },
-  { key: "totalCheetahs", label: "Fleet Size", sub: "Cheetahs on record", Icon: Car, tone: "success" },
-  { key: "activeJourneys", label: "Active Journeys", sub: "In progress or planned", Icon: MapPin, tone: "info" },
-  { key: "incidents", label: "Open Incidents", sub: "None open", Icon: AlertTriangle, tone: "warning" },
-] as const
-
-const FALLBACK_STATUS_COLORS: Record<string, string> = {
-  planned: "bg-info text-info-foreground",
-  in_progress: "bg-warning text-warning-foreground",
-  completed: "bg-success text-success-foreground",
-  cancelled: "bg-secondary text-secondary-foreground",
-  broken_arrow: "bg-destructive text-destructive-foreground",
-}
-
-const FALLBACK_STATUS_LABELS: Record<string, string> = {
-  planned: "Planned",
-  in_progress: "In Progress",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  broken_arrow: "BROKEN ARROW",
-}
 
 type DashboardLoadStage =
   | "active_program"
@@ -97,20 +66,7 @@ type DashboardLoadStage =
 const toTitleCase = (v: string) =>
   v.replace(/_/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase())
 
-const getStatusColor = (status: string) => {
-  const key = resolveCallSignKey(status)
-  // Red is for Broken Arrow alone; every other call sign is told by its word.
-  if (key) return key === "broken_arrow" ? "bg-destructive text-destructive-foreground" : "bg-secondary text-secondary-foreground"
-  return FALLBACK_STATUS_COLORS[status] || "bg-secondary text-secondary-foreground"
-}
-
-const getStatusIndicatorClass = (status: string) =>
-  getStatusColor(status).split(" ").find((c) => c.startsWith("bg-")) || "bg-input"
-
-const getStatusLabel = (status: string) =>
-  getCallSignLabel(status) || FALLBACK_STATUS_LABELS[status] || toTitleCase(status)
-
-/** "ETD Today 14:30", "ETD Tomorrow 09:00", "ETD Sat 28 Nov 09:00". A bare time
+/** "Today 14:30", "Tomorrow 09:00", "Sat 28 Nov 09:00". A bare time
  *  was ambiguous for anything not departing today. */
 function formatEtd(etd: string | null | undefined): string | null {
   if (!etd) return null
@@ -127,6 +83,9 @@ function formatEtd(etd: string | null | undefined): string | null {
   return `${date.toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", weekday: "short", day: "numeric", month: "short", ...(thisYear ? {} : { year: "numeric" }) }).replace(",", "")} ${time}`
 }
 
+/** The same inside a sentence: "today 14:30". */
+const etdInLine = (etd: string | null | undefined) => formatEtd(etd)?.replace(/^(Today|Tomorrow|Yesterday)/, (word) => word.toLowerCase())
+
 /** Older than this, the page is read again when the officer comes back to it. */
 const STALE_AFTER_MS = 2 * 60_000
 
@@ -136,15 +95,15 @@ const STALE_AFTER_MS = 2 * 60_000
  * unit membership (the same rule as the nav), never from role or Oscar text.
  */
 const UNIT_QUICK_ACTIONS = [
-  { slug: "alpha", href: "/alpha", label: "Alpha Aviation Hub", sub: "Eagle Squares & Flights", Icon: Plane, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "tango", href: "/tango", label: "Tango Fleet", sub: "Cheetah vehicle management", Icon: Car, color: "text-foreground", bg: "bg-muted" },
-  { slug: "victor", href: "/victor", label: "Victor Venues", sub: "Theatres & seat layouts", Icon: Landmark, color: "text-foreground", bg: "bg-muted" },
-  { slug: "november_nest", href: "/nests", label: "November Nest", sub: "Hotel accommodations & rooms", Icon: Hotel, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "november_den", href: "/den", label: "November Den", sub: "VIP Lounges & Menus", Icon: Home, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "serial", href: "/serial", label: "Serial Media", sub: "Social media & press coverage", Icon: Camera, color: "text-foreground", bg: "bg-muted" },
-  { slug: "training", href: "/training", label: "Training Hub", sub: "Courses, resources & attendance", Icon: BookOpen, color: "text-foreground", bg: "bg-muted" },
-  { slug: "compliance", href: "/compliance", label: "Compliance", sub: "Dress code & team standards", Icon: Shield, color: "text-primary", bg: "bg-primary/10" },
-  { slug: "welfare", href: "/welfare", label: "Welfare Portal", sub: "Officer welfare & meals", Icon: UtensilsCrossed, color: "text-foreground", bg: "bg-muted" },
+  { slug: "alpha", href: "/alpha", label: "Alpha Aviation Hub", sub: "Eagle Squares & Flights" },
+  { slug: "tango", href: "/tango", label: "Tango Fleet", sub: "Cheetah vehicle management" },
+  { slug: "victor", href: "/victor", label: "Victor Venues", sub: "Theatres & seat layouts" },
+  { slug: "november_nest", href: "/nests", label: "November Nest", sub: "Hotel accommodations & rooms" },
+  { slug: "november_den", href: "/den", label: "November Den", sub: "VIP Lounges & Menus" },
+  { slug: "serial", href: "/serial", label: "Serial Media", sub: "Social media and press" },
+  { slug: "training", href: "/training", label: "Training Hub", sub: "Courses, resources & attendance" },
+  { slug: "compliance", href: "/compliance", label: "Compliance", sub: "Dress code & team standards" },
+  { slug: "welfare", href: "/welfare", label: "Welfare Portal", sub: "Officer welfare & meals" },
 ] as const
 
 function getUnitActionForUnits(unitSlugs: readonly string[]) {
@@ -154,17 +113,18 @@ function getUnitActionForUnits(unitSlugs: readonly string[]) {
   return action
 }
 
-/** Compact on phones (where it used to be hidden, leaving only a colour dot). */
-function JourneyStatusBadge({ status }: { status: string }) {
-  return (
-    <Badge
-      variant={status === "broken_arrow" ? "destructive" : "secondary"}
-      className="max-w-[7.5rem] px-1.5 py-0 text-caption uppercase tracking-wide sm:max-w-none sm:px-2"
-    >
-      <span className="min-w-0 truncate">{getStatusLabel(status)}</span>
-    </Badge>
-  )
+/** "Day 2 of 3", counted in Lagos days. Nothing outside its dates, or without them. */
+function programmeDay(program: { start_date?: string | null; end_date?: string | null } | null): string | null {
+  const day = (value: string) => Date.parse(value.slice(0, 10))
+  if (!program?.start_date) return null
+  const first = day(program.start_date), last = day(program.end_date ?? program.start_date), today = Date.parse(todayInLagos())
+  if ([first, last].some(Number.isNaN) || today < first || today > last) return null
+  return `Day ${Math.round((today - first) / 86_400_000) + 1} of ${Math.round((last - first) / 86_400_000) + 1}`
 }
+
+const papaOf = (journey: any) => [journey.papas?.title, journey.papas?.full_name].filter(Boolean).join(" ") || "Papa"
+const cheetahOf = (journey: any) => [journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(", ")
+const ROW_END = <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
 
 // ─── Page Component ───────────────────────────────────────────────────────────
 
@@ -174,7 +134,7 @@ export default function DashboardPage() {
   const [stats, setStats] = useState({ totalPapas: 0, totalCheetahs: 0, activeJourneys: 0, incidents: 0 })
   const [recentJourneys, setRecentJourneys] = useState<any[]>([])
   const [myScheduledJourneys, setMyScheduledJourneys] = useState<any[]>([])
-  const [activeProgram, setActiveProgram] = useState<{ id: string; name: string } | null>(null)
+  const [activeProgram, setActiveProgram] = useState<{ id: string; name: string; start_date?: string | null; end_date?: string | null } | null>(null)
   const [programmeUnknown, setProgrammeUnknown] = useState(false)
   const online = useOnlineStatus()
   const [loading, setLoading] = useState(true)
@@ -205,12 +165,19 @@ export default function DashboardPage() {
     return canAccessCommandCentre(currentUser.role, null, currentUser.has_admin_access)
   }, [currentUser])
 
+  const { journeys: liveJourneys, failed: liveFailed, checkedAt } = useLiveJourneys({ enabled: canViewGlobalDashboard, refreshKey })
+  const circuit = useMemo(() => circuitJourneys(liveJourneys ?? [], checkedAt), [liveJourneys, checkedAt])
+
   const handleInstallClick = async () => {
     const result = await install()
     if (result === "show-instructions") setShowInstallModal(true)
     else if (result === "accepted") toast.success("TCNP is now installed. Check your home screen.")
   }
 
+  // On a phone the picture of the operation comes first; Monitor and map is under Shortcuts.
+  const wide = useNavWide()
+  // From here the officers online stand beside the lists. Drawn once, in one place or the other.
+  const besideLists = useMedia("(min-width: 1280px)")
   const loadSequence = useRef(0)
   const loadDashboardData = useCallback(async (background = false) => {
     const sequence = ++loadSequence.current
@@ -276,7 +243,7 @@ export default function DashboardPage() {
           // user's independently verified assignments or the rest of the page.
           const { data: programData, error: programError } = await supabase
             .from("programs")
-            .select(canViewGlobalDashboard ? "id, name" : "id")
+            .select(canViewGlobalDashboard ? "id, name, start_date, end_date" : "id")
             .eq("status", "active")
             .order("created_at", { ascending: false })
             .limit(1)
@@ -482,15 +449,12 @@ export default function DashboardPage() {
   // ── Leadership quick actions — must be a useMemo BEFORE any early return ──
   const leadershipQuickActions = useMemo(() => {
     const canCmd = Boolean(currentUser && canAccessCommandCentre(currentUser.role, null, currentUser.has_admin_access))
-    const actions: Array<{ href: string; label: string; sub: string; Icon: any; color: string; bg: string }> = [
-      { href: "/journeys", label: "Create Journey", sub: "Plan a new Papa movement", Icon: MapPin, color: "text-primary", bg: "bg-primary/10" },
-      { href: "/papas", label: "Add Papa", sub: "Register a new guest", Icon: Users, color: "text-success-text", bg: "bg-success-wash" },
+    const actions: Array<{ href: string; label: string; sub: string }> = [
+      { href: "/journeys", label: "Create a journey", sub: "Plan a new Papa movement" },
+      { href: "/papas", label: "Add a Papa", sub: "Register a new guest" },
     ]
-    if (canCmd) {
-      actions.push({ href: "/command", label: "Command Centre", sub: "Live ops & tracking", Icon: Radio, color: "text-info-text", bg: "bg-info-wash" })
-    } else {
-      actions.push({ href: "/chat", label: "Chat", sub: "Programme rooms & team channel", Icon: MessageSquare, color: "text-info-text", bg: "bg-info-wash" })
-    }
+    if (canCmd) actions.push({ href: "/command", label: "Command Centre", sub: "Live ops and tracking" })
+    else actions.push({ href: "/chat", label: "Chat", sub: "Programme rooms and team channel" })
     return actions
   }, [currentUser])
 
@@ -498,13 +462,17 @@ export default function DashboardPage() {
 
   if (loadError && !updatedAt) {
     return (
-      <ErrorState
-        className="mx-auto max-w-xl rounded-xl border"
-        title={<span className="text-xl font-semibold">Dashboard data unavailable</span>}
-        description="We could not verify the latest operational data. Counts and assignments are hidden to avoid showing incomplete information."
-        onRetry={() => void handleDashboardRetry()}
-        retrying={refreshing}
-      />
+      <>
+        <Hood title="Dashboard" size="tall" status={<ConnectionStatusPill state={online ? "stale" : "offline"} />} />
+        <Card className="p-0">
+          <ErrorState
+            title="Dashboard data unavailable"
+            description="We could not verify the latest operational data. Counts and assignments are hidden to avoid showing incomplete information."
+            onRetry={() => void handleDashboardRetry()}
+            retrying={refreshing}
+          />
+        </Card>
+      </>
     )
   }
 
@@ -514,402 +482,267 @@ export default function DashboardPage() {
   const firstName = currentUser?.full_name?.split(" ")[0]
   const officerUnit = currentUser?.oscar || (currentUser?.role ? toTitleCase(currentUser.role) : "General Duty")
   const officerTeam = currentUser?.team ? `Team ${toTitleCase(currentUser.team)}` : "Unassigned Team"
+  const hasAdminAccess = Boolean(currentUser && "has_admin_access" in currentUser && currentUser.has_admin_access === true)
+  const canOpenLiveMap = Boolean(currentUser && canViewLiveTracking(currentUser.role, null, hasAdminAccess))
+  const canDownloadReport = Boolean(currentUser?.is_active && canDownloadOfficerStatusReport(currentUser.role, hasAdminAccess))
 
-  // Dynamic quick actions for officers (plain const — no hooks needed)
+  // Shortcuts for officers (plain const — no hooks needed)
   const officerUnitAction = getUnitActionForUnits(memberUnitSlugs(unitMemberships))
   const officerQuickActions = [
-    { href: "/my-operations", label: "My Operations", sub: "Your assignments & call-sign", Icon: Zap, color: "text-foreground", bg: "bg-muted" },
-    { href: "/chat", label: "Chat", sub: "Programme rooms & team channel", Icon: MessageSquare, color: "text-foreground", bg: "bg-muted" },
+    { href: "/my-operations", label: "My Ops", sub: "Your assignments and call signs" },
+    { href: "/chat", label: "Chat", sub: "Programme rooms and team channel" },
     ...(officerUnitAction ? [officerUnitAction] : []),
   ]
-
   const quickActions = canViewGlobalDashboard ? leadershipQuickActions : officerQuickActions
 
-  return (
-    <div className="space-y-6 page-enter">
+  const live = liveJourneys ?? []
+  const counts = roadCounts(live, checkedAt)
+  // Red has the screen while a Broken Arrow stands, so the orange action gives way to it.
+  const emergency = counts.broken > 0
+  const unassigned = canViewGlobalDashboard ? withoutDutyOfficer(live, checkedAt)[0] ?? null : null
+  const under = counts.moving + counts.theatre + counts.broken
 
-      {/* ── Page header ──────────────────────────────────────────────────── */}
-      {/* Up to three actions here (updated time, Refresh, the report button)
-          are ~500px wide and PageHeader never shrinks them, so a side-by-side
-          row squeezed the greeting into the buttons below ~1000px. Keep them
-          under the title until xl, where the title column has room. */}
-      <PageHeader
-        className="sm:flex-col sm:items-start sm:justify-start xl:flex-row xl:items-center xl:justify-between"
-        icon={LayoutDashboard}
-        title={firstName ? `Welcome back, ${firstName}` : canViewGlobalDashboard ? "Command Dashboard" : "Operations Dashboard"}
-        badge={
-          <>
-            <span className="inline-flex items-center whitespace-nowrap rounded-full border border-primary/20 bg-primary/10 px-2.5 py-0.5 text-overline uppercase text-primary">
-              {canViewGlobalDashboard ? "Command Overview" : `${officerUnit} Portal`}
-            </span>
-            {activeProgram && (
-              <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-success/20 bg-success/10 px-2.5 py-0.5 text-caption font-semibold text-success">
-                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-success" aria-hidden="true" />
-                <span className="truncate">
-                  {canViewGlobalDashboard && activeProgram.name ? `Latest active programme: ${activeProgram.name}` : "Active programme"}
-                </span>
-              </span>
-            )}
-          </>
-        }
-        description={
-          canViewGlobalDashboard ? (
-            activeProgram ? (
-              <><span className="font-semibold text-foreground">{activeProgram.name}</span> is the active programme.</>
-            ) : programmeUnknown ? (
-              "The active programme could not be checked."
-            ) : (
-              "No programme is active."
-            )
-          ) : (
-            <>Assigned to <span className="font-semibold text-foreground">{officerUnit}</span> • <span className="font-semibold text-foreground">{officerTeam}</span>.</>
-          )
-        }
-        actions={
-          <>
-            {/* Not a live page, so it says nothing while all is well. It still
-                says "Offline", and what this phone has not sent yet. */}
-            <ConnectionStatusPill state={!online ? "offline" : loadError ? "stale" : null} />
-            {updatedAt && (
-              // No aria-live: the text ticks every minute without new data.
-              <span className="text-caption text-muted-foreground">
-                Updated {formatDistanceToNow(updatedAt, { addSuffix: true })}
-              </span>
-            )}
-            <Button
-              variant="outline"
-              className="min-h-11 gap-1.5"
-              onClick={() => void handleRefresh()}
-              disabled={refreshing}
-              aria-label="Refresh dashboard"
-            >
-              <RefreshCw className={cn("h-3.5 w-3.5", refreshing && "animate-spin")} aria-hidden="true" />
-              {refreshing ? "Refreshing" : "Refresh"}
-            </Button>
-            {currentUser && canViewLiveTracking(
-              currentUser.role,
-              null,
-              "has_admin_access" in currentUser && currentUser.has_admin_access === true,
-            ) && (
-              <Button
-                variant="outline"
-                className="min-h-11 gap-1.5"
-                onClick={() => router.push("/command/watch?from=dashboard")}
-              >
-                <Columns2 className="h-3.5 w-3.5" aria-hidden="true" />
-                Monitor + Map
-              </Button>
-            )}
-            {currentUser?.is_active && canDownloadOfficerStatusReport(
-              currentUser.role,
-              "has_admin_access" in currentUser && currentUser.has_admin_access === true,
-            ) && (
-              <OfficerStatusReportButton />
-            )}
-            {/* Install lives in the app header on every page and in the quick
-                actions below; a third copy here crowded the report button. */}
-          </>
-        }
+  const assignmentSituation = myAssignment && (
+    myAssignment.awaitsAnswer ? "Answer needed: accept or decline" : isPreDeparture(myAssignment.status) ? "Next assignment" : "Current mission"
+  )
+  const assignmentRow = myAssignment && emergency && (
+    <Row
+      href="/my-operations"
+      leading={<Clock className="h-6 w-6 shrink-0" aria-hidden="true" />}
+      title={assignmentSituation}
+      detail={`${papaOf(myAssignment)}, ${myAssignment.origin || "Origin"} to ${myAssignment.destination || "Destination"}`}
+      trailing={ROW_END}
+    />
+  )
+  const answerRow = waitingForAnswer > 0 && (
+    <Row
+      href="/my-operations"
+      leading={<CircleAlert className="h-6 w-6 shrink-0 text-warning-text" aria-hidden="true" />}
+      title={waitingForAnswer === 1 ? "1 more assignment needs your answer" : `${waitingForAnswer} more assignments need your answer`}
+      detail="Accept or decline in My Ops"
+      trailing={ROW_END}
+    />
+  )
+  const ownRows = assignmentRow || answerRow ? <>{assignmentRow}{answerRow}</> : null
+
+  const signFor = !emergency && (
+    myAssignment ? (
+      <ActionSign
+        situation={`${assignmentSituation}, ${papaOf(myAssignment)}`}
+        label={myAssignment.awaitsAnswer ? "Answer now" : "Open My Ops"}
+        onClick={() => router.push("/my-operations")}
       />
+    ) : unassigned ? (
+      <ActionSign
+        situation={`${papaOf(unassigned)} ${departureWords(unassigned, checkedAt)}`}
+        label="Assign a duty officer"
+        href={journeyHref(unassigned)}
+      />
+    ) : null
+  )
+
+  const whoIsOnline = (
+    <ErrorBoundary>
+      <OnlineNow currentUserId={currentUser?.id ?? null} refreshKey={refreshKey} />
+    </ErrorBoundary>
+  )
+
+  return (
+    <div className="space-y-6">
+      <Hood
+        size="tall"
+        title={canViewGlobalDashboard ? activeProgram?.name || "Dashboard" : firstName ? `Welcome back, ${firstName}` : "Dashboard"}
+        // Not a live page, so it says nothing while all is well. It still
+        // says "Offline", and what this phone has not sent yet.
+        status={<ConnectionStatusPill state={!online ? "offline" : loadError ? "stale" : null} />}
+        description={
+          canViewGlobalDashboard
+            ? [
+                activeProgram ? programmeDay(activeProgram) ?? "Active programme" : programmeUnknown ? "The active programme could not be checked" : "No programme is active",
+                under > 0 && `${under} ${under === 1 ? "journey" : "journeys"} under way`,
+              ].filter(Boolean).join(", ")
+            : `${officerUnit}, ${officerTeam}`
+        }
+        actions={wide && canOpenLiveMap && (
+          <Button variant="outline" onClick={() => router.push("/command/watch?from=dashboard")}>
+            <Columns2 aria-hidden="true" />
+            Monitor and map
+          </Button>
+        )}
+      >
+        {canViewGlobalDashboard ? (
+          <div className="xl:grid xl:grid-cols-[minmax(0,1.9fr)_minmax(19rem,1fr)] xl:items-center xl:gap-x-8 xl:pr-7">
+            {!liveJourneys && !liveFailed
+              ? <div role="status" className="px-5 nav:px-7"><Skeleton className="h-[134px] w-full rounded-xl" /><span className="sr-only">Loading live journeys</span></div>
+              : circuit.length === 0
+                ? <p className="px-5 pb-1 text-body text-muted-foreground nav:px-7">{liveJourneys ? "No journeys under way, and none leaving in the next hours." : "Live journeys could not be loaded. Trying again every minute."}</p>
+                : <Circuit journeys={circuit} groupHref="/operations-monitor" className="xl:pl-5" />}
+            <div className="min-w-0">
+              {signFor && <div className="px-3 pt-3 nav:px-7 xl:px-0 xl:pt-0">{signFor}</div>}
+              {liveJourneys && circuit.length > 0 && (
+                <p className="flex flex-wrap items-baseline gap-x-5 gap-y-1 px-5 pt-2.5 text-body text-muted-foreground nav:px-7 xl:justify-between xl:px-1 xl:pt-4">
+                  {([["moving", counts.moving], ["at the Theatre", counts.theatre], ["to start", counts.planned]] as const).map(([words, count]) => (
+                    <span key={words} className="whitespace-nowrap"><strong className="text-title tabular-nums text-foreground">{count}</strong> {words}</span>
+                  ))}
+                </p>
+              )}
+            </div>
+          </div>
+        ) : signFor && (
+          <div className="px-3 pt-1 nav:max-w-2xl nav:px-7">
+            {signFor}
+            {!emergency && myAssignment && (
+              <p className="px-2 pt-2.5 text-body tabular-nums text-muted-foreground">
+                {myAssignment.origin || "Origin"} to {myAssignment.destination || "Destination"}, {etdInLine(myAssignment.etd) ? `departure ${etdInLine(myAssignment.etd)}` : "no departure time"}
+              </p>
+            )}
+          </div>
+        )}
+      </Hood>
 
       {showInstallModal && (
         <PWAInstallModal platform={pwaplatform} onClose={() => setShowInstallModal(false)} />
       )}
 
       {loadError && updatedAt && (
-        <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 px-4 py-2 text-sm">
-          <p className="min-w-0 flex-1">Could not refresh. Showing what was loaded at {formatLagosTime(updatedAt)}.</p>
-          <Button variant="outline" className="min-h-11" pending={refreshing} onClick={() => void handleRefresh()}>Try again</Button>
+        <div role="status" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body text-foreground">
+          <Clock className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
+          <p className="min-w-0 flex-[1_1_12rem]">Could not refresh. Showing what was loaded at {formatLagosTime(updatedAt)}.</p>
+          <Button variant="outline" pending={refreshing} onClick={() => void handleRefresh()}>Try again</Button>
         </div>
       )}
+      {canViewGlobalDashboard && liveFailed && <JourneysNotChecked />}
 
-      {/* ── Mission prompt ────────────────────────────────────────────────── */}
+      {/* A question for this officer comes before anything he only reads. */}
       <MissionRequestPrompt currentUserId={currentUser?.id ?? null} />
 
-      {/* ── The officer's own unit tasks and shifts (renders nothing if none) ── */}
-      <MyDenWork currentUserId={currentUser?.id ?? null} />
-
-      {/* ── My active assignment banner ──────────────────────────────────── */}
-      {myAssignment && (
-        <button
-          onClick={() => router.push("/my-operations")}
-          className={cn(
-            "group w-full rounded-2xl border p-4 text-left transition-all hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50",
-            myAssignment.awaitsAnswer
-              ? "border-2 border-warning bg-warning/10"
-              : "border-border bg-card hover:border-input",
-          )}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary-wash text-primary">
-                <MapPin className="h-5 w-5" aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <p className={cn("text-sm font-bold", myAssignment.awaitsAnswer ? "text-warning" : "text-primary")}>
-                  {myAssignment.awaitsAnswer ? "Answer needed: accept or decline" : isPreDeparture(myAssignment.status) ? "Next assignment" : "Current mission"}
-                </p>
-                <p className="line-clamp-2 font-semibold text-sm mt-0.5">
-                  {myAssignment.papas?.title} {myAssignment.papas?.full_name ?? "Papa"} · {myAssignment.origin || "Origin"} → {myAssignment.destination || "Destination"}
-                </p>
-                <div className="flex items-center gap-2 mt-1">
-                  <Badge className={`${getStatusColor(myAssignment.status)} text-caption uppercase px-2 py-0`}>
-                    {getStatusLabel(myAssignment.status)}
-                  </Badge>
-                  <span className="text-caption text-muted-foreground">
-                    {formatEtd(myAssignment.etd) ? `ETD ${formatEtd(myAssignment.etd)}` : "No ETD set"}
-                  </span>
-                </div>
-                {waitingForAnswer > 0 && (
-                  <p className="mt-1 text-sm font-medium text-warning">
-                    {waitingForAnswer === 1 ? "1 more assignment needs your answer" : `${waitingForAnswer} more assignments need your answer`}
-                  </p>
-                )}
-              </div>
-            </div>
-            <span className="flex shrink-0 items-center gap-1 text-caption font-semibold text-primary transition-gap group-hover:gap-1.5">
-              {myAssignment.awaitsAnswer ? "Answer now" : "Open My Operations"}
-              <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
-            </span>
-          </div>
-        </button>
-      )}
-
-      {/* ── Leadership Only: Live alerts ─────────────────────────────────── */}
-      {canViewGlobalDashboard && <JourneyAlerts refreshKey={refreshKey} />}
-
-      {/* ── Stat cards ────────────────────────────────────────────────────── */}
       {canViewGlobalDashboard ? (
-        <StatGrid>
-          {EXECUTIVE_STATS.map(({ key, label, sub, Icon, tone }) => (
-            <StatCard
-              key={key}
-              label={label}
-              hint={key === "incidents" && stats.incidents > 0 ? "Requires attention" : sub}
-              icon={Icon}
-              tone={key === "incidents" && stats.incidents === 0 ? "neutral" : tone}
-              valueClassName="text-foreground"
-              value={<CountUp value={stats[key]} />}
-            />
-          ))}
-        </StatGrid>
+        <div className="space-y-6 xl:grid xl:grid-cols-[minmax(0,1.9fr)_minmax(19rem,1fr)] xl:items-start xl:gap-x-6 xl:space-y-0">
+          <div className="min-w-0 space-y-6 xl:order-2">
+            <AlsoNeedsYou journeys={live} checkedAt={checkedAt} incidents={stats.incidents} inHood={!emergency && !myAssignment ? unassigned?.id : null} orange={emergency}>
+              {ownRows}
+            </AlsoNeedsYou>
+            <MyDenWork currentUserId={currentUser?.id ?? null} />
+            {besideLists && whoIsOnline}
+          </div>
+          <div className="min-w-0 space-y-6">
+            <PlannedArrivals journeys={liveJourneys ?? (liveFailed ? [] : null)} checkedAt={checkedAt} canOpenMonitor />
+            <Section
+              title="Newest journeys"
+              actions={<RouteLink href="/journeys" className="-my-1.5 inline-flex min-h-11 items-center text-row text-primary-text">All journeys</RouteLink>}
+            >
+              {recentJourneys.length === 0 ? (
+                <Card className="p-0">
+                  <RoadMessage title="No journeys yet" action={<Button variant="outline" onClick={() => router.push("/journeys")}>Create a journey</Button>}>
+                    Create the first journey to see it here.
+                  </RoadMessage>
+                </Card>
+              ) : (
+                <Rows>
+                  {recentJourneys.map((journey) => {
+                    const created = Date.parse(journey.created_at ?? "")
+                    return (
+                      <Row
+                        key={journey.id}
+                        // Journeys scrolls to and highlights this journey.
+                        href={`/journeys?highlight=${journey.id}`}
+                        title={papaOf(journey)}
+                        detail={[cheetahOf(journey) || "No Cheetah yet", `added ${Number.isNaN(created) ? "just now" : formatDistanceToNow(created, { addSuffix: true })}`].join(", ")}
+                        trailing={<CallSignLabel sign={journey.status} width={36} />}
+                      />
+                    )
+                  })}
+                </Rows>
+              )}
+            </Section>
+          </div>
+        </div>
       ) : (
-        /* Regular Officer Stat Cards */
-        <StatGrid>
-          <StatCard
-            label="My Assignments"
-            hint="Active & planned journeys"
-            icon={MapPin}
-            tone="info"
-            value={<CountUp value={myScheduledJourneys.length} />}
-          />
-          <StatCard
-            label="Protocol Unit"
-            hint="Operational assignment"
-            icon={Shield}
-            tone="primary"
-            valueClassName="truncate text-lg text-foreground sm:text-xl"
-            value={officerUnit}
-          />
-          <StatCard
-            label="Protocol Team"
-            hint={currentUser?.is_team_head ? "Team Lead" : "Team Member"}
-            icon={Users}
-            tone="success"
-            valueClassName="truncate text-lg text-foreground sm:text-xl"
-            value={currentUser?.team ? `Team ${toTitleCase(currentUser.team)}` : "Unassigned"}
-          />
-          <StatCard
-            label="Active Programme"
-            hint={activeProgram ? "Under way" : programmeUnknown ? "Refresh to try again" : "None active now"}
-            icon={Radio}
-            tone="warning"
-            valueClassName="truncate text-lg text-foreground sm:text-xl"
-            value={activeProgram?.name || (activeProgram ? "Active" : programmeUnknown ? "Not checked" : "Standby")}
-          />
-        </StatGrid>
+        <>
+          {ownRows && <Rows>{ownRows}</Rows>}
+          {/* The officer's own unit tasks and shifts (renders nothing if none). */}
+          <MyDenWork currentUserId={currentUser?.id ?? null} />
+          <Section
+            title="My journeys"
+            count={myScheduledJourneys.length}
+            actions={myScheduledJourneys.length > 0 && <RouteLink href="/my-operations" className="-my-1.5 inline-flex min-h-11 items-center text-row text-primary-text">Open My Ops</RouteLink>}
+          >
+            {myScheduledJourneys.length === 0 ? (
+              <Card className="p-0">
+                <RoadMessage title="No duty assignments yet" action={<Button variant="outline" onClick={() => router.push("/my-operations")}>Open My Ops</Button>}>
+                  You have no scheduled journeys. When Command assigns you to a convoy, it will appear here and in My Ops.
+                </RoadMessage>
+              </Card>
+            ) : (
+              <Rows>
+                {myScheduledJourneys.slice(0, 5).map((journey) => (
+                  <Row
+                    key={journey.id}
+                    href="/my-operations"
+                    title={papaOf(journey)}
+                    detail={<>
+                      {journey.origin || "Origin"} to {journey.destination || "Destination"}
+                      <span className="block tabular-nums">{etdInLine(journey.etd) ? `Departure ${etdInLine(journey.etd)}` : "No departure time"}, {cheetahOf(journey) || "no Cheetah yet"}</span>
+                    </>}
+                    trailing={<CallSignLabel sign={journey.status} width={36} />}
+                  />
+                ))}
+              </Rows>
+            )}
+          </Section>
+        </>
       )}
 
-      {/* ── Who is online, for every officer ──────────────────────────────── */}
-      <ErrorBoundary>
-        <OnlineNow currentUserId={currentUser?.id ?? null} refreshKey={refreshKey} />
-      </ErrorBoundary>
+      {/* Who is online, for every officer. Beside the lists on Command's wide screen. */}
+      {!(canViewGlobalDashboard && besideLists) && whoIsOnline}
 
-      {/* ── Leadership Only: Analytics Charts ─────────────────────────────── */}
+      <div className="space-y-6 xl:grid xl:grid-cols-2 xl:items-start xl:gap-6 xl:space-y-0">
+        <Section title={canViewGlobalDashboard ? "In numbers" : "Your post"}>
+          <div className="rounded-xl bg-card px-4 text-card-foreground">
+            {canViewGlobalDashboard ? (
+              <Facts>
+                <Fact name="Papas" detail="On record">{stats.totalPapas}</Fact>
+                <Fact name="Cheetahs" detail="On record">{stats.totalCheetahs}</Fact>
+                <Fact name="Journeys" detail="Planned or under way">{stats.activeJourneys}</Fact>
+                <Fact name="Incidents" detail={stats.incidents > 0 ? "Open, need attention" : "None open"}>{stats.incidents}</Fact>
+              </Facts>
+            ) : (
+              <Facts>
+                <Fact name="Unit">{officerUnit}</Fact>
+                <Fact name="Team" detail={currentUser?.is_team_head ? "Team Lead" : "Team Member"}>{currentUser?.team ? `Team ${toTitleCase(currentUser.team)}` : "Unassigned"}</Fact>
+                <Fact name="Programme" detail={programmeUnknown ? "Refresh to try again" : null}>{activeProgram ? "Active now" : programmeUnknown ? "Not checked" : "None active now"}</Fact>
+              </Facts>
+            )}
+          </div>
+        </Section>
+
+        <Section title="Shortcuts">
+          <Rows>
+            {quickActions.map(({ href, label, sub }) => <Row key={href} href={href} title={label} detail={sub} trailing={ROW_END} />)}
+            {canOpenLiveMap && <Row title="Monitor and map" detail="Both on one screen" trailing={ROW_END} onOpen={() => router.push("/command/watch?from=dashboard")} />}
+            {!isInstalled && <Row title="Install the app" detail="Faster access on this device" trailing={ROW_END} onOpen={() => void handleInstallClick()} />}
+          </Rows>
+        </Section>
+      </div>
+
       {canViewGlobalDashboard && (
         <ErrorBoundary>
           <DashboardCharts refreshKey={refreshKey} />
         </ErrorBoundary>
       )}
 
-      {/* ── Journeys Section ──────────────────────────────────────────────── */}
-      <div className="rounded-2xl border bg-card overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b">
-          <div>
-            <h2 className="text-sm font-semibold">
-              {canViewGlobalDashboard ? "Recent VIP Journeys" : "My Scheduled Journeys"}
-            </h2>
-            <p className="text-caption text-muted-foreground mt-0.5">
-              {canViewGlobalDashboard ? "The last five created, in every programme" : "Your assigned missions and schedule"}
-            </p>
-          </div>
-          <Button
-            variant="ghost"
-            size="sm"
-            className="gap-1 text-caption text-muted-foreground hover:text-foreground"
-            onClick={() => router.push(canViewGlobalDashboard ? "/journeys" : "/my-operations")}
-          >
-            {canViewGlobalDashboard ? "View all" : "My Operations"} <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+      <div className="flex flex-wrap items-center justify-between gap-3 px-2 nav:px-0">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+          <Button variant="outline" onClick={() => void handleRefresh()} disabled={refreshing} aria-label="Refresh dashboard">
+            <RefreshCw className={cn(refreshing && "animate-spin")} aria-hidden="true" />
+            {refreshing ? "Refreshing" : "Refresh"}
           </Button>
-        </div>
-
-        {canViewGlobalDashboard ? (
-          // Leadership View: Global Journeys
-          recentJourneys.length === 0 ? (
-            <EmptyState
-              icon={MapPin}
-              title="No journeys yet"
-              description="Create your first journey to see it here"
-              action={
-                <Button variant="outline" size="sm" className="gap-2" onClick={() => router.push("/journeys")}>
-                  <ArrowRight className="h-3.5 w-3.5" /> Create Journey
-                </Button>
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-border/60">
-              {recentJourneys.map((journey) => {
-                const createdDate = journey.created_at ? new Date(journey.created_at) : null
-                const isValidDate = createdDate && !isNaN(createdDate.getTime())
-
-                return (
-                  <li key={journey.id}>
-                    <button
-                      className="w-full flex items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:bg-accent/50"
-                      // Journeys scrolls to and highlights this journey.
-                      onClick={() => router.push(`/journeys?highlight=${journey.id}`)}
-                    >
-                      <div
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${getStatusIndicatorClass(journey.status)}`}
-                        aria-hidden="true"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm truncate">
-                          {journey.papas?.title} {journey.papas?.full_name}
-                        </p>
-                        <p className="text-caption text-muted-foreground truncate mt-0.5">
-                          {[journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(" · ")}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        {/* Phones stack the status over the time so the label
-                            is never reduced to a colour dot. */}
-                        <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-                          <JourneyStatusBadge status={journey.status} />
-                          <span className="text-caption text-muted-foreground whitespace-nowrap">
-                            {isValidDate ? formatDistanceToNow(createdDate!, { addSuffix: true }) : "Just now"}
-                          </span>
-                        </div>
-                        <ChevronRight className="h-4 w-4 text-muted-foreground/40" aria-hidden="true" />
-                      </div>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )
-        ) : (
-          // Officer View: Assigned Journeys Only
-          myScheduledJourneys.length === 0 ? (
-            <EmptyState
-              icon={MapPin}
-              title="No duty assignments yet"
-              description="You currently have no scheduled journeys assigned. When Command assigns you to a convoy, it will appear here and in My Operations."
-              action={
-                <Button variant="outline" size="sm" className="gap-2" onClick={() => router.push("/my-operations")}>
-                  <Zap className="h-3.5 w-3.5 text-primary-text" /> Open My Operations
-                </Button>
-              }
-            />
-          ) : (
-            <ul className="divide-y divide-border/60">
-              {myScheduledJourneys.slice(0, 5).map((journey) => {
-                return (
-                  <li key={journey.id}>
-                    <button
-                      className="w-full flex items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:bg-accent/50"
-                      onClick={() => router.push("/my-operations")}
-                    >
-                      <div
-                        className={`h-2.5 w-2.5 shrink-0 rounded-full ${getStatusIndicatorClass(journey.status)}`}
-                        aria-hidden="true"
-                      />
-                      <div className="flex-1 min-w-0">
-                        <p className="font-medium text-sm truncate">
-                          {journey.papas?.title} {journey.papas?.full_name ?? "Papa"} · {journey.origin || "Origin"} → {journey.destination || "Destination"}
-                        </p>
-                        <p className="text-caption text-muted-foreground truncate mt-0.5">
-                          {[journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(" · ") || "No Cheetah yet"}
-                        </p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-                        <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
-                          <JourneyStatusBadge status={journey.status} />
-                          <span className="text-caption text-muted-foreground whitespace-nowrap">
-                            {formatEtd(journey.etd) ? `ETD ${formatEtd(journey.etd)}` : "No ETD"}
-                          </span>
-                        </div>
-                        <ChevronRight className="h-4 w-4 text-muted-foreground/40" aria-hidden="true" />
-                      </div>
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          )
-        )}
-      </div>
-
-      {/* ── Quick Actions ─────────────────────────────────────────────────── */}
-      <div>
-        <h2 className="text-sm font-semibold text-muted-foreground uppercase tracking-[0.1em] mb-3">
-          {canViewGlobalDashboard ? "Command Actions" : `${officerUnit} Quick Actions`}
-        </h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {quickActions.map(({ href, label, sub, Icon, color, bg }) => (
-            <button
-              key={href}
-              onClick={() => router.push(href)}
-              className="group flex items-center gap-4 rounded-2xl border bg-card p-4 text-left transition-all duration-200 hover:shadow-elevation-md hover:-translate-y-0.5 hover:border-border/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-            >
-              <div className={`shrink-0 rounded-xl ${bg} p-2.5 transition-transform group-hover:scale-110`}>
-                <Icon className={`h-4 w-4 ${color}`} aria-hidden="true" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm">{label}</p>
-                <p className="text-caption text-muted-foreground mt-0.5 truncate">{sub}</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground/30 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
-            </button>
-          ))}
-
-          {/* PWA install quick action */}
-          {!isInstalled && (
-            <button
-              onClick={handleInstallClick}
-              className="group flex items-center gap-4 rounded-2xl border border-dashed border-border bg-card/50 p-4 text-left transition-all duration-200 hover:bg-card hover:shadow-elevation-sm hover:border-border/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-            >
-              <div className="shrink-0 rounded-xl bg-primary/10 p-2.5 transition-transform group-hover:scale-110">
-                <Download className="h-4 w-4 text-primary" aria-hidden="true" />
-              </div>
-              <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm">Install App</p>
-                <p className="text-caption text-muted-foreground mt-0.5">Faster access on this device</p>
-              </div>
-              <ChevronRight className="h-4 w-4 text-muted-foreground/30 transition-transform group-hover:translate-x-0.5 shrink-0" aria-hidden="true" />
-            </button>
+          {updatedAt && (
+            // No aria-live: the text ticks every minute without new data.
+            <p className="text-caption text-muted-foreground">Updated {formatDistanceToNow(updatedAt, { addSuffix: true })}</p>
           )}
         </div>
+        {canDownloadReport && <OfficerStatusReportButton />}
       </div>
     </div>
   )

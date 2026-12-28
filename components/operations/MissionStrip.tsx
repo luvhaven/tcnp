@@ -1,14 +1,14 @@
 "use client"
 
-import { getCallSignLabel, getCallSignVisual, SEVERITY_SOFT, SEVERITY_SOLID } from '@/lib/constants/call-signs'
+import { CallSignLabel } from '@/components/route/CallSignGlyph'
 import type { OpsJourney } from '@/hooks/useMyOperations'
 import { cn } from '@/lib/utils'
 
 /**
- * Horizontal, snap-scrolling switcher for officers holding several missions at
- * once. Each chip carries the status colour (severity) and the Papa's name, so
- * a glance answers "which of mine needs me?" without opening each one. A Papa
- * with several journeys has a chip for each, so those also say where it goes.
+ * The switcher for officers holding several missions at once. Each one carries
+ * the last call sign, drawn and said, and the Papa's name, so a glance answers
+ * "which of mine needs me?" without opening each one. A Papa with several
+ * journeys has a button for each, so those also say where it goes.
  */
 export default function MissionStrip({
   journeys, selectedId, onSelect, currentUserId,
@@ -22,14 +22,10 @@ export default function MissionStrip({
   const perPapa = new Map<string, number>()
   for (const j of journeys) if (j.papa_id) perPapa.set(j.papa_id, (perPapa.get(j.papa_id) ?? 0) + 1)
   return (
-    <div
-      role="group"
-      aria-label="Your missions"
-      className="-mx-4 flex snap-x snap-mandatory gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
-    >
+    <div role="group" aria-label="Your missions" className="flex flex-col overflow-hidden rounded-xl bg-card text-card-foreground nav:grid nav:grid-cols-2 xl:grid-cols-3">
       {journeys.map(j => {
         const selected = j.id === selectedId
-        const { severity } = getCallSignVisual(j.status)
+        const waiting = Boolean(currentUserId && j.duty_officers?.find(d => d.user_id === currentUserId)?.status === 'pending')
         return (
           <button
             key={j.id}
@@ -37,24 +33,19 @@ export default function MissionStrip({
             aria-pressed={selected}
             onClick={() => onSelect(j.id)}
             className={cn(
-              'flex min-h-12 shrink-0 snap-start items-center gap-2 rounded-full border px-4 text-sm font-semibold',
-              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              selected ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary' : 'border-border bg-card text-muted-foreground'
+              'relative flex min-h-[56px] min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 px-3.5 py-2 text-left',
+              'before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden hover:bg-muted/50 focus-visible:outline-offset-[-3px] active:bg-muted',
+              selected ? 'bg-primary-wash shadow-[inset_4px_0_0_hsl(var(--marker))] [--sf:var(--primary-wash)] hover:bg-primary-wash' : '[--sf:var(--card)]',
             )}
           >
-            <span className={cn('h-2.5 w-2.5 rounded-full', SEVERITY_SOLID[severity])} aria-hidden />
-            <span className="flex min-w-0 flex-col items-start leading-tight">
-              <span className="max-w-[12rem] truncate">{j.papas?.full_name ?? 'Journey'}</span>
+            <span className="flex min-w-0 flex-[1_1_9rem] flex-col">
+              <span className="break-words text-row">{j.papas?.full_name ?? 'Journey'}</span>
               {j.papa_id && (perPapa.get(j.papa_id) ?? 0) > 1 && (
-                <span className="max-w-[12rem] truncate text-caption font-medium text-muted-foreground">{j.origin} → {j.destination}</span>
+                <span className="break-words text-caption text-muted-foreground">{j.origin} → {j.destination}</span>
               )}
+              {waiting && <span className="text-caption font-bold text-warning-text">Answer needed</span>}
             </span>
-            <span className={cn('rounded-full border px-2 py-0.5 text-caption', SEVERITY_SOFT[severity])}>
-              {getCallSignLabel(j.status).replace(/_/g, ' ')}
-            </span>
-            {currentUserId && j.duty_officers?.find(d => d.user_id === currentUserId)?.status === 'pending' && (
-              <span className="rounded-full border border-warning/50 bg-warning/15 px-2 py-0.5 text-caption font-semibold text-warning">Answer needed</span>
-            )}
+            <CallSignLabel sign={j.status} width={36} />
           </button>
         )
       })}

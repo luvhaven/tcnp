@@ -3,7 +3,8 @@
 import { useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Button } from "@/components/ui/button"
+import { Row, Rows, Section } from "@/components/route/PageParts"
+import { Skeleton } from "@/components/ui/skeleton"
 import { OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
 
 type OnlineOfficer = {
@@ -15,7 +16,7 @@ type OnlineOfficer = {
 }
 
 // Shown before "Show all"; keeps the card short on a phone.
-const COLLAPSED_COUNT = 12
+const COLLAPSED_COUNT = 3
 
 function initials(name?: string | null) {
   if (!name?.trim()) return "??"
@@ -61,72 +62,43 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
     ? [...officers].sort((a, b) => Number(b.id === currentUserId) - Number(a.id === currentUserId))
     : []
   const visible = expanded ? list : list.slice(0, COLLAPSED_COUNT)
-  const hidden = list.length - visible.length
 
   return (
-    <section className="rounded-2xl border bg-card overflow-hidden" aria-labelledby="online-now-heading">
-      <div className="flex items-center justify-between gap-3 border-b px-5 py-4">
-        <div>
-          <h2 id="online-now-heading" className="flex items-center gap-2 text-sm font-semibold">
-            <span className="h-2 w-2 shrink-0 rounded-full bg-success" aria-hidden="true" />
-            Online now
-            {officers && (
-              <span className="rounded-full bg-success/10 px-2 py-0.5 text-caption font-semibold text-success">
-                {list.length}
-              </span>
-            )}
-          </h2>
-          <p className="mt-0.5 text-caption text-muted-foreground">Officers with the app open in the last few minutes</p>
+    <Section
+      title="Officers online"
+      count={officers ? list.length : null}
+      actions={list.length > COLLAPSED_COUNT && (
+        <button type="button" onClick={() => setExpanded(value => !value)} aria-expanded={expanded} className="-my-1.5 inline-flex min-h-11 min-w-11 items-center justify-end text-row text-primary-text">
+          {expanded ? "Show fewer" : `All ${list.length}`}
+        </button>
+      )}
+    >
+      {!officers && !isError ? (
+        <div role="status" className="space-y-2">
+          <Skeleton className="h-[60px] w-full rounded-xl" />
+          <span className="sr-only">Loading who is online</span>
         </div>
-        {(hidden > 0 || expanded) && list.length > COLLAPSED_COUNT && (
-          <Button variant="ghost" size="sm" className="min-h-11 shrink-0 text-caption text-muted-foreground hover:text-foreground" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
-            {expanded ? "Show fewer" : `Show all ${list.length}`}
-          </Button>
-        )}
-      </div>
-
-      <div className="px-5 py-4">
-        {!officers && !isError ? (
-          <div className="flex flex-wrap gap-2" aria-hidden="true">
-            {Array.from({ length: 4 }).map((_, i) => <div key={i} className="h-11 w-36 rounded-full skeleton" />)}
-          </div>
-        ) : !officers ? (
-          <p className="text-sm text-muted-foreground">Could not load who is online. It will try again shortly.</p>
-        ) : list.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Nobody else is online right now.</p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {visible.map(officer => {
-              const isMe = officer.id === currentUserId
-              const detail = [officer.oscar, teamLabel(officer.team)].filter(Boolean).join(" · ")
-              return (
-                <li key={officer.id} className="flex max-w-full items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3">
-                  <span className="relative shrink-0">
-                    <Avatar className="h-8 w-8">
-                      {officer.photo_url && <AvatarImage src={officer.photo_url} alt="" />}
-                      <AvatarFallback className="text-caption">{initials(officer.full_name)}</AvatarFallback>
-                    </Avatar>
-                    <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full border-2 border-background bg-success" aria-hidden="true" />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-caption font-medium leading-tight">
-                      {officer.full_name || "Officer"}{isMe && <span className="text-muted-foreground"> (you)</span>}
-                    </span>
-                    {detail && <span className="block truncate text-caption leading-tight text-muted-foreground">{detail}</span>}
-                  </span>
-                </li>
-              )
-            })}
-            {hidden > 0 && (
-              <li>
-                <button type="button" onClick={() => setExpanded(true)} className="flex min-h-11 items-center rounded-full border border-dashed px-3 text-caption font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
-                  +{hidden} more
-                </button>
-              </li>
-            )}
-          </ul>
-        )}
-      </div>
-    </section>
+      ) : !officers ? (
+        <p className="rounded-xl bg-card px-4 py-3 text-body text-card-foreground">Could not load who is online. It will try again shortly.</p>
+      ) : list.length === 0 ? (
+        <p className="rounded-xl bg-card px-4 py-3 text-body text-card-foreground">Nobody else is online right now.</p>
+      ) : (
+        <Rows aria-label="Officers with the app open in the last few minutes">
+          {visible.map(officer => (
+            <Row
+              key={officer.id}
+              leading={(
+                <Avatar className="h-10 w-10 shrink-0">
+                  {officer.photo_url && <AvatarImage src={officer.photo_url} alt="" />}
+                  <AvatarFallback className="text-caption font-bold">{initials(officer.full_name)}</AvatarFallback>
+                </Avatar>
+              )}
+              title={<>{officer.full_name || "Officer"}{officer.id === currentUserId && <span className="font-normal text-muted-foreground"> (you)</span>}</>}
+              detail={[officer.oscar, teamLabel(officer.team)].filter(Boolean).join(", ") || null}
+            />
+          ))}
+        </Rows>
+      )}
+    </Section>
   )
 }

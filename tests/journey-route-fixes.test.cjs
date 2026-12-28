@@ -65,7 +65,7 @@ test('a route with Self-Driven at either end is saved as a self-arrival duty', (
   assert.equal((form.match(/journey_type: journeyTypeForEditedRoute\(selectedJourney, formData\.origin, formData\.destination, formData\.journey_type\),/g) || []).length, 1, 'edit saves it')
 })
 
-test('Edit Journey has no Journey Type picker; the route decides', () => {
+test('Edit journey has no Journey Type picker; the route decides', () => {
   const form = read('app/(dashboard)/journeys/JourneysClient.tsx')
   assert.doesNotMatch(form, /edit_journey_type/)
   assert.doesNotMatch(form, /Eagle Square → Nest → Theatre/)

@@ -9,6 +9,8 @@ const needsDom = { skip: !JSDOM }
 /** Renders one component of a real file; `imports` stands in for the database and what is around it. */
 async function open(t, file, name, props, imports, globals = {}) {
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'https://tcnp.example/', pretendToBeVisual: true })
+  // A phone: jsdom has no matchMedia of its own.
+  dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
   const previous = new Map()
   for (const key of ['window', 'document', 'navigator', 'HTMLElement', 'Event', 'Node', 'IS_REACT_ACT_ENVIRONMENT']) {
     previous.set(key, Object.getOwnPropertyDescriptor(globalThis, key))
@@ -111,20 +113,44 @@ test('holding sends once and is not asked about', needsDom, async t => {
 })
 
 // ── An unsent Broken Arrow ───────────────────────────────────────────────────
-async function card(t, lastReport) {
-  const sent = []
-  const journey = { id: 'j1', status: 'cocktail', origin: 'Nest', destination: 'Theatre', papa_id: 'papa', papas: { title: 'Pastor', full_name: 'Ade' }, duty_officers: [{ user_id: 'me', status: 'acknowledged', is_lead: true }], cheetahs: null, etd: null, eta: null }
+async function card(t, lastReport, more = {}) {
+  const sent = [], answers = []
+  const journey = { id: 'j1', status: 'cocktail', origin: 'Nest', destination: 'Theatre', papa_id: 'papa', papas: { title: 'Pastor', full_name: 'Ade' }, duty_officers: [{ user_id: 'me', status: more.answer ?? 'acknowledged', is_lead: true }], cheetahs: null, etd: null, eta: null }
   const never = () => {}
   const page = await open(t, 'components/operations/CurrentMissionCard.tsx', 'MissionCardView', {
-    journey, currentUserId: 'me', status: 'cocktail', updatedAt: null, sending: false, lastReport, emergencyStatus: null, returnDestination: null, travel: null,
-    location: { state: 'on', enabled: true, on: true, toggle: never }, acknowledging: false, declining: false, onAcknowledge: never, onDecline: never, onSend: key => sent.push(key), onEscort: never, onTravel: never, onComplete: never,
+    journey, currentUserId: 'me', status: more.status ?? 'cocktail', updatedAt: more.updatedAt ?? null, sending: more.sending ?? false, lastReport, emergencyStatus: more.emergencyStatus ?? null, returnDestination: null, travel: null,
+    location: { state: 'on', enabled: true, on: true, toggle: never }, acknowledging: false, declining: false, onAcknowledge: () => answers.push('accept'), onDecline: () => answers.push('decline'), onSend: key => sent.push(key), onEscort: never, onTravel: never, onComplete: never,
   }, (h, nothing) => ({
     '@/lib/supabase/client': { createClient: () => ({}) }, '@/components/ui/call-sign-chip': nothing, '@/components/providers/CelebrateProvider': nothing, '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/hooks/useJourneyStatus': { STATUS_CALL_SIGNS: ['first_course', 'cocktail', 'chapman', 'dessert'], EVENT_CALL_SIGNS: ['blue_cocktail', 'red_cocktail', 're_order', 'vanguard', 'arrived'] },
     '@/hooks/useLocationSharing': nothing, '@/components/operations/DutyCompletionDialog': nothing, '@/components/operations/TravelWithPapaDialog': nothing, '@/components/operations/SitrepTimer': nothing, '@/components/operations/DistressButton': nothing,
   }))
-  return { page, sent }
+  return { page, sent, answers }
 }
+test('a Broken Arrow this phone did not send is never said to have been sent from it', needsDom, async t => {
+  const open = { incidentId: 'i1', openedAt: '2026-12-27T10:00:00Z', acknowledgedAt: null, acknowledgedBy: null }
+  const theirs = await card(t, null, { status: 'broken_arrow', updatedAt: '2026-12-27T10:00:00Z', emergencyStatus: open, sending: true })
+  assert.match(theirs.page.text(), /Broken Arrow is active.*Reported 11:00.*If you hear nothing, call Command.*Command: not yet/)
+  assert.doesNotMatch(theirs.page.text(), /On this phone|Broken Arrow sent|Sending Broken Arrow/, 'another report on its way is not a Broken Arrow')
+})
+test('Command is said to be waited for only when its record was read', needsDom, async t => {
+  const unread = await card(t, null, { status: 'broken_arrow', updatedAt: '2026-12-27T10:00:00Z' })
+  assert.doesNotMatch(unread.page.text(), /not yet|cknowledged/)
+})
+test('an answered Broken Arrow names who answered and when', needsDom, async t => {
+  const answered = await card(t, null, { status: 'broken_arrow', updatedAt: '2026-12-27T10:00:00Z', emergencyStatus: { incidentId: 'i1', openedAt: null, acknowledgedAt: '2026-12-27T10:02:00Z', acknowledgedBy: 'Bola' } })
+  assert.match(answered.page.text(), /Command acknowledged at 11:02.*Acknowledged by Bola/)
+})
+test('one sent from this phone keeps its receipt', needsDom, async t => {
+  const mine = await card(t, { callSign: 'broken_arrow', at: '2026-12-27T10:00:00Z', state: 'received', incidentId: 'i1', note: null }, { status: 'broken_arrow', updatedAt: '2026-12-27T10:00:00Z' })
+  assert.match(mine.page.text(), /Broken Arrow sent.*On this phone.*Server.*incident opened.*Command: not yet/)
+})
+test('an assignment can still be accepted or declined while the journey is in Broken Arrow', needsDom, async t => {
+  const asked = await card(t, null, { status: 'broken_arrow', answer: 'pending', updatedAt: '2026-12-27T10:00:00Z' })
+  await asked.page.click('Accept assignment')
+  await asked.page.click('Decline')
+  assert.deepEqual(asked.answers, ['accept', 'decline'])
+})
 test('a Broken Arrow that did not go out says so in words, and a refused one can be sent again', needsDom, async t => {
   const refused = await card(t, { callSign: 'broken_arrow', at: '2026-12-27T10:00:00Z', state: 'refused', reason: 'This journey is already closed.', note: null })
   assert.match(refused.page.text(), /Broken Arrow NOT SENT\. Command does not know\..*This journey is already closed\..*radio or phone/)
@@ -378,7 +404,7 @@ test('a broadcast says how many officers it reaches before it goes, and the form
 })
 
 // ── Dashboard ────────────────────────────────────────────────────────────────
-async function dashboard(t, tables, { role = 'delta_oscar', globals = {} } = {}) {
+async function dashboard(t, tables, { role = 'delta_oscar', globals = {}, live = [] } = {}) {
   const db = database(table => tables[table] ? tables[table]() : { data: [], count: 0 })
   const router = { push() {}, replace() {} }, me = { id: 'me', full_name: 'Ada Obi', role, has_admin_access: false, is_active: true, oscar: null, team: null }
   return open(t, 'app/(dashboard)/dashboard/page.tsx', 'default', {}, (h, nothing) => ({
@@ -387,11 +413,20 @@ async function dashboard(t, tables, { role = 'delta_oscar', globals = {} } = {})
     '@/hooks/useMyOperations': { isOpenProgramStatus: status => status !== 'completed' && status !== 'archived' },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: me, isLoading: false, refetch: async () => ({ data: me }) }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} }, '@/hooks/usePWAInstall': { usePWAInstall: () => ({ isInstalled: true }) },
-    '@/components/ui/page-header': { PageHeader: ({ title, description, actions }) => h('header', null, title, ' ', description, actions) },
-    '@/components/ui/stat-card': { StatGrid: ({ children }) => h('div', null, children), StatCard: ({ label, value, hint }) => h('p', null, label, ': ', value, ' (', hint, ')') },
-    '@/components/ui/count-up': { CountUp: ({ value }) => String(value) }, '@/components/ui/empty-state': { EmptyState: ({ title }) => h('p', null, title) }, '@/components/ErrorBoundary': { ErrorBoundary: ({ children }) => children },
+    '@/components/route/Hood': { Hood: ({ title, description, status, actions, children }) => h('header', null, title, ' ', description, status, actions, children) },
+    '@/components/route/Circuit': { Circuit: () => null }, '@/components/route/shell': { useNavWide: () => false, useMedia: () => false },
+    '@/components/route/PageParts': {
+      Section: ({ title, count, actions, children }) => h('section', null, title, ': ', count, actions, children), Rows: ({ children }) => h('ul', null, children),
+      Row: ({ title, detail, trailing, href, onOpen }) => h('li', null, h(href ? 'a' : onOpen ? 'button' : 'div', { href, onClick: onOpen }, title, ' ', detail, trailing)),
+      Facts: ({ children }) => h('dl', null, children), Fact: ({ name, detail, children }) => h('p', null, name, ': ', children, ' (', detail, ')'),
+    },
+    '@/components/ErrorBoundary': { ErrorBoundary: ({ children }) => children },
     '@/components/operations/ConnectionStatusPill': { __esModule: true, default: ({ state }) => h('i', { 'data-pill': state ?? 'quiet' }) },
-    ...Object.fromEntries(['dashboard/JourneyAlerts', 'dashboard/OfficerStatusReportButton', 'dashboard/OnlineNow', 'pwa/PWAInstallModal', 'missions/MissionAvailability', 'den/MyDenWork'].map(name => [`@/components/${name}`, nothing])),
+    '@/components/dashboard/JourneyAlerts': {
+      useLiveJourneys: () => ({ journeys: live, failed: false, checkedAt: Date.now() }), circuitJourneys: () => [], roadCounts: () => ({ moving: 0, theatre: 0, planned: 0, broken: 0 }),
+      withoutDutyOfficer: () => live, journeyHref: journey => `/journeys?highlight=${journey.id}`, JourneysNotChecked: () => null, PlannedArrivals: () => null, AlsoNeedsYou: ({ children }) => h('ul', null, children),
+    },
+    ...Object.fromEntries(['dashboard/OfficerStatusReportButton', 'dashboard/OnlineNow', 'pwa/PWAInstallModal', 'missions/MissionAvailability', 'den/MyDenWork'].map(name => [`@/components/${name}`, nothing])),
   }), globals)
 }
 const trip = (id, status, extra = {}) => ({ id, status, origin: 'Nest', destination: 'Theatre', etd: null, papa_id: 'papa', papas: { title: 'Pastor', full_name: id }, programs: { status: 'active' }, ...extra })
@@ -402,8 +437,9 @@ test('the dashboard names the mission being driven, and says when another needs 
     journey_duty_officers: duties(['New', 'pending'], ['Driving', 'acknowledged'], ['Ended', 'acknowledged']),
     journeys: () => ({ data: [trip('New', 'planned', { etd: '2026-12-27T06:00:00Z' }), trip('Ended', 'cocktail', { programs: { status: 'completed' } }), trip('Driving', 'cocktail', { etd: '2026-12-27T09:00:00Z' })] }),
   })
-  assert.match(page.button('Current mission').textContent, /Pastor Driving.*1 more assignment needs your answer/)
-  assert.match(page.text(), /My Assignments: 2/)
+  assert.match(page.button('Current mission').textContent, /Pastor Driving.*Open My Ops/)
+  assert.match([...page.doc.querySelectorAll('a[href="/my-operations"]')].map(link => link.textContent).join(), /1 more assignment needs your answer/)
+  assert.match(page.text(), /My journeys: 2/)
   assert.doesNotMatch(page.text(), /Ended/, 'its programme is over, as in My Operations')
 })
 test('an assignment waiting for an answer is asked for, never called active', needsDom, async t => {
@@ -440,12 +476,35 @@ test('coming back to the dashboard reads it again only when it is more than two 
 test('a first load that fails shows no counts, and a programme that was not read is not "none active"', needsDom, async t => {
   const failed = await dashboard(t, { journey_duty_officers: () => ({ error: { message: 'busy' } }) })
   assert.match(failed.text(), /Dashboard data unavailable/)
-  assert.doesNotMatch(failed.text(), /My Assignments/)
+  assert.doesNotMatch(failed.text(), /My journeys/)
 })
 test('Command: open incidents ask for attention only when there are some, and an unread programme is said to be unread', needsDom, async t => {
   const count = value => () => ({ data: [], count: value })
   const page = await dashboard(t, { programs: () => ({ error: { message: 'busy' } }), papas: count(3), cheetahs: count(2), journeys: count(1), incidents: count(0) }, { role: 'admin' })
-  assert.match(page.text(), /Open Incidents: 0 \(None open\)/)
-  assert.match(page.text(), /The active programme could not be checked\./)
+  assert.match(page.text(), /Incidents: 0 \(None open\)/)
+  assert.match(page.text(), /The active programme could not be checked/)
   assert.doesNotMatch(page.text(), /nominal|No programme is active/)
+})
+test('Command: the first journey that leaves with nobody to escort it is the one action, and it opens that journey', needsDom, async t => {
+  const leaves = new Date(Date.now() + 2 * 3600_000), clock = leaves.toLocaleTimeString('en-GB', { timeZone: 'Africa/Lagos', hour: '2-digit', minute: '2-digit' })
+  const page = await dashboard(t, {}, { role: 'admin', live: [trip('Ade', 'planned', { etd: leaves.toISOString() })] })
+  const action = [...page.doc.querySelectorAll('a')].find(link => /Assign a duty officer/.test(link.textContent))
+  assert.ok(action.textContent.includes(`Pastor Ade leaves at ${clock}`), action.textContent)
+  assert.equal(action.getAttribute('href'), '/journeys?highlight=Ade')
+})
+test('Command: the list of what waits starts with the longest late, stays short, and has one orange button at most', needsDom, async t => {
+  const now = Date.now(), at = minutes => new Date(now + minutes * 60_000).toISOString()
+  const live = Array.from({ length: 9 }, (_, index) => trip(`P${index}`, 'planned', { etd: at(70 + index) })).concat(trip('Late', 'planned', { etd: at(-30), assigned_duty_officer_id: 'x' }))
+  const page = await open(t, 'components/dashboard/JourneyAlerts.tsx', 'AlsoNeedsYou', { journeys: live, checkedAt: now, incidents: 2, orange: true }, h => ({
+    '@/lib/supabase/client': { createClient: () => ({}) },
+    '@/components/ui/button': { Button: ({ variant, asChild, children, className, ...rest }) => h(asChild ? 'div' : 'button', { ...rest, 'data-variant': variant }, children) },
+  }))
+  const rows = () => [...page.doc.querySelectorAll('li')].map(row => row.textContent)
+  assert.match(rows()[0], /Late has not left yet/)
+  assert.equal(rows().length, 7, 'six and the open incidents')
+  assert.match(rows()[6], /2 open incidents/)
+  assert.equal(page.doc.querySelectorAll('[data-variant="default"]').length, 1)
+  await page.click('Show all 10')
+  assert.equal(rows().length, 11)
+  assert.equal(page.doc.querySelectorAll('[data-variant="default"]').length, 1)
 })

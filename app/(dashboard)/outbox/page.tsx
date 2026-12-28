@@ -6,13 +6,18 @@ import { syncService } from '@/lib/sync-service'
 import { notifyError } from '@/lib/notify'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Button } from '@/components/ui/button'
-import { PageHeader } from '@/components/ui/page-header'
-import Link from 'next/link'
+import { Card } from '@/components/ui/card'
+import { Skeleton } from '@/components/ui/skeleton'
+import { RouteLink } from '@/components/route/ActionSign'
+import { CallSignGlyph } from '@/components/route/CallSignGlyph'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { PageHood } from '@/components/route/PageHood'
+import { Rows, Section } from '@/components/route/PageParts'
 import { toast } from 'sonner'
 import { SubmissionSummary } from '@/components/ui/submission-summary'
 import { getCallSignLabel } from '@/lib/constants/call-signs'
 import { formatLagosDateTime } from '@/lib/lagos-date'
-import { ArrowLeft, CheckCheck, Inbox, RefreshCw, Trash2, WifiOff } from 'lucide-react'
+import { CircleAlert, Clock, RefreshCw, Trash2, WifiOff } from 'lucide-react'
 
 const labels: Record<QueuedSubmission['type'], string> = {
   journey: 'Journey', incident: 'Incident report', papa: 'Papa details', program: 'Programme',
@@ -21,22 +26,23 @@ const labels: Record<QueuedSubmission['type'], string> = {
   journey_sitrep: 'SITREP',
 }
 
-/** What it is, in the officer's words: "Cocktail · Pastor Ade: Nest → Theatre". */
+/** What it is, in the officer's words: "Cocktail, Pastor Ade: Nest → Theatre". */
 function headingOf(entry: QueuedSubmission): string {
   const what = entry.type === 'journey_report' && entry.data?.call_sign ? getCallSignLabel(entry.data.call_sign)
     : entry.type === 'journey_sitrep' ? 'All normal (SITREP)'
     : labels[entry.type] || 'Saved report'
-  return entry.about ? `${what} · ${entry.about}` : what
+  return entry.about ? `${what}, ${entry.about}` : what
 }
 
 /** Call signs and check-ins are said in full by their heading; forms still show what was filled in. */
 const isReport = (entry: QueuedSubmission) => entry.type === 'journey_report' || entry.type === 'journey_sitrep'
 const noteOf = (entry: QueuedSubmission): string | null => entry.data?.notes || entry.data?.note || null
 
-function stateOf(entry: QueuedSubmission): { text: string; tone: string } {
-  if (entry.refused) return { text: 'Not accepted', tone: 'bg-destructive/10 text-destructive' }
-  if (entry.isEmergency) return { text: 'Emergency, not sent', tone: 'bg-destructive/10 text-destructive' }
-  return { text: entry.retries ? 'Trying again' : 'Waiting to send', tone: 'bg-muted text-muted-foreground' }
+/** Red only for what failed or is an emergency. Waiting is what the Outbox is for. */
+function stateOf(entry: QueuedSubmission): { text: string; urgent: boolean } {
+  if (entry.refused) return { text: 'Not accepted', urgent: true }
+  if (entry.isEmergency) return { text: 'Emergency, not sent', urgent: true }
+  return { text: entry.retries ? 'Trying again' : 'Waiting to send', urgent: false }
 }
 
 // Emergencies first, then oldest first, so the most urgent work is never below the fold.
@@ -100,47 +106,86 @@ export default function OutboxPage() {
       setDiscarding(null)
     }
   }
-  return <section className="mx-auto max-w-3xl space-y-6 py-4" aria-busy={loading || busy}>
-    <PageHeader
-      icon={Inbox}
-      title="Outbox"
-      badge="On this phone"
-      description="Reports saved on this phone and not sent yet. They are sent as soon as there is a connection."
-    />
-    {!online && <p role="status" className="flex gap-3 rounded-xl border bg-muted/40 p-4 text-sm leading-6"><WifiOff aria-hidden="true" className="mt-1 h-4 w-4 shrink-0" />You’re offline. Your saved reports are sent when you reconnect. Don’t clear TCNP’s saved data on this phone, or they are lost.</p>}
-    {error && <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-4 text-sm"><p>{error}</p><Button variant="outline" className="mt-3" onClick={() => void refresh()}>Reload outbox</Button></div>}
-    {loading ? <div role="status" className="space-y-3 rounded-xl border p-6"><span className="sr-only">Loading saved reports…</span>{[1, 2, 3].map(item => <div key={item} className="h-14 animate-pulse rounded-lg bg-muted" />)}</div> : !error && entries.length === 0 ?
-      <div role="status" className="rounded-2xl border bg-card px-6 py-14 text-center">
-        <CheckCheck aria-hidden="true" className="mx-auto mb-5 h-9 w-9 text-muted-foreground" />
-        <h2 className="text-xl font-semibold tracking-tight">Nothing waiting to send</h2>
-        <p className="mx-auto mt-2 max-w-sm text-sm leading-6 text-muted-foreground">Every report made on this phone has been sent.</p>
-        <Button asChild variant="outline" className="mt-6"><Link href="/my-operations"><ArrowLeft aria-hidden="true" />Back to My Operations</Link></Button>
-      </div> : entries.length > 0 && <div className="overflow-hidden rounded-xl border bg-card">
-        <div className="flex flex-wrap items-center justify-between gap-4 border-b bg-muted/30 p-4 sm:px-6">
-          <p role="status" className="text-sm font-medium">{entries.length} {entries.length === 1 ? 'report' : 'reports'} not sent</p>
-          <Button onClick={retry} disabled={busy || !online || Boolean(discarding)}><RefreshCw aria-hidden="true" className={busy ? 'animate-spin' : ''} />{busy ? 'Sending…' : 'Send now'}</Button>
+  return (
+    <div className="mx-auto max-w-3xl space-y-6" aria-busy={loading || busy}>
+      <PageHood title="Outbox" description="Saved on this device, not sent" />
+
+      {!online && (
+        <p role="status" className="flex items-start gap-2.5 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body text-foreground">
+          <WifiOff aria-hidden="true" className="h-5 w-5 shrink-0 text-warning-text" />
+          <span>You’re offline. Your saved reports are sent when you reconnect. Don’t clear TCNP’s saved data on this phone, or they are lost.</span>
+        </p>
+      )}
+
+      {error && (
+        <Card role="alert" className="p-0">
+          <RoadMessage state="failed" title="Your reports are still on this phone" action={<Button variant="outline" onClick={() => void refresh()}>Reload outbox</Button>}>{error}</RoadMessage>
+        </Card>
+      )}
+
+      {loading ? (
+        <div role="status" className="space-y-2">
+          <span className="sr-only">Loading saved reports</span>
+          {[1, 2, 3].map(item => <Skeleton key={item} className="h-[76px] w-full rounded-xl" />)}
         </div>
-        <ul className="divide-y">{entries.map(entry => <li key={entry.id} className="space-y-3 p-4 sm:p-6">
-          <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="min-w-0 break-words font-semibold">{headingOf(entry)}</h2><span className={`rounded-md px-2 py-1 text-caption font-medium ${stateOf(entry).tone}`}>{stateOf(entry).text}</span></div>
-          <p className="text-sm leading-6 text-muted-foreground">Saved <time dateTime={new Date(entry.timestamp).toISOString()}>{formatLagosDateTime(entry.timestamp)}</time>{entry.retries > 0 && ` · tried ${entry.retries} ${entry.retries === 1 ? 'time' : 'times'}`}</p>
-          {entry.refused && <p className="text-sm leading-6"><strong>{entry.refused.reason}</strong> It will not be tried again by itself. Tell Command if it still matters, then discard it here, or tap Send now to try once more.</p>}
-          {isReport(entry) ? noteOf(entry) && <p className="break-words text-sm leading-6">Note: {noteOf(entry)}</p> : <SubmissionSummary data={entry.data} />}
-          <details><summary className="w-fit cursor-pointer rounded py-2 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary">Technical details</summary><pre className="mt-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted/50 p-4 text-caption leading-5">{JSON.stringify(entry.data, null, 2)}</pre></details>
-          <div className="flex justify-end">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-destructive hover:text-destructive"
-              disabled={busy || (discarding !== null && discarding !== entry.id)}
-              pending={discarding === entry.id}
-              onClick={() => void discard(entry)}
-              aria-label={`Discard ${headingOf(entry)}, saved ${formatLagosDateTime(entry.timestamp)}`}
-            >
-              {discarding !== entry.id && <Trash2 aria-hidden="true" />}
-              Discard
+      ) : !error && entries.length === 0 ? (
+        <Card role="status" className="p-0">
+          <RoadMessage title="Nothing waiting to send" action={<Button asChild variant="outline"><RouteLink href="/my-operations">Open My Ops</RouteLink></Button>}>
+            Every report made on this device has been sent. New ones are sent as soon as there is a connection.
+          </RoadMessage>
+        </Card>
+      ) : entries.length > 0 && (
+        <Section
+          title={<span role="status">{entries.length} {entries.length === 1 ? 'report' : 'reports'} not sent</span>}
+          actions={(
+            <Button onClick={retry} disabled={busy || !online || Boolean(discarding)}>
+              <RefreshCw aria-hidden="true" className={busy ? 'animate-spin' : ''} />{busy ? 'Sending' : 'Send now'}
             </Button>
-          </div>
-        </li>)}</ul>
-      </div>}
-  </section>
+          )}
+        >
+          <Rows>
+            {entries.map(entry => {
+              const state = stateOf(entry)
+              const StateIcon = state.urgent ? CircleAlert : Clock
+              return (
+                <li key={entry.id} className="relative space-y-2 px-3.5 py-3.5 before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+                  <div className="flex items-start gap-3">
+                    <div className="min-w-0 flex-1">
+                      <h3 className="break-words text-body-lg font-bold">{headingOf(entry)}</h3>
+                      <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-caption tabular-nums text-muted-foreground">
+                        <span className={state.urgent ? 'inline-flex items-center gap-1.5 font-bold text-destructive-text' : 'inline-flex items-center gap-1.5 font-bold text-foreground'}>
+                          <StateIcon aria-hidden="true" className="h-4 w-4 shrink-0" />{state.text}
+                        </span>
+                        <span>saved <time dateTime={new Date(entry.timestamp).toISOString()}>{formatLagosDateTime(entry.timestamp)}</time>{entry.retries > 0 && `, tried ${entry.retries} ${entry.retries === 1 ? 'time' : 'times'}`}</span>
+                      </p>
+                    </div>
+                    {entry.type === 'journey_report' && entry.data?.call_sign && <span className="flex h-6 shrink-0 items-center"><CallSignGlyph sign={entry.data.call_sign} /></span>}
+                  </div>
+                  {entry.refused && <p className="break-words text-body"><strong>{entry.refused.reason}</strong> It will not be tried again by itself. Tell Command if it still matters, then discard it here, or tap Send now to try once more.</p>}
+                  {isReport(entry) ? noteOf(entry) && <p className="break-words text-body">Note: {noteOf(entry)}</p> : <SubmissionSummary data={entry.data} />}
+                  <div className="flex flex-wrap items-start justify-between gap-x-3">
+                    <details className="min-w-0 flex-[1_1_9rem]">
+                      <summary className="flex min-h-11 w-fit cursor-pointer items-center text-caption text-muted-foreground underline underline-offset-4 hover:text-foreground">Technical details</summary>
+                      <pre className="mb-2 max-h-64 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-muted p-3 text-caption">{JSON.stringify(entry.data, null, 2)}</pre>
+                    </details>
+                    <Button
+                      variant="ghost"
+                      className="-mr-2 text-destructive-text hover:text-destructive-text"
+                      disabled={busy || (discarding !== null && discarding !== entry.id)}
+                      pending={discarding === entry.id}
+                      onClick={() => void discard(entry)}
+                      aria-label={`Discard ${headingOf(entry)}, saved ${formatLagosDateTime(entry.timestamp)}`}
+                    >
+                      {discarding !== entry.id && <Trash2 aria-hidden="true" />}
+                      Discard
+                    </Button>
+                  </div>
+                </li>
+              )
+            })}
+          </Rows>
+        </Section>
+      )}
+    </div>
+  )
 }

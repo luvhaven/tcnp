@@ -2,13 +2,13 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Car, CheckCircle2, ChevronRight } from "lucide-react"
+import { Check, ChevronRight } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
+import { Section } from "@/components/route/PageParts"
 import StarInput from "@/components/recognition/StarInput"
 import { notifyError } from "@/lib/notify"
 
@@ -44,9 +44,9 @@ export default function DriverRatings({ journeys, userId, pendingOnly = false }:
   if (!userId || ids.length === 0) return null
   if (data.isError && !data.data) {
     return (
-      <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-3 text-sm">
-        <p className="min-w-0 flex-1 text-muted-foreground">Could not check which drivers you still have to rate.</p>
-        <Button type="button" variant="outline" className="min-h-11" pending={data.isRefetching} onClick={() => void data.refetch()}>Try again</Button>
+      <div role="status" className="flex flex-wrap items-center gap-3 rounded-xl bg-card px-4 py-3 text-body text-card-foreground">
+        <p className="min-w-0 flex-[1_1_10rem]">Could not check which drivers you still have to rate.</p>
+        <Button type="button" variant="outline" pending={data.isRefetching} onClick={() => void data.refetch()}>Try again</Button>
       </div>
     )
   }
@@ -64,13 +64,9 @@ export default function DriverRatings({ journeys, userId, pendingOnly = false }:
   const open = waiting.find((item) => item.journey.id === openId) ?? waiting[0]
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-base"><Car className="h-4 w-4" aria-hidden="true" />Rate your driver</CardTitle>
-        <CardDescription>{pendingOnly ? `Rate the driver of each trip you have finished${items.length > 1 ? ` (${items.length} to rate)` : ''}.` : 'How was the driver of your Cheetah?'} Tango sees your rating, and the driver profile shows the average.</CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {items.map(({ journey, allocation, done }) => <div key={journey.id}>
+    <Section title="Rate your driver" count={items.length > 1 ? items.length : null}>
+      <ul role="list" className="divide-y divide-border rounded-xl bg-card px-3.5 text-card-foreground [--sf:var(--card)]">
+        {items.map(({ journey, allocation, done }) => <li key={journey.id}>
           {/* Hidden, not removed: opening another trip must not lose what was typed here. */}
           <div hidden={!done && journey.id !== open?.journey.id}>
             <DriverRatingRow journey={journey} allocation={allocation} done={done} userId={userId} />
@@ -78,14 +74,15 @@ export default function DriverRatings({ journeys, userId, pendingOnly = false }:
           {!done && journey.id !== open?.journey.id && <button
             type="button"
             onClick={() => setOpenId(journey.id)}
-            className="flex min-h-11 w-full items-center gap-2 rounded-xl border px-3 py-2 text-left text-sm hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex min-h-14 w-full items-center gap-3 py-2 text-left text-row"
           >
-            <span className="min-w-0 flex-1 truncate">Rate {allocation.driver_name || "the driver"} · {papaOf(journey)}</span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 flex-1 break-words">Rate {allocation.driver_name || "the driver"} · {papaOf(journey)}</span>
+            <ChevronRight className="size-5 shrink-0" aria-hidden="true" />
           </button>}
-        </div>)}
-      </CardContent>
-    </Card>
+        </li>)}
+      </ul>
+      <p className="mt-2 px-2 text-caption text-muted-foreground nav:px-0">{pendingOnly ? 'Each trip you have finished is rated on its own.' : 'How was the driver of your Cheetah?'} Tango sees your rating, and the driver profile shows the average.</p>
+    </Section>
   )
 }
 
@@ -127,29 +124,32 @@ function DriverRatingRow({ journey, allocation, done, userId }: { journey: Compl
 
   if (done) {
     return (
-      <p className="flex items-center gap-2 rounded-lg border border-success/30 bg-success/5 p-3 text-sm">
-        <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden="true" />
-        You rated {driver} {done.rating}/5 for {papa} ({journey.origin} → {journey.destination}).
+      <p className="flex items-start gap-2 py-3 text-body">
+        <Check className="size-5 shrink-0 text-success-text" aria-hidden="true" />
+        <span className="min-w-0">You rated {driver} {done.rating}/5 for {papa}, {journey.origin} to {journey.destination}.</span>
       </p>
     )
   }
 
   return (
-    <div className="space-y-3 rounded-xl border p-3">
-      <p className="text-sm font-medium">{driver} · {papa} · {journey.origin} → {journey.destination}</p>
+    <div className="space-y-3 py-3.5">
+      <div>
+        <p className="break-words text-row">{driver}</p>
+        <p className="break-words text-caption text-muted-foreground">{papa}, {journey.origin} to {journey.destination}</p>
+      </div>
       <div className="space-y-1">
         <Label>Overall</Label>
         <StarInput value={rating} onChange={setRating} label={`Overall rating for ${driver}`} />
       </div>
       {/* The rest is optional, so it waits until the one star that is needed is given. */}
       {rating > 0 && <><div className="grid gap-2 sm:grid-cols-3">
-        <div className="space-y-1"><Label className="text-caption">Safety</Label><StarInput size="sm" value={safety} onChange={setSafety} label="Safety" /></div>
-        <div className="space-y-1"><Label className="text-caption">Punctuality</Label><StarInput size="sm" value={punctuality} onChange={setPunctuality} label="Punctuality" /></div>
-        <div className="space-y-1"><Label className="text-caption">Cleanliness</Label><StarInput size="sm" value={cleanliness} onChange={setCleanliness} label="Cleanliness" /></div>
+        <div className="space-y-1"><Label>Safety</Label><StarInput size="sm" value={safety} onChange={setSafety} label="Safety" /></div>
+        <div className="space-y-1"><Label>Punctuality</Label><StarInput size="sm" value={punctuality} onChange={setPunctuality} label="Punctuality" /></div>
+        <div className="space-y-1"><Label>Cleanliness</Label><StarInput size="sm" value={cleanliness} onChange={setCleanliness} label="Cleanliness" /></div>
       </div>
       <Textarea value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000} placeholder="Anything Tango should know (optional)" aria-label="Comment for Tango" />
-      <div className="flex justify-end">
-        <Button type="button" disabled={rating === 0} pending={submit.isPending} onClick={() => submit.mutate()}>Send rating</Button>
+      <div className="flex sm:justify-end">
+        <Button type="button" variant="dark" className="w-full sm:w-auto" disabled={rating === 0} pending={submit.isPending} onClick={() => submit.mutate()}>Send rating</Button>
       </div></>}
     </div>
   )

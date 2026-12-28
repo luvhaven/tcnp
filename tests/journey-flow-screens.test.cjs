@@ -21,7 +21,7 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
   const tag = name => ({ children, pending, variant, size, asChild, ...rest }) => h(name, { ...rest, disabled: rest.disabled || pending || undefined }, children)
   const all = {
     'lucide-react': nothing,
-    '@/components/ui/card': passAll, '@/components/ui/badge': { Badge: pass }, '@/components/ui/stat-card': nothing, '@/components/ui/tabs': passAll, '@/components/ui/select': passAll,
+    '@/components/ui/card': passAll, '@/components/ui/badge': { Badge: pass }, '@/components/ui/tabs': passAll, '@/components/ui/select': passAll,
     '@/components/ui/button': { Button: tag('button') }, '@/components/ui/input': { Input: tag('input') }, '@/components/ui/textarea': { Textarea: tag('textarea') }, '@/components/ui/label': { Label: tag('label') },
     '@/components/ui/page-header': { PageHeader: ({ actions }) => h('header', null, actions) },
     '@/components/ui/empty-state': nothing, '@/components/ui/error-state': nothing, '@/components/ui/skeleton': nothing, '@/components/ui/call-sign-chip': nothing, '@/components/ui/date-time-picker': nothing,
@@ -57,6 +57,8 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
       Object.getOwnPropertyDescriptor(dom.window[{ SELECT: 'HTMLSelectElement', TEXTAREA: 'HTMLTextAreaElement', INPUT: 'HTMLInputElement' }[node.tagName]].prototype, 'value').set.call(node, value)
       node.dispatchEvent(new dom.window.Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
     }),
+    /** A row of a list, by words in it. */
+    open: async name => { const node = [...doc.querySelectorAll('li > button')].find(button => button.textContent.includes(name)); assert.ok(node, name); await act(async () => node.click()); await settle() },
     submit: async () => { await act(async () => doc.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))); await settle() },
   }
 }
@@ -91,13 +93,13 @@ const PROGRAMMES = [{ id: 'p1', name: 'Retreat', status: 'active', theatre_id: n
 const CHEETAHS = [{ id: 'car', call_sign: 'C1', registration_number: 'ABC' }]
 const PAPAS = [{ id: 'grace', full_name: 'Grace Adeyemi', title: 'Pastor', program_id: 'p1' }, { id: 'tolu', full_name: 'Tolu Bello', title: '', program_id: 'p1' }]
 const fill = async (page, programme, papa) => {
-  await page.click('Create Journey')
+  await page.click('Create journey')
   for (const [id, value] of [['program_id', programme], ['origin', 'Eagle Square'], ['destination', 'Nest'], ['papa_id', papa], ['assigned_cheetah_id', 'car']]) await page.set(id, value)
 }
 
 test('a Papa, music minister or not, is chosen by name and can have journey after journey', { skip: !JSDOM }, async t => {
   const { page, errors, journeyWrites } = await openJourneys(t, { papas: PAPAS })
-  await page.click('Create Journey')
+  await page.click('Create journey')
   await page.set('program_id', 'p1')
   assert.deepEqual([...page.doc.getElementById('papa_id').options].map(option => option.value).filter(Boolean).sort(), ['grace', 'tolu'], 'only Papas, no group to choose')
   await page.click('Cancel')
@@ -115,10 +117,11 @@ test('a completed programme takes no new journeys, but a journey already on it k
     journeys: [{ id: 'old', status: 'planned', created_at: '2026-12-01T10:00:00Z', program_id: 'p3', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', programs: { name: 'Finished', status: 'completed' } }],
   })
   const choices = id => [...page.doc.getElementById(id).options].map(option => option.value).filter(Boolean)
-  await page.click('Create Journey')
+  await page.click('Create journey')
   assert.deepEqual(choices('program_id'), ['p1'])
   await page.click('Cancel')
-  await page.click('Edit')
+  await page.open('Nest to Theatre')
+  await page.click('Edit journey for this Papa')
   assert.equal(page.doc.getElementById('edit_program_id').value, 'p3')
 })
 

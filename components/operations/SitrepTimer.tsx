@@ -2,7 +2,10 @@
 
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
-import { CheckCircle, CloudOff, Pause, Plane, Timer } from 'lucide-react'
+import { createPortal } from 'react-dom'
+import { Check, CloudOff, Pause, Plane, TrafficCone } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 import { hapticSuccess, hapticWarning } from '@/lib/haptics'
 import { fetchReportHealth, onJourneyReceipt, onSitrepReceipt, receiptTime, sendSitrep } from '@/lib/journey-report'
@@ -22,6 +25,9 @@ const LIVE_TRANSPORT: SitrepTransport = {
   fetchHealth: ids => fetchReportHealth(ids),
   send: input => sendSitrep(input),
 }
+
+/** The clock and both answers stand on one line down to 340 wide; under that the answers share a line of their own. */
+const ANSWER = 'h-auto min-h-14 shrink-0 px-3 text-row [@media(max-width:379px)]:px-2.5 [@media(max-width:339px)]:flex-1'
 
 /** The newest report this card knows of. */
 interface KnownReport {
@@ -55,7 +61,7 @@ function alertSitrepDue(missed: number) {
  * before it alerts. Paused at the Theatre, while the officer is travelling
  * with the Papa to another city, and while a reported arrival stands.
  */
-export function SitrepTimer({ journeyId, status, underWay, returning, lastStatusAt, travellingTo = null, awayCity = null, arrivedAt = null, transport = LIVE_TRANSPORT }: {
+export function SitrepTimer({ journeyId, status, underWay, returning, lastStatusAt, travellingTo = null, awayCity = null, arrivedAt = null, transport = LIVE_TRANSPORT, onTraffic, clockSlot = null }: {
   journeyId: string
   status: string
   /** The journey has been started and is not finished. */
@@ -71,6 +77,10 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   /** The place the officer has reported Arrived at and not left ("the Nest"). */
   arrivedAt?: string | null
   transport?: SitrepTransport
+  /** Opens the traffic reports: Blue Cocktail, Red Cocktail, Re-order. */
+  onTraffic?: () => void
+  /** A place in the hood that repeats the time left while the clock itself is further down. */
+  clockSlot?: HTMLElement | null
 }) {
   const paused = sitrepPaused(status, returning)
   const travelPaused = sitrepTravelling(status, Boolean(travellingTo))
@@ -184,33 +194,20 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   if (!underWay) return null
 
   if (travelPaused) {
-    return (
-      <p className="flex items-start gap-2 rounded-xl border border-info/30 bg-info/10 p-3 text-sm text-foreground">
-        <Plane className="mt-0.5 h-4 w-4 shrink-0 text-info" aria-hidden />
-        <span>SITREPs are paused while you travel to {travellingTo}. They start again when you report arrival.</span>
-      </p>
-    )
+    return <PausedNote Icon={Plane}>SITREPs are paused while you travel to {travellingTo}. They start again when you report arrival.</PausedNote>
   }
 
   if (arrivedPaused && !paused) {
-    return (
-      <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-        <Pause className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        <span>SITREPs are paused while you are at {arrivedAt}. They start again when you move.</span>
-      </p>
-    )
+    return <PausedNote Icon={Pause}>SITREPs are paused while you are at {arrivedAt}. They start again when you move.</PausedNote>
   }
 
   if (paused) {
     return (
-      <p className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-3 text-sm text-muted-foreground">
-        <Pause className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
-        <span>
-          {awayCity
-            ? `SITREPs are paused at the venue in ${awayCity}. They start again when Papa moves.`
-            : 'SITREPs are paused at the Theatre. They start again when the return leg begins.'}
-        </span>
-      </p>
+      <PausedNote Icon={Pause}>
+        {awayCity
+          ? `SITREPs are paused at the venue in ${awayCity}. They start again when Papa moves.`
+          : 'SITREPs are paused at the Theatre. They start again when the return leg begins.'}
+      </PausedNote>
     )
   }
 
@@ -219,69 +216,76 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
   const shown = Math.ceil(Math.abs(remainingMs) / 1000)
   const mins = Math.floor(shown / 60)
   const secs = (shown % 60).toString().padStart(2, '0')
-  const pctElapsed = Math.min(100, (elapsed / SITREP_INTERVAL_MS) * 100)
-  const isCritical = overdue || remainingMs <= 30_000
+  const dotsDone = Math.min(DOTS, Math.round((elapsed / SITREP_INTERVAL_MS) * DOTS))
 
   return (
-    <div className={cn('rounded-xl border p-3', isCritical ? 'border-destructive/40 bg-destructive/10' : 'border-border bg-muted/30')}>
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
-            <Timer className={cn('h-4 w-4', isCritical ? 'text-destructive' : 'text-primary')} aria-hidden />
-            {overdue ? 'SITREP overdue by' : 'Next SITREP in'}
-          </p>
+    <section aria-label="SITREP" className={cn('rounded-xl pb-1 pl-4 pr-2.5 pt-2.5 text-card-foreground', overdue ? 'bg-warning-wash [--sf:var(--warning-wash)]' : 'bg-card')}>
+      {clockSlot && createPortal(`SITREP ${overdue ? 'late ' : ''}${mins}:${secs}`, clockSlot)}
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-2">
+        <div className="min-w-0 flex-[1_0_5.75rem] [@media(max-width:339px)]:basis-full">
+          <p className={cn('text-caption', overdue ? 'font-bold text-warning-text' : 'text-muted-foreground')}>{overdue ? 'SITREP late by' : 'Next SITREP'}</p>
           <span
             role="timer"
             aria-label={overdue ? `SITREP overdue by ${mins} minutes ${secs} seconds` : `${mins} minutes ${secs} seconds until the next SITREP`}
-            className={cn('font-mono text-3xl font-bold leading-tight tabular-nums', isCritical ? 'text-destructive' : 'text-foreground')}
+            className="block text-[2rem] font-extrabold leading-[2.125rem] tracking-[-0.03em] tabular-nums"
           >
             {mins}:{secs}
           </span>
+          <span className="mt-1 flex w-[92px] gap-[3px]" aria-hidden>
+            {Array.from({ length: DOTS }, (_, dot) => (
+              <span key={dot} className={cn('h-[5px] flex-1 rounded-[2px]', dot < dotsDone ? 'bg-foreground' : overdue ? 'bg-input' : 'bg-border')} />
+            ))}
+          </span>
         </div>
-        <button
-          type="button"
-          disabled={sending}
-          onClick={() => void sendAllNormal()}
-          className={cn(
-            'flex min-h-14 shrink-0 items-center justify-center gap-2 rounded-xl border px-5 text-base font-semibold',
-            'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60',
-            overdue ? 'border-transparent bg-primary text-primary-foreground shadow-md' : 'border-border bg-card text-foreground',
-          )}
-        >
-          <CheckCircle className="h-5 w-5" aria-hidden />
-          {sending ? 'Sending…' : 'All normal'}
-        </button>
-      </div>
-      <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-muted" aria-hidden>
-        <div className={cn('h-full rounded-full', isCritical ? 'bg-destructive' : 'bg-primary')} style={{ width: `${pctElapsed}%` }} />
+        <Button variant="outline" className={ANSWER} pending={sending} onClick={() => void sendAllNormal()}>
+          {!sending && <Check aria-hidden />}
+          {sending ? 'Sending' : 'All normal'}
+        </Button>
+        {onTraffic && (
+          <Button variant="outline" className={ANSWER} onClick={onTraffic} aria-haspopup="dialog">
+            <TrafficCone className="[@media(max-height:749px)]:hidden [@media(max-width:379px)]:hidden" aria-hidden />
+            Traffic
+          </Button>
+        )}
       </div>
 
       {noteOpen && (
-        <input
+        <Input
           type="text"
           value={note}
           maxLength={500}
           autoFocus
           onChange={event => setNote(event.target.value)}
           aria-label="SITREP note"
-          placeholder="Note for Command (sent with All normal)"
-          className="mt-2.5 min-h-11 w-full rounded-lg border border-input bg-background px-3 text-sm"
+          placeholder="Note, sent with All normal"
+          className="mt-2.5"
         />
       )}
 
-      <div className="mt-1 flex flex-wrap items-center justify-between gap-x-3">
-        <p className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground" role="status">
-          {last?.queued && <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden />}
+      <div className="flex flex-wrap items-center justify-between gap-x-3 pr-1.5">
+        <p className="flex min-w-0 items-center gap-1.5 py-1.5 text-caption tabular-nums text-muted-foreground" role="status">
+          {last?.queued && <CloudOff className="h-4 w-4 shrink-0 text-warning-text" aria-hidden />}
           {last
-            ? `Last report: ${last.label} at ${receiptTime(new Date(last.at).toISOString())}${last.queued ? ' · saved on this phone' : ''}`
+            ? `Last report: ${last.label} at ${receiptTime(new Date(last.at).toISOString())}${last.queued ? ', saved on this phone' : ''}`
             : 'Every 3 minutes in transit. Any call sign counts.'}
         </p>
         {!noteOpen && (
-          <button type="button" onClick={() => setNoteOpen(true)} className="min-h-11 text-sm font-medium text-primary underline-offset-4 hover:underline">
+          <button type="button" onClick={() => setNoteOpen(true)} className="min-h-11 text-body font-bold underline underline-offset-4">
             Add a note
           </button>
         )}
       </div>
-    </div>
+    </section>
+  )
+}
+
+const DOTS = 12
+
+function PausedNote({ Icon, children }: { Icon: React.ComponentType<{ className?: string }>; children: React.ReactNode }) {
+  return (
+    <p className="flex items-start gap-2.5 rounded-xl bg-card px-4 py-3 text-body text-card-foreground">
+      <Icon className="h-5 w-5 shrink-0" aria-hidden />
+      <span className="min-w-0">{children}</span>
+    </p>
   )
 }

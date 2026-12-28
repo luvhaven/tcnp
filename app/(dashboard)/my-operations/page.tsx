@@ -6,33 +6,31 @@ import MyUnitTasksCard from '@/components/units/MyUnitTasksCard'
 import Link from 'next/link'
 import { formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
-import {
-  Radio, Car, Clock, Crown, Shield, MessageSquare, Navigation, Sparkles,
-  ChevronDown, ClipboardCheck, Images, CheckCircle2, BookOpen,
-} from 'lucide-react'
+import { Check, ChevronDown, ChevronRight, Clock } from 'lucide-react'
 import DOHelpPanel from '@/components/operations/DOHelpPanel'
 import DOFeedbackForm from '@/components/operations/DOFeedbackForm'
 import DriverRatings from '@/components/operations/DriverRatings'
 import DOPresentationAssets from '@/components/operations/DOPresentationAssets'
-import CurrentMissionCard from '@/components/operations/CurrentMissionCard'
+import CurrentMissionCard, { NewAssignmentCard } from '@/components/operations/CurrentMissionCard'
 import MissionStrip from '@/components/operations/MissionStrip'
 import ConnectionStatusPill from '@/components/operations/ConnectionStatusPill'
 import CheetahPrerequisites from '@/components/cheetahs/CheetahPrerequisites'
 import FlowerChecklist from '@/components/cheetahs/FlowerChecklist'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
+import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
-import { PageHeader } from '@/components/ui/page-header'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { ErrorState } from '@/components/ui/error-state'
+import { CallSignLabel } from '@/components/route/CallSignGlyph'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { Hood } from '@/components/route/Hood'
+import { Fact, Facts, Row, Rows } from '@/components/route/PageParts'
 import { Skeleton } from '@/components/ui/skeleton'
 import { notificationService } from '@/lib/services/notificationService'
 import { useMyOperations, isOwnAssignment, type ActiveProgram, type OpsJourney } from '@/hooks/useMyOperations'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { markMyOpsWorkRead } from '@/hooks/useUnreadAssignments'
 import { createClient } from '@/lib/supabase/client'
-import { canViewLiveTracking, cn } from '@/lib/utils'
+import { canViewLiveTracking } from '@/lib/utils'
 import { byDeparture, isPreDeparture, orderMissions, postOpReports } from '@/lib/duty-workflow'
 import { formatLagosDate, formatLagosDateTime, formatLagosTime, todayInLagos } from '@/lib/lagos-date'
 
@@ -123,7 +121,8 @@ export default function MyOperationsPage() {
           if (fired.has(key)) return
           fired.add(key)
           rememberReminders(fired)
-          toast.warning(title, { description: `${papa}: ${route}`, duration: 15000 })
+          // At the bottom: at the top it lay over the Papa's name and the last call sign.
+          toast.warning(title, { description: `${papa}: ${route}`, duration: 8000, position: 'bottom-center' })
           void notificationService.showNotification({ title, body: `${papa}: ${route}`, tag: key, requireInteraction: true })
           void fetch('/api/notifications/journey-reminder', {
             method: 'POST',
@@ -160,27 +159,20 @@ export default function MyOperationsPage() {
   const neverLoaded = !userId && (loadFailed || liveState === 'offline')
   if (neverLoaded) {
     return (
-      <div className="space-y-5">
-        <PageHeader
-          icon={Navigation}
-          title="My Operations"
-          description="Your assignments, updates and journey reminders"
-          actions={<ConnectionStatusPill state={liveState} />}
-        />
-        <Card>
-          <CardContent className="p-0">
-            <ErrorState
-              title="We couldn't load your operations"
-              description="Your assignments did not load, so we can't tell whether you have an active mission. Check your connection and try again."
-              retrying={retrying}
-              onRetry={() => {
-                setRetrying(true)
-                void reload().finally(() => setRetrying(false))
-              }}
-            />
-          </CardContent>
+      <>
+        <Hood title="My Ops" status={<ConnectionStatusPill state={liveState} />} description="Your assignments and reports" />
+        <Card className="p-0">
+          <ErrorState
+            title="We couldn't load your operations"
+            description="Your assignments did not load, so we can't tell whether you have an active mission. Check your connection and try again."
+            retrying={retrying}
+            onRetry={() => {
+              setRetrying(true)
+              void reload().finally(() => setRetrying(false))
+            }}
+          />
         </Card>
-      </div>
+      </>
     )
   }
 
@@ -193,7 +185,6 @@ export default function MyOperationsPage() {
   const defaultTab = pendingReports.length > 0 && myAssigned.length === 0 ? 'postop' : tabs[0]
   const currentTab = activeTab && tabs.includes(activeTab) ? activeTab : defaultTab
   const openReport = pendingReports.find(j => j.id === openReportId) ?? pendingReports[0]
-  const selectedIsLive = !!selected && !TERMINAL.includes(selected.status)
   const canUpdateSelected = !!selected // only own assignments are ever selected
   // A trip that has just ended is rated before the next one starts, so its form
   // comes first until the officer is under way (or still has to accept).
@@ -208,44 +199,15 @@ export default function MyOperationsPage() {
       <MyUnitTasksCard currentUserId={userId ?? null} excludeUnits={['november_den']} />
     </>
   )
+  const live = <ConnectionStatusPill state={liveState} />
+  // Changes nothing about what this page shows: only who can see every journey in the feed.
+  const access = isAdminUser ? 'Every active journey, with leadership access' : 'Your assignments and reports'
 
   return (
-    <div className={cn('space-y-5', selectedIsLive && 'pb-32 md:pb-0')}>
-      {/* Header */}
-      <PageHeader
-        icon={Navigation}
-        title="My Operations"
-        description={isAdminUser ? 'Every active journey, with leadership access' : 'Your assignments, updates and journey reminders'}
-        actions={
-          <>
-            <ConnectionStatusPill state={liveState} />
-            {isAdminUser && (
-              <Badge className="border border-primary/30 bg-primary/20 text-primary">
-                <Shield className="mr-1 h-3 w-3" aria-hidden />Leadership
-              </Badge>
-            )}
-          </>
-        }
-      />
-
-      {/* ── Current mission — first whenever there is one ──────────────── */}
+    <div className="space-y-6 [@media(max-height:749px)]:space-y-5">
+      {/* The mission draws the hood itself: who, the route and the next call sign. */}
+      {!selected && <Hood title="My Ops" status={live} description={access} />}
       {!selected && unitWork}
-
-      {myAssigned.length > 1 && (
-        <MissionStrip journeys={myAssigned} selectedId={selected?.id ?? null} onSelect={setSelectedJourneyId} currentUserId={userId} />
-      )}
-
-      {/* A new assignment is announced here, above the mission, never instead of it. */}
-      {awaitingAnswer && selected && awaitingAnswer.id !== selected.id && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3" role="status">
-          <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
-            New assignment{awaitingAnswer.papas?.full_name ? ` with ${awaitingAnswer.papas.full_name}` : ''}: {awaitingAnswer.origin} → {awaitingAnswer.destination}. It needs your answer.
-          </p>
-          <Button variant="outline" className="min-h-11" onClick={() => setSelectedJourneyId(awaitingAnswer.id)}>
-            See assignment
-          </Button>
-        </div>
-      )}
 
       {/* Keyed, so a half-written rating survives when the mission starts and the two swap places. */}
       {(ratingsFirst ? ['ratings', 'mission'] : ['mission', 'ratings']).map(block => <Fragment key={block}>{block === 'ratings' ? (
@@ -259,37 +221,58 @@ export default function MyOperationsPage() {
           onChanged={() => { void reload() }}
           onStatusPatched={(status) => patchJourney(selected.id, { status, status_updated_at: new Date().toISOString() })}
           onAcknowledged={(patch) => patchOwnDutyOfficer(selected.id, patch)}
+          live={live}
+          // A new assignment is announced and answered here, above the mission, never instead of it.
+          assignment={awaitingAnswer && awaitingAnswer.id !== selected.id ? (
+            <NewAssignmentCard
+              key={awaitingAnswer.id}
+              journey={awaitingAnswer}
+              currentUserId={userId}
+              onChanged={() => { void reload() }}
+              onAcknowledged={(patch) => patchOwnDutyOfficer(awaitingAnswer.id, patch)}
+            />
+          ) : null}
         />
       ) : (
-        <Card className="bg-muted/20">
-          <CardContent className="flex flex-col items-center justify-center px-4 py-10 text-center">
-            <Radio className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
-            <h2 className="mb-1 text-lg font-semibold">No active mission</h2>
-            <p className="max-w-md text-sm text-muted-foreground">
-              {activePrograms.length > 0 && !activePrograms[0].assigned_at && isAdminUser
-                ? <>The current programme is <strong>{activePrograms[0].name}</strong>. A journey assigned to you will appear here.</>
-                : activePrograms.length > 0
-                ? <>You are deployed to <strong>{activePrograms[0].name}</strong> as <strong>{activePrograms[0].assigned_title || 'Protocol Officer'}</strong>. Journey assignments will appear here once scheduled.</>
-                : 'You have no active journey assignments. Contact your Tango Oscar or Captain to receive an assignment.'}
-            </p>
-            {pendingReports.length > 0 && (
-              <Button variant="outline" className="mt-4 min-h-11" onClick={() => setActiveTab('postop')}>
+        <Card className="p-0">
+          <RoadMessage
+            title="No active mission"
+            action={pendingReports.length > 0 && (
+              <Button variant="outline" onClick={() => setActiveTab('postop')}>
                 {pendingReports.length} post-op report{pendingReports.length === 1 ? '' : 's'} due
               </Button>
             )}
-          </CardContent>
+          >
+            {activePrograms.length > 0 && !activePrograms[0].assigned_at && isAdminUser
+              ? <>The current programme is <strong>{activePrograms[0].name}</strong>. A journey assigned to you will appear here.</>
+              : activePrograms.length > 0
+              ? <>You are deployed to <strong>{activePrograms[0].name}</strong> as <strong>{activePrograms[0].assigned_title || 'Protocol Officer'}</strong>. Journey assignments will appear here once scheduled.</>
+              : 'You have no active journey assignments. Contact your Tango Oscar or Captain to receive an assignment.'}
+          </RoadMessage>
         </Card>
       )}</Fragment>)}
 
+      {myAssigned.length > 1 && (
+        <section aria-labelledby="my-missions">
+          <h2 id="my-missions" className="mb-2 px-2 text-title-sm nav:px-0">Your missions <span className="font-semibold tabular-nums text-muted-foreground">{myAssigned.length}</span></h2>
+          <MissionStrip
+            journeys={myAssigned}
+            selectedId={selected?.id ?? null}
+            onSelect={id => { setSelectedJourneyId(id); document.getElementById('main-content')?.scrollTo?.({ top: 0 }) }}
+            currentUserId={userId}
+          />
+        </section>
+      )}
+
       {/* A report that is due must not sit unseen below a live mission. */}
       {selected && pendingReports.length > 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3" role="status">
-          <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-foreground" role="status">
+          <Clock className="h-5 w-5 shrink-0 text-warning-text" aria-hidden />
+          <p className="min-w-0 flex-[1_1_10rem] text-body font-semibold">
             {pendingReports.length === 1 ? 'A post-op report is due.' : `${pendingReports.length} post-op reports are due.`}
           </p>
           <Button
             variant="outline"
-            className="min-h-11"
             onClick={() => {
               setActiveTab('postop')
               document.getElementById('my-ops-feeds')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -304,7 +287,7 @@ export default function MyOperationsPage() {
 
       {/* ── Supporting material, collapsed until needed ────────────────── */}
       {selected && canUpdateSelected && isPreDeparture(selected.status) && selected.cheetahs?.id && (
-        <Section title="Pre-op checklists" icon={ClipboardCheck}>
+        <Section title="Pre-op checklists">
           <div className="grid gap-4 md:grid-cols-2">
             <CheetahPrerequisites
               cheetahId={selected.cheetahs.id}
@@ -320,7 +303,7 @@ export default function MyOperationsPage() {
 
       {/* A music minister has no slides to hand over. */}
       {selected?.papa_id && !selected.papas?.is_music_minister && (
-        <Section title="Presentation assets" icon={Images}>
+        <Section title="Presentation assets">
           <DOPresentationAssets
             papaId={selected.papa_id}
             programId={selected.program_id}
@@ -331,7 +314,7 @@ export default function MyOperationsPage() {
       )}
 
       {(userRole === 'delta_oscar' || myAssigned.length > 0) && (
-        <Section title="DO Quick Reference" icon={BookOpen}><DOHelpPanel /></Section>
+        <Section title="DO Quick Reference"><DOHelpPanel /></Section>
       )}
 
       {activePrograms.length > 0 && (
@@ -343,48 +326,49 @@ export default function MyOperationsPage() {
       {/* ── Feeds and reports ───────────────────────────────────────────── */}
       {tabs.length > 0 && currentTab && (
         <Tabs id="my-ops-feeds" value={currentTab} onValueChange={setActiveTab} className="scroll-mt-20 space-y-4">
-          <TabsList className="h-auto flex-wrap">
+          <TabsList aria-label="Other journeys">
             {tabs.includes('program') && (
-              <TabsTrigger value="program" className="min-h-10 text-sm">
-                Programme Feed
-                {programFeed.length > 0 && <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-caption">{programFeed.length}</Badge>}
+              <TabsTrigger value="program">
+                Programme feed
+                {programFeed.length > 0 && <span className="ml-1.5 tabular-nums text-muted-foreground">{programFeed.length}</span>}
               </TabsTrigger>
             )}
             {tabs.includes('upcoming') && (
-              <TabsTrigger value="upcoming" className="min-h-10 text-sm">
+              <TabsTrigger value="upcoming">
                 Upcoming
-                <Badge variant="outline" className="ml-1 h-5 px-1.5 text-caption">{upcoming.length}</Badge>
+                <span className="ml-1.5 tabular-nums text-muted-foreground">{upcoming.length}</span>
               </TabsTrigger>
             )}
             {tabs.includes('postop') && (
-              <TabsTrigger value="postop" className="min-h-10 text-sm">
-                Post-Op Report
-                {pendingReports.length > 0 && (
-                  <Badge variant="outline" className="ml-1 h-5 border-warning/40 px-1.5 text-caption text-warning">{pendingReports.length}</Badge>
-                )}
+              <TabsTrigger value="postop">
+                Post-op report
+                {pendingReports.length > 0 && <span className="ml-1.5 font-bold tabular-nums text-warning-text">{pendingReports.length} due</span>}
               </TabsTrigger>
             )}
           </TabsList>
 
           <TabsContent value="program" className="space-y-3">
-            <p className="text-sm text-muted-foreground">Every active journey in your programmes. You can look, not change.</p>
-            {(isAdminUser ? journeys : programFeed).map(j => <JourneyFeedCard key={j.id} journey={j} />)}
-            {(isAdminUser ? journeys : programFeed).length === 0 && (
-              <p className="py-6 text-center text-sm text-muted-foreground">No active journeys.</p>
-            )}
+            <p className="px-2 text-body text-muted-foreground nav:px-0">Every active journey in your programmes. You can look, not change.</p>
+            {(isAdminUser ? journeys : programFeed).length === 0
+              ? <Card className="p-0"><RoadMessage title="No active journeys" /></Card>
+              : <Rows>{(isAdminUser ? journeys : programFeed).map(j => <JourneyFeedRow key={j.id} journey={j} />)}</Rows>}
           </TabsContent>
 
           <TabsContent value="upcoming" className="space-y-3">
-            {upcoming.map(j => <JourneyFeedCard key={j.id} journey={j} showCountdown />)}
+            <Rows>{upcoming.map(j => <JourneyFeedRow key={j.id} journey={j} showCountdown />)}</Rows>
           </TabsContent>
 
           <TabsContent value="postop" className="space-y-4">
-            <p className="text-sm text-muted-foreground">One report for each Papa, when his whole operation is over: his sessions have ended and he has boarded his flight. The plane does not have to take off first. For a Papa who does not fly, it opens when the programme ends. You rate the driver after every journey, separately. Required per SOP TCNP.01.08.</p>
+            <p className="max-w-prose px-2 text-body text-muted-foreground nav:px-0">One report for each Papa, when his whole operation is over: his sessions have ended and he has boarded his flight. The plane does not have to take off first. For a Papa who does not fly, it opens when the programme ends. You rate the driver after every journey, separately. Required per SOP TCNP.01.08.</p>
             {/* One long form at a time; what was typed in the others is kept on the phone. */}
             {pendingReports.map(j => j.id !== openReport?.id ? (
-              <Button key={j.id} variant="outline" className="min-h-11 w-full justify-start" onClick={() => setOpenReportId(j.id)}>
-                <span className="truncate">Write the report for {j.papas?.full_name ?? 'this Papa'}</span>
-              </Button>
+              <Rows key={j.id}>
+                <Row
+                  title={`Write the report for ${j.papas?.full_name ?? 'this Papa'}`}
+                  trailing={<ChevronRight className="h-5 w-5 shrink-0" aria-hidden />}
+                  onOpen={() => setOpenReportId(j.id)}
+                />
+              </Rows>
             ) : (
               <DOFeedbackForm
                 key={j.id}
@@ -394,28 +378,28 @@ export default function MyOperationsPage() {
               />
             ))}
             {waitingReports.length > 0 && (
-              <p className="rounded-md border bg-muted/30 p-3 text-sm text-muted-foreground" role="status">
+              <p className="rounded-xl bg-card px-4 py-3 text-body text-card-foreground" role="status">
                 {waitingReports.length === 1
                   ? `The post-op report for ${waitingReports[0].papas?.full_name ?? 'your Papa'} opens once his sessions are over and he has boarded his flight.`
                   : `${waitingReports.length} post-op reports open once each Papa's sessions are over and he has boarded his flight.`}
               </p>
             )}
             {pendingReports.length === 0 && waitingReports.length === 0 && (
-              <p className="rounded-md border border-success/30 bg-success/5 p-3 text-sm text-success" role="status">
-                All post-op reports are submitted.
+              <p className="flex items-center gap-2 px-2 text-body nav:px-0" role="status">
+                <Check className="h-5 w-5 shrink-0 text-success-text" aria-hidden />All post-op reports are submitted.
               </p>
             )}
             {submittedReports.length > 0 && (
-              <ul className="space-y-1 text-sm text-muted-foreground" aria-label="Submitted reports">
+              <Rows aria-label="Submitted reports">
                 {submittedReports.map(j => (
-                  <li key={j.id} className="flex items-center gap-2">
-                    <CheckCircle2 className="h-4 w-4 shrink-0 text-success" aria-hidden />
-                    <span className="truncate">
-                      {j.papas?.full_name ?? 'Journey'} · {j.origin} → {j.destination} — report submitted
-                    </span>
-                  </li>
+                  <Row
+                    key={j.id}
+                    title={j.papas?.full_name ?? 'Journey'}
+                    detail={`${j.origin} to ${j.destination}`}
+                    trailing={<span className="flex shrink-0 items-center gap-1 text-caption font-semibold"><Check className="h-4 w-4 text-success-text" aria-hidden />Submitted</span>}
+                  />
                 ))}
-              </ul>
+              </Rows>
             )}
           </TabsContent>
         </Tabs>
@@ -426,19 +410,17 @@ export default function MyOperationsPage() {
 
 // ─── Collapsed section ────────────────────────────────────────────────────────
 
-function Section({ title, icon: Icon, children }: {
-  title: string
-  icon: React.ComponentType<{ className?: string }>
-  children: React.ReactNode
-}) {
+function Section({ title, detail, children }: { title: string; detail?: string; children: React.ReactNode }) {
   return (
-    <details className="group rounded-xl border bg-card">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl px-4 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <Icon className="h-4 w-4 text-primary" aria-hidden />
-        <span className="flex-1">{title}</span>
-        <ChevronDown className="h-4 w-4 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
+    <details className="group rounded-xl bg-card text-card-foreground [--sf:var(--card)]">
+      <summary className="flex min-h-[56px] cursor-pointer list-none items-center gap-3 rounded-xl px-3.5 py-2 hover:bg-muted/50 active:bg-muted [&::-webkit-details-marker]:hidden">
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-row">{title}</span>
+          {detail && <span className="block break-words text-caption text-muted-foreground">{detail}</span>}
+        </span>
+        <ChevronDown className="h-5 w-5 shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" aria-hidden />
       </summary>
-      <div className="border-t p-3 sm:p-4">{children}</div>
+      <div className="border-t border-border p-3.5">{children}</div>
     </details>
   )
 }
@@ -447,120 +429,66 @@ function Section({ title, icon: Icon, children }: {
 
 function ProgramSummary({ program, canOpenLiveMap }: { program: ActiveProgram; canOpenLiveMap: boolean }) {
   return (
-    <details className="group rounded-xl border border-primary/20 bg-card">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 rounded-xl px-4 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
-        <Sparkles className="h-4 w-4 shrink-0 text-primary" aria-hidden />
-        <span className="min-w-0 flex-1 truncate">
-          <span className="font-semibold">{program.name}</span>
-          <span className="text-muted-foreground"> · {program.status}{program.assigned_title ? ` · ${program.assigned_title}` : ''}</span>
-        </span>
-        <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden />
-      </summary>
-      <div className="space-y-3 border-t p-4 text-sm">
-        {program.theatre_name && (
-          <p><span className="text-muted-foreground">Theatre:</span> <strong>{program.theatre_name}</strong>{program.theatre_address ? ` (${program.theatre_address})` : ''}</p>
-        )}
+    <Section title={program.name} detail={[`Programme ${program.status}`, program.assigned_title].filter(Boolean).join(', ')}>
+      <Facts>
+        {program.theatre_name && <Fact name="Theatre" detail={program.theatre_address}>{program.theatre_name}</Fact>}
         {program.start_date && (
-          <p>
-            <span className="text-muted-foreground">Dates:</span> {formatLagosDate(program.start_date)}
+          <Fact name="Dates">
+            {formatLagosDate(program.start_date)}
             {program.end_date && program.end_date !== program.start_date && ` to ${formatLagosDate(program.end_date)}`}
-          </p>
+          </Fact>
         )}
-        {program.assigned_unit && <p><span className="text-muted-foreground">Unit:</span> {program.assigned_unit}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button asChild className="min-h-11 gap-1.5">
-            <Link href={`/chat?programId=${program.id}`}>
-              <MessageSquare className="h-4 w-4" aria-hidden />Programme Chat
-            </Link>
-          </Button>
-          {canOpenLiveMap && (
-            <Button variant="outline" asChild className="min-h-11 gap-1.5">
-              <Link href="/tracking/live">
-                <Navigation className="h-4 w-4" aria-hidden />Live Map
-              </Link>
-            </Button>
-          )}
-        </div>
+        {program.assigned_unit && <Fact name="Unit">{program.assigned_unit}</Fact>}
+      </Facts>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button asChild variant="outline"><Link href={`/chat?programId=${program.id}`}>Programme chat</Link></Button>
+        {canOpenLiveMap && <Button asChild variant="outline"><Link href="/tracking/live">Live map</Link></Button>}
       </div>
-    </details>
+    </Section>
   )
 }
 
-// ─── Loading skeleton (mirrors the page: header, mission card, sections) ──────
+// ─── Loading skeleton (mirrors the page: hood, then the sheet) ────────────────
 
 function MyOperationsSkeleton() {
   return (
-    <div className="space-y-5" role="status" aria-label="Loading operations">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <Skeleton className="h-10 w-10 shrink-0 rounded-xl" />
-          <div className="min-w-0 space-y-2">
-            <Skeleton className="h-6 w-40" />
-            <Skeleton className="h-4 w-64 max-w-full" />
-          </div>
+    <>
+      <Hood title="My Ops">
+        <div className="space-y-3 px-5 pt-1 nav:px-7" aria-hidden>
+          <Skeleton className="h-8 w-56 max-w-full" />
+          <Skeleton className="h-6 w-40" />
+          <Skeleton className="h-10 w-full nav:max-w-xl" />
         </div>
-        <Skeleton className="h-7 w-20 rounded-full" />
+        <div className="px-3 pt-4" aria-hidden><Skeleton className="h-[88px] w-full rounded-xl nav:max-w-xl [@media(max-height:749px)]:h-[76px]" /></div>
+      </Hood>
+      <div className="space-y-3" role="status" aria-label="Loading operations">
+        <Skeleton className="h-[76px] w-full rounded-xl" />
+        <Skeleton className="h-14 w-full rounded-xl" />
+        <Skeleton className="h-14 w-full rounded-xl" />
+        <span className="sr-only">Loading your operations…</span>
       </div>
-      <div className="space-y-4 rounded-xl border bg-card p-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <Skeleton className="h-5 w-48 max-w-full" />
-          <Skeleton className="h-6 w-24 rounded-full" />
-        </div>
-        <Skeleton className="h-4 w-56 max-w-full" />
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Skeleton className="h-16 rounded-lg" />
-          <Skeleton className="h-16 rounded-lg" />
-          <Skeleton className="h-16 rounded-lg" />
-        </div>
-        <Skeleton className="h-12 w-full rounded-lg" />
-      </div>
-      <Skeleton className="h-12 w-full rounded-xl" />
-      <Skeleton className="h-12 w-full rounded-xl" />
-      <span className="sr-only">Loading your operations…</span>
-    </div>
+    </>
   )
 }
 
-// ─── Read-only feed card ───────────────────────────────────────────────────────
+// ─── Read-only feed row ────────────────────────────────────────────────────────
 
-function JourneyFeedCard({ journey, showCountdown = false }: { journey: OpsJourney; showCountdown?: boolean }) {
+function JourneyFeedRow({ journey, showCountdown = false }: { journey: OpsJourney; showCountdown?: boolean }) {
   const lead = journey.duty_officers?.find(d => d.is_lead)
   const depIso = journey.etd ?? journey.scheduled_departure
   const depTime = depIso ? new Date(depIso) : null
+  const departs = depTime && !Number.isNaN(depTime.getTime())
+    ? showCountdown
+      ? `departure ${formatDistanceToNow(depTime, { addSuffix: true })}`
+      : `leaves ${todayInLagos(depTime) === todayInLagos() ? formatLagosTime(depTime) : formatLagosDateTime(depTime)}`
+    : null
+  const who = [lead && (lead.users?.full_name ?? 'DO'), journey.cheetahs?.call_sign].filter(Boolean).join(', ')
 
   return (
-    <Card>
-      <CardContent>
-        {/* Status sits beside the name it describes. justify-between pushed it to
-            the far card edge, which on a wide screen left a screen's width of
-            empty space between a journey and its own status — two related facts
-            reading as two unrelated ones. Wraps to its own line when narrow. */}
-        <div className="mb-3 min-w-0">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <p className="text-sm font-semibold">{journey.papas?.title} {journey.papas?.full_name ?? 'Unknown Papa'}</p>
-            <CallSignChip callSign={journey.status} size="sm" />
-          </div>
-          <p className="text-sm text-muted-foreground">{journey.origin} → {journey.destination}</p>
-        </div>
-        <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          {lead && (
-            <span className="flex items-center gap-1">
-              <Crown className="h-3.5 w-3.5 text-warning" aria-hidden />{lead.users?.full_name ?? 'DO'}
-            </span>
-          )}
-          {journey.cheetahs?.call_sign && (
-            <span className="flex items-center gap-1"><Car className="h-3.5 w-3.5" aria-hidden />{journey.cheetahs.call_sign}</span>
-          )}
-          {depTime && !Number.isNaN(depTime.getTime()) && (
-            <span className="flex items-center gap-1">
-              <Clock className="h-3.5 w-3.5" aria-hidden />
-              {showCountdown
-                ? `Departs ${formatDistanceToNow(depTime, { addSuffix: true })}`
-                : todayInLagos(depTime) === todayInLagos() ? formatLagosTime(depTime) : formatLagosDateTime(depTime)}
-            </span>
-          )}
-        </div>
-      </CardContent>
-    </Card>
+    <Row
+      title={`${journey.papas?.title ?? ''} ${journey.papas?.full_name ?? 'Unknown Papa'}`.trim()}
+      detail={<>{journey.origin} to {journey.destination}{departs && `, ${departs}`}{who && <span className="block">{who}</span>}</>}
+      trailing={<CallSignLabel sign={journey.status} width={36} />}
+    />
   )
 }

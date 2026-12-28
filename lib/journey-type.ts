@@ -15,7 +15,7 @@ export function journeyTypeForRoute(origin: string | null | undefined, destinati
 }
 
 /**
- * The journey type saved when a journey is edited. Edit Journey no longer
+ * The journey type saved when a journey is edited. Edit journey no longer
  * offers a type to pick, so the route decides: Self-Driven at either end makes
  * it a self-arrival, and a journey whose route is changed away from
  * Self-Driven stops being one. A journey whose route is left as it was keeps

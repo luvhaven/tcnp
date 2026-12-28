@@ -117,6 +117,31 @@ test('a journey that should have left stays on the list, first, until it leaves'
   assert.equal(alertCountdown(now - 125 * 60_000, now), 'Late by 2 h 05 min')
   assert.equal(alertCountdown(now, now), 'Now')
 })
+test('Command is asked for a duty officer only where nobody is coming, and arrivals are those of the next hour', () => {
+  const { withoutDutyOfficer, plannedArrivals, roadCounts } = load('components/dashboard/JourneyAlerts.tsx')
+  const now = Date.parse('2026-12-27T12:00:00Z'), at = minutes => new Date(now + minutes * 60_000).toISOString()
+  const j = (id, status, extra = {}) => ({ id, status, etd: null, eta: null, programs: { status: 'active' }, ...extra })
+  const officers = (...states) => ({ assigned_duty_officer_id: 'x', journey_duty_officers: states.map(status => ({ status })) })
+  const journeys = [
+    j('nobody', 'planned', { etd: at(60), eta: at(50) }), j('sooner', 'planned', { etd: at(20) }), j('asked', 'planned', { etd: at(10), ...officers('pending') }),
+    j('refused', 'planned', { etd: at(90), ...officers('rejected') }), j('older-record', 'planned', { etd: at(5), assigned_duty_officer_id: 'x' }),
+    j('tomorrow', 'planned', { etd: at(60 * 30) }), j('over', 'planned', { etd: at(5), programs: { status: 'completed' } }),
+    j('red', 'broken_arrow'), j('road', 'cocktail', { eta: at(-5), ...officers('acknowledged') }), j('there', 'chapman', { eta: at(5), ...officers('acknowledged') }),
+  ]
+  assert.deepEqual([...withoutDutyOfficer(journeys, now)].map(journey => journey.id), ['sooner', 'nobody', 'refused'])
+  assert.deepEqual([...plannedArrivals(journeys, now)].map(({ journey }) => journey.id), ['road', 'nobody'])
+  assert.deepEqual({ ...roadCounts(journeys, now) }, { moving: 1, theatre: 1, planned: 5, broken: 1 })
+})
+
+test('a journey nobody escorts is not said to leave when it is late or already on the road', () => {
+  const { withoutDutyOfficer } = load('components/dashboard/JourneyAlerts.tsx'), { departureWords } = load('lib/departure-words.ts')
+  const now = Date.parse('2026-12-27T12:00:00Z'), j = (id, status, etd) => ({ id, status, etd, eta: null })
+  const journeys = [j('soon', 'planned', '2026-12-27T13:10:00Z'), j('late', 'planned', '2026-12-27T11:00:00Z'), j('road', 'cocktail', '2026-12-27T10:00:00Z'), j('road-untimed', 'chapman', null)]
+  assert.deepEqual([...withoutDutyOfficer(journeys, now)].map(journey => `${journey.id} ${departureWords(journey, now)}`), [
+    'road-untimed is already under way', 'road is already under way', 'late should have left at 12:00', 'soon leaves at 14:10',
+  ])
+  assert.equal(departureWords(j('untimed', 'planned', null), now), 'has no departure time')
+})
 
 // ── Charts ───────────────────────────────────────────────────────────────────
 test('the charts count every row, by Lagos day, under the call-sign names used elsewhere', async () => {
