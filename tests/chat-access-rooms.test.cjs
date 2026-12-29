@@ -92,7 +92,8 @@ function app(options = {}) {
   const db = {
     from: table => from('service', table),
     // Oscar rooms need migration 20261129150000; config.oscarRooms says it is applied.
-    rpc: async name => name === 'is_chat_oscar_unit' && config.oscarRooms ? { data: true, error: null } : { data: null, error: { code: 'PGRST202', message: 'missing' } },
+    // Oscar leads need 20261229160000; config.oscarLeads says that is.
+    rpc: async name => (name === 'is_chat_oscar_unit' && config.oscarRooms) || (name === 'is_oscar_lead' && config.oscarLeads) ? { data: true, error: null } : { data: null, error: { code: 'PGRST202', message: 'missing' } },
   }
   const auth = {
     from: table => from('auth', table),
@@ -493,4 +494,43 @@ test('adding and removing Music Ministers members writes that room only', async 
   assert.equal(refused.status, 403); assert.equal(refused.writes.length, 0)
   const empty = await act('POST', CANDIDATE, { papas: musicPapas().filter(papa => !papa.is_music_minister) })
   assert.equal(empty.status, 404); assert.equal(empty.writes.length, 0)
+})
+
+// ── Every Oscar's Team Lead and Sub-Team Leads are in every room ──
+test('a Team Lead or Sub-Team Lead sees every room, less those they were removed from', async () => {
+  const base = { oscarRooms: true, oscarLeads: true, units: UNITS, papas: musicPapas(), musicMembers: [], removals: [] }
+  const list = async extra => (await app({ ...base, ...extra }).rooms.GET()).body
+  const everything = (await list({ role: 'captain', unitMemberships: [unitRow(CALLER, 'tango')] })).rooms.map(room => room.id)
+  for (const level of ['head', 'sub_lead']) {
+    const body = await list({ unitMemberships: [unitRow(CALLER, 'tango', level)] })
+    assert.deepEqual(plain(body.rooms.map(room => room.id)), plain(everything), level)
+    assert.equal(body.canManageMembers, false, 'in the rooms, not in charge of them')
+  }
+  const own = [`team:strength`, 'oscar:tango']
+  assert.deepEqual(plain((await list({ unitMemberships: [unitRow(CALLER, 'tango')] })).rooms.map(room => room.id)), own, 'a member is not')
+  assert.deepEqual(plain((await list({ unitMemberships: [unitRow(CALLER, 'echo', 'head')] })).rooms.map(room => room.id)), ['team:strength'], 'nor is an Echo head')
+  assert.deepEqual(plain((await list({ oscarLeads: false, unitMemberships: [unitRow(CALLER, 'tango', 'head')] })).rooms.map(room => room.id)), own, 'nothing the database would refuse')
+  const removals = [{ user_id: CALLER, program_id: PROGRAM, papa_id: null }, { user_id: CALLER, program_id: OTHER_PROGRAM, papa_id: OTHER_PAPA }]
+  const left = await list({ unitMemberships: [unitRow(CALLER, 'tango', 'head')], removals, musicMembers: [{ program_id: PROGRAM, user_id: CALLER, allowed: false }] })
+  assert.deepEqual(plain(left.rooms.filter(room => room.programId).map(room => room.id)), [`papa:${PAPA}`, `program:${OTHER_PROGRAM}`])
+})
+
+test('leads are listed in every room and an admin can take them out and put them back', async () => {
+  const LEAD = id(30), SUB = id(31)
+  const options = { role: 'captain', oscarRooms: true, oscarLeads: true, units: UNITS, papas: musicPapas(), musicMembers: [], removals: [],
+    users: [user(MEMBER, { role: 'alpha_oscar', team: 'wisdom' }), user(LEAD, { role: 'head_tango_oscar' }), user(SUB, { team: null })],
+    unitMemberships: [unitRow(MEMBER, 'alpha'), unitRow(LEAD, 'tango', 'head'), unitRow(SUB, 'alpha', 'sub_lead')] }
+  const types = async (query, extra = {}) => { const system = app({ ...options, ...extra }); const { status, body } = await system.members.GET(system.request(null, query)); assert.equal(status, 200); return Object.fromEntries(body.members.map(member => [member.id, member.accessType])) }
+  for (const query of [`?programId=${PROGRAM}`, `?programId=${PROGRAM}&papaId=${PAPA}`, MUSIC_QUERY]) assert.deepEqual(await types(query), { [LEAD]: 'lead', [SUB]: 'lead' }, query)
+  assert.deepEqual(await types('?team=wisdom'), { [MEMBER]: 'team', [LEAD]: 'lead', [SUB]: 'lead' })
+  assert.deepEqual(await types('?team=oscar%3Aalpha'), { [MEMBER]: 'oscar', [SUB]: 'oscar', [LEAD]: 'lead' })
+  assert.deepEqual(await types(`?programId=${PROGRAM}`, { removals: [{ user_id: LEAD, program_id: PROGRAM, papa_id: null }] }), { [SUB]: 'lead' })
+  const act = async (method, body) => { const system = app(options); const { status } = await system.members[method](system.request({ programId: PROGRAM, userId: LEAD, ...body })); assert.equal(status, 200); return system.writes.map(write => [write.table, write.action]) }
+  for (const papaId of [undefined, PAPA]) {
+    assert.ok((await act('DELETE', { papaId })).some(([table, action]) => table === 'chat_room_removals' && action !== 'delete'))
+    const back = await act('POST', { papaId })
+    assert.ok(back.some(([table, action]) => table === 'chat_room_removals' && action === 'delete'))
+    assert.ok(!back.some(([table, action]) => table === 'chat_room_memberships' && action !== 'delete'), 'no invitation outlives their role')
+  }
+  assert.deepEqual(await act('POST', { team: 'music_ministers' }), [['chat_music_room_members', 'delete']])
 })

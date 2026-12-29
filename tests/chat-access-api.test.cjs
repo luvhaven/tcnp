@@ -92,13 +92,14 @@ function api(options = {}) {
   const imports = {
     'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
     '@/lib/supabase/server': { createClient: async () => auth },
-    '@/lib/supabase/admin': { createAdminClient: () => { adminCreated++; return { from: table => from('admin', table) } } },
+    '@/lib/supabase/admin': { createAdminClient: () => { adminCreated++; return { from: table => from('admin', table), rpc: async name => name === 'is_oscar_lead' && config.oscarLeads ? { data: false, error: null } : { data: null, error: { code: 'PGRST202' } } } } },
     '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: !config.rateLimited }) },
     '@/lib/utils': utils,
     '@/lib/chat-program-membership': programMembership,
     '@/lib/chat-auto-membership': autoMembership,
     '@/lib/chat-access': access,
-    '@/lib/chat-oscar-rooms': oscarRooms,
+    // Fresh each time: it remembers whether the database has is_oscar_lead().
+    '@/lib/chat-oscar-rooms': config.oscarLeads ? load('lib/chat-oscar-rooms.ts', { '@/lib/unit-access': unitAccess, '@/lib/chat-access': access }) : oscarRooms,
     '@/lib/documents/store': { cleanUpDocumentsLater: () => {} },
     '@/lib/chat-music-room': musicRoom,
   }
@@ -180,6 +181,19 @@ test('Oscar mentions notify only that Oscar and the executives', async () => {
   const result = await app.mentions.POST(app.request({ messageId: MESSAGE }))
   assert.equal(result.status, 200)
   assert.deepEqual([...app.notifications.values()].map(row => row.user_id).sort(), [MEMBER, EXECUTIVE].sort())
+})
+
+test('an Oscar lead can be mentioned in any room', async () => {
+  assert.ok(oscarRooms.leadsAnOscar([{ slug: 'tango', access_level: 'sub_lead' }]))
+  for (const [slug, level] of [['tango', 'member'], ['echo', 'head']]) assert.equal(oscarRooms.leadsAnOscar([{ slug, access_level: level }]), false)
+  const app = api({
+    oscarLeads: true,
+    message: { ...api().config.message, program_id: null, team: 'oscar:alpha', mentions: [MEMBER, OUTSIDER, AUTHOR] },
+    recipients: [recipient(MEMBER, 'alpha_oscar'), recipient(OUTSIDER)],
+    tables: { unit_memberships: [unitRow(MEMBER, 'alpha'), { ...unitRow(OUTSIDER, 'tango'), access_level: 'head' }] },
+  })
+  assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 200)
+  assert.deepEqual([...app.notifications.values()].map(row => row.user_id).sort(), [MEMBER, OUTSIDER].sort())
 })
 
 test('chat actions reject ambiguous and malformed scopes and limit Papa operations to that exact room', async () => {
