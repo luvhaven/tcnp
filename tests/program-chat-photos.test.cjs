@@ -174,11 +174,11 @@ test('the message box: the photo button, a field with its own outline, then the 
   assert.match(box.slice(send, mentions), /h-12 w-12 shrink-0/)
   assert.match(box.slice(textarea, fieldEnd), /min-h-12[^"']*text-body-lg/)
   assert.doesNotMatch(box.slice(textarea, fieldEnd), /text-(?:xs|sm|caption|body)[\s"']/)
-  // Behaviour is untouched: same limits, same keys, same send rule.
+  // Same limits and keys; sending needs text, a photo or checked documents.
   assert.match(box, /maxLength=\{4000\} rows=\{1\}/)
   assert.match(box, /if \(event\.key === 'Enter' && !event\.shiftKey && !coarse\) \{ event\.preventDefault\(\); void send\(\) \}/)
-  assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(photo && !editingMessage\)\) \|\| \(sending && Boolean\(editingMessage\)\) \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
-  assert.match(box, /photo && !editingMessage \? 'Add a caption…'/)
+  assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(\(photo \|\| uploads\.ready\.length > 0\) && !editingMessage\)\) \|\| \(uploads\.busy && !editingMessage\) \|\| \(sending && Boolean\(editingMessage\)\) \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
+  assert.match(box, /\(photo \|\| uploads\.items\.length > 0\) && !editingMessage \? 'Add a caption…'/)
   // The field has an outline of its own, so the app-wide focus ring shows on
   // it and must not be switched off. There is no hover tooltip over the box.
   assert.match(box.slice(textarea, fieldEnd), /border-\[1\.5px\] border-input/)

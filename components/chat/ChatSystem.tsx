@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
-import { ArrowDown, ArrowUp, AtSign, Check, CloudOff, ImagePlus, Loader2, LockKeyhole, Search, SendHorizontal, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, AtSign, Check, CloudOff, ImagePlus, Loader2, LockKeyhole, Paperclip, Search, SendHorizontal, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
@@ -13,6 +13,10 @@ import { movedUpLine, newestSaved, unreadLineFor, type ReadThrough, type UnreadL
 import { announceChatRoomRead, clearChatRoomOnScreen, setChatRoomOnScreen } from '@/hooks/useChatUnreadRooms'
 import { canPostChatPhoto, chatPhotoOf, photoRoomKey, CHAT_PHOTO_PLACEHOLDER, type ChatPhoto } from '@/lib/chat-photos'
 import { stageChatPhoto, uploadChatPhoto, type StagedChatPhoto } from '@/hooks/useChatPhotoUrl'
+import { CHAT_DOCUMENT_PLACEHOLDER } from '@/lib/chat-documents'
+import { useChatDocumentUploads } from '@/hooks/useChatDocumentUploads'
+import { deleteDocument } from '@/lib/documents/client'
+import { ChatDocumentTray } from './ChatDocumentTray'
 import { compareChatMessages, conversationKey, newChatMessageId } from '@/lib/chat-conversation'
 import { cn, isPlatformAdministrator, privilegedAccessLabel } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
@@ -132,6 +136,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     } finally { setStagingPhoto(false) }
   }
   const dropPhoto = () => setPhoto(previous => { releasePhoto(previous); return null })
+  // Documents: anyone in the room. They upload and are checked as soon as they
+  // are chosen; a message carries a photo or documents, not both.
+  const uploads = useChatDocumentUploads(scope)
+  const [trayOpen, setTrayOpen] = useState(false)
+  const [refusal, setRefusal] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
+  const chooseRef = useRef<HTMLButtonElement>(null)
   const [failedMessage, setFailedMessage] = useState<UnsentMessage | null>(savedDraft?.failedMessage ?? null)
   const failedMessageRef = useRef<UnsentMessage | null>(savedDraft?.failedMessage ?? null)
   const restoredDraftContext = useRef(draftContext)
@@ -164,10 +175,12 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // The linked message was looked for further back; it is older than that.
   const lookedBack = useRef(false)
   const [furtherBack, setFurtherBack] = useState(false)
+  const canDocument = chat.allowed && !editingMessage && !photo && !failedMessage && !sending && chat.connection !== 'offline'
+  const addDocuments = (files: File[]) => { setTrayOpen(true); setRefusal(uploads.add(files)) }
   const typing = useChatTyping(roomKey, chat.me?.id, chat.members, chat.allowed && chat.connection !== 'offline')
   const memberCount = chat.members.length
   // Grey means it cannot be sent. An empty field only waits for words, and keeps the orange button in its place.
-  const onlyEmpty = chat.allowed && chat.connection !== 'offline' && !failedMessage && !stagingPhoto && !draft.trim() && !photo
+  const onlyEmpty = chat.allowed && chat.connection !== 'offline' && !failedMessage && !stagingPhoto && !draft.trim() && !photo && !uploads.items.length
   const onlineCount = chat.members.filter(member => member.is_online).length
   const state = chat.connection === 'offline' ? 'offline' : chat.updating ? 'updating' : chat.connection === 'connected' ? 'connected' : 'connecting'
   useEffect(() => { onFacts?.({ roomId, members: memberCount, online: onlineCount, state }) }, [onFacts, roomId, memberCount, onlineCount, state])
@@ -521,9 +534,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // The draft an unpicked name was already pointed out in.
   const offeredFor = useRef<string | null>(null)
   const send = async () => {
-    if (sendingRef.current && (draft.trim() || photo) && !editingMessage && !failedMessageRef.current) { sendNextRef.current = true; setQueued(true); return }
+    if (sendingRef.current && (draft.trim() || photo || uploads.ready.length) && !uploads.busy && !editingMessage && !failedMessageRef.current) { sendNextRef.current = true; setQueued(true); return }
     setQueued(false)
-    if ((!draft.trim() && !(photo && !editingMessage)) || sendingRef.current || failedMessageRef.current || !chat.allowed || chat.connection === 'offline') return
+    if ((!draft.trim() && !((photo || uploads.ready.length) && !editingMessage)) || (uploads.busy && !editingMessage) || sendingRef.current || failedMessageRef.current || !chat.allowed || chat.connection === 'offline') return
     if (editingMessage) {
       if (draft.trim() === editingMessage.content.trim()) {
         leaveEditing()
@@ -575,12 +588,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     }
     if (photo && (!photoRoom || !chat.me)) return
     const message: UnsentMessage = {
-      id: newChatMessageId(), content: draft.trim() ? draft : CHAT_PHOTO_PLACEHOLDER, mentions: mentionedIds({ picked: activeMentions.map(item => item.id), everyone, memberIds: chat.members.map(member => member.id), senderId: chat.me?.id }),
+      id: newChatMessageId(), content: draft.trim() ? draft : uploads.ready.length ? CHAT_DOCUMENT_PLACEHOLDER : CHAT_PHOTO_PLACEHOLDER, mentions: mentionedIds({ picked: activeMentions.map(item => item.id), everyone, memberIds: chat.members.map(member => member.id), senderId: chat.me?.id }),
       isPrivate: activeMentions.some(item => item.restricted), replyId: replyTo?.id || null,
-      ...(photo ? { staged: photo } : {}),
+      ...(photo ? { staged: photo } : uploads.ready.length ? { documents: uploads.ready } : {}),
     }
     // The box is free for the next message from here on, upload or not.
     setDraft(''); setMentions([]); setReplyTo(null); setMentionOpen(false); setPhoto(null)
+    uploads.sent(); setTrayOpen(false); setRefusal(null)
     await deliver(message)
   }
   // After each render: once the message in flight has gone, the one typed behind it follows.
@@ -628,7 +642,11 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }
 
   return (
-    <div className={cn('relative flex min-h-0 min-w-0 flex-col overflow-hidden', embedded ? 'h-full' : 'h-[min(42rem,calc(var(--app-h)-12rem))] min-h-72 rounded-xl border')}>
+    <div
+      onDragOver={event => { if (canDocument && event.dataTransfer.types.includes('Files')) { event.preventDefault(); setTrayOpen(true); setDragging(true) } }}
+      onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false) }}
+      onDrop={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); setDragging(false); if (canDocument) addDocuments(Array.from(event.dataTransfer.files)) }}
+      className={cn('relative flex min-h-0 min-w-0 flex-col overflow-hidden', embedded ? 'h-full' : 'h-[min(42rem,calc(var(--app-h)-12rem))] min-h-72 rounded-xl border')}>
       {!embedded && (
         <header className="flex min-h-14 items-center justify-between gap-3 border-b bg-card px-4">
           <div className="min-w-0 py-2"><h2 className="break-words text-title-sm font-extrabold">{roomLabel}</h2><p className="text-caption text-muted-foreground">{memberCount} members, {onlineCount} online</p></div>
@@ -715,7 +733,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
                 <p className="max-w-xs">Retry or discard this message before sending another.</p>
                 <div className="flex shrink-0 gap-1">
-                  <Button size="sm" variant="ghost" disabled={sending} onClick={() => { if (!failedMessage.photo) releasePhoto(failedMessage.staged); failedMessageRef.current = null; setFailedMessage(null) }}>Discard</Button>
+                  <Button size="sm" variant="ghost" disabled={sending} onClick={() => { if (!failedMessage.photo) releasePhoto(failedMessage.staged); failedMessage.documents?.forEach(document => void deleteDocument(document.id).catch(() => undefined)); failedMessageRef.current = null; setFailedMessage(null) }}>Discard</Button>
                   <Button size="sm" variant="dark" disabled={sending || !chat.allowed || chat.connection === 'offline'} onClick={() => void deliver(failedMessage, true)}>Retry</Button>
                 </div>
               </div>
@@ -728,15 +746,17 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
             <div className="min-w-0 flex-1 text-caption"><p className="font-bold">Photo ready to send</p><p className="mt-0.5 text-muted-foreground">Add a caption if you want one, then send.</p></div>
             <Button type="button" variant="ghost" size="icon" className="shrink-0" onClick={dropPhoto} disabled={sending} aria-label="Remove photo"><X aria-hidden="true" /></Button>
           </div>}
-          {/* The photo button, the field, which grows with the text, and Send:
+          {!editingMessage && (trayOpen || uploads.items.length > 0) && <ChatDocumentTray uploads={uploads} refusal={refusal} onFiles={addDocuments} onClose={() => { setTrayOpen(false); setRefusal(null); textareaRef.current?.focus() }} dragging={dragging} sending={sending} chooseRef={chooseRef} />}
+          {/* The document and photo buttons, the field, which grows with the text, and Send:
               the screen's one orange button. */}
           <div className="relative flex items-end gap-1.5">
+            {!editingMessage && <Button type="button" variant="ghost" aria-label="Send documents" title="Send documents" aria-expanded={trayOpen || uploads.items.length > 0} disabled={!canDocument} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => { setTrayOpen(true); window.setTimeout(() => chooseRef.current?.focus(), 0) }}><Paperclip /></Button>}
             {canPhoto && !editingMessage && <>
               <input ref={photoInput} type="file" accept="image/*" className="hidden" tabIndex={-1} aria-hidden="true" onChange={event => void pickPhoto(event)} />
-              <Button type="button" variant="ghost" aria-label={photo ? 'Choose a different photo' : 'Send a photo'} title="Send a photo" disabled={!chat.allowed || sending || stagingPhoto || Boolean(failedMessage)} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => photoInput.current?.click()}>{stagingPhoto ? <Loader2 className="animate-spin" /> : <ImagePlus />}</Button>
+              <Button type="button" variant="ghost" aria-label={photo ? 'Choose a different photo' : 'Send a photo'} title="Send a photo" disabled={!chat.allowed || sending || stagingPhoto || Boolean(failedMessage) || uploads.items.length > 0} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => photoInput.current?.click()}>{stagingPhoto ? <Loader2 className="animate-spin" /> : <ImagePlus />}</Button>
             </>}
             <textarea ref={textareaRef} aria-label={editingMessage ? 'Edit message' : 'Write a message'} aria-autocomplete={editingMessage ? undefined : 'list'} aria-controls={candidates.length ? 'chat-mention-list' : undefined} aria-activedescendant={mentionOpen && candidates[mentionIndex] ? `chat-mention-${candidates[mentionIndex].id}` : undefined}
-              value={draft} placeholder={chat.denied ? 'You don’t have access to this room' : photo && !editingMessage ? 'Add a caption…' : 'Message'} maxLength={4000} rows={1} disabled={!chat.allowed || (sending && Boolean(editingMessage))}
+              value={draft} placeholder={chat.denied ? 'You don’t have access to this room' : (photo || uploads.items.length > 0) && !editingMessage ? 'Add a caption…' : 'Message'} maxLength={4000} rows={1} disabled={!chat.allowed || (sending && Boolean(editingMessage))}
               onChange={event => { setDraft(event.target.value); setMentionCursor(event.target.selectionStart); setMentionIndex(0); setMentionOpen(!editingMessage); typing.announce() }}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return
@@ -750,7 +770,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
                 if (event.key === 'Enter' && !event.shiftKey && !coarse) { event.preventDefault(); void send() }
               }}
               className="block max-h-36 min-h-12 min-w-0 flex-1 resize-none rounded-md border-[1.5px] border-input bg-card px-3 py-[11px] text-body-lg placeholder:text-muted-foreground disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground" />
-            <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !(photo && !editingMessage)) || (sending && Boolean(editingMessage)) || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className={cn('ml-0.5 h-12 w-12 shrink-0 rounded-lg p-0 [&_svg]:size-[1.375rem]', onlyEmpty && 'disabled:bg-primary disabled:text-primary-foreground')} onClick={() => void send()}>{queued || (sending && editingMessage) ? <Loader2 className="animate-spin" /> : editingMessage ? <Check /> : <SendHorizontal strokeWidth={2.3} />}</Button>
+            <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !((photo || uploads.ready.length > 0) && !editingMessage)) || (uploads.busy && !editingMessage) || (sending && Boolean(editingMessage)) || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className={cn('ml-0.5 h-12 w-12 shrink-0 rounded-lg p-0 [&_svg]:size-[1.375rem]', onlyEmpty && 'disabled:bg-primary disabled:text-primary-foreground')} onClick={() => void send()}>{queued || (sending && editingMessage) ? <Loader2 className="animate-spin" /> : editingMessage ? <Check /> : <SendHorizontal strokeWidth={2.3} />}</Button>
             {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-[calc(var(--app-h)*0.5)] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-elevation-lg"><p className="px-3 py-2 text-caption text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex min-h-[52px] w-full items-center gap-3 rounded-sm px-3 py-2 text-left focus-visible:outline-offset-[-3px]', index === mentionIndex && 'bg-accent')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="h-[1.125rem] w-[1.125rem]" /></span><span className="min-w-0"><span className="block text-row">@all</span><span className="block text-caption">Mention everyone in this chat ({othersInRoom})</span></span></> : <><Avatar className="h-9 w-9"><AvatarFallback>{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block break-words text-row">{member.full_name}</span><span className="block text-caption">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
           <div className="mt-1.5 flex items-center justify-between gap-3 px-0.5 text-caption text-muted-foreground"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : queued ? 'This goes as soon as the message before it has gone.' : restricted ? <><LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Everyone in this chat will be mentioned</> : <span className="hidden [@media(pointer:fine)]:inline"><AtSign className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Mention someone with @, or everyone with @all</span>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send, Shift and Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
