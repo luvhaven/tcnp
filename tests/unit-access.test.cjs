@@ -24,7 +24,7 @@ const {
   unitOscarLabelForRole,
   UNIT_SLUGS,
 } = load('lib/unit-access.ts')
-const { oscarToRole } = load('lib/utils.ts')
+const { oscarToRole, normalizeOscarLabel } = load('lib/utils.ts')
 
 const den = [{ slug: 'november_den', access_level: 'member' }]
 const plain = (value) => JSON.parse(JSON.stringify(value))
@@ -204,7 +204,6 @@ test('plainUnitOscar keeps the unit and drops any head marker', () => {
   // Labels without a head marker are kept as they are.
   assert.equal(plainOscar('Alpha Oscar'), 'Alpha Oscar')
   assert.equal(plainOscar('November (Den)'), 'November (Den)')
-  assert.equal(plainOscar('OSCAR-EF-COMMAND'), 'OSCAR-EF-COMMAND')
   // A head marker naming no unit is left alone (it grants nothing anywhere).
   assert.equal(plainOscar('Head of Operations'), 'Head of Operations')
   assert.equal(plainOscar('  '), null)
@@ -212,6 +211,34 @@ test('plainUnitOscar keeps the unit and drops any head marker', () => {
   for (const value of ['head_alpha_oscar', 'Head Tango Oscar', 'head_of_command', 'Head, Welfare Oscar']) {
     assert.doesNotMatch(plainOscar(value), /head/i, value)
   }
+})
+
+test('an old OSCAR-initials-ROLE code reads as the unit its role names', () => {
+  for (const [code, label] of [
+    ['OSCAR-EF-COMMAND', 'Command'],
+    ['OSCAR-EF-TANGO-OSCAR', 'Tango Oscar'],
+    ['oscar-ef-tango_oscar', 'Tango Oscar'],
+    ['OSCAR-EF-HEAD-TANGO_OSCAR', 'Tango Oscar'],
+    ['OSCAR-EF-HEAD-OF-COMMAND', 'Command'],
+    ['OSCAR-EF-NOSCAR-DEN', 'November (Den)'],
+    ['OSCAR-EF-HEAD-NOSCAR_NEST', 'November (Nest)'],
+    // No unit in the role part. Initials that spell a unit are still initials.
+    ['OSCAR-TANGO-VIEWER', null],
+    ['OSCAR-NEST-DELTA_OSCAR', null],
+    ['OSCAR-ALPHA', null],
+  ]) {
+    assert.equal(plainUnitOscar(code, oscarToRole), label, code)
+    assert.equal(normalizeOscarLabel(code), label, code)
+    // Reading a code as a label must not make it a unit for anything else.
+    assert.equal(oscarToRole(code), null, code)
+  }
+  for (const label of ['Alpha Oscar', 'Command', 'Executive', 'November (Den)']) assert.equal(normalizeOscarLabel(label), label)
+})
+
+test('the admin routes never store a raw role key as the Oscar', () => {
+  const read = file => fs.readFileSync(file, 'utf8')
+  assert.match(read('app/api/admin/create-user/route.ts'), /unitOscarLabelForRole\(role\) \?\? officerRoleLabel\(role\)/)
+  assert.match(read('app/api/admin/update-user/route.ts'), /unitOscarLabelForRole\(desiredRole\) \?\? officerRoleLabel\(desiredRole\)/)
 })
 
 test('the memberships hook keeps its last good rows when a refetch fails', () => {

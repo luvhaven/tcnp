@@ -54,7 +54,7 @@ function unitForRole(role: string | null) {
 function placement(officer: ReportOfficer) {
   const roleUnit = unitForRole(officer.role)
   const raw = officer.oscar?.trim() ?? ''
-  const legacySuffix = raw.replace(/^oscar-[a-z]+-/i, '').toLowerCase().replaceAll('-', '_')
+  const legacySuffix = raw.replace(/^oscar-[a-z]+-/i, '').toLowerCase().replace(/[-\s]+/g, '_')
   const profileRole = oscarToRole(raw) ?? oscarToRole(legacySuffix) ?? legacySuffix
   const profileUnit = unitForRole(profileRole)
   const unit = (officer.role?.startsWith('head_') && roleUnit) || profileUnit || roleUnit || UNASSIGNED

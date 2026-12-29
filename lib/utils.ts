@@ -127,6 +127,13 @@ export function isAdmin(role: string | null | undefined, hasAdminAccess?: boolea
 export function normalizeOscarLabel(oscar: string | null | undefined): string | null {
   if (!oscar?.trim()) return null
   const value = oscar.trim()
+  // Old accounts were given a code, 'OSCAR-<initials>-<ROLE>'. Only the role
+  // part names the unit; the initials can spell one by accident.
+  const code = /^oscar-[^-]*-?(.*)$/i.exec(value)
+  if (code) {
+    const role = oscarToRole(code[1].toLowerCase().replace(/[-\s]+/g, '_').replace(/^head_(of_)?/, ''))
+    return role ? SIGNUP_OSCAR_OPTIONS.find(option => oscarToRole(option) === role) ?? null : null
+  }
   const norm = value.toLowerCase()
   const isHead = norm.includes('head')
 

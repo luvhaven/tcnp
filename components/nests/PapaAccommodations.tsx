@@ -6,6 +6,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
+import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -304,7 +305,7 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                 <Select value={form.papa_id} onValueChange={(v) => setForm({ ...form, papa_id: v })}>
                   <SelectTrigger id="stay-form-papa"><SelectValue placeholder="Select Papa…" /></SelectTrigger>
                   <SelectContent>
-                    {papas.map(p => <SelectItem key={p.id} value={p.id}>{nestPapaName(p)}</SelectItem>)}
+                    {papaChoices(papas, { programId: form.program_id, selectedId: form.papa_id, programmes: programmes.programmes }).map((p) => <SelectItem key={p.id} value={p.id}>{p.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>

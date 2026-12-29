@@ -60,6 +60,14 @@ export function rateLimit(ip: string, limit: number, windowMs: number): { succes
  * the one appended by the nearest proxy.
  */
 export function getClientIp(headers: Headers): string {
+    // Officers coming through our own gateway (gateway/) all arrive from its
+    // addresses. It passes on the real one, believed only with the shared key.
+    const gatewayKey = process.env.GATEWAY_KEY;
+    if (gatewayKey && headers.get('x-tcnp-gateway-key') === gatewayKey) {
+        const officerIp = headers.get('x-tcnp-client-ip')?.trim();
+        if (officerIp) return officerIp;
+    }
+
     const realIp = headers.get('x-real-ip')?.trim();
     if (realIp) return realIp;
 
