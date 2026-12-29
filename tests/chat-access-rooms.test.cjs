@@ -137,7 +137,24 @@ test('scope parsing requires exactly one valid room and rejects orphan Papa or m
   assert.equal(access.getChatRoomId(access.parseChatRoomScope({ programId: PROGRAM, team: 'music_ministers' })), `music:${PROGRAM}`)
   for (const scope of [{ team: 'music_ministers' }, { programId: 'malformed', team: 'music_ministers' }, { programId: PROGRAM, papaId: PAPA, team: 'music_ministers' }]) assert.equal(access.parseChatRoomScope(scope), null)
   assert.equal(access.isChatTeamValue('music_ministers'), false)
-  for (const scope of [{ status: 'archived' }, { status: ' ARCHIVED ' }, { status: 'active', is_archived: true }, { status: 'active', is_deleted: true }]) assert.equal(access.isChatProgramOpen(scope), false)
+  for (const scope of [{ status: 'completed' }, { status: ' Completed ' }, { status: 'archived' }, { status: ' ARCHIVED ' }, { status: 'active', is_archived: true }, { status: 'active', is_deleted: true }]) assert.equal(access.isChatProgramOpen(scope), false)
+})
+
+test('a completed programme leaves the chat list with its Papa and Music Ministers rooms, for everyone', async () => {
+  for (const role of ['captain', 'tango_oscar']) {
+    const ids = async status => {
+      const system = app({ role, programs: [{ id: PROGRAM, name: 'Convention', status }], papas: [{ id: PAPA, full_name: 'Papa', program_id: PROGRAM, is_deleted: false }],
+        assignments: [{ user_id: CALLER, program_id: PROGRAM, is_active: true }] })
+      const result = await system.rooms.GET()
+      assert.equal(result.status, 200)
+      return plain(result.body.rooms).map(room => room.id)
+    }
+    const open = await ids('active'), done = await ids('completed')
+    assert.ok(open.includes(`program:${PROGRAM}`), role)
+    assert.deepEqual(done, open.filter(room => room.startsWith('team:')), role)
+  }
+  const captain = app({ role: 'captain', programs: [{ id: PROGRAM, name: 'Convention', status: 'completed' }] })
+  assert.equal((await captain.members.GET(captain.request({ programId: PROGRAM }))).status, 404)
 })
 
 test('only Captain and Vice Captain carry Executive labels while admins can keep any officer role', async () => {
