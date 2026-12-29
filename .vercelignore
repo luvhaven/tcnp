@@ -1,3 +1,5 @@
 # The native app (React Native) is built with Expo, not by Vercel.
 mobile
 desktop
+# The document virus scanner runs on its own host (scanner/README.md).
+scanner
