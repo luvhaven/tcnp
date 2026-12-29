@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { chase, chaseShot, closingScene, mix, sceneAt, smooth, UNIT_SHOTS, type Scene, type Shot } from './world/director'
+import { chase, chaseShot, closingScene, follow, marks, mix, sceneAt, smooth, UNIT_SHOTS, type Scene, type Shot, type Weight } from './world/director'
 import type { World } from './world/engine'
 import { HALL, HOTEL } from './world/city'
 import type { V3 } from './world/mesh'
@@ -29,8 +29,10 @@ const SIGNS: { scene: number; text: string; at: (world: World) => V3; alarm?: bo
   { scene: 5, text: 'Needs help', at: () => [84, 3, 14], alarm: true },
 ]
 
-/** Three or more slow stretches in a row and the picture gets simpler. */
-const SLOW = 30
+/** Milliseconds a frame may take before the picture gets simpler, on a screen that can show it sooner. */
+const SLOW = 22
+/** What drawing alone may take: a screen shows 60 pictures a second, and the page needs part of each turn. */
+const BUDGET = 13
 
 export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
   const layerRef = useRef<HTMLDivElement>(null)
@@ -56,6 +58,7 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
     let world: World | null = null, stopped = false, raf = 0
     let W = 0, H = 0, wide = true
     let cues: [number, number][] = [[0, 0]]
+    let signWidths: number[] = []
     let slotBox = { x: 0, y: 0, w: 1, h: 1 }, coverTop = 0, closingTop = 0, pageHeight = 0
     const pointer = { x: 0, y: 0 }, tilt = { x: 0, y: 0 }
     const title = root.querySelector<HTMLElement>('h1')
@@ -103,6 +106,8 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       const y = window.scrollY
       const box = (element: HTMLElement) => { const r = element.getBoundingClientRect(); return { x: r.left, y: r.top + y, w: r.width, h: r.height } }
       slotBox = box(slot); coverTop = box(cover).y; closingTop = box(closing).y; pageHeight = document.documentElement.scrollHeight
+      // Read once here: asking while the page is moving makes the browser lay it out again every frame
+      signWidths = signRefs.current.map(element => element?.firstElementChild?.clientWidth ?? 0)
       wide = query.matches
       const w = layer.clientWidth, h = layer.clientHeight
       if (world && w && h && (w !== W || h !== H)) {
@@ -116,25 +121,27 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
         return [[r.y, i ? i - 0.35 : 0], [r.y + Math.max(1, r.h - H), i + 0.35]] as [number, number][]
       })
       cues.push([slotBox.y - H * 0.38, 6])
+      cues = cues.filter(([at], i) => !i || at > cues[i - 1][0])
     }
 
     /** Scroll position counted in scenes, read off the marks set in measure(). */
-    const filmAt = (y: number) => {
-      if (y <= cues[0][0]) return cues[0][1]
-      for (let i = 1; i < cues.length; i++) {
-        const [y1, t1] = cues[i], [y0, t0] = cues[i - 1]
-        if (y < y1) return t0 + (t1 - t0) * (y - y0) / Math.max(1, y1 - y0)
-      }
-      return cues[cues.length - 1][1]
-    }
+    const filmAt = (y: number) => marks(y, cues, 'run')
 
     const cores = navigator.hardwareConcurrency || 4
     const highDetail = window.matchMedia('(pointer: fine)').matches && window.innerWidth >= 900 && cores >= 6
 
-    let film = -1, dock = 0, clock = 0, last = 0, lastDraw = 0, lastMove = 0, lastY = -1, dirty = true
-    let own: { shot: Shot; time: number; map: number; line: number } | null = null
-    let slow = 0, tone = '', wasUnit = 0
-    let lastPlace = ''
+    let film = -1, dock = 0, clock = 0, last = 0, lastDraw = 0, busyUntil = 0, lastY = -1, dirty = true
+    let filming: Weight = { at: 0, speed: 0 }, docking = filming, reading = filming, going: Weight | null = null
+    type View = { shot: Shot; time: number; map: number; line: number }
+    let own: View | null = null, aim: View | null = null
+    let slow = 0, limit = SLOW, simpler = false, tone = '', wasUnit = 0
+    let lastPlace = '', lastDocked = ''
+    const shown: string[] = []
+    const picker = root.querySelector<HTMLElement>('.landing-pick')
+    const towards = (from: View, to: View, seconds: number, rate: number): View => ({
+      shot: chaseShot(from.shot, to.shot, seconds, rate), time: chase(from.time, to.time, seconds, rate),
+      map: chase(from.map, to.map, seconds, rate), line: chase(from.line, to.line, seconds, rate),
+    })
 
     const frame = (now: number) => {
       raf = 0
@@ -143,31 +150,39 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       const dt = Math.min(0.05, (now - last) / 1000 || 0.016)
       last = now
       const y = window.scrollY
-      if (y !== lastY) { lastMove = now; lastY = y; dirty = true }
-      if (chosen !== wasUnit) { wasUnit = chosen; lastMove = now; dirty = true }
+      if (y !== lastY) { busyUntil = Math.max(busyUntil, now + 1200); lastY = y; dirty = true }
+      if (chosen !== wasUnit) { wasUnit = chosen; busyUntil = now + 3000; dirty = true }
 
       // ── Which of its three places the picture is in ───────
       const leaving = y + H > closingTop
       const covered = !leaving && y + 2 > coverTop
       const goal = filmAt(y)
       const dockGoal = leaving ? 0 : smooth((H - (slotBox.y - y)) / (H * 0.62))
-      if (film < 0) { film = goal; dock = dockGoal }
-      film = move ? chase(film, goal, dt, 6.5) : Math.round(goal)
-      if (Math.abs(film - goal) < 0.0006) film = goal
-      dock = move ? chase(dock, dockGoal, dt, 10) : dockGoal > 0.5 ? 1 : 0
-      if (Math.abs(dock - dockGoal) < 0.002) dock = dockGoal
-      if (leaving) { dock = 0; film = 6 }
+      const still = (at: number): Weight => ({ at, speed: 0 })
+      const settle = (from: Weight, to: number, rate: number, near: number) => {
+        const next = follow(from, to, dt, rate)
+        return Math.abs(next.at - to) < near && Math.abs(next.speed) < near * 10 ? still(to) : next
+      }
+      if (film < 0) { filming = still(goal); docking = still(dockGoal); reading = still(goal) }
+      filming = leaving ? still(6) : move ? settle(filming, goal, 11, 0.0004) : still(Math.round(goal))
+      docking = leaving ? still(0) : move ? settle(docking, dockGoal, 18, 0.001) : still(dockGoal > 0.5 ? 1 : 0)
+      // The words answer the hand sooner than the camera does
+      reading = move ? settle(reading, goal, 26, 0.0004) : still(goal)
+      film = filming.at; dock = Math.min(1, Math.max(0, docking.at))
+      if (filming.speed || docking.speed) busyUntil = Math.max(busyUntil, now + 100)
 
       // Words fade with the scene they belong to, not with their place on the page
       for (let i = 0; i < sections.length; i++) {
-        const gap = Math.abs(goal - i), until = i ? 0.485 : 0.34
-        sections[i].style.setProperty('--show', String(Math.round(smooth((until - gap) / 0.12) * 100) / 100))
+        const gap = Math.abs(reading.at - i), until = i ? 0.485 : 0.34
+        const show = smooth((until - gap) / 0.12).toFixed(3)
+        if (shown[i] !== show) { shown[i] = show; sections[i].style.setProperty('--show', show) }
       }
       const nextTone = !leaving && dock < 0.45 && (film > 3.55 || film < 0.4) ? 'night' : leaving ? 'night' : 'day'
       const nextGround = y + 2 > coverTop && y + 64 < closingTop ? 'paper' : leaving ? 'film' : dock > 0.45 ? 'dark' : 'film'
       if (tone !== nextTone + nextGround) { tone = nextTone + nextGround; root.dataset.tone = nextTone; root.dataset.ground = nextGround }
 
-      root.style.setProperty('--docked', String(leaving || covered ? 1 : Math.round(smooth((dock - 0.7) / 0.28) * 100) / 100))
+      const docked = leaving || covered ? '1' : smooth((dock - 0.7) / 0.28).toFixed(3)
+      if (docked !== lastDocked) { lastDocked = docked; picker?.style.setProperty('--docked', docked) }
 
       if (covered) { layer.style.visibility = 'hidden'; schedule(); return }
 
@@ -201,29 +216,34 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       let scene: Scene, departure = -1
       if (leaving) {
         const through = Math.min(1, Math.max(0, (y + H - closingTop) / Math.max(1, pageHeight - closingTop)))
-        departure = move ? through : 0.6
+        going = going ? settle(going, through, 9, 0.0004) : still(through)
+        if (going.speed) busyUntil = Math.max(busyUntil, now + 100)
+        departure = move ? going.at : 0.6
         scene = closingScene(departure, wide, W / H)
       } else {
+        going = null
         scene = sceneAt(film, wide, W / H)
-        if (dock < 0.5) own = { shot: scene.shot, time: scene.time, map: scene.map, line: scene.line }
+        if (dock < 0.5) own = aim = { shot: scene.shot, time: scene.time, map: scene.map, line: scene.line }
         else {
           const want = UNIT_SHOTS[chosen] ?? UNIT_SHOTS[0], whole = chosen === 0
-          own ??= { shot: want.shot, time: want.time, map: whole ? 1 : 0, line: whole ? 2.6 : 0.36 }
-          const rate = move ? 2.7 : 1e6, seconds = move ? dt : 1
-          own = {
-            shot: chaseShot(own.shot, want.shot, seconds, rate), time: chase(own.time, want.time, seconds, rate),
-            map: chase(own.map, whole ? 1 : 0, seconds, rate), line: chase(own.line, whole ? 2.6 : 0.36, seconds, rate),
-          }
+          const target: View = { shot: want.shot, time: want.time, map: whole ? 1 : 0, line: whole ? 2.6 : 0.36 }
+          const rate = move ? 5 : 1e6, seconds = move ? dt : 1
+          // One behind the other: the camera pulls away gently as well as arriving gently
+          aim = towards(aim ?? target, target, seconds, rate)
+          own = towards(own ?? target, aim, seconds, rate)
           scene = { ...scene, ...own, soft: 0 }
           if (chosen === 1 || chosen === 8) scene.lead = 47
           if (chosen === 2) scene.lead = 150 + (clock * 9) % 90
         }
       }
-      // Still water costs nothing: 60 frames a second only while something is being moved by hand.
-      const settled = now - lastMove > 1200
+      const alarm = raised && film > 4.4 && dock < 0.5 && !leaving ? (now - raised) / 1000 : -1
+      const travelling = (alarm >= 0 && alarm < 7.8) || (dock >= 0.5 && chosen === 2) || Math.abs(tx - tilt.x) + Math.abs(ty - tilt.y) > 0.004
+      // Half the frames are enough while nothing is going anywhere, and spare the battery.
+      const settled = now > busyUntil && !travelling
       const due = !move ? dirty : !settled || now - lastDraw > 30
       if (inView && due) {
-        const alarm = raised && film > 4.4 && dock < 0.5 && !leaving ? (now - raised) / 1000 : -1
+        // Before drawing, never after it: a new size empties the picture
+        if (simpler) { simpler = false; world.lighten() }
         const started = performance.now()
         world.draw({ scene, width: w, height: h, clock, departure, alarm: alarm < 7.8 ? alarm : -1, tiltX: tilt.x, tiltY: tilt.y })
         // The page's own words go only once the letters are in the picture
@@ -231,8 +251,8 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
         dirty = false
         if (move && !settled && lastDraw && document.visibilityState === 'visible') {
           const cost = Math.max(performance.now() - started, now - lastDraw)
-          slow = cost > SLOW && cost < 400 ? slow + 1 : Math.max(0, slow - 0.5)
-          if (slow > 26) { slow = 0; world.lighten() }
+          slow = cost > limit && cost < 400 ? slow + 1 : Math.max(0, slow - 0.5)
+          if (slow > 24) { slow = 0; simpler = true }
         }
         lastDraw = now
 
@@ -242,9 +262,9 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
           const near = leaving || dock > 0.02 ? 0 : smooth((0.42 - Math.abs(film - sign.scene)) / 0.1) * (sign.alarm && alarm < 0 ? 0 : 1)
           const spot = near > 0 && world ? world.locate(sign.at(world)) : null
           // A sign that would be cut off by the edge of the screen stays down.
-          const fits = spot && spot[0] > 12 && spot[0] + element.firstElementChild!.clientWidth < W - 8
+          const fits = spot && spot[0] > 12 && spot[0] + signWidths[i] < W - 8
           element.style.opacity = fits ? String(near) : '0'
-          if (spot) element.style.transform = `translate3d(${Math.round(spot[0] * 2) / 2}px,${Math.round(spot[1] * 2) / 2}px,0)`
+          if (spot) element.style.transform = `translate3d(${spot[0].toFixed(2)}px,${spot[1].toFixed(2)}px,0)`
         })
         // The four steps under the road scene are marked off by the lead car itself.
         const done = film < 1.5 ? 1 : film < 1.72 ? 2 : film < 2.55 ? 3 : 4
@@ -261,9 +281,24 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
     const onVisible = () => { last = performance.now(); schedule() }
     const observer = new ResizeObserver(() => { measure(); dirty = true })
 
+    /** How often this screen can show a new picture. A phone saving its battery manages 30 a second, and a simpler city would not change that. */
+    const beat = () => new Promise<number>(resolve => {
+      const gaps: number[] = []
+      let before = 0
+      const tick = (now: number) => {
+        if (before) gaps.push(now - before)
+        before = now
+        if (gaps.length < 9 && !stopped) requestAnimationFrame(tick)
+        else resolve(gaps.sort((a, b) => a - b)[2] ?? 16.7)
+      }
+      requestAnimationFrame(tick)
+      // The city never waits long for an answer
+      window.setTimeout(() => resolve(16.7), 400)
+    })
     const start = async () => {
-      const { createWorld } = await import('./world/engine')
+      const [{ createWorld }, every] = await Promise.all([import('./world/engine'), beat()])
       if (stopped) return
+      limit = Math.max(SLOW, Math.min(every, 34) * 1.35)
       try { world = createWorld(canvas, highDetail ? 'high' : 'low') } catch { world = null }
       if (!world) { live.current.onReady(false); return }
       W = 0; measure()
@@ -271,6 +306,15 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       window.addEventListener('pointermove', onPointer, { passive: true })
       document.addEventListener('visibilitychange', onVisible)
       canvas.addEventListener('webglcontextlost', () => { if (!stopped) { stopped = true; live.current.onReady(false) } })
+      // Behind the still picture: draw the scenes that ask the most, and settle on what this device can keep up with.
+      // It also means the first visit to them does not stumble.
+      for (const t of [5.3, 0, 4.1]) {
+        const picture = { scene: sceneAt(t, wide, W / H), width: W, height: H, clock: 0, departure: -1, alarm: -1, tiltX: 0, tiltY: 0 }
+        for (let tries = 0; tries < 6 && world.time(picture) > BUDGET && world.lighten(); tries++) {
+          await new Promise(resolve => window.setTimeout(resolve, 0))
+          if (stopped) return
+        }
+      }
       last = performance.now(); frame(last)
       if (title) {
         const family = getComputedStyle(title).fontFamily

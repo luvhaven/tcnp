@@ -82,3 +82,28 @@ test('larger text lifts the headline instead of running into it', () => {
   assert.match(css, /\.landing-hero \.landing-frame::after \{[^}]*order: -1;[^}]*flex: 0 1 calc\(var\(--headline-top\)/)
   assert.match(css, /\.landing-hero \.landing-lead \{\s*flex: none;\s*margin-top: auto;/)
 })
+
+test('the jet and the cars pass their marks without stopping', () => {
+  const { sceneAt } = load('director')
+  const slowest = (what, from, to) => {
+    let least = Infinity
+    for (let t = from; t < to; t += 0.005) least = Math.min(least, (sceneAt(t + 0.005, true)[what] - sceneAt(t, true)[what]) / 0.005)
+    return least
+  }
+  assert.ok(slowest('flight', 0.05, 0.8) > 60, 'the jet rolls on after it touches down')
+  assert.ok(slowest('lead', 1.5, 2.85) > 20, 'the cars roll on over the bridge')
+})
+
+test('the camera has weight: it never jumps, never overshoots, and is the same on every screen', () => {
+  const { follow } = load('director')
+  const run = rate => {
+    const path = [{ at: 0, speed: 0 }]
+    for (let i = 0; i < rate * 1.5; i++) path.push(follow(path.at(-1), 1, 1 / rate, 11))
+    return path
+  }
+  const slow = run(30), fast = run(120)
+  assert.ok(Math.abs(slow[15].at - fast[60].at) < 1e-9, 'half a second in, both screens are at the same place')
+  assert.ok(fast[1].at < 0.01, 'it starts gently')
+  assert.ok(fast.every((p, i) => p.at <= 1 && (!i || p.at >= fast[i - 1].at)), 'it arrives without swinging past')
+  assert.ok(1 - fast.at(-1).at < 0.001, 'it does arrive')
+})
