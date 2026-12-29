@@ -164,7 +164,7 @@ const sections = [
     content: [
       {
         heading: 'Choosing a Room',
-        body: 'At the top of the Chat page, choose **Programmes** or **Teams**.\n• **Programmes** — pick the programme, then the room under **Room**: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room, and so can each unit\'s Team Lead and Sub-Team Leads. Archived programmes are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
+        body: 'At the top of the Chat page, choose **Programmes** or **Teams**.\n• **Programmes** — pick the programme, then the room under **Room**: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room, and so can each unit\'s Team Lead and Sub-Team Leads. When a programme is completed, its chats leave the page; no message is deleted. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
       },
       {
         heading: 'Mentions',
