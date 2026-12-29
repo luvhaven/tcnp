@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/button"
 type Props = { onNavigate: (tab: DenTab) => void }
 
 const CHART = { done: "hsl(var(--chart-2))", open: "hsl(var(--chart-3))", used: "hsl(var(--chart-2))" }
-const tooltipStyle = { borderRadius: 10, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: 14 }
+const tooltipStyle = { borderRadius: 10, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: "0.875rem" }
 
 const CHEVRON = <ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />
 
@@ -147,15 +147,15 @@ export default function DenDashboard({ onNavigate }: Props) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={workload.slice(0, 12)} layout="vertical" margin={{ left: 0, right: 12 }}>
                     <CartesianGrid horizontal={false} stroke="hsl(var(--border))" />
-                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis type="number" allowDecimals={false} tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
                     <YAxis
                       type="category" dataKey="name" width={124}
-                      tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }}
+                      tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }}
                       // Long names would squeeze the bars off a phone; the table below has them in full.
                       tickFormatter={(name: string) => (name.length > 15 ? `${name.slice(0, 14)}…` : name)}
                     />
                     <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                    <Legend wrapperStyle={{ fontSize: 14 }} />
+                    <Legend wrapperStyle={{ fontSize: "0.875rem" }} />
                     <Bar dataKey="done" name="Done" stackId="tasks" fill={CHART.done} radius={[0, 0, 0, 0]} isAnimationActive={false} />
                     <Bar dataKey="open" name="Open" stackId="tasks" fill={CHART.open} radius={[0, 4, 4, 0]} isAnimationActive={false} />
                   </BarChart>
@@ -199,8 +199,8 @@ export default function DenDashboard({ onNavigate }: Props) {
                 <ResponsiveContainer width="100%" height="100%">
                   <BarChart data={usage} margin={{ left: -16, right: 8 }}>
                     <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
-                    <XAxis dataKey="label" tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: 14, fill: "hsl(var(--muted-foreground))" }} />
+                    <XAxis dataKey="label" tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis allowDecimals={false} tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
                     <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                     <Bar dataKey="used" name="Units used" fill={CHART.used} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                   </BarChart>

@@ -213,8 +213,8 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
               return (
                 <Card key={shift.id} className="min-w-0 px-3.5 py-3">
                   <section aria-label={shift.title}>
-                    <header className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                    <header className="flex items-start justify-between gap-2 large-text:flex-wrap">
+                      <div className="min-w-0 large-text:flex-1 large-text:basis-24">
                         <h3 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-title-sm"><span className="min-w-0 break-words">{shift.title}</span>{mine && <Badge variant="info">Your shift</Badge>}</h3>
                         <p className="mt-0.5 text-body font-semibold tabular-nums">{format(new Date(shift.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(shift.ends_at), "HH:mm")}</p>
                         {location && <p className="text-caption text-muted-foreground">{location}</p>}

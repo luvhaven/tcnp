@@ -248,7 +248,7 @@ export default function DashboardLayout({
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
                 transition={{ type: "tween", duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
-                className="relative z-50 h-full w-72 max-w-[85%]"
+                className="relative z-50 h-full w-72 max-w-[85%] large-text:max-w-[calc(100%-62px)]"
               >
                 {/* Beside the panel, on the dimmed page: the menu covers the button that opened it. */}
                 <button

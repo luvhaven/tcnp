@@ -4,6 +4,7 @@ import "./globals.css";
 import "leaflet/dist/leaflet.css";
 import { SafeProviders } from "@/components/providers/SafeProviders";
 import { THEME_BOOTSTRAP_SCRIPT } from "@/lib/theme";
+import { TEXT_SIZE_BOOTSTRAP_SCRIPT } from "@/lib/text-size";
 import { INSTALL_BOOTSTRAP_SCRIPT } from "@/lib/pwa-install";
 import { NATIVE_BOOTSTRAP_SCRIPT } from "@/lib/native-bootstrap";
 import { BOOT_WATCHDOG_SCRIPT } from "@/lib/boot-watchdog";
@@ -66,6 +67,8 @@ export default function RootLayout({
       <body className={route.variable}>
         {/* Apply saved theme before first paint — prevents light-mode flash for dark users */}
         <InlineScript html={THEME_BOOTSTRAP_SCRIPT} />
+        {/* And the saved text size, so the page is never laid out twice */}
+        <InlineScript html={TEXT_SIZE_BOOTSTRAP_SCRIPT} />
         {/* Inside the native phone app the app owns the screen edges; mark the
             page before first paint so nothing reserves that space twice. */}
         <InlineScript html={NATIVE_BOOTSTRAP_SCRIPT} />

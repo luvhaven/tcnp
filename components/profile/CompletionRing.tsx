@@ -17,8 +17,8 @@ export function CompletionRing({
   const value = Math.round(Math.max(0, Math.min(100, percent)))
 
   return (
-    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: size, height: size }}>
-      <svg width={size} height={size} fill="none" strokeWidth={strokeWidth} className="-rotate-90" aria-hidden="true" focusable="false">
+    <div className="relative inline-flex shrink-0 items-center justify-center" style={{ width: `${size / 16}rem`, height: `${size / 16}rem` }}>
+      <svg viewBox={`0 0 ${size} ${size}`} fill="none" strokeWidth={strokeWidth} className="h-full w-full -rotate-90" aria-hidden="true" focusable="false">
         <circle cx={size / 2} cy={size / 2} r={radius} className="stroke-border" />
         <circle
           cx={size / 2} cy={size / 2} r={radius} className="stroke-foreground"

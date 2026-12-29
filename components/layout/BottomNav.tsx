@@ -28,7 +28,8 @@ const SHORT_LABELS: Record<string, string> = {
 // Equal shares, except on the narrowest phones: there a fifth of the screen is
 // less than "Dashboard" needs, so each tab takes what its word asks for.
 const CELL = "flex min-w-0 flex-1 [@media(max-width:359px)]:flex-auto"
-const TAB = "relative flex min-w-0 flex-1 flex-col items-center justify-end gap-1 pb-1.5 text-caption font-semibold tracking-[-0.02em] text-muted-foreground active:bg-muted focus-visible:outline-offset-[-3px]"
+// Five words share the width of a phone: with large text they grow only as far as they fit whole.
+const TAB = "relative flex min-w-0 flex-1 flex-col items-center justify-end gap-1 pb-1.5 text-caption large-text:text-[length:min(0.875rem,max(14px,3.9vw))] font-semibold tracking-[-0.02em] text-muted-foreground active:bg-muted focus-visible:outline-offset-[-3px]"
 /** A piece of the route along the top edge, with the marker over this tab. */
 const CHOSEN = "font-extrabold text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-foreground after:absolute after:left-1/2 after:top-[-5px] after:ml-[-6px] after:h-3 after:w-3 after:rounded-full after:bg-marker after:shadow-[0_0_0_3px_hsl(var(--card))]"
 

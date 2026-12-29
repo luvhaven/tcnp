@@ -245,6 +245,16 @@ test('room actions and member management retain the exact selected scope', () =>
   assert.equal(app.render().frame.props.actions, null)
 })
 
+test('the chat that opened by itself stays open when the order of the chats changes', () => {
+  const second = { ...program, id: 'program:two', label: 'Operation Two', programId: 'two', programName: 'Operation Two' }
+  const app = workspace('', [program, second])
+  assert.equal(app.render().engine.props.programId, 'one')
+  app.setRooms([second, program])
+  assert.equal(app.render().engine.props.programId, 'one', 'nothing is swapped under the officer')
+  app.setRooms([second])
+  assert.equal(app.render().engine.props.programId, 'two', 'until that chat is gone')
+})
+
 test('on a phone the list comes first, and Back returns to it from a conversation', () => {
   const app = workspace('', undefined, { wide: false })
   let rendered = app.render()

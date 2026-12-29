@@ -63,10 +63,10 @@ await db.exec(`
     address text, local_government_area text, state text, nearest_bus_stop_landmark text, city text, profile_completed_at timestamptz, must_change_password boolean DEFAULT false, is_online boolean, last_seen timestamptz, created_at timestamptz DEFAULT now());
   CREATE TABLE public.audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, action text, target_type text, target_id text, description text, metadata jsonb, changes jsonb, created_at timestamptz DEFAULT now());
   CREATE TABLE public.programs(id uuid PRIMARY KEY, name text, status text, hop_user_id uuid, created_at timestamptz DEFAULT now());
-  CREATE TABLE public.papas(id uuid PRIMARY KEY, full_name text, title text, program_id uuid, is_deleted boolean DEFAULT false, is_music_minister boolean DEFAULT false);
+  CREATE TABLE public.papas(id uuid PRIMARY KEY, full_name text, title text, program_id uuid, is_deleted boolean DEFAULT false, is_music_minister boolean DEFAULT false, profile_photo_url text);
   CREATE TABLE public.chat_room_memberships(user_id uuid, program_id uuid, papa_id uuid);
   CREATE TABLE public.current_title_assignments(id uuid DEFAULT gen_random_uuid(), user_id uuid, program_id uuid, is_active boolean);
-  CREATE TABLE public.message_reactions(message_id uuid, user_id uuid, emoji text, PRIMARY KEY (message_id, user_id, emoji));
+  CREATE TABLE public.message_reactions(id uuid DEFAULT gen_random_uuid(), message_id uuid, user_id uuid, emoji text, PRIMARY KEY (message_id, user_id, emoji));
   CREATE TABLE public.chat_messages(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), sender_id uuid REFERENCES public.users(id), program_id uuid, papa_id uuid, team text, content text, attachments jsonb DEFAULT '[]',
     mentions jsonb DEFAULT '[]', read_by jsonb DEFAULT '[]', is_private boolean DEFAULT false, is_archived boolean DEFAULT false, deleted_at timestamptz, deleted_by_admin boolean, flagged boolean DEFAULT false, flagged_by uuid,
     reply_to_id uuid, edited_at timestamptz, created_at timestamptz DEFAULT now(), updated_at timestamptz);
@@ -104,6 +104,7 @@ await db.exec(migration('20261019170500_shared_rate_limits.sql'))
 // The migrations being tried out, exactly as they will be applied.
 await db.exec(migration('20261229130000_chat_documents.sql'))
 await db.exec(migration('20261229140000_chat_document_daily_limit.sql'))
+await db.exec(migration('20261229200000_chat_pins.sql'))
 await db.exec(`
   CREATE TRIGGER chat_messages_guard_photo BEFORE INSERT ON public.chat_messages FOR EACH ROW EXECUTE FUNCTION public.guard_chat_message_photo();
   ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;

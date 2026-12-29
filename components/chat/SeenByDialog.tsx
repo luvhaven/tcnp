@@ -5,9 +5,9 @@ import { privilegedAccessLabel } from '@/lib/utils'
 import { seenBreakdown, type SeenMember, type SeenMessage } from '@/lib/chat-seen'
 import { HoodTabs } from '@/components/route/HoodTabs'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { ChatPersonAvatar } from './ChatPersonAvatar'
 
 type Props = {
   message: (SeenMessage & { content: string }) | null
@@ -15,8 +15,6 @@ type Props = {
   members: SeenMember[]
   onClose: () => void
 }
-
-const initials = (name: string | null) => (name || 'Officer').split(' ').map(part => part[0]).slice(0, 2).join('').toUpperCase()
 
 /** Who has seen a post and who has not yet, for its author and for leaders. */
 export function SeenByDialog({ message, isOwn, members, onClose }: Props) {
@@ -43,7 +41,7 @@ export function SeenByDialog({ message, isOwn, members, onClose }: Props) {
                 const privileged = privilegedAccessLabel(member.role, member.accessType === 'admin')
                 return (
                   <div key={member.id} className="flex min-h-[60px] items-center gap-3 py-2.5">
-                    <Avatar><AvatarFallback>{initials(member.full_name)}</AvatarFallback></Avatar>
+                    <ChatPersonAvatar name={member.full_name} photo={member.photo_url} className="h-10 w-10" />
                     <div className="min-w-0 flex-1">
                       <p className="break-words text-row">{member.full_name || 'Officer'}</p>
                       <p className="break-words text-caption text-muted-foreground">{privileged || (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</p>

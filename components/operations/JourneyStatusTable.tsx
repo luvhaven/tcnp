@@ -243,7 +243,7 @@ export default function JourneyStatusTable({ hood }: JourneyStatusTableProps = {
     const navWide = useNavWide()
     useLayoutEffect(() => {
         if (!frame) return
-        const measure = () => setWide(frame.getBoundingClientRect().width >= TOOLBAR_WIDTH)
+        const measure = () => setWide(frame.getBoundingClientRect().width >= TOOLBAR_WIDTH * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16)
         measure()
         if (typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(measure)

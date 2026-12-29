@@ -48,7 +48,7 @@ export function PWAInstallPrompt() {
         <div className="flex items-center gap-3 rounded-lg bg-popover py-2 pl-4 pr-1 text-popover-foreground shadow-elevation-lg">
             <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
 
-          <div className="flex-1 min-w-0">
+          <div className="flex-1 min-w-0 large-text:min-w-[6.5rem]">
             <p className="text-row">Install TCNP</p>
             <p className="text-caption text-muted-foreground mt-0.5">
               {platform === 'ios'
@@ -59,7 +59,7 @@ export function PWAInstallPrompt() {
 
           {/* Full-size targets side by side: a bare 16px X beside a small Install
               opened the install dialog for officers who meant to dismiss it. */}
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center gap-1 large-text:ml-auto">
             <Button type="button" variant="dark" onClick={handleClick}>Install</Button>
             <Button type="button" variant="ghost" size="icon" onClick={handleDismiss} aria-label="Dismiss install prompt">
               <X aria-hidden="true" />

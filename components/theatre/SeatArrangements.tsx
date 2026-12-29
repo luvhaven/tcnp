@@ -572,7 +572,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                                     const clash = assignment ? isDoubleBooked(assignment) : false
                                     const label = `${row.label} seat ${seatLabel}, ${occupant ? `${occupant}${clash ? " (seated more than once)" : ""}` : "empty"}`
                                     const seatClasses = cn(
-                                      "flex h-11 min-w-[64px] max-w-[150px] items-center justify-center gap-1 rounded-md border-[1.5px] px-2 text-caption",
+                                      "flex h-11 min-w-16 max-w-[9.375rem] items-center justify-center gap-1 rounded-md border-[1.5px] px-2 text-caption",
                                       clash
                                         ? "border-warning bg-warning-wash font-semibold"
                                         : occupant

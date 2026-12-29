@@ -30,7 +30,7 @@ export default function StarInput({ value, onChange, label, size = "md" }: {
             onChange(next)
             ;(event.currentTarget.parentElement?.children[next - 1] as HTMLElement | undefined)?.focus()
           }}
-          className="flex min-h-11 min-w-11 items-center justify-center rounded-md hover:bg-muted active:bg-muted"
+          className="flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md hover:bg-muted active:bg-muted"
         >
           <Star className={cn(icon, n <= value ? "fill-marker text-marker" : "text-input")} aria-hidden="true" />
         </button>

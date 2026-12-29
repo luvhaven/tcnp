@@ -186,7 +186,7 @@ export default function MissionNotificationHandler() {
                             exit={{ opacity: 0 }}
                             transition={{ duration: 0.2, ease: 'easeOut' }}
                             key={assignment.id}
-                            className="mission-assignment-alert pointer-events-auto shrink-0 rounded-xl bg-popover p-4 text-popover-foreground shadow-elevation-md"
+                            className="mission-assignment-alert pointer-events-auto max-h-[calc(var(--app-h)*0.6)] shrink-0 overflow-y-auto rounded-xl bg-popover p-4 text-popover-foreground shadow-elevation-md"
                         >
                             <h2 className="text-title-sm">New assignment</h2>
                             <p className="mt-2 break-words text-row">{papaName}</p>

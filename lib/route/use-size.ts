@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { RouteForm } from '@/lib/route/geometry'
+import { subscribeTextSize } from '@/lib/text-size'
 
 export interface Size {
   width: number
@@ -48,7 +49,9 @@ const subscribe = (changed: () => void) => {
   // One listener on resize as well: a browser's larger text setting reaches the page as one.
   query.addEventListener('change', changed)
   window.addEventListener('resize', changed)
-  return () => { query.removeEventListener('change', changed); window.removeEventListener('resize', changed) }
+  // The app's own text size setting does not.
+  const stop = subscribeTextSize(changed)
+  return () => { stop(); query.removeEventListener('change', changed); window.removeEventListener('resize', changed) }
 }
 const roomForTall = () => window.matchMedia(TALL).matches && textScale() < LARGE_TEXT
 

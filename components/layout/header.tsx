@@ -10,6 +10,7 @@ import {
   Settings,
   KeyRound,
   MapPin,
+  ALargeSmall,
 } from "lucide-react"
 import {
   Popover,
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/popover"
 import { useTheme, type AppTheme } from "@/components/theme/ThemeProvider"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { useTextSize } from "@/hooks/useTextSize"
 import { useRouter } from "next/navigation"
 import { useState, useSyncExternalStore } from "react"
 import InstallButton from "@/components/pwa/InstallButton"
@@ -68,6 +70,23 @@ function ThemeSegmented() {
         })}
       </div>
     </div>
+  )
+}
+
+/** Opens the control in Settings. The control itself is not here: this menu
+ *  grows with the text, so a second tap would land on something else. */
+function TextSizeLink({ onOpen }: { onOpen: () => void }) {
+  const size = useTextSize()
+  return (
+    <Link
+      href="/settings#text-size"
+      onClick={onOpen}
+      className={ROW}
+    >
+      <ALargeSmall className="h-5 w-5 shrink-0" aria-hidden="true" />
+      <span>Text size</span>
+      <span className="ml-auto text-caption font-normal tabular-nums text-muted-foreground">{size}%</span>
+    </Link>
   )
 }
 
@@ -175,6 +194,7 @@ function AccountPanel({ leaving, onLogout, onClose }: { leaving: boolean; onLogo
       <div className="border-t py-1.5">
         <MenuLocationSwitch />
         <ThemeSegmented />
+        <TextSizeLink onOpen={onClose} />
       </div>
       <div className="border-t pt-1.5">
         <button type="button" onClick={onLogout} disabled={leaving} className={ROW}>

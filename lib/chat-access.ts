@@ -13,6 +13,8 @@ export type ChatRoomSummary = ChatRoomScope & {
   kind: ChatRoomKind
   label: string
   programName?: string | null
+  /** A Papa's own photo, for his room. */
+  photoUrl?: string | null
   memberCount?: number
 }
 

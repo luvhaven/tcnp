@@ -7,6 +7,7 @@ import { PageHeader } from '@/components/ui/page-header'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Row, Rows, Section, Segmented } from '@/components/route/PageParts'
+import { TextSizeControl } from '@/components/theme/TextSizeControl'
 import { useTheme, type AppTheme } from '@/components/theme/ThemeProvider'
 import { DeviceNotificationControl } from '@/components/notifications/DeviceNotificationControl'
 import { LocationSharingControl } from '@/components/tracking/LocationSharingControl'
@@ -55,6 +56,7 @@ export default function SettingsPage() {
               <CardContent>
                 <Segmented label="App appearance" value={theme} onChange={setTheme} options={themes} className="flex w-full flex-wrap [&>button]:min-h-11 [&>button]:min-w-min" />
                 <p className="mt-3 text-caption text-muted-foreground">Saved on this device at once. Follow device changes with your device between light and dark.</p>
+                <TextSizeControl className="mt-5 border-t pt-5" />
               </CardContent>
             </Card>
           </Section>

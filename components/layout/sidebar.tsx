@@ -135,7 +135,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
       className={cn(
         "hood dark relative flex h-full flex-col bg-hood pt-[var(--safe-top)] text-hood-foreground",
         // On a short phone it scrolls as one: the lower block stood still and left room for five pages.
-        isMobile ? "w-full [@media(max-height:740px)]:overflow-y-auto" : closed ? "w-[76px]" : "w-56"
+        isMobile ? "w-full large-text:overflow-y-auto [@media(max-height:740px)]:overflow-y-auto" : closed ? "w-[4.75rem]" : "w-[min(14rem,30vw)]"
       )}
     >
       {/* The row beside the page's title strip */}
@@ -169,7 +169,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
         {search.trim() && <p role="status" className="px-1 pt-2 text-caption text-muted-foreground">{resultCount} {resultCount === 1 ? 'page' : 'pages'} found</p>}
       </div>}
 
-      <nav aria-label="Main navigation" className={cn("sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3 pl-5 pr-2 pt-1", isMobile && "[@media(max-height:740px)]:flex-none [@media(max-height:740px)]:overflow-visible")}>
+      <nav aria-label="Main navigation" className={cn("sidebar-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3 pl-5 pr-2 pt-1", isMobile && "large-text:flex-none large-text:overflow-visible [@media(max-height:740px)]:flex-none [@media(max-height:740px)]:overflow-visible")}>
         {filteredSections.length === 0 && <div className="py-6 text-body"><p className="font-bold">No matching pages</p><p className="mt-1 text-muted-foreground">Try a page or unit name, such as Training.</p><button type="button" className="mt-1 min-h-11 text-left text-primary-text underline underline-offset-4" onClick={() => { setSearch(''); searchInput.current?.focus() }}>Show all available pages</button></div>}
         {/* The route: one line past every page, with the marker at this one. */}
         <div className={cn("relative", filteredSections.length > 0 && "before:absolute before:bottom-3 before:left-1 before:top-2 before:w-0.5 before:bg-border")}>

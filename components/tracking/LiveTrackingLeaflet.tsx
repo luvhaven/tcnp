@@ -71,7 +71,7 @@ const buildPopupContent = (
 ) => {
   const name = escapeHtml(location.full_name)
   // Leaflet's popup is white in both themes, so its words keep the light theme's colours.
-  const line = (text: string, style = 'color:#4C5762') => `<p style="font-size:14px;line-height:18px;margin:2px 0 0;${style}">${text}</p>`
+  const line = (text: string, style = 'color:#4C5762') => `<p style="font-size:.875rem;line-height:1.125rem;margin:2px 0 0;${style}">${text}</p>`
   // papa_name is set only for an officer on the duty team of a journey that is
   // under way, so it alone marks them as that Papa's DO right now, whatever
   // their own unit or Oscar is.
@@ -91,7 +91,7 @@ const buildPopupContent = (
 
   return `
     <div style="min-width:200px;font-family:inherit">
-      <p style="font-weight:800;font-size:16px;line-height:20px;margin:0;color:#12161B">${name}</p>
+      <p style="font-weight:800;font-size:1rem;line-height:1.25rem;margin:0;color:#12161B">${name}</p>
       ${inEmergency ? line(`${BROKEN_ARROW_MARK}Broken Arrow`, 'display:flex;align-items:center;gap:8px;color:#B3141A;font-weight:700') : ''}
       ${papaLine}
       ${line(who)}
