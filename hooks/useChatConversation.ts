@@ -10,6 +10,7 @@ import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, refreshedHistory, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
 import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
 import { announceChatRoomRead, chatUnreadRoomsSettled, restoreChatUnread } from '@/hooks/useChatUnreadRooms'
+import { chatPinsKey, type ChatPin } from '@/lib/chat-pins'
 import type { ChatDocument } from '@/lib/chat-documents'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
@@ -335,12 +336,12 @@ export function useChatConversation(scope: ConversationScope) {
    * Pages back to a message a notification linked to. 'further' when it is
    * older than a few pages, 'gone' when it is no longer in this room.
    */
-  const loadBackTo = useCallback(async (id: string): Promise<'shown' | 'further' | 'gone'> => {
+  const loadBackTo = useCallback(async (id: string, pages = LINK_PAGES): Promise<'shown' | 'further' | 'gone'> => {
     const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select('id'))
       .eq('id', id).or('is_archived.is.null,is_archived.eq.false').maybeSingle()
     if (readError) throw readError
     if (!data) return 'gone'
-    for (let page = 0; page < LINK_PAGES; page += 1) {
+    for (let page = 0; page < pages; page += 1) {
       if (messagesRef.current.some(message => message.id === id)) return 'shown'
       const loaded = await loadEarlier()
       if (!loaded) return 'further'
@@ -370,8 +371,10 @@ export function useChatConversation(scope: ConversationScope) {
   // The history was read again: its reactions too. After the render, so the
   // messages missed during the outage are among the ones asked about.
   useEffect(() => {
-    if (refreshes) void queryClient.invalidateQueries({ queryKey: reactionKey })
-  }, [refreshes, queryClient, reactionKey])
+    if (!refreshes) return
+    void queryClient.invalidateQueries({ queryKey: reactionKey })
+    void queryClient.invalidateQueries({ queryKey: chatPinsKey(meId, roomKey) })
+  }, [refreshes, queryClient, reactionKey, meId, roomKey])
 
   const reconcileMessage = useCallback(async (id: string) => {
     const generation = historyGeneration.current
@@ -446,8 +449,12 @@ export function useChatConversation(scope: ConversationScope) {
         }
       } catch { /* The shared listener and the consistency check still catch up. */ }
     }
+    const pinsKey = chatPinsKey(me.id, roomKey)
+    const pinsChanged = () => { if (!cancelled) void queryClient.invalidateQueries({ queryKey: pinsKey }) }
     const stopFeed = listenForChatFeed(roomKey, hint => {
       if (cancelled) return
+      // A pinned message was edited or removed: the bar shows its words.
+      if (hint.op !== 'INSERT' && queryClient.getQueryData<ChatPin[] | null>(pinsKey)?.some(pin => pin.message_id === hint.messageId)) pinsChanged()
       if (hint.op === 'DELETE') { removeMessages([hint.messageId]); return }
       // Already on screen: this officer's own send, or the shared listener.
       if (hint.op === 'INSERT' && messagesRef.current.some(message => message.id === hint.messageId)) return
@@ -457,7 +464,7 @@ export function useChatConversation(scope: ConversationScope) {
       if (hint.row && hint.row.is_private !== true && matchesConversation(hint.row as any, scope) && showRow(hint.row)) return
       hinted.add(hint.messageId)
       hintTimer ??= setTimeout(() => { void readHinted() }, HINT_BATCH_MS)
-    })
+    }, pinsChanged)
     // The listener the badge and banner already hold delivers every new
     // message from other officers, a little later. It costs nothing extra and
     // keeps the room live if a hint is ever missed.

@@ -137,6 +137,20 @@ test('the room feed joins the room\'s private topic and passes on only well-form
   assert.deepEqual(hints, [`INSERT ${id}`, `DELETE ${id}`])
 })
 
+test('news about pins comes on the same topic, and stops with the room', async () => {
+  const handlers = {}
+  const channel = { on(type, filter, fn) { handlers[`${type}:${filter.event}`] = fn; return channel }, subscribe: () => channel }
+  const { listenForChatFeed } = compile('lib/realtime/chat-feed.ts', { '@/lib/supabase/client': { createClient: () => ({ channel: () => channel, async removeChannel() {} }) } })
+  let changed = 0
+  const stop = listenForChatFeed('oscar:alpha', () => assert.fail('a pin is not a message'), () => { changed += 1 })
+  await tick()
+  handlers['broadcast:pins']({ payload: { message_id: 'any' } })
+  assert.equal(changed, 1)
+  stop()
+  handlers['broadcast:pins']({ payload: {} })
+  assert.equal(changed, 1)
+})
+
 test('a room that is reopened waits for the old feed to finish leaving', async () => {
   const { listenForChatFeed, joined, left, finishLeaving } = feedHarness()
   const first = [], second = []

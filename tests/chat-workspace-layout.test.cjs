@@ -76,28 +76,47 @@ function frame(props) {
 
 test('the list names every room, keeps a program together, and marks what is unread', () => {
   const ui = roomList({ unread: {} })
-  assert.deepEqual(ui.names(), ['Convention', 'Music Ministers', 'Pastor A', 'Retreat', 'Team Wisdom', 'Alpha Oscar'])
+  assert.deepEqual(ui.names(), ['Convention', 'Retreat', 'Music Ministers', 'Pastor A', 'Team Wisdom', 'Alpha Oscar'])
   assert.deepEqual(ROOMS.map(list.chatRoomDetail), ['Team chat', 'Program chat', 'Papa · Convention', 'Convention', 'Program chat', 'Oscar chat'])
 
   const busy = roomList({ unread: { [papa.id]: count(4), [oscar.id]: count(1, 1) } })
-  assert.deepEqual(busy.names().slice(0, 2), ['Alpha Oscar', 'Pastor A'], 'a mention comes first')
-  assert.match(text(busy.rows()[0]), /1 unread, you were mentioned/)
-  assert.match(text(busy.rows()[1]), /4 unread$/)
-  busy.rows()[1].props.onClick()
+  assert.deepEqual(busy.names().slice(0, 4), ['Convention', 'Retreat', 'Alpha Oscar', 'Pastor A'], 'the main programme chats, then a mention, then unread')
+  assert.match(text(busy.rows()[2]), /1 unread, you were mentioned/)
+  assert.match(text(busy.rows()[3]), /4 unread$/)
+  busy.rows()[3].props.onClick()
   assert.deepEqual(busy.chosen, [papa.id])
 })
 
-test('a room moves up when a message arrives and stays where it is once read', () => {
+test('news puts a room up: mentions, then unread, then read; reading one moves nothing', () => {
+  const news = ui => ui.names().slice(2, 5)
   const ui = roomList({ unread: { [papa.id]: count(4), [team.id]: count(1) } })
-  assert.deepEqual(ui.names().slice(0, 2), ['Pastor A', 'Team Wisdom'])
+  assert.deepEqual(news(ui).slice(0, 2), ['Pastor A', 'Team Wisdom'])
   // Pastor A is opened and read: nothing jumps.
   ui.ui.props.openId = papa.id
   ui.ui.props.unread = { [team.id]: count(1) }
-  assert.deepEqual(ui.names().slice(0, 2), ['Pastor A', 'Team Wisdom'])
-  assert.equal(ui.rows()[0].props['aria-current'], 'true')
-  // A message in another room brings that room to the top.
-  ui.ui.props.unread = { [team.id]: count(1), [other.id]: count(1) }
-  assert.deepEqual(ui.names().slice(0, 3), ['Retreat', 'Pastor A', 'Team Wisdom'])
+  assert.deepEqual(news(ui).slice(0, 2), ['Pastor A', 'Team Wisdom'])
+  assert.equal(ui.rows()[2].props['aria-current'], 'true')
+  // A message elsewhere puts what still waits before what was read.
+  ui.ui.props.unread = { [team.id]: count(1), [music.id]: count(1) }
+  assert.deepEqual(news(ui), ['Music Ministers', 'Team Wisdom', 'Pastor A'])
+  // A mention goes before every other unread chat, whichever came last.
+  ui.ui.props.unread = { [team.id]: count(2, 1), [music.id]: count(1) }
+  assert.deepEqual(news(ui), ['Team Wisdom', 'Music Ministers', 'Pastor A'])
+  ui.ui.props.unread = { [team.id]: count(2, 1), [music.id]: count(5) }
+  assert.deepEqual(news(ui), ['Team Wisdom', 'Music Ministers', 'Pastor A'])
+  // The main programme chats never move.
+  ui.ui.props.unread = { [team.id]: count(2, 1), [music.id]: count(5), [other.id]: count(1) }
+  assert.deepEqual(ui.names().slice(0, 2), ['Convention', 'Retreat'])
+})
+
+test('back at the list on a phone, a chat that was read there makes room for the ones still waiting', () => {
+  const ui = roomList({ unread: { [papa.id]: count(4), [team.id]: count(1) } })
+  assert.deepEqual(ui.names().slice(2, 4), ['Pastor A', 'Team Wisdom'])
+  ui.ui.props.openId = papa.id
+  ui.ui.props.unread = { [team.id]: count(1) }
+  ui.names()
+  ui.ui.props.openId = null
+  assert.deepEqual(ui.names().slice(2, 4), ['Team Wisdom', 'Pastor A'])
 })
 
 test('filters and search narrow the list; the open room stays under Unread, and a search ignores the filter', () => {

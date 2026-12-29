@@ -38,9 +38,11 @@ const topicTasks = new Map<string, Promise<void>>()
 
 /**
  * Listen for hints in the room named by `roomKey` (conversationKey()).
+ * `onPins` hears that the room's pinned messages changed, on the same topic
+ * (20261229200000_chat_pins.sql).
  * Returns a function that stops listening.
  */
-export function listenForChatFeed(roomKey: string, onHint: (hint: ChatFeedHint) => void): () => void {
+export function listenForChatFeed(roomKey: string, onHint: (hint: ChatFeedHint) => void, onPins?: () => void): () => void {
   const supabase = createClient()
   const topic = `chat-feed:${roomKey}`
   let stopped = false
@@ -49,6 +51,7 @@ export function listenForChatFeed(roomKey: string, onHint: (hint: ChatFeedHint) 
   const setup = (topicTasks.get(topic) ?? Promise.resolve()).then(() => {
     if (stopped) return
     channel = supabase.channel(topic, { config: { private: true } })
+      .on('broadcast', { event: 'pins' }, () => { if (!stopped) onPins?.() })
       .on('broadcast', { event: 'message' }, ({ payload }: { payload?: Record<string, unknown> }) => {
         if (stopped) return
         const messageId = payload?.message_id

@@ -85,12 +85,15 @@ export async function GET() {
     const { data: programRows, error: programError } = await programQuery
     if (programError) return chatError('Could not load program chats. Please retry.', 500)
     const programs = (programRows ?? []).filter(isChatProgramOpen) as { id: string; name: string; status: string }[]
+    // The programme that is running stands before those still being planned.
+    const running = (program: { status: string | null }) => (program.status ?? '').trim().toLowerCase() === 'active'
+    programs.sort((a, b) => Number(running(b)) - Number(running(a)))
     const programIds = programs.map(program => program.id)
     const allowedPapaIds = [...memberships.flatMap(row => row.papa_id ? [row.papa_id] : []), ...dutyPapaIds]
     const isRemoved = (programId: string, papaId: string | null) => removed.some(row => row.program_id === programId && row.papa_id === papaId)
-    let papas: { id: string; full_name: string; title: string | null; program_id: string }[] = []
+    let papas: { id: string; full_name: string; title: string | null; program_id: string; profile_photo_url: string | null }[] = []
     if (programIds.length && (everyRoom || allowedPapaIds.length)) {
-      let papaQuery = db.from('papas').select('id, full_name, title, program_id, is_deleted').in('program_id', programIds).order('full_name')
+      let papaQuery = db.from('papas').select('id, full_name, title, program_id, is_deleted, profile_photo_url').in('program_id', programIds).order('full_name')
       if (!everyRoom) papaQuery = papaQuery.in('id', allowedPapaIds)
       const result = await papaQuery
       if (result.error) return chatError('Could not load Papa chats. Please retry.', 500)
@@ -117,7 +120,7 @@ export async function GET() {
         if (!canManageMembers && (isRemoved(program.id, papa.id)
           || (!oscarLead && !dutyPapaIds.has(papa.id) && !memberships.some(row => row.program_id === program.id && row.papa_id === papa.id)))) continue
         const scope = { programId: program.id, papaId: papa.id, team: null }
-        rooms.push({ ...scope, id: getChatRoomId(scope), kind: 'papa', label: [papa.title, papa.full_name].filter(Boolean).join(' '), programName: program.name })
+        rooms.push({ ...scope, id: getChatRoomId(scope), kind: 'papa', label: [papa.title, papa.full_name].filter(Boolean).join(' '), programName: program.name, photoUrl: papa.profile_photo_url || null })
       }
     }
     return NextResponse.json({ rooms, canManageMembers }, { headers: CHAT_PRIVATE_HEADERS })
