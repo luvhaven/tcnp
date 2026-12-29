@@ -63,3 +63,13 @@ test('browsers that cannot draw the city get a small still of every scene', () =
     assert.ok(size > 5_000 && size < 150_000, `${name} is ${size} bytes`)
   }
 })
+
+test('the headline is never missing: the page keeps its own words until the city shows them', () => {
+  const stage = fs.readFileSync(pageFiles[1], 'utf8'), css = fs.readFileSync('app/landing.css', 'utf8')
+  assert.match(page, /<h1>Make it look effortless\.<\/h1>/)
+  // Only after a drawing with the letters in it, and not at all once the city is off
+  assert.ok(stage.indexOf('root.dataset.title = standing') > stage.indexOf('world.draw('))
+  assert.equal(stage.match(/dataset\.title = /g).length, 1)
+  assert.equal(css.match(/data-title='standing'\]/g).length, 1)
+  assert.match(css, /\[data-title='standing'\]:not\(\[data-world='off'\]\) \.landing-hero h1/)
+})

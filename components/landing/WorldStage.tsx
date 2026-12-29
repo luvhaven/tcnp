@@ -59,7 +59,7 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
     let slotBox = { x: 0, y: 0, w: 1, h: 1 }, coverTop = 0, closingTop = 0, pageHeight = 0
     const pointer = { x: 0, y: 0 }, tilt = { x: 0, y: 0 }
     const title = root.querySelector<HTMLElement>('h1')
-    let fontReady = false
+    let fontReady = false, standing = 'flat'
     /** Stand the headline on the runway, exactly over its own words on the page. */
     const standTitle = () => {
       const frameBox = title?.parentElement?.getBoundingClientRect()
@@ -94,8 +94,8 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       const tall = Math.min(box.h, foot + size * 0.03), cut = document.createElement('canvas')
       cut.width = drawing.width; cut.height = Math.round(tall * sharp)
       cut.getContext('2d')?.drawImage(drawing, 0, 0)
-      world.headline(cut, { ...box, h: tall }, sceneAt(0, wide, W / H).shot)
-      root.dataset.title = 'standing'
+      // Where they cannot stand in the clear, the words on the page stay
+      standing = world.headline(cut, { ...box, h: tall }, sceneAt(0, wide, W / H).shot) ? 'standing' : 'flat'
     }
     const query = window.matchMedia('(min-aspect-ratio: 1/1) and (min-width: 700px)')
 
@@ -226,6 +226,8 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
         const alarm = raised && film > 4.4 && dock < 0.5 && !leaving ? (now - raised) / 1000 : -1
         const started = performance.now()
         world.draw({ scene, width: w, height: h, clock, departure, alarm: alarm < 7.8 ? alarm : -1, tiltX: tilt.x, tiltY: tilt.y })
+        // The page's own words go only once the letters are in the picture
+        if (root.dataset.title !== standing) root.dataset.title = standing
         dirty = false
         if (move && !settled && lastDraw && document.visibilityState === 'visible') {
           const cost = Math.max(performance.now() - started, now - lastDraw)

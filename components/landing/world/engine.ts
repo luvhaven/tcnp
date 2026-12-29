@@ -40,7 +40,7 @@ export interface World {
   /** Where a point of the city falls on the canvas, in CSS pixels; null when behind the camera. */
   locate: (point: V3) => [number, number] | null
   /** Stand a drawing of the headline on the runway so that, from `shot`, it covers `box` exactly (CSS pixels). */
-  headline: (words: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, shot: Shot) => void
+  headline: (words: HTMLCanvasElement, box: { x: number; y: number; w: number; h: number }, shot: Shot) => boolean
   leadCar: () => V3
   aircraft: () => V3
   /** Lower the drawing cost by one step; false when there is none left. */
@@ -172,12 +172,13 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
   let lensTexture: WebGLTexture | null = null
   // What the wet runway and the lagoon show, at half size
   const mirrorTarget = gl.createFramebuffer(), mirrorDepth = gl.createRenderbuffer()
-  let mirrorTexture: WebGLTexture | null = null, mirrors = true
+  let mirrorTexture: WebGLTexture | null = null, mirrors = true, mirrorEvery = 1, mirrorAge = 0
   let W = 1, H = 1, pw = 1, ph = 1, ratio = 1, scale = 1
 
   const allocate = () => {
     pw = Math.max(1, Math.round(W * ratio * scale)); ph = Math.max(1, Math.round(H * ratio * scale))
     canvas.width = pw; canvas.height = ph
+    mirrorAge = 0
     const mw = Math.max(1, pw >> 1), mh = Math.max(1, ph >> 1)
     gl.deleteTexture(mirrorTexture); mirrorTexture = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, mirrorTexture); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, mw, mh)
@@ -241,10 +242,13 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
       return [0, 1, 2].map(i => right[i] * x + up[i] * y - back[i]) as V3
     }
     const foot = ray(box.x + box.w / 2, box.y + box.h)
-    if (foot[1] > -0.001) { words.on = false; return }
+    words.on = false
+    if (foot[1] > -0.001) return false
     const reach = (0.05 - eye[1]) / foot[1], ahead = Math.hypot(back[0], back[2])
     const out: V3 = [-back[0] / ahead, 0, -back[2] / ahead]
     const base: V3 = [eye[0] + foot[0] * reach, 0.05, eye[2] + foot[2] * reach]
+    // Past the end of the runway the terminal would hide them
+    if (base[0] > -97) return false
     const depth = (base[0] - eye[0]) * out[0] + (base[2] - eye[2]) * out[2]
     const onPlane = (px: number, py: number): V3 => { const d = ray(px, py), k = depth / (d[0] * out[0] + d[2] * out[2]); return [eye[0] + d[0] * k, eye[1] + d[1] * k, eye[2] + d[2] * k] }
     const l = onPlane(box.x, box.y + box.h), r = onPlane(box.x + box.w, box.y + box.h), top = onPlane(box.x + box.w / 2, box.y)
@@ -257,6 +261,7 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, drawing); gl.generateMipmap(gl.TEXTURE_2D)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+    return true
   }
 
   const draw = (picture: Picture) => {
@@ -448,7 +453,8 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
       gl.depthMask(true)
     }
 
-    if (reflect) {
+    if (!reflect) mirrorAge = 0
+    else if (mirrorAge++ % mirrorEvery === 0) {
       gl.bindFramebuffer(gl.FRAMEBUFFER, mirrorTarget); gl.viewport(0, 0, Math.max(1, pw >> 1), Math.max(1, ph >> 1))
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, aoTexture)
       multiply(under, view, [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 0, 2 * floor, 0, 1])
@@ -492,7 +498,8 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     aircraft: () => jet,
     lighten() {
       if (lens) { lens = false; return true }
-      // The wet runway is the picture, so sharpness gives way first, as far as nobody would notice
+      // The wet runway is the picture: draw its reflection less often, then give up sharpness that nobody would miss, before losing it
+      if (mirrors && mirrorEvery === 1) { mirrorEvery = 3; return true }
       if (mirrors && scale * ratio <= 1.3) { mirrors = false; return true }
       // Never below what still looks clean on this screen
       const least = Math.min(1, (mirrors ? 1.3 : 0.85) / ratio)

@@ -386,7 +386,7 @@
   transform: translateX(-50%);
 }
 
-.landing[data-title='standing'] .landing-hero h1 {
+.landing[data-title='standing']:not([data-world='off']) .landing-hero h1 {
   opacity: 0;
 }
 
@@ -1102,5 +1102,25 @@
   .landing-slot {
     width: 15rem;
     height: 88vh;
+  }
+}
+
+/* A phone held sideways: the headline and what to press, nothing on top of each other */
+@media (max-height: 540px) and (min-aspect-ratio: 1/1) {
+  .landing .landing-hero h1 {
+    top: 35%;
+    font-size: min(9.4vw, 17vh);
+  }
+
+  .landing-hero .landing-lead {
+    align-items: center;
+  }
+
+  .landing-lead > p:first-child {
+    display: none;
+  }
+
+  .landing-hero .landing-frame {
+    padding-bottom: 1.25rem;
   }
 }
