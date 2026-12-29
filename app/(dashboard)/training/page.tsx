@@ -31,6 +31,7 @@ import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, isUnitWorkTab, useAddressTab } from "@/components/units/unit-work-tabs"
 import { ChevronRight, MoreHorizontal, Plus, X } from "lucide-react"
 import {
@@ -527,7 +528,10 @@ function TrainingContent() {
       {canSeeWork && (
         <>
           <TabsContent value="tasks" className="mt-0"><UnitTasks unitSlug="training" /></TabsContent>
-          <TabsContent value="team" className="mt-0"><UnitProgrammeTeam unitSlug="training" /></TabsContent>
+          <TabsContent value="team" className="mt-0 space-y-6">
+            <UnitTeam unitSlug="training" />
+            <UnitProgrammeTeam unitSlug="training" />
+          </TabsContent>
         </>
       )}
 

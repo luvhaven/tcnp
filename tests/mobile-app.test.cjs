@@ -115,8 +115,11 @@ test('chat and the live map take the whole phone screen above the tab bar', () =
   assert.match(shell, /<HoodFrame title=\{title\} plain bare=\{immersive && !wide\} \/>/)
   // Chat names the open room in that strip, once. Nothing in the page repeats
   // it: on a phone the conversation is all there is under the strip.
-  assert.match(fs.readFileSync('components/chat/ChatWorkspace.tsx', 'utf8'), /<PageHood\s+title=\{active\?\.label \?\? 'Chat'\}/)
+  assert.match(fs.readFileSync('components/chat/ChatWorkspace.tsx', 'utf8'), /<PageHood[\s\S]{0,120}title=\{active \? <span className="line-clamp-2">\{chatRoomTitle\(active\)\}<\/span> : 'Chat'\}/)
   assert.doesNotMatch(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), /<h1/)
+  // The tab bar makes way for the keyboard and for an open conversation.
+  assert.match(layout, /data-chat-page=/)
+  assert.match(css, /:is\(\.chat-keyboard-open, \.chat-conversation-open\) \.bottom-nav \{ display: none; \}/)
   // Every other page has its own title in the hood (tests/route-chrome draws it).
   assert.match(fs.readFileSync('components/ui/page-header.tsx', 'utf8'), /return <PageHood \{\.\.\.props\} \/>/)
 })

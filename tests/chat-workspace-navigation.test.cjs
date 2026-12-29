@@ -15,8 +15,10 @@ function nodes(element) {
   return [element, ...nodes(element.props?.children)]
 }
 
-function workspace(initialUrl = '', initialRooms = [team, program, papa]) {
+function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide = true } = {}) {
   let params = new URLSearchParams(initialUrl)
+  // Pages behind this one, as the browser keeps them.
+  const entries = [{ query: initialUrl, state: null }]
   let profile = { id: 'captain', role: 'captain', team: null }
   let query = { data: { rooms: initialRooms, canManageMembers: true }, isPending: false, isError: false, refetch() {} }
   let profileError = false
@@ -50,6 +52,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa]) {
     'next/navigation': { useSearchParams: () => params },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: false, isError: profileError }) },
     '@/hooks/useChatUnreadRooms': { useChatUnreadRooms: () => ({}) },
+    '@/hooks/useMediaQuery': { useMediaQuery: () => wide },
     '@/lib/utils': { isPlatformAdministrator: role => ['captain', 'vice_captain', 'head_of_command', 'admin', 'super_admin'].includes(role) },
     '@/components/chat/ChatSystem': { default: 'ChatSystem' },
     '@/components/chat/TeamChatRoom': { default: 'TeamChatRoom' },
@@ -71,12 +74,18 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa]) {
     URL,
     window: {
       get location() { return { href: `http://localhost/chat${params.toString() ? `?${params}` : ''}` } },
-      history: { replaceState(_state, _title, url) { params = new URLSearchParams(new URL(String(url)).search) } },
+      history: {
+        get state() { return entries.at(-1).state },
+        replaceState(state, _title, url) { params = new URLSearchParams(new URL(String(url)).search); entries[entries.length - 1] = { query: String(params), state } },
+        pushState(state, _title, url) { params = new URLSearchParams(new URL(String(url)).search); entries.push({ query: String(params), state }) },
+        back() { entries.pop(); params = new URLSearchParams(entries.at(-1).query) },
+      },
     },
   })
   const Content = mod.exports.default().props.children.type
   return {
-    navigate(url) { params = new URLSearchParams(url) },
+    entries, back() { entries.pop(); params = new URLSearchParams(entries.at(-1).query) },
+    navigate(url) { params = new URLSearchParams(url); entries.push({ query: url, state: null }) },
     setRooms(rooms) { query = { ...query, data: { ...query.data, rooms } } },
     setQuery(changes) { query = { ...query, ...changes } },
     setProfile(value) { profile = value },
@@ -117,7 +126,7 @@ test('a new notification target supersedes a manual selection and remounts the m
   assert.equal(linked.engine.props.programId, 'one')
   assert.equal(linked.engine.props.papaId, 'two')
   assert.equal(linked.engine.props.team, undefined)
-  assert.equal(linked.frame.props.showConversationInitially, true)
+  assert.equal(linked.frame.props.showConversation, true)
   assert.notEqual(linked.frame.key, manualKey)
 })
 
@@ -234,4 +243,62 @@ test('room actions and member management retain the exact selected scope', () =>
   assert.equal(rendered.frame.props.actions.props.team, 'wisdom')
   app.setProfile({ id: 'officer', role: 'tango_oscar', team: 'wisdom' })
   assert.equal(app.render().frame.props.actions, null)
+})
+
+test('on a phone the list comes first, and Back returns to it from a conversation', () => {
+  const app = workspace('', undefined, { wide: false })
+  let rendered = app.render()
+  assert.equal(rendered.engine, undefined, 'nothing is opened, so nothing is marked read')
+  assert.equal(rendered.frame.props.showConversation, false)
+  const key = rendered.frame.key
+
+  rendered.frame.props.onSelectRoom(papa)
+  rendered = app.render()
+  assert.equal(rendered.engine.props.papaId, 'two')
+  assert.equal(rendered.frame.props.showConversation, true)
+  assert.equal(app.entries.length, 2, 'the conversation is a step the phone can go back from')
+
+  for (const goBack of [() => app.back(), () => app.render().frame.props.onBack()]) {
+    goBack()
+    rendered = app.render()
+    assert.equal(rendered.engine, undefined)
+    assert.equal(rendered.frame.props.showConversation, false)
+    assert.equal(rendered.frame.key, key, 'the list keeps its place')
+    assert.equal(app.entries.length, 1)
+    rendered.frame.props.onSelectRoom(team)
+    assert.equal(app.render().engine.props.team, 'wisdom')
+  }
+})
+
+test('a conversation opened by a notification also has a way back to the list', () => {
+  const app = workspace('programId=one&papaId=two&highlight=message-two', undefined, { wide: false })
+  assert.equal(app.render().engine.props.papaId, 'two')
+  app.render().frame.props.onBack()
+  const rendered = app.render()
+  assert.equal(rendered.engine, undefined)
+  assert.equal(rendered.statuses.length, 0)
+  assert.equal(app.entries.length, 1)
+  assert.equal(app.entries[0].query, '')
+})
+
+test('a wide screen adds no steps while moving between rooms', () => {
+  const app = workspace('')
+  assert.equal(app.render().engine.props.programId, 'one', 'the first program chat opens beside the list')
+  app.render().frame.props.onSelectRoom(papa)
+  app.render().frame.props.onSelectRoom(team)
+  assert.equal(app.entries.length, 1)
+})
+
+test('the search belongs to the room it was opened in, and the strip shows only that room\'s figures', () => {
+  const app = workspace('programId=one')
+  app.render().frame.props.onSearch()
+  assert.equal(app.render().engine.props.searchOpen, true)
+  assert.equal(app.render().frame.props.searchOpen, true)
+  app.render().engine.props.onFacts({ roomId: program.id, members: 4, online: 1, state: 'connected' })
+  assert.equal(app.render().frame.props.facts.members, 4)
+  app.render().frame.props.onSelectRoom(team)
+  assert.equal(app.render().engine.props.searchOpen, false)
+  assert.equal(app.render().frame.props.facts, null)
+  app.render().frame.props.onSelectRoom(program)
+  assert.equal(app.render().engine.props.searchOpen, false)
 })

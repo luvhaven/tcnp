@@ -1,24 +1,26 @@
 'use client'
 
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
+import { CircleHelp } from 'lucide-react'
 import type { ChatRoomSummary } from '@/lib/chat-access'
-import { unreadLabel, type RoomUnread, type UnreadRooms } from '@/lib/chat-unread-rooms'
-import { Row, Rows, SearchField, Section } from '@/components/route/PageParts'
+import { bumpChatRooms, chatListFilters, chatRoomDetail, chatRoomTitle, filterChatRooms, orderChatRooms, type ChatListFilter } from '@/lib/chat-room-list'
+import { unreadAcross, unreadLabel, type RoomUnread, type UnreadRooms } from '@/lib/chat-unread-rooms'
+import { cn } from '@/lib/utils'
+import { Row, Rows, SearchField } from '@/components/route/PageParts'
+import { ChatRoomAvatar } from '@/components/chat/ChatRoomAvatar'
+import { Button } from '@/components/ui/button'
+
+const FILTER_LABELS: Record<ChatListFilter, string> = { all: 'All', unread: 'Unread', program: 'Programmes', team: 'Teams', oscar: 'Oscars' }
 
 type Props = {
   /** The rooms this officer may open. Nothing else is ever listed. */
   rooms: ChatRoomSummary[]
-  activeId: string | null
+  /** The room whose conversation is on screen, if any. */
+  openId: string | null
   unread: UnreadRooms
   onSelect: (room: ChatRoomSummary) => void
+  onHelp: () => void
 }
-
-/** From this many rooms the list has a search box. */
-const SEARCH_FROM = 12
-
-/** What a room is called when it stands away from its programme. */
-const fullName = (room: ChatRoomSummary) => room.kind === 'papa' || room.kind === 'music' ? `${room.label}, ${room.programName || 'Programme'}` : room.programName || room.label
-const kindOf = { program: 'Everyone on the programme', papa: 'Papa room', music: 'All the music ministers', team: 'Team', oscar: 'Oscar' } as const
 
 /** Messages waiting in a room; the sign @ when one of them names this officer. */
 export function UnreadCount({ count }: { count: RoomUnread }) {
@@ -32,43 +34,56 @@ export function UnreadCount({ count }: { count: RoomUnread }) {
   )
 }
 
-/** Every room this officer may open: the ones waiting to be read, then programmes, teams and Oscars. */
-export function ChatRoomList({ rooms, activeId, unread, onSelect }: Props) {
+/** Every chat this officer may open, as in a messaging app: search, filters, then the rooms. */
+export function ChatRoomList({ rooms, openId, unread, onSelect, onHelp }: Props) {
   const [search, setSearch] = useState('')
-  const words = search.trim().toLocaleLowerCase()
-  const shown = words ? rooms.filter(room => `${room.label} ${room.programName || ''}`.toLocaleLowerCase().includes(words)) : rooms
-
-  // Rooms other than the open one that hold unread messages; mentions first.
-  const waiting = shown.filter(room => room.id !== activeId && unread[room.id])
-    .sort((a, b) => Number(unread[b.id].mentions > 0) - Number(unread[a.id].mentions > 0) || unread[b.id].unread - unread[a.id].unread)
-
-  const activeProgramme = rooms.find(room => room.id === activeId)?.programId
-  const inProgrammes = shown.filter(room => room.kind === 'program' || room.kind === 'papa' || room.kind === 'music')
-  const programmes = [...new Map(inProgrammes.map(room => [room.programId, room.programName || room.label])).entries()]
-    // The programme whose conversation is open comes first.
-    .sort(([a], [b]) => Number(b === activeProgramme) - Number(a === activeProgramme))
-
-  const row = (room: ChatRoomSummary, name: string, detail?: string) => (
-    <Row key={room.id} title={name} detail={detail} selected={room.id === activeId} onOpen={() => onSelect(room)}
-      trailing={room.id !== activeId && unread[room.id] ? <UnreadCount count={unread[room.id]} /> : undefined} />
-  )
-  const plain = (title: string, kind: 'team' | 'oscar') => {
-    const group = shown.filter(room => room.kind === kind)
-    return group.length > 0 && <Section title={title}><Rows>{group.map(room => row(room, room.label))}</Rows></Section>
+  const [chosen, setChosen] = useState<ChatListFilter>('all')
+  // Kept in step with the unread figures while rendering, so a room is never
+  // drawn in its old place first.
+  const [counted, setCounted] = useState(unread)
+  const [recent, setRecent] = useState<readonly string[]>(() => bumpChatRooms([], {}, unread))
+  if (counted !== unread) {
+    setCounted(unread)
+    setRecent(bumpChatRooms(recent, counted, unread))
   }
+  const ordered = useMemo(() => orderChatRooms(rooms, recent), [rooms, recent])
+  const filters = chatListFilters(rooms)
+  const filter = filters.includes(chosen) ? chosen : 'all'
+  const shown = filterChatRooms(ordered, { filter, search, unread, openId })
+  const waiting = unreadAcross(unread, rooms.filter(room => room.id !== openId).map(room => room.id))
 
   return (
-    <div className="space-y-5">
-      {rooms.length >= SEARCH_FROM && <SearchField label="Find a room" placeholder="Find a room" value={search} onChange={event => setSearch(event.target.value)} className="nav:w-full" />}
-      {waiting.length > 0 && <Section title="Unread"><Rows>{waiting.map(room => row(room, fullName(room), kindOf[room.kind]))}</Rows></Section>}
-      {programmes.map(([id, name]) => (
-        <Section key={id} title={name}>
-          <Rows>{inProgrammes.filter(room => room.programId === id).map(room => room.kind === 'program' ? row(room, 'Programme chat', kindOf.program) : row(room, room.label, kindOf[room.kind]))}</Rows>
-        </Section>
-      ))}
-      {plain('Teams', 'team')}
-      {plain('Oscars', 'oscar')}
-      {shown.length === 0 && <p role="status" className="px-2 py-6 text-center text-body text-muted-foreground">No room matches “{search.trim()}”.</p>}
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="shrink-0 space-y-2.5 border-b px-3 pb-3 pt-3">
+        <div className="flex items-center gap-1">
+          <SearchField label="Search chats" placeholder="Search chats" value={search} onChange={event => setSearch(event.target.value)} className="flex-1 nav:w-auto" />
+          <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="How chat works" title="How chat works" onClick={onHelp}><CircleHelp aria-hidden="true" /></Button>
+        </div>
+        <div role="group" aria-label="Filter chats" className="flex flex-wrap gap-1.5">
+          {filters.map(value => {
+            const on = !search && filter === value
+            return (
+              <button type="button" key={value} aria-pressed={on} onClick={() => { setSearch(''); setChosen(value) }}
+                className={cn('inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-caption font-bold nav:min-h-9 nav:px-3', on ? 'bg-foreground text-card' : 'bg-muted text-foreground hover:bg-accent')}>
+                {FILTER_LABELS[value]}
+                {value === 'unread' && waiting.unread > 0 && <span className="tabular-nums">{unreadLabel(waiting.unread)}</span>}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+      {shown.length > 0 ? (
+        <Rows aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto overscroll-contain rounded-none">
+          {shown.map(room => (
+            <Row key={room.id} title={chatRoomTitle(room)} detail={chatRoomDetail(room)} leading={<ChatRoomAvatar room={room} />} selected={room.id === openId} onOpen={() => onSelect(room)}
+              trailing={room.id !== openId && unread[room.id] ? <UnreadCount count={unread[room.id]} /> : undefined} />
+          ))}
+        </Rows>
+      ) : (
+        <p role="status" className="px-6 py-10 text-center text-body text-muted-foreground">
+          {search.trim() ? `No chat matches “${search.trim()}”.` : filter === 'unread' ? 'You’re all caught up.' : 'Your team, your Oscar and invited programme chats will appear here.'}
+        </p>
+      )}
     </div>
   )
 }

@@ -65,6 +65,8 @@ async function requestDelete(id: string) {
 
 /** The whole list is read again this often; who is online is a much smaller read, every minute. */
 const DIRECTORY_REFRESH_MS = 5 * 60_000
+// Given by the database to every Oscar lead on every open programme, never by hand.
+const AUTOMATIC_TITLE_CODES = new Set(["OSCAR_TEAM_LEAD_AUTO", "OSCAR_SUB_TEAM_LEAD_AUTO"])
 
 /** The signed-in administrator, confirmed on the server before this page opens. */
 export type OfficersViewer = { id: string; email: string | null; role: string; has_admin_access: boolean }
@@ -506,7 +508,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
     queryFn: async () => {
       const { data, error } = await supabase.from('official_titles').select('*').order('unit, name')
       if (error) throw error
-        return (data as OfficialTitle[]).filter(title => title.code !== 'HEAD_NOVEMBER_OSCAR' && !/november.*legacy|legacy.*november/i.test(title.name))
+        return (data as OfficialTitle[]).filter(title => title.code !== 'HEAD_NOVEMBER_OSCAR' && !AUTOMATIC_TITLE_CODES.has(title.code) && !/november.*legacy|legacy.*november/i.test(title.name))
     },
     enabled: !!canManageOfficers
   })

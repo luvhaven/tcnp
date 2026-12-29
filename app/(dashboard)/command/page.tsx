@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button"
 import { ErrorState } from "@/components/ui/error-state"
 import { RoadMessage } from "@/components/route/EmptyRoad"
 import CommandHome, { CommandHood, type CommandStats } from "@/components/command/CommandHome"
+import UnitTeam from "@/components/units/UnitTeam"
 import { createClient } from "@/lib/supabase/client"
 import { canAccessCommandCentre, canViewLiveTracking, isPlatformAdministrator } from "@/lib/utils"
 import { OFFICER_ONLINE_WINDOW_MS, OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
@@ -118,12 +119,15 @@ export default function CommandPage() {
   }
 
   return (
-    <CommandHome
-      stats={stats}
-      statsStale={statsStale}
-      updatedAt={updatedAt}
-      canOpenLiveMap={canOpenLiveMap}
-      canOpenOfficers={canOpenOfficers}
-    />
+    <>
+      <CommandHome
+        stats={stats}
+        statsStale={statsStale}
+        updatedAt={updatedAt}
+        canOpenLiveMap={canOpenLiveMap}
+        canOpenOfficers={canOpenOfficers}
+      />
+      <UnitTeam unitSlug="command" />
+    </>
   )
 }

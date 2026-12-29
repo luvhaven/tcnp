@@ -143,6 +143,7 @@ export function resolveNotificationRoute(n: AppNotification): string | null {
   }
   // An unknown unit still lands somewhere useful rather than nowhere.
   if (typeof kind === 'string' && UNIT_TASK_KINDS.has(kind)) return unitWorkRoute(n.metadata?.unit_slug, 'tasks') ?? '/my-operations'
+  if (kind === 'oscar_sub_lead') return unitWorkRoute(n.metadata?.unit_slug, 'team') ?? '/my-operations'
   if (kind === 'unit_programme_grant') {
     const team = unitWorkRoute(n.metadata?.unit_slug, 'team')
     if (!team) return '/my-operations'

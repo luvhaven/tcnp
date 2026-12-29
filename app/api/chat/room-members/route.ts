@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server'
 import { CHAT_PRIVATE_HEADERS, assertOpenChatScope, chatError, getChatCaller } from '@/lib/chat-server'
 import { CHAT_UUID_PATTERN, canManageChatMemberships, MUSIC_CHAT_TEAM, oscarSlugFromChatTeam, parseChatRoomScope, type ChatRoomMember } from '@/lib/chat-access'
 import { getMusicRoomMembers } from '@/lib/chat-music-room'
-import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
+import { getOscarLeadIds, getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 import { PLATFORM_ACCESS_FILTER, isExecutiveRole } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
 import { checkRateLimit } from '@/lib/security/rate-limit'
@@ -20,7 +20,7 @@ function memberView(user: any, accessType: ChatRoomMember['accessType'], availab
 }
 
 function oscarRank(member: ChatRoomMember) {
-  return member.accessType === 'executive' ? 0 : member.accessType === 'head' ? 1 : 2
+  return member.accessType === 'executive' ? 0 : member.accessType === 'head' ? 1 : member.accessType === 'lead' ? 3 : 2
 }
 
 export async function GET(request: Request) {
@@ -45,21 +45,24 @@ export async function GET(request: Request) {
     let availableIds = new Set<string>()
     let removedIds = new Set<string>()
     let removalsSupported = false
-    // Oscar rooms list the Oscar's active members plus every executive. Admins
-    // can open every Oscar room but are listed only in the Oscar they belong to.
+    // Every Oscar's Team Lead and Sub-Team Leads are in every room.
+    const leadIds = await getOscarLeadIds(db)
+    // Oscar rooms list the Oscar's active members, every executive and the other
+    // Oscars' leads. Admins can open every Oscar room but are listed only in the
+    // Oscar they belong to.
     const oscarSlug = oscarSlugFromChatTeam(scope.team)
     let oscarLevels = new Map<string, string>()
     if (oscarSlug) {
       const result = await getOscarMemberLevels(db, oscarSlug)
       if (result.error) return chatError('Could not load Oscar members. Please retry.', 500)
       oscarLevels = result.levels
-      memberIds = [...oscarLevels.keys()]
+      memberIds = [...new Set([...oscarLevels.keys(), ...leadIds])]
     }
     // A programme's Music Ministers room is managed like a Papa room, whatever its team value.
     const musicRoom = scope.team === MUSIC_CHAT_TEAM
     const teamRoom = Boolean(scope.team) && !musicRoom
     if (musicRoom) {
-      const room = await getMusicRoomMembers(db, scope.programId!)
+      const room = await getMusicRoomMembers(db, scope.programId!, leadIds)
       memberIds = [...room.memberIds]
       for (const id of room.dutyIds) dutyMemberIds.add(id)
       removedIds = room.removedIds
@@ -87,7 +90,7 @@ export async function GET(request: Request) {
       } else if (removals.supported) {
         for (const id of await getPapaDutyOfficerIds(db, scope.papaId)) dutyMemberIds.add(id)
       }
-      memberIds = [...new Set([...memberIds, ...programMemberIds, ...dutyMemberIds])].filter(id => !removedIds.has(id))
+      memberIds = [...new Set([...memberIds, ...programMemberIds, ...dutyMemberIds, ...leadIds])].filter(id => !removedIds.has(id))
     }
     const baseUsers = () => db.from('users').select(MEMBER_FIELDS).eq('is_active', true).eq('activation_status', 'active').eq('is_directory_hidden', false).order('full_name').order('id')
     const readUsers = async (build: () => any) => {
@@ -105,27 +108,29 @@ export async function GET(request: Request) {
     } else {
       const privileged = await readUsers(() => baseUsers().or(PLATFORM_ACCESS_FILTER))
       let assigned: any[] = []
+      const ids = teamRoom && !oscarSlug ? [...leadIds] : memberIds
       if (teamRoom && !oscarSlug) assigned = await readUsers(() => baseUsers().eq('team', scope.team))
-      else for (let offset = 0; offset < memberIds.length; offset += 100) {
-        const ids = memberIds.slice(offset, offset + 100)
-        assigned.push(...await readUsers(() => baseUsers().in('id', ids)))
+      for (let offset = 0; offset < ids.length; offset += 100) {
+        const page = ids.slice(offset, offset + 100)
+        assigned.push(...await readUsers(() => baseUsers().in('id', page)))
       }
       activeUsers = [...new Map([...privileged, ...assigned].map((user: any) => [user.id, user])).values()]
     }
     // Team assignments remain operational data; this endpoint never moves users between teams.
     const explicitIds = new Set(memberIds)
     const members = oscarSlug
-      ? activeUsers.filter(user => isExecutiveRole(user.role) || oscarLevels.has(user.id))
+      ? activeUsers.filter(user => isExecutiveRole(user.role) || explicitIds.has(user.id))
         .map(user => memberView(user, isExecutiveRole(user.role) ? 'executive'
-          : oscarLevels.get(user.id) === 'head' ? 'head'
+          : oscarLevels.get(user.id) === 'head' ? 'head' : !oscarLevels.has(user.id) ? 'lead'
             : canManageChatMemberships(user.role, user.has_admin_access) ? 'admin' : 'oscar'))
-        // Executives, then the Oscar's head(s), then everyone else by name.
+        // Executives, the Oscar's head(s), its members, then other Oscars' leads, each by name.
         .sort((a, b) => oscarRank(a) - oscarRank(b))
-      : activeUsers.filter(user => canManageChatMemberships(user.role, user.has_admin_access) || (teamRoom ? user.team === scope.team : explicitIds.has(user.id)))
+      : activeUsers.filter(user => canManageChatMemberships(user.role, user.has_admin_access) || (teamRoom ? user.team === scope.team || leadIds.has(user.id) : explicitIds.has(user.id)))
       .map(user => memberView(
         user,
         canManageChatMemberships(user.role, user.has_admin_access) ? isExecutiveRole(user.role) ? 'executive' : 'admin'
-          : teamRoom ? 'team' : dutyMemberIds.has(user.id) ? 'duty' : programMemberIds.has(user.id) ? 'program' : 'member',
+          : teamRoom ? user.team === scope.team ? 'team' : 'lead'
+            : dutyMemberIds.has(user.id) ? 'duty' : programMemberIds.has(user.id) ? 'program' : leadIds.has(user.id) ? 'lead' : 'member',
         availableIds.has(user.id),
       ))
     // Officers removed from this room come first so an admin can add them back,
@@ -168,10 +173,12 @@ async function changeMembership(request: Request, remove: boolean) {
     if (!target || target.is_directory_hidden) return chatError('Choose a valid officer.', 400)
     if (!remove && (target.is_active !== true || target.activation_status !== 'active')) return chatError('Choose an active officer.', 400)
     if (canManageChatMemberships(target.role, target.has_admin_access)) return chatError('Executives and admins always have access to every chat room and cannot be removed.', 400)
+    // An Oscar's lead is in the room by that alone; adding them back only lifts a removal.
+    const oscarLead = (await getOscarLeadIds(caller.db, [body.userId])).has(body.userId)
     if (musicRoom) {
       // One row an officer: added or removed, overriding the automatic rule. Adding back
       // a duty officer only lifts the removal, so they are in for as long as they are on duty.
-      const automatic = !remove && (await getMusicRoomMembers(caller.db, scope.programId!)).dutyIds.has(body.userId)
+      const automatic = !remove && (oscarLead || (await getMusicRoomMembers(caller.db, scope.programId!)).dutyIds.has(body.userId))
       const choices = caller.db.from('chat_music_room_members')
       const { error } = automatic
         ? await choices.delete().eq('program_id', scope.programId).eq('user_id', body.userId)
@@ -183,8 +190,10 @@ async function changeMembership(request: Request, remove: boolean) {
       return NextResponse.json({ success: true }, { headers: CHAT_PRIVATE_HEADERS })
     }
     const removals = await getChatRemovals(caller.db, { programId: scope.programId!, papaId: scope.papaId, userId: body.userId })
-    let automatic = false
-    if (!scope.papaId) {
+    let automatic = oscarLead
+    if (automatic) {
+      // Nothing else to look up.
+    } else if (!scope.papaId) {
       const assignment = await getProgramChatAssignments(caller.db, { programId: scope.programId!, userId: body.userId })
       if (assignment.error) return chatError('Could not check this officer’s programme assignment. Please retry.', 500)
       automatic = Boolean(assignment.data?.length)

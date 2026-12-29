@@ -31,6 +31,7 @@ import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
 import { PageHood } from "@/components/route/PageHood"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { uploadErrorForUser } from "@/lib/headshot-image"
 import { describeBatchUpload, UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
@@ -506,7 +507,10 @@ function SerialContent() {
       {canSeeWork && (
         <>
           <TabsContent value="tasks" className="mt-0"><UnitTasks unitSlug="serial" /></TabsContent>
-          <TabsContent value="team" className="mt-0"><UnitProgrammeTeam unitSlug="serial" /></TabsContent>
+          <TabsContent value="team" className="mt-0 space-y-6">
+            <UnitTeam unitSlug="serial" />
+            <UnitProgrammeTeam unitSlug="serial" />
+          </TabsContent>
         </>
       )}
 

@@ -1,10 +1,21 @@
 /**
- * What documents officers may send in chats. Shared by the browser (quick
- * feedback only) and the server (the real check). Content is checked in
- * lib/documents/verify.ts.
+ * What documents may be sent in chats, and who may send them. Shared by the
+ * browser (quick feedback only) and the server (the real check). Content is
+ * checked in lib/documents/verify.ts.
  */
 
+import { isPlatformAdministrator } from '@/lib/utils'
+
 const MB = 1024 * 1024
+
+/**
+ * Admins, executives and the Head of Operations, in every chat they can open.
+ * A programme's own HOP (programs.hop_user_id) may also send them in that
+ * programme's chats: see POST /api/documents and useCanSendDocuments.
+ */
+export function canSendDocumentsAnywhere(user: { role?: string | null; has_admin_access?: boolean | null } | null | undefined): boolean {
+  return isPlatformAdministrator(user?.role, user?.has_admin_access) || user?.role === 'head_of_operations' || user?.role === 'hop'
+}
 
 /** Mirrors the chat-documents bucket and reserve_chat_document(). */
 export const DOCUMENT_LIMITS = {
@@ -50,6 +61,7 @@ export const DOCUMENT_MESSAGES = {
   tooMany: 'Choose up to 5 files at a time',
   rate: 'Too many uploads. Please try again later',
   failed: 'Upload failed, please try again',
+  notAllowed: 'Only admins, HOPs and executives can send documents',
 } as const
 
 /**

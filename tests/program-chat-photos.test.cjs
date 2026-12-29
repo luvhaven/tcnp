@@ -185,7 +185,9 @@ test('the message box: the photo button, a field with its own outline, then the 
   assert.doesNotMatch(box.slice(textarea, fieldEnd), /outline-none/)
   assert.doesNotMatch(box.slice(textarea, fieldEnd), /title=/)
   // The standing "mention someone" tip is for keyboards; phones get the space back.
-  assert.match(box, /<span className="hidden \[@media\(pointer:fine\)\]:inline"><AtSign/)
+  // No standing hints under the box: mentions are explained in the chat help.
+  assert.doesNotMatch(box, /Enter to send|Mention someone with/)
+  assert.match(read('components/chat/ChatWorkspace.tsx'), /<strong>Mentions:<\/strong> type @/)
 })
 
 test('the migration changes rules only: no table, column or bucket change', () => {

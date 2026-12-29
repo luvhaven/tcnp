@@ -43,6 +43,7 @@ import DriversPanel, {
 import { PanelNotice, PanelRow, WarningText } from "@/components/units/panel-parts"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork } from "@/components/units/unit-work-tabs"
 
 type TangoOperationsProps = {
@@ -1150,7 +1151,8 @@ export default function TangoOperations({ cheetahs, programs, description, notic
           <TabsContent value="tasks">
             <UnitTasks unitSlug="tango" />
           </TabsContent>
-          <TabsContent value="team">
+          <TabsContent value="team" className="space-y-6">
+            <UnitTeam unitSlug="tango" />
             <UnitProgrammeTeam unitSlug="tango" />
           </TabsContent>
         </>

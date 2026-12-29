@@ -32,6 +32,7 @@ import { useProgrammeRunning } from "@/components/units/useProgrammeRunning"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, isUnitWorkTab } from "@/components/units/unit-work-tabs"
 
 // Leaflet needs a browser, and only the tracking tab has a map.
@@ -199,7 +200,8 @@ function AlphaContent() {
                     <TabsContent value="tasks" className="mt-0">
                         <UnitTasks unitSlug="alpha" />
                     </TabsContent>
-                    <TabsContent value="team" className="mt-0">
+                    <TabsContent value="team" className="mt-0 space-y-6">
+                        <UnitTeam unitSlug="alpha" />
                         <UnitProgrammeTeam unitSlug="alpha" />
                     </TabsContent>
                 </>

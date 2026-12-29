@@ -39,7 +39,7 @@ export function ChatMembersPanel({ room, open, onOpenChange, actions }: Props) {
   const unavailable = query.isError && (!query.data || (query.error instanceof ChatRoomError && [401, 403, 404, 409].includes(query.error.status)))
   const list = mode === 'add' ? query.data?.candidates ?? [] : query.data?.members ?? []
   const canRemove = (member: { accessType: string }) => Boolean(query.data?.canManageMembers) && (
-    member.accessType === 'member' || (Boolean(query.data?.canRemoveAutomatic) && (member.accessType === 'program' || member.accessType === 'duty')))
+    member.accessType === 'member' || (Boolean(query.data?.canRemoveAutomatic) && (member.accessType === 'program' || member.accessType === 'duty' || member.accessType === 'lead')))
   const availableCount = mode === 'add' ? list.filter(member => member.available).length : 0
   const removedCount = mode === 'add' ? list.filter(member => member.removed).length : 0
   const filtered = list.filter(member => `${member.full_name || ''} ${member.oscar || ''} ${member.role || ''}`.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
@@ -76,6 +76,7 @@ export function ChatMembersPanel({ room, open, onOpenChange, actions }: Props) {
     if (member.accessType === 'head') return `Head of ${room.label}`
     if (privileged) return privileged
     if (member.accessType === 'program') return 'Programme assignment'
+    if (member.accessType === 'lead') return ['Oscar lead', member.oscar].filter(Boolean).join(', ')
     if (member.accessType === 'duty') return room.kind === 'music' ? 'Music minister’s Duty Officer' : 'Papa Duty Officer'
     return member.oscar || (member.role || 'Officer').replaceAll('_', ' ')
   }
@@ -103,11 +104,11 @@ export function ChatMembersPanel({ room, open, onOpenChange, actions }: Props) {
             </div>
             {mode === 'add' ? <Button variant="outline" size="sm" className="shrink-0" aria-label={`Add ${name} to this chat`} pending={pending === member.id} disabled={pending !== null} onClick={() => void change(member.id, false)}><UserPlus aria-hidden="true" />Add</Button>
               : canRemove(member) ? <Button variant="ghost" size="sm" className="shrink-0" aria-label={`Remove ${name} from this chat`} pending={pending === member.id} disabled={pending !== null} onClick={() => void change(member.id, true)}>Remove</Button>
-              : (member.accessType === 'program' || member.accessType === 'duty') && <span className="shrink-0 text-caption text-muted-foreground">Automatic</span>}
+              : (member.accessType === 'program' || member.accessType === 'duty' || member.accessType === 'lead') && <span className="shrink-0 text-caption text-muted-foreground">Automatic</span>}
           </div>
         })}
     </div>
-    <p className="border-t pt-3 text-caption text-muted-foreground">{room.kind === 'oscar' ? 'The Oscar’s head, executives and admins moderate this chat. Admins can open every Oscar but are listed only in their own. Oscar membership follows officer unit assignments.' : <>Executives and admins always have access and can remove anyone else. {room.kind === 'team' ? 'Team assignments are managed in officer profiles.' : room.kind === 'program' ? 'Officers assigned to the programme, and available officers on its journeys, join automatically. Removing someone here affects only this chat, not their assignment.' : room.kind === 'music' ? 'The duty officers of this programme’s music ministers join automatically. Adding or removing someone here affects only this chat, not their duties.' : 'The Papa’s duty officers join automatically. Adding or removing someone here affects only this Papa room, not their programme or team assignment.'}</>}</p>
+    <p className="border-t pt-3 text-caption text-muted-foreground">{room.kind === 'oscar' ? 'The Oscar’s head, executives and admins moderate this chat. Admins can open every Oscar but are listed only in their own. Oscar membership follows officer unit assignments.' : <>Executives and admins always have access and can remove anyone else. {room.kind === 'team' ? 'Team assignments are managed in officer profiles.' : room.kind === 'program' ? 'Officers assigned to the programme, and available officers on its journeys, join automatically. Removing someone here affects only this chat, not their assignment.' : room.kind === 'music' ? 'The duty officers of this programme’s music ministers join automatically. Adding or removing someone here affects only this chat, not their duties.' : 'The Papa’s duty officers join automatically. Adding or removing someone here affects only this Papa room, not their programme or team assignment.'}</>} Every Oscar’s Team Lead and Sub-Team Leads join automatically.</p>
     <div className="mt-3 flex items-center gap-2">
       <Button type="button" variant="outline" className="flex-1" onClick={() => onOpenChange(false)}>Back to chat</Button>
       {actions && <div className="nav:hidden">{actions}</div>}

@@ -32,6 +32,7 @@ import WelfareOperations, { WELFARE_OPERATION_TABS } from "@/components/welfare/
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { BellRing } from "lucide-react"
 
@@ -206,7 +207,8 @@ function WelfareContent() {
           <TabsContent value="tasks" className="mt-0">
             <UnitTasks unitSlug="welfare" />
           </TabsContent>
-          <TabsContent value="team" className="mt-0">
+          <TabsContent value="team" className="mt-0 space-y-6">
+            <UnitTeam unitSlug="welfare" />
             <UnitProgrammeTeam unitSlug="welfare" />
           </TabsContent>
         </>

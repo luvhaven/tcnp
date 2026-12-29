@@ -41,6 +41,7 @@ import { resolveComplianceTab, summarizeInspections, type ComplianceTab } from "
 import { splitOutfits, uploadOnce } from "@/components/compliance/post-logic"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, type UnitWorkTabValue } from "@/components/units/unit-work-tabs"
 import { MoreHorizontal, Plus, X } from "lucide-react"
 import { UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
@@ -467,7 +468,10 @@ function ComplianceContent() {
         <>
           <TabsContent value="initiatives" className="mt-0"><ComplianceInitiatives /></TabsContent>
           <TabsContent value="tasks" className="mt-0"><UnitTasks unitSlug="compliance" /></TabsContent>
-          <TabsContent value="team" className="mt-0"><UnitProgrammeTeam unitSlug="compliance" /></TabsContent>
+          <TabsContent value="team" className="mt-0 space-y-6">
+            <UnitTeam unitSlug="compliance" />
+            <UnitProgrammeTeam unitSlug="compliance" />
+          </TabsContent>
         </>
       )}
 

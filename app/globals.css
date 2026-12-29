@@ -2,10 +2,15 @@
 @tailwind components;
 @tailwind utilities;
 
+/* What is left under the title strip, whatever the page puts above it. */
 .chat-workspace {
-  height: calc(var(--chat-available-height, calc(var(--app-h) - 11rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom) - 1rem);
+  height: calc(var(--chat-available-height, calc(var(--app-h) - 4rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
   min-height: 18rem;
-  max-height: 58rem;
+}
+@media (min-width: 860px) {
+  .chat-workspace {
+    height: calc(var(--chat-available-height, calc(var(--app-h) - 11rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom) - 1.5rem);
+  }
 }
 
 /* The height of the screen the app may use. dvh arrived in iOS 15.4 and the
@@ -21,8 +26,10 @@
   }
 }
 
-:root.chat-keyboard-open { --bottom-nav-h: 0px; }
-.chat-keyboard-open .bottom-nav { display: none; }
+/* The tab bar makes way for the keyboard, and for an open conversation on a
+   phone, which has its own way back to the list of chats. */
+:root:is(.chat-keyboard-open, .chat-conversation-open) { --bottom-nav-h: 0px; }
+:is(.chat-keyboard-open, .chat-conversation-open) .bottom-nav { display: none; }
 .chat-keyboard-open .chat-workspace { min-height: 12rem; }
 
 @layer base {
@@ -729,12 +736,6 @@ html {
   [data-immersive] .page-sheet {
     padding: 0 0 calc(var(--bottom-nav-h) + var(--safe-bottom));
   }
-  [data-immersive] .chat-workspace {
-    height: calc(var(--chat-available-height, var(--app-h)) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
-    max-height: none;
-    border: 0;
-    border-radius: 0;
-  }
   [data-immersive] .live-tracking-frame {
     height: calc(var(--app-h) - var(--safe-top) - var(--bottom-nav-h) - var(--safe-bottom));
     margin: 0;
@@ -813,6 +814,26 @@ html[data-tcnp-native] :is(a, img) {
 /* components/layout/FloatingStack */
 .floating-stack {
   bottom: calc(var(--bottom-nav-h) + var(--pinned-h) + var(--safe-bottom) + 0.75rem);
+}
+
+/* Chat uses the whole width beside the menu, and notices stay clear of the
+   message box and its send button wherever there is one: beside the list on a
+   wide screen, or in an open conversation. */
+[data-chat-page] .page-sheet > div {
+  max-width: none;
+}
+.chat-conversation-open .floating-stack {
+  bottom: calc(var(--safe-bottom) + 5rem);
+}
+@media (min-width: 860px) {
+  .chat-conversation-open .floating-stack {
+    bottom: 6.5rem;
+  }
+}
+@media (min-width: 1024px) {
+  [data-chat-page] .floating-stack {
+    bottom: 6.5rem;
+  }
 }
 
 /* An open dialog owns the screen, and a duty assignment waiting for an answer is

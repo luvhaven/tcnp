@@ -135,7 +135,7 @@ const sections = [
     content: [
       {
         heading: 'Choosing a Room',
-        body: 'On a phone, tap **All chats** at the top of the Chat page; on a computer the list is on the left.\n• **Programmes** — under the programme\'s name: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room. Archived programmes are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
+        body: 'The Chat page opens on the list of your chats. On a computer the conversation is beside it; on a phone it opens on its own, and the arrow at the top goes back to the list. Search the list, or choose **Unread**, **Programmes**, **Teams** or **Oscars** above it.\n• **Programmes** — the **Programme chat**, which carries the programme\'s name (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room, and so can each unit\'s Team Lead and Sub-Team Leads. Archived programmes are not available. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
       },
       {
         heading: 'Mentions',
@@ -188,6 +188,10 @@ const sections = [
       {
         heading: 'Tasks tab',
         body: 'Every unit page has a **Tasks** tab. The unit head or a sub-lead adds tasks for a programme, gives each one an owner and a deadline, and edits them. If a task is yours, mark it in progress or done. You get a notification when a task is given to you and a reminder before it is due. All your tasks across units also appear in **My Ops**.',
+      },
+      {
+        heading: 'Sub-Team Leads',
+        body: 'Every unit can have Sub-Team Leads, who help the Team Lead run it. Open the unit\'s **Programme team** tab (the Den shows its team on the overview) and choose **Make sub-lead** beside a member, or **Make member** to change them back. The Team Lead chooses for their own unit. Admins and the Head of Command can choose in any unit and have the final say: a choice they made is marked **Set by leadership**, and only they can change it.\n\nTeam Leads and Sub-Team Leads are added automatically to every programme being planned or running, and to every chat group.',
       },
       {
         heading: 'Programme team tab',

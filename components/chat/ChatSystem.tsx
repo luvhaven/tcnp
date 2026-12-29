@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
-import { ArrowDown, ArrowUp, AtSign, Check, CloudOff, ImagePlus, Loader2, LockKeyhole, Paperclip, Search, SendHorizontal, Users, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, CloudOff, ImagePlus, Loader2, LockKeyhole, Paperclip, Search, SendHorizontal, Users, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
+import { useCanSendDocuments } from '@/hooks/useCanSendDocuments'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { getChatRoomId, oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { movedUpLine, newestSaved, unreadLineFor, type ReadThrough, type UnreadLine } from '@/lib/chat-unread-rooms'
@@ -136,8 +137,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     } finally { setStagingPhoto(false) }
   }
   const dropPhoto = () => setPhoto(previous => { releasePhoto(previous); return null })
-  // Documents: anyone in the room. They upload and are checked as soon as they
+  // Documents: admins, HOPs and executives (the server checks again); everyone
+  // in the room can open them. They upload and are checked as soon as they
   // are chosen; a message carries a photo or documents, not both.
+  const maySendDocuments = useCanSendDocuments(chat.me, programId)
   const uploads = useChatDocumentUploads(scope)
   const [trayOpen, setTrayOpen] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
@@ -175,7 +178,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // The linked message was looked for further back; it is older than that.
   const lookedBack = useRef(false)
   const [furtherBack, setFurtherBack] = useState(false)
-  const canDocument = chat.allowed && !editingMessage && !photo && !failedMessage && !sending && chat.connection !== 'offline'
+  const canDocument = maySendDocuments && chat.allowed && !editingMessage && !photo && !failedMessage && !sending && chat.connection !== 'offline'
   const addDocuments = (files: File[]) => { setTrayOpen(true); setRefusal(uploads.add(files)) }
   const typing = useChatTyping(roomKey, chat.me?.id, chat.members, chat.allowed && chat.connection !== 'offline')
   const memberCount = chat.members.length
@@ -658,7 +661,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       {/* While writing on a phone the row gives its height to the messages. It
           stays when it is the search that is being typed or in use. */}
       {searchOpen && <div className={cn('flex flex-none items-center gap-1 border-b bg-card py-2 pl-3 nav:rounded-xl nav:border-b-0', onCloseSearch ? 'pr-1.5' : 'pr-3', !searchTerm && '[.chat-keyboard-open_&:not(:focus-within)]:hidden')}>
-        <div className="relative min-w-0 flex-1"><Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" /><Input type="search" autoFocus={Boolean(onCloseSearch)} aria-label="Search this conversation" value={search} onChange={event => setSearch(event.target.value)} placeholder="A name or a word" className="h-11 pl-11 [&::-webkit-search-cancel-button]:hidden" /></div>
+        <div className="relative min-w-0 flex-1"><Search aria-hidden="true" className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" /><Input type="search" autoFocus={Boolean(onCloseSearch)} aria-label="Search this conversation" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Escape' && onCloseSearch) { event.stopPropagation(); onCloseSearch() } }} placeholder="A name or a word" className="h-11 pl-11 [&::-webkit-search-cancel-button]:hidden" /></div>
         {onCloseSearch && <Button type="button" variant="ghost" size="icon" aria-label="Close search" onClick={onCloseSearch}><X aria-hidden="true" /></Button>}
       </div>}
 
@@ -750,7 +753,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
           {/* The document and photo buttons, the field, which grows with the text, and Send:
               the screen's one orange button. */}
           <div className="relative flex items-end gap-1.5">
-            {!editingMessage && <Button type="button" variant="ghost" aria-label="Send documents" title="Send documents" aria-expanded={trayOpen || uploads.items.length > 0} disabled={!canDocument} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => { setTrayOpen(true); window.setTimeout(() => chooseRef.current?.focus(), 0) }}><Paperclip /></Button>}
+            {maySendDocuments && !editingMessage && <Button type="button" variant="ghost" aria-label="Send documents" title="Send documents" aria-expanded={trayOpen || uploads.items.length > 0} disabled={!canDocument} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => { setTrayOpen(true); window.setTimeout(() => chooseRef.current?.focus(), 0) }}><Paperclip /></Button>}
             {canPhoto && !editingMessage && <>
               <input ref={photoInput} type="file" accept="image/*" className="hidden" tabIndex={-1} aria-hidden="true" onChange={event => void pickPhoto(event)} />
               <Button type="button" variant="ghost" aria-label={photo ? 'Choose a different photo' : 'Send a photo'} title="Send a photo" disabled={!chat.allowed || sending || stagingPhoto || Boolean(failedMessage) || uploads.items.length > 0} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => photoInput.current?.click()}>{stagingPhoto ? <Loader2 className="animate-spin" /> : <ImagePlus />}</Button>
@@ -773,7 +776,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
             <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !((photo || uploads.ready.length > 0) && !editingMessage)) || (uploads.busy && !editingMessage) || (sending && Boolean(editingMessage)) || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className={cn('ml-0.5 h-12 w-12 shrink-0 rounded-lg p-0 [&_svg]:size-[1.375rem]', onlyEmpty && 'disabled:bg-primary disabled:text-primary-foreground')} onClick={() => void send()}>{queued || (sending && editingMessage) ? <Loader2 className="animate-spin" /> : editingMessage ? <Check /> : <SendHorizontal strokeWidth={2.3} />}</Button>
             {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-[calc(var(--app-h)*0.5)] overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-elevation-lg"><p className="px-3 py-2 text-caption text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex min-h-[52px] w-full items-center gap-3 rounded-sm px-3 py-2 text-left focus-visible:outline-offset-[-3px]', index === mentionIndex && 'bg-accent')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted"><Users aria-hidden="true" className="h-[1.125rem] w-[1.125rem]" /></span><span className="min-w-0"><span className="block text-row">@all</span><span className="block text-caption">Mention everyone in this chat ({othersInRoom})</span></span></> : <><Avatar className="h-9 w-9"><AvatarFallback>{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block break-words text-row">{member.full_name}</span><span className="block text-caption">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
-          <div className="mt-1.5 flex items-center justify-between gap-3 px-0.5 text-caption text-muted-foreground"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : queued ? 'This goes as soon as the message before it has gone.' : restricted ? <><LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Everyone in this chat will be mentioned</> : <span className="hidden [@media(pointer:fine)]:inline"><AtSign className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Mention someone with @, or everyone with @all</span>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send, Shift and Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
+          <div className="flex items-center justify-between gap-3 px-0.5 text-caption text-muted-foreground"><span aria-live="polite" className={cn('mt-1.5 min-w-0 empty:mt-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : queued ? 'This goes as soon as the message before it has gone.' : restricted ? <><LockKeyhole className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3.5 w-3.5 align-[-2px]" />Everyone in this chat will be mentioned</> : null}</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
         </div>
       </div>
 

@@ -51,7 +51,7 @@ test('unit task and programme-team notifications open the unit they came from, o
     tasks: { november_den: '/den?tab=work', command: '/command' },
     team: { november_den: '/den?tab=team', command: '/command' },
   }
-  const cases = [['unit_task_assigned', 'tasks'], ['unit_task_status', 'tasks'], ['unit_task_reminder', 'tasks'], ['unit_programme_grant', 'team']]
+  const cases = [['unit_task_assigned', 'tasks'], ['unit_task_status', 'tasks'], ['unit_task_reminder', 'tasks'], ['unit_programme_grant', 'team'], ['oscar_sub_lead', 'team']]
   for (const [kind, tab] of cases) {
     for (const [slug, page] of Object.entries(tabbed)) assert.equal(route(kind, { unit_slug: slug }), `${page}?tab=${tab}`, `${kind} ${slug}`)
     for (const [slug, url] of Object.entries(own[tab])) assert.equal(route(kind, { unit_slug: slug }), url, `${kind} ${slug}`)

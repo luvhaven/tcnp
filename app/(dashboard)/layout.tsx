@@ -194,7 +194,7 @@ export default function DashboardLayout({
     <ErrorBoundary>
       {/* Phones set to "reduce motion" get fades instead of slides and springs. */}
       <MotionConfig reducedMotion="user">
-      <div data-immersive={immersive ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden bg-hood">
+      <div data-immersive={immersive ? "" : undefined} data-chat-page={/^\/chat(\/|$)/.test(pathname) ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden bg-hood">
         <a
           href="#main-content"
           className="fixed left-4 top-3 z-[70] -translate-y-20 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background shadow-elevation-lg transition-transform focus:translate-y-0"

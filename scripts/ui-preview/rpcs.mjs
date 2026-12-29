@@ -172,6 +172,7 @@ export function createRpcs() {
     },
 
     // Den and units
+    oscar_team: (T, args, who) => unitTeam(T, slugArg(args)).map(({ user_id, full_name, photo_url, access_level }) => ({ user_id, full_name, photo_url, access_level, set_by_leadership: access_level === 'sub_lead', can_change: access_level !== 'head' && user_id !== who.user?.id && (who.admin || (who.level(slugArg(args)) === 'head' && access_level !== 'sub_lead')) })),
     unit_programme_team: (T, args) => unitTeam(T, slugArg(args), programArg(args)),
     den_programme_team: (T, args) => unitTeam(T, 'november_den', programArg(args)).map(({ user_id, full_name, photo_url, access_level, on_programme }) => ({ user_id, full_name, photo_url, access_level, on_programme })),
     den_programme_summary: (T, args) => denSummary(T, programArg(args)),

@@ -748,6 +748,7 @@ function ui(options = {}) {
     '@/lib/chat-documents': { CHAT_DOCUMENT_PLACEHOLDER: 'Document' },
     '@/lib/documents/client': { deleteDocument: async () => {} },
     '@/hooks/useChatDocumentUploads': { useChatDocumentUploads: () => ({ items: [], ready: [], busy: false, message: '', add: () => null, retry() {}, dismiss() {}, sent() {} }) },
+    '@/hooks/useCanSendDocuments': { useCanSendDocuments: () => options.documents !== false },
     './SeenByDialog': { SeenByDialog: () => null },
     '@/lib/chat-seen': { canSeeWhoSaw: () => false },
     // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
@@ -770,6 +771,44 @@ function ui(options = {}) {
     },
   }
 }
+
+test('the documents button is offered only to officers who may send documents', async () => {
+  const shown = async options => {
+    const runner = ui(options).mount()
+    await runner.flush()
+    const button = runner.find(node => node.props?.['aria-label'] === 'Send documents')
+    // Dropping a file must not open the panel for anyone else either.
+    let accepted = false
+    const frame = runner.find(node => node.props?.onDragOver)
+    frame.props.onDragOver({ dataTransfer: { types: ['Files'] }, preventDefault() { accepted = true } })
+    await runner.flush()
+    const tray = runner.find(node => node.type === 'ChatDocumentTray')
+    runner.unmount()
+    return [Boolean(button), accepted, Boolean(tray)]
+  }
+  assert.deepEqual(await shown({ documents: true }), [true, true, true])
+  assert.deepEqual(await shown({ documents: false }), [false, false, false])
+})
+
+test('the search box shows when the title strip asks for it, and closing it brings every message back', async () => {
+  const props = { embedded: true, searchOpen: false, onCloseSearch() { props.searchOpen = false } }
+  const app = ui(), runner = app.mount(props)
+  await runner.flush()
+  const label = name => runner.find(node => node.props?.['aria-label'] === name)
+  assert.ok(!label('Search this conversation'), 'the search box waits until it is asked for')
+  props.searchOpen = true
+  await runner.rerender()
+  label('Search this conversation').props.onChange({ target: { value: 'nothing says this' } })
+  await runner.flush()
+  assert.ok(!runner.find(node => node.type === 'MessageBubble'))
+  let kept = false
+  label('Search this conversation').props.onKeyDown({ key: 'Escape', stopPropagation() { kept = true } })
+  assert.equal(kept, true)
+  await runner.rerender()
+  assert.ok(!label('Search this conversation'))
+  assert.ok(runner.find(node => node.type === 'MessageBubble'), 'closing the search shows every message again')
+  runner.unmount()
+})
 
 test('loading earlier history never inflates the new-message badge', async () => {
   const app = ui(), runner = app.mount()

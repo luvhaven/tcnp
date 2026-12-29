@@ -8,12 +8,13 @@ import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ListState } from "@/components/ui/list-state"
 import { DEN_TEAM_QUERY_KEY, useDenTeam, type DenTeamMember } from "@/hooks/useDenTeam"
-import { DEN_ACCESS_LABEL } from "@/lib/den"
+import { useOscarTeam, useSetOscarSubLead } from "@/hooks/useOscarTeam"
+import { DEN_ACCESS_LABEL, DEN_UNIT_SLUG } from "@/lib/den"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 
 type Props = {
-  /** Head of November (Den) or a platform admin: may appoint Sub-Team Leads. */
+  /** Head of November (Den) or a platform admin. Decides only until the database answers per officer. */
   canManage: boolean
   onOpenProfile: (member: DenTeamMember) => void
 }
@@ -33,9 +34,18 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
   const queryClient = useQueryClient()
   const teamQuery = useDenTeam()
   const { data } = teamQuery
+  // The database says who may change whom, which adds the Head of Command and
+  // leaves leadership's choices to leadership. Null before it can answer.
+  const { data: levels } = useOscarTeam(DEN_UNIT_SLUG)
+  const answers = new Map(levels?.map(row => [row.user_id, row]))
+  const setSubLead = useSetOscarSubLead(DEN_UNIT_SLUG)
 
   const setLevel = useMutation({
     mutationFn: async ({ member, level }: { member: DenTeamMember; level: "member" | "sub_lead" }) => {
+      if (levels) {
+        await setSubLead.mutateAsync({ userId: member.id, makeSubLead: level === "sub_lead" })
+        return { member, level }
+      }
       if (!member.membershipId) throw new UserFacingError("This officer has no Den membership record yet.")
       const { data: updated, error } = await (supabase as any)
         .from("unit_memberships")
@@ -59,7 +69,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
     onError: (error) => notifyError(error, "Could not change this officer's level"),
   })
 
-  const members = data?.members ?? []
+  const members = (data?.members ?? []).map(member => ({ ...member, level: answers.get(member.id)?.access_level ?? member.level }))
 
   return (
     <Section title="Den team" count={data ? members.length : undefined}>
@@ -71,13 +81,14 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
       >
         <Rows>
           {members.map(member => {
-            const canChange = canManage && data?.unitRegistered && member.membershipId && member.level !== "head"
+            const answer = answers.get(member.id)
+            const canChange = levels ? answer?.can_change : canManage && data?.unitRegistered && member.membershipId && member.level !== "head"
             const pending = setLevel.isPending && setLevel.variables?.member.id === member.id
             return (
               <Row
                 key={member.id}
                 title={member.full_name ?? "Unnamed officer"}
-                detail={DEN_ACCESS_LABEL[member.level]}
+                detail={answer?.set_by_leadership ? <>{DEN_ACCESS_LABEL[member.level]}<span className="block">Set by leadership</span></> : DEN_ACCESS_LABEL[member.level]}
                 leading={(
                   <Avatar>
                     {member.photo_url && <AvatarImage src={member.photo_url} alt="" />}

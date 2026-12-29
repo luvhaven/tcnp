@@ -8,7 +8,7 @@ import { getProgramChatAssignments } from '@/lib/chat-program-membership'
 import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
 import { MUSIC_CHAT_TEAM, oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { getMusicRoomMembers } from '@/lib/chat-music-room'
-import { getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
+import { getOscarLeadIds, getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
 
 // "@all" mentions a whole room, so this is a room's worth of people. It stays
 // bounded: every id travels in the lookups below, and one message must not
@@ -77,13 +77,17 @@ export async function POST(req: NextRequest) {
     const candidates = (activeRecipients ?? []) as { id: string; role: string | null; has_admin_access: boolean; team: string | null }[]
     const permitted = new Set(candidates.filter(recipient => isPlatformAdministrator(recipient.role, recipient.has_admin_access)).map(recipient => recipient.id))
 
+    // Oscar leads are in every room; a removal below still takes them out of one.
+    const leadIds = await getOscarLeadIds(db, recipientIds)
+    if (message.team !== MUSIC_CHAT_TEAM) for (const id of leadIds) permitted.add(id)
+
     const oscarSlug = oscarSlugFromChatTeam(message.team)
     if (oscarSlug) {
       const { levels, error: oscarError } = await getOscarMemberLevels(db, oscarSlug)
       if (oscarError) throw oscarError
       candidates.filter(recipient => levels.has(recipient.id)).forEach(recipient => permitted.add(recipient.id))
     } else if (message.team === MUSIC_CHAT_TEAM && message.program_id) {
-      const { memberIds } = await getMusicRoomMembers(db, message.program_id)
+      const { memberIds } = await getMusicRoomMembers(db, message.program_id, leadIds)
       candidates.filter(recipient => memberIds.has(recipient.id)).forEach(recipient => permitted.add(recipient.id))
     } else if (message.team) {
       candidates.filter(recipient => recipient.team === message.team).forEach(recipient => permitted.add(recipient.id))
