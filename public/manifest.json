@@ -8,11 +8,6 @@
   "lang": "en",
   "dir": "ltr",
   "display": "standalone",
-  "display_override": [
-    "window-controls-overlay",
-    "minimal-ui",
-    "standalone"
-  ],
   "launch_handler": {
     "client_mode": [
       "navigate-existing",
@@ -56,34 +51,10 @@
   "screenshots": [],
   "shortcuts": [
     {
-      "name": "Dashboard",
-      "short_name": "Dashboard",
-      "description": "View dashboard",
-      "url": "/dashboard",
-      "icons": [
-        {
-          "src": "/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "Journeys",
-      "short_name": "Journeys",
-      "description": "View active journeys",
-      "url": "/journeys",
-      "icons": [
-        {
-          "src": "/icon-192.png",
-          "sizes": "192x192"
-        }
-      ]
-    },
-    {
-      "name": "Ops Monitor",
-      "short_name": "Ops",
-      "description": "Live operations monitoring",
-      "url": "/operations-monitor",
+      "name": "My Operations",
+      "short_name": "My Ops",
+      "description": "Your journey and call signs",
+      "url": "/my-operations",
       "icons": [
         {
           "src": "/icon-192.png",
@@ -94,8 +65,20 @@
     {
       "name": "Chat",
       "short_name": "Chat",
-      "description": "Team communications",
+      "description": "Team messages",
       "url": "/chat",
+      "icons": [
+        {
+          "src": "/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    },
+    {
+      "name": "Dashboard",
+      "short_name": "Dashboard",
+      "description": "What needs attention now",
+      "url": "/dashboard",
       "icons": [
         {
           "src": "/icon-192.png",

@@ -126,7 +126,7 @@ test('with the header hidden, the bell, location switch and Log out are in the M
   assert.match(sidebar, /await signOutOfTcnp\(userId\)/)
   // One sign-out routine, so neither control can skip a step.
   const signOut = fs.readFileSync('lib/sign-out.ts', 'utf8')
-  for (const step of ['is_online: false', 'disconnectDevicePush(false)', 'stopNativeTracking()', 'supabase.auth.signOut()']) assert.ok(signOut.includes(step), step)
+  for (const step of ['is_online: false', 'disconnectDevicePush(false)', 'stopNativeTracking()', 'await endSessionOnThisDevice()']) assert.ok(signOut.includes(step), step)
   assert.match(fs.readFileSync('components/layout/header.tsx', 'utf8'), /await signOutOfTcnp\(currentUser\?\.id\)/)
   // The inbox stays mounted and reachable on the screens that hide the header.
   const css = fs.readFileSync('app/globals.css', 'utf8')

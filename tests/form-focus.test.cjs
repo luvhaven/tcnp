@@ -27,7 +27,8 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
   let currentUser = null
   const supabase = { from(table) { assert.equal(table, 'theatre_vips'); return {
     insert: async payload => { writes.push({ operation: 'insert', payload }); return {} },
-    update: payload => ({ eq: async (_, id) => { writes.push({ operation: 'update', id, payload }); return {} } }),
+    // An edit asks for the changed row back, so one the database ignored is not reported as saved.
+    update: payload => ({ eq: (_, id) => ({ select: async () => { writes.push({ operation: 'update', id, payload }); return { data: [{ id }] } } }) }),
   } } }
   const div = ({ children, ...props }) => React.createElement('div', props, children)
   const selectStubs = {
@@ -71,6 +72,7 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
         if (name === '@tanstack/react-query') return { useQueryClient: () => ({ invalidateQueries: async () => {} }), useQuery: ({ queryKey }) => ({ data: queryKey[1] === 'vip-programs' ? programs : vips, isLoading: false, isError: false }) }
         if (name === 'sonner') return { toast: { success() {}, error: message => errors.push(message) } }
         if (name === '@/lib/notify') return { notifyError: (_, message) => errors.push(message) }
+        if (name === '@/lib/save-check') return { mustSave: async request => (await request).data }
         if (name === 'next/image') return { __esModule: true, default: ({ fill: _fill, ...props }) => React.createElement('img', props) }
         if (name.startsWith('@/components/ui/')) return load(name.replace('@/', '') + '.tsx')
         return require(name)

@@ -9,7 +9,7 @@ import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -19,8 +19,10 @@ import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, 
 import { format, isValid, parseISO, startOfDay } from "date-fns"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
+import { isOpenProgramme } from '@/lib/use-programmes'
 import { motion, AnimatePresence } from "framer-motion"
-import ProgramExport from "@/components/programs/ProgramExport"
+import ProgramExport, { canExportProgram } from "@/components/programs/ProgramExport"
 import ProgramSchedule from "@/components/programs/ProgramSchedule"
 import { AddProgramOfficersDialog } from "@/components/programs/AddProgramOfficersDialog"
 import { RequestAvailabilityButton, AvailabilityRosterButton } from "@/components/missions/MissionAvailability"
@@ -74,6 +76,11 @@ function compareByStartDate(a: Program, b: Program, today: Date): number {
   return aUpcoming ? aStart.getTime() - bStart.getTime() : bStart.getTime() - aStart.getTime()
 }
 
+/** 'open' is the working list: being planned or running. */
+type StatusFilter = 'open' | 'planning' | 'active' | 'completed' | 'archived' | 'all'
+
+const BLANK_FORM = { name: '', description: '', theatre_id: '', start_date: '', end_date: '', status: 'planning' }
+
 export default function ProgramsClient({
   initialPrograms,
   initialProgramsError = false,
@@ -100,6 +107,10 @@ export default function ProgramsClient({
   // (isCommandAuthority mirrors SQL is_admin()). It is deliberately not
   // isAdmin(): that also admits `hod` and `hop`, whom the API refuses.
   const canRequestAvailability = !!currentUser && isCommandAuthority(currentUser.role, currentUser.has_admin_access)
+  // Deleting goes by the same rule: the server and the database refuse the
+  // two extra roles isAdmin() admits.
+  const canDeletePrograms = canRequestAvailability
+  const canExport = canExportProgram(currentUser)
   // One availability dialog per programme row; the phone overflow menu opens
   // the same dialog the desktop button does.
   const [availabilityDialog, setAvailabilityDialog] = useState<{ programId: string; kind: 'request' | 'roster' } | null>(null)
@@ -115,15 +126,10 @@ export default function ProgramsClient({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Program | null>(null)
   const [search, setSearch] = useState('')
-  const [statusFilter, setStatusFilter] = useState<string>('all')
-  const [formData, setFormData] = useState({
-    name: '',
-    description: '',
-    theatre_id: '',
-    start_date: '',
-    end_date: '',
-    status: 'planning'
-  })
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('open')
+  const [formData, setFormData] = useState(BLANK_FORM)
+  // What the form opened with, to know when closing it would lose something.
+  const [savedForm, setSavedForm] = useState(BLANK_FORM)
   // Kept apart from the form fields: it is sent only when it was changed.
   const [hop, setHop] = useState<{ id: string; name: string } | null>(null)
   const [choosingHop, setChoosingHop] = useState(false)
@@ -151,12 +157,12 @@ export default function ProgramsClient({
       queryClient.invalidateQueries({ queryKey: ['theatres'] })
       // Immediately select the new theatre
       setFormData(prev => ({ ...prev, theatre_id: data.id }))
-      toast.success(`Theatre "${data.name}" created and selected!`)
+      toast.success(`Theatre "${data.name}" added and selected`)
       setTheatreDialogOpen(false)
       setNewTheatreName('')
       setNewTheatreLocation('')
-    } catch (err: any) {
-      notifyError(err, 'Failed to create theatre')
+    } catch (err) {
+      notifyError(err, 'We could not add this Theatre')
     } finally {
       setCreatingTheatre(false)
     }
@@ -216,10 +222,7 @@ export default function ProgramsClient({
   const saveMutation = useMutation({
     mutationFn: async (data: any) => {
       if (editing) {
-        const { data: saved, error } = await supabase.from('programs').update(data).eq('id', editing.id).select('id')
-        if (error) throw error
-        // The database filters a refused update to no rows instead of failing.
-        if (!saved?.length) throw new UserFacingError('You can no longer edit this program.')
+        await mustSave(supabase.from('programs').update(data).eq('id', editing.id).select('id'), 'You can no longer edit this Programme.')
       } else {
         const { error } = await supabase.from('programs').insert([data])
         if (error) throw error
@@ -227,13 +230,13 @@ export default function ProgramsClient({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['programs'] })
-      toast.success(editing ? 'Program updated!' : 'Program created!')
+      toast.success(editing ? 'Programme updated' : 'Programme created')
       setDialogOpen(false)
       setEditing(null)
       resetForm()
     },
     onError: (error: any) => {
-      notifyError(error, 'Failed to save program')
+      notifyError(error, 'We could not save this Programme')
     }
   })
 
@@ -245,17 +248,17 @@ export default function ProgramsClient({
       const response = await fetch(`/api/programs/${id}`, { method: 'DELETE' })
       if (!response.ok) {
         const body = await response.json().catch(() => null) as { error?: string } | null
-        throw new UserFacingError(body?.error || 'The program could not be deleted.')
+        throw new UserFacingError(body?.error || 'The Programme could not be deleted.')
       }
       return id
     },
     onSuccess: async (deletedId) => {
       await queryClient.cancelQueries({ queryKey: ['programs', 'full'] })
       queryClient.setQueryData<Program[]>(['programs', 'full'], old => old?.filter(p => p.id !== deletedId))
-      toast.success('Program deleted!')
+      toast.success('Programme deleted')
     },
     onError: (error) => {
-      notifyError(error, 'Failed to delete program')
+      notifyError(error, 'We could not delete this Programme')
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['programs'] })
@@ -264,9 +267,7 @@ export default function ProgramsClient({
 
   const statusMutation = useMutation({
     mutationFn: async ({ id, status }: { id: string, status: string }) => {
-      const { data: saved, error } = await supabase.from('programs').update({ status }).eq('id', id).select('id')
-      if (error) throw error
-      if (!saved?.length) throw new Error('The program was not updated')
+      await mustSave(supabase.from('programs').update({ status }).eq('id', id).select('id'))
       return { id, status }
     },
     onMutate: async ({ id, status }) => {
@@ -281,7 +282,7 @@ export default function ProgramsClient({
     },
     onError: (err, variables, context) => {
       queryClient.setQueryData(['programs', 'full'], context?.previousPrograms)
-      toast.error('Failed to update status')
+      notifyError(err, 'We could not change the status')
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['programs'] })
@@ -291,13 +292,15 @@ export default function ProgramsClient({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!canManagePrograms && !isHop(editing)) {
-      toast.error('Only Command and leadership can create or edit a program.')
+      toast.error('Only Command and leadership can create or edit a Programme.')
       return
     }
     const hopId = hop?.id ?? null
     const data = {
       ...formData,
       theatre_id: formData.theatre_id || null,
+      // The end date is optional; an empty text is refused by the date column.
+      end_date: formData.end_date || null,
       ...(canChooseHop && hopId !== (editing?.hop_user_id ?? null) ? { hop_user_id: hopId } : {}),
     }
     saveMutation.mutate(data)
@@ -305,14 +308,16 @@ export default function ProgramsClient({
 
   const handleEdit = (program: Program) => {
     setEditing(program)
-    setFormData({
+    const loaded = {
       name: program.name,
       description: program.description || '',
       theatre_id: program.theatre_id || '',
       start_date: program.start_date.split('T')[0],
       end_date: program.end_date ? program.end_date.split('T')[0] : '',
       status: program.status
-    })
+    }
+    setFormData(loaded)
+    setSavedForm(loaded)
     setHop(program.hop_user_id ? { id: program.hop_user_id, name: hopNames[program.hop_user_id] ?? 'Current HOP' } : null)
     setChoosingHop(false)
     setDialogOpen(true)
@@ -320,43 +325,43 @@ export default function ProgramsClient({
 
   // Hiding a button is presentation, not authorisation — re-check at the point
   // of action so a stale render or a console call still can't get through.
-  const handleDelete = async (id: string) => {
-    if (!canManagePrograms) {
-      toast.error('Only Command and leadership can delete a program.')
+  const handleDelete = async (program: Program) => {
+    if (!canDeletePrograms) {
+      toast.error('Only Command and leadership can delete a Programme.')
       return
     }
-    if (!await confirm({ message: 'Delete this program? This will affect all related data.', variant: 'destructive' })) return
-    deleteMutation.mutate(id)
+    if (!await confirm({
+      title: `Delete ${program.name}?`,
+      message: `Its schedule goes with it, and its officers lose the titles they hold on it. This cannot be undone. To keep the record, archive it instead.`,
+      confirmText: 'Delete Programme',
+      requireInput: program.name.trim(),
+      variant: 'destructive',
+    })) return
+    deleteMutation.mutate(program.id)
   }
 
   const handleStatusChange = async (id: string, newStatus: string, name?: string) => {
     const ownProgramme = newStatus !== 'archived' && isHop(programs.find(p => p.id === id) ?? null)
     if (!canManagePrograms && !ownProgramme) {
-      toast.error('Only Command and leadership can change a program’s status.')
+      toast.error('Only Command and leadership can change a Programme’s status.')
       return
     }
     if (newStatus === 'completed' && !await confirm({
-      title: 'Complete program',
-      message: `Mark ${name ? `"${name}"` : 'this program'} as completed? It will no longer be treated as a live program.`,
+      title: 'Complete Programme',
+      message: `Mark ${name ? `"${name}"` : 'this Programme'} as completed? It will no longer be treated as a live Programme.`,
       confirmText: 'Mark completed',
     })) return
     if (newStatus === 'archived' && !await confirm({
-      title: 'Archive program',
-      message: `Archive ${name ? `"${name}"` : 'this program'}? It moves out of the working list into the archive.`,
+      title: 'Archive Programme',
+      message: `Archive ${name ? `"${name}"` : 'this Programme'}? It moves out of the working list into the archive.`,
       confirmText: 'Archive',
     })) return
     statusMutation.mutate({ id, status: newStatus })
   }
 
   const resetForm = () => {
-    setFormData({
-      name: '',
-      description: '',
-      theatre_id: '',
-      start_date: '',
-      end_date: '',
-      status: 'planning'
-    })
+    setFormData(BLANK_FORM)
+    setSavedForm(BLANK_FORM)
     setHop(null)
     setChoosingHop(false)
   }
@@ -396,7 +401,9 @@ export default function ProgramsClient({
         (program.theatres?.name && program.theatres.name.toLowerCase().includes(search.toLowerCase())) ||
         (program.description && program.description.toLowerCase().includes(search.toLowerCase()))
 
-      const matchesStatus = statusFilter === 'all' || program.status === statusFilter
+      // Finished and archived ones used to stay in the list they had "moved out
+      // of". A search still looks through every one of them.
+      const matchesStatus = statusFilter === 'all' || (statusFilter === 'open' ? search.trim() !== '' || isOpenProgramme(program) : program.status === statusFilter)
       return matchesSearch && matchesStatus
     }).sort((a, b) => compareByStartDate(a, b, today))
   }, [programs, search, statusFilter])
@@ -405,12 +412,12 @@ export default function ProgramsClient({
     <div className="space-y-6 page-enter">
       <PageHeader
         icon={Calendar}
-        title="Programs & Events"
-        description="Central registry of ministry programs, theatre venues, schedules, and rosters."
+        title="Programmes & Events"
+        description="Central registry of ministry Programmes, Theatre venues, schedules, and rosters."
         actions={canManagePrograms && (
           <Button onClick={openDialog}>
             <Plus aria-hidden="true" />
-            Add Program
+            Add Programme
           </Button>
         )}
       />
@@ -432,7 +439,7 @@ export default function ProgramsClient({
             tone={tone}
             value={programs.filter(p => p.status === status).length}
             selected={statusFilter === status}
-            onClick={() => setStatusFilter(prev => prev === status ? 'all' : status)}
+            onClick={() => setStatusFilter(prev => prev === status ? 'open' : status)}
           />
         ))}
       </StatGrid>
@@ -443,27 +450,23 @@ export default function ProgramsClient({
             <div>
               <CardTitle className="text-base font-semibold flex items-center gap-2">
                 <Calendar className="h-4 w-4 text-primary" />
-                <span>All Programs</span>
+                <span>{statusFilter === 'all' ? 'All Programmes' : statusFilter === 'open' ? 'Planning and active' : `${getStatusLabel(statusFilter)} Programmes`}</span>
               </CardTitle>
               <CardDescription className="text-xs">
                 Operational lifecycle from initial planning to completion & archiving
               </CardDescription>
             </div>
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5" role="group" aria-label="Filter programs by status">
-              {(['all', 'active', 'planning', 'completed', 'archived'] as const).map(tab => (
-                <Button
-                  key={tab}
-                  type="button"
-                  size="sm"
-                  variant={statusFilter === tab ? 'default' : 'outline'}
-                  aria-pressed={statusFilter === tab}
-                  onClick={() => setStatusFilter(tab)}
-                  className={`h-9 rounded-full px-3 text-xs font-semibold uppercase tracking-wider ${statusFilter === tab ? '' : 'bg-background hover:bg-muted'}`}
-                >
-                  {tab}
-                </Button>
-              ))}
-            </div>
+            {/* The cards above are the status filter; this only widens it. */}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              aria-pressed={statusFilter === 'all'}
+              onClick={() => setStatusFilter(prev => prev === 'all' ? 'open' : 'all')}
+              className="h-11 self-start bg-background text-xs sm:h-9 sm:self-auto"
+            >
+              {statusFilter === 'all' ? 'Show planning and active only' : 'Show all Programmes'}
+            </Button>
           </div>
 
           {/* Search bar */}
@@ -471,15 +474,15 @@ export default function ProgramsClient({
             <div className="relative flex-1">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
-                placeholder="Search programs by name, theatre venue, or description…"
-                aria-label="Search programs"
-                className="pl-9 bg-background h-9 text-base sm:text-xs"
+                placeholder="Search every Programme by name, Theatre or description…"
+                aria-label="Search Programmes"
+                className="pl-9 bg-background text-base sm:h-9 sm:text-xs"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             {search && (
-              <Button variant="ghost" size="sm" onClick={() => setSearch('')} className="text-xs h-9">
+              <Button variant="ghost" size="sm" onClick={() => setSearch('')} className="h-11 text-xs sm:h-9">
                 Clear
               </Button>
             )}
@@ -488,23 +491,28 @@ export default function ProgramsClient({
         <CardContent className="p-4 sm:p-6">
           {programsFailed && programs.length === 0 ? (
             <ErrorState
-              title="Couldn't load programs"
+              title="Couldn't load Programmes"
               onRetry={() => { void refetchPrograms() }}
               retrying={programsFetching}
             />
+          ) : programs.length > 0 && filteredPrograms.length === 0 && statusFilter === 'open' ? (
+            <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
+              <p className="text-sm font-semibold">{search ? 'No matching Programmes found' : 'Nothing is being planned or running'}</p>
+              {!search && <Button variant="outline" size="sm" onClick={() => setStatusFilter('all')}>Show all Programmes</Button>}
+            </div>
           ) : filteredPrograms.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <div className="h-12 w-12 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground/60 mb-3">
                 <Calendar className="h-6 w-6" />
               </div>
-              <p className="text-sm font-semibold">{search || statusFilter !== 'all' ? 'No matching programs found' : 'No programs registered'}</p>
+              <p className="text-sm font-semibold">{programs.length > 0 ? 'No matching Programmes found' : 'No Programmes registered'}</p>
               <p className="text-xs text-muted-foreground max-w-sm mt-1">
-                {search || statusFilter !== 'all' ? 'Try adjusting your search terms or status filter.' : 'Create your first program to start scheduling Papas, venues, and duties.'}
+                {programs.length > 0 ? 'Try adjusting your search terms or status filter.' : 'Create your first Programme to start scheduling Papas, venues, and duties.'}
               </p>
-              {canManagePrograms && !search && statusFilter === 'all' && (
+              {canManagePrograms && programs.length === 0 && (
                 <Button className="mt-4 gap-1.5 text-xs font-semibold" size="sm" onClick={openDialog}>
                   <Plus className="h-3.5 w-3.5" />
-                  Add First Program
+                  Add First Programme
                 </Button>
               )}
             </div>
@@ -513,19 +521,18 @@ export default function ProgramsClient({
               <AnimatePresence>
                 {filteredPrograms.map((program) => {
                   const statusBadges: Record<string, { label: string; className: string }> = {
-                    active: { label: 'Active', className: 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20' },
-                    planning: { label: 'Planning', className: 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/20' },
-                    completed: { label: 'Completed', className: 'bg-success/10 text-success border-success/20' },
+                    active: { label: 'Active', className: 'bg-success/10 text-success border-success/20' },
+                    planning: { label: 'Planning', className: 'bg-info/10 text-info border-info/20' },
+                    completed: { label: 'Completed', className: 'bg-muted text-muted-foreground border-border' },
                     archived: { label: 'Archived', className: 'bg-muted text-muted-foreground border-border' },
                   }
                   const badgeInfo = statusBadges[program.status] || { label: program.status, className: 'bg-muted' }
-                  const hasLifecycleStep = ['planning', 'active', 'completed'].includes(program.status)
                   // The programme's own HOP runs it, except deleting and archiving.
                   const heads = isHop(program)
                   const canEditProgram = canManagePrograms || heads
                   const showAvailability = (canRequestAvailability || heads) && ['planning', 'active'].includes(program.status)
                   const showAddOfficers = (canAddOfficers || heads) && ['planning', 'active'].includes(program.status)
-                  const hasOverflowActions = hasLifecycleStep || showAvailability || showAddOfficers || canEditProgram
+                  const hasOverflowActions = canExport || showAvailability || showAddOfficers || canEditProgram
 
                   return (
                     <motion.div
@@ -542,7 +549,7 @@ export default function ProgramsClient({
                           <div className={`mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full ${getStatusColor(program.status)}`} />
                           <div className="min-w-0">
                             <div className="flex flex-wrap items-center gap-2">
-                              <h3 className="truncate font-semibold text-base text-foreground">{program.name}</h3>
+                              <h3 className="min-w-0 break-words font-semibold text-base text-foreground">{program.name}</h3>
                               <Badge variant="outline" className={`text-xs font-semibold uppercase tracking-wider ${badgeInfo.className}`}>
                                 {badgeInfo.label}
                               </Badge>
@@ -580,12 +587,6 @@ export default function ProgramsClient({
                         </div>
                       </div>
                       <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 sm:justify-end pt-2 sm:pt-0 border-t sm:border-t-0 border-border/40">
-                        <ProgramExport
-                          programId={program.id}
-                          programName={program.name}
-                          status={program.status}
-                        />
-
                         {showAvailability && (
                           <>
                             <RequestAvailabilityButton
@@ -618,23 +619,23 @@ export default function ProgramsClient({
                           </Button>
                         )}
 
-                        {/* The next lifecycle step is the row's primary action and stays visible on phones. */}
-                        {program.status === 'planning' && (
+                        {/* The next lifecycle step stays visible on phones, for whoever may take it. */}
+                        {canEditProgram && program.status === 'planning' && (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-9 text-xs font-semibold text-sky-600 dark:text-sky-400 hover:bg-sky-500/10"
+                            className="h-11 text-xs font-semibold text-info hover:bg-info/10 sm:h-9"
                             onClick={() => handleStatusChange(program.id, 'active', program.name)}
                           >
                             Activate
                           </Button>
                         )}
 
-                        {program.status === 'active' && (
+                        {canEditProgram && program.status === 'active' && (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-9 text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/10"
+                            className="h-11 text-xs font-semibold text-success hover:bg-success/10 sm:h-9"
                             onClick={() => handleStatusChange(program.id, 'completed', program.name)}
                           >
                             <CheckCircle className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
@@ -642,22 +643,22 @@ export default function ProgramsClient({
                           </Button>
                         )}
 
-                        {program.status === 'completed' && (
+                        {canManagePrograms && program.status === 'completed' && (
                           <Button
                             variant="outline"
                             size="sm"
-                            className="h-9 text-xs font-semibold text-primary hover:bg-primary/10"
+                            className="h-11 text-xs font-semibold text-primary hover:bg-primary/10 sm:h-9"
                             onClick={() => handleStatusChange(program.id, 'archived', program.name)}
                           >
                             <Archive className="h-3.5 w-3.5 mr-1" aria-hidden="true" />
                             Archive
                           </Button>
                         )}
-                        {/* Without a lifecycle step, Schedule is the primary action on phones. */}
+                        {/* What most officers come for, so it is never inside the menu. */}
                         <Button
                           variant="outline"
                           size="sm"
-                          className={`h-9 text-xs font-medium ${hasLifecycleStep ? 'hidden sm:inline-flex' : ''}`}
+                          className="h-11 text-xs font-medium sm:h-9"
                           onClick={() => openSchedule(program)}
                         >
                           <Calendar className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
@@ -668,59 +669,54 @@ export default function ProgramsClient({
                             <Button variant="ghost" size="icon" onClick={() => handleEdit(program)} className="hidden h-9 w-9 hover:bg-primary/10 sm:inline-flex" aria-label={`Edit ${program.name}`}>
                               <Edit className="h-3.5 w-3.5 text-muted-foreground hover:text-foreground" aria-hidden="true" />
                             </Button>
-                            {canManagePrograms && (
-                              <Button variant="ghost" size="icon" onClick={() => handleDelete(program.id)} className="hidden h-9 w-9 hover:bg-destructive/10 text-destructive sm:inline-flex" aria-label={`Delete ${program.name}`}>
+                            {canDeletePrograms && (
+                              <Button variant="ghost" size="icon" onClick={() => handleDelete(program)} className="hidden h-9 w-9 hover:bg-destructive/10 text-destructive sm:inline-flex" aria-label={`Delete ${program.name}`}>
                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                               </Button>
                             )}
                           </>
                         )}
 
-                        {/* Phones: the remaining actions live in one menu. */}
+                        {/* Phones: the remaining actions live in one menu. On wider screens it holds only the export. */}
                         {hasOverflowActions && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="outline" size="icon" className="h-9 w-9 shrink-0 sm:hidden" aria-label={`More actions for ${program.name}`}>
+                              <Button variant="outline" size="icon" className={`h-11 w-11 shrink-0 sm:h-9 sm:w-9 ${canExport ? '' : 'sm:hidden'}`} aria-label={`More actions for ${program.name}`}>
                                 <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
-                              {hasLifecycleStep && (
-                                <DropdownMenuItem onSelect={() => openSchedule(program)}>
-                                  <Calendar className="mr-2 h-4 w-4" aria-hidden="true" />
-                                  Schedule
-                                </DropdownMenuItem>
-                              )}
                               {showAvailability && (
                                 <>
-                                  <DropdownMenuItem onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'request' })}>
+                                  <DropdownMenuItem className="sm:hidden" onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'request' })}>
                                     <Megaphone className="mr-2 h-4 w-4" aria-hidden="true" />
                                     Request availability
                                   </DropdownMenuItem>
-                                  <DropdownMenuItem onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'roster' })}>
+                                  <DropdownMenuItem className="sm:hidden" onSelect={() => setAvailabilityDialog({ programId: program.id, kind: 'roster' })}>
                                     <Users className="mr-2 h-4 w-4" aria-hidden="true" />
                                     Availability roster
                                   </DropdownMenuItem>
                                 </>
                               )}
                               {showAddOfficers && (
-                                <DropdownMenuItem onSelect={() => setAddOfficersTo({ id: program.id, name: program.name })}>
+                                <DropdownMenuItem className="sm:hidden" onSelect={() => setAddOfficersTo({ id: program.id, name: program.name })}>
                                   <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />
                                   Add officers
                                 </DropdownMenuItem>
                               )}
                               {canEditProgram && (
-                                <DropdownMenuItem onSelect={() => handleEdit(program)}>
+                                <DropdownMenuItem className="sm:hidden" onSelect={() => handleEdit(program)}>
                                   <Edit className="mr-2 h-4 w-4" aria-hidden="true" />
-                                  Edit program
+                                  Edit Programme
                                 </DropdownMenuItem>
                               )}
-                              {canManagePrograms && (
+                              {canExport && <ProgramExport programId={program.id} programName={program.name} />}
+                              {canDeletePrograms && (
                                 <>
-                                  <DropdownMenuSeparator />
-                                  <DropdownMenuItem className="text-destructive focus:text-destructive" onSelect={() => handleDelete(program.id)}>
+                                  <DropdownMenuSeparator className="sm:hidden" />
+                                  <DropdownMenuItem className="sm:hidden text-destructive focus:text-destructive" onSelect={() => handleDelete(program)}>
                                     <Trash2 className="mr-2 h-4 w-4" aria-hidden="true" />
-                                    Delete program
+                                    Delete Programme
                                   </DropdownMenuItem>
                                 </>
                               )}
@@ -738,17 +734,17 @@ export default function ProgramsClient({
       </Card>
 
       {/* Create/Edit Dialog */}
-      <Dialog open={dialogOpen && (!editing || programs.some(program => program.id === editing.id))} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen && (!editing || programs.some(program => program.id === editing.id))} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(savedForm) || (hop?.id ?? null) !== (editing?.hop_user_id ?? null)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Program' : 'Add New Program'}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit Programme' : 'Add New Programme'}</DialogTitle>
             <DialogDescription>
-              {editing ? 'Update program information' : 'Create a new program or event'}
+              {editing ? 'Update Programme information' : 'Create a new Programme or event'}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4 mt-4">
             <div className="space-y-2">
-              <Label htmlFor="name">Program Name *</Label>
+              <Label htmlFor="name">Programme Name *</Label>
               <Input
                 id="name"
                 required
@@ -762,7 +758,7 @@ export default function ProgramsClient({
               <Label htmlFor="description">Description</Label>
               <Textarea
                 id="description"
-                placeholder="Program details and objectives..."
+                placeholder="Programme details and objectives..."
                 value={formData.description}
                 onChange={(e) => setFormData({ ...formData, description: e.target.value })}
               />
@@ -775,7 +771,7 @@ export default function ProgramsClient({
                   <button
                     type="button"
                     onClick={() => setTheatreDialogOpen(true)}
-                    className="flex items-center gap-1 text-xs text-primary hover:underline"
+                    className="-my-2 inline-flex min-h-11 items-center gap-1 px-2 text-xs text-primary hover:underline sm:my-0 sm:min-h-0 sm:px-0"
                   >
                     <Building2 className="h-3 w-3" />
                     New Theatre
@@ -855,7 +851,7 @@ export default function ProgramsClient({
               <div className="space-y-2 rounded-lg border border-border/70 p-3">
                 <p className="text-sm font-medium">Head of Operations (HOP)</p>
                 <p className="text-xs text-muted-foreground">
-                  Runs this program with administrator rights over it only: its details, schedule, officers, journeys and duty teams. The rights end when the program is completed.
+                  Runs this Programme with administrator rights over it only: its details, schedule, officers, journeys and duty teams. The rights end when the Programme is completed.
                 </p>
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-sm">{hop ? hop.name : 'No HOP chosen'}</span>
@@ -879,12 +875,10 @@ export default function ProgramsClient({
               </div>
             )}
 
-            <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving..." : editing ? 'Update Program' : 'Create Program'}
+            <div className="flex justify-end gap-2">
+              <DialogClose>Cancel</DialogClose>
+              <Button type="submit" pending={saveMutation.isPending}>
+                {editing ? 'Update Programme' : 'Create Programme'}
               </Button>
             </div>
           </form>
@@ -897,14 +891,14 @@ export default function ProgramsClient({
         onClose={() => setAddOfficersTo(null)}
       />
 
-      <Dialog open={theatreDialogOpen} onOpenChange={setTheatreDialogOpen}>
+      <Dialog open={theatreDialogOpen} onOpenChange={setTheatreDialogOpen} dirty={Boolean(newTheatreName || newTheatreLocation)}>
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <Building2 className="h-5 w-5" />
               Create New Theatre
             </DialogTitle>
-            <DialogDescription>Add a theatre directly without leaving the program form.</DialogDescription>
+            <DialogDescription>Add a theatre directly without leaving the Programme form.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateTheatre} className="space-y-4 mt-2">
             <div className="space-y-2">
@@ -928,9 +922,9 @@ export default function ProgramsClient({
               />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setTheatreDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" disabled={creatingTheatre}>
-                {creatingTheatre ? 'Creating…' : 'Create & Select'}
+              <DialogClose>Cancel</DialogClose>
+              <Button type="submit" pending={creatingTheatre}>
+                Create & Select
               </Button>
             </div>
           </form>
@@ -940,9 +934,9 @@ export default function ProgramsClient({
       <Dialog open={scheduleOpen && programs.some(program => program.id === scheduleProgram?.id)} onOpenChange={setScheduleOpen}>
         <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Manage Schedule: {scheduleProgram?.name}</DialogTitle>
+            <DialogTitle>Schedule: {scheduleProgram?.name}</DialogTitle>
             <DialogDescription>
-              Manage days, sessions, and speaker assignments for this program.
+              Days, sessions and speakers for this Programme.
             </DialogDescription>
           </DialogHeader>
           {scheduleProgram && <ProgramSchedule programId={scheduleProgram.id} canManage={canManagePrograms || isHop(scheduleProgram)} />}

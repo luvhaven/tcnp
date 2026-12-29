@@ -14,14 +14,21 @@ export type OscarChatUnit = { slug: string; name: string; team: string }
 // message. A confirmed "supported" is kept; "not yet" is re-checked every 5 minutes.
 let supported = false
 let checkedAt = 0
+// Requests that arrive together share one check. Before, the second was told
+// "not supported" while the first was still asking, and its Oscars tab was missing.
+let checking: Promise<boolean> | null = null
 
 export async function oscarChatSupported(db: any): Promise<boolean> {
   if (supported) return true
+  if (checking) return checking
   if (Date.now() - checkedAt < 5 * 60_000) return false
-  checkedAt = Date.now()
-  const { error } = await db.rpc('is_chat_oscar_unit', { unit_slug: 'alpha' })
-  supported = !error
-  return supported
+  checking = (async () => {
+    const { error } = await db.rpc('is_chat_oscar_unit', { unit_slug: 'alpha' })
+    supported = !error
+    checkedAt = Date.now()
+    return supported
+  })()
+  try { return await checking } finally { checking = null }
 }
 
 /** Active units that have an Oscar room, alphabetically. */

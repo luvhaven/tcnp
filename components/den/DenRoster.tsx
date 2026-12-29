@@ -9,11 +9,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -33,7 +33,7 @@ import {
   toLocalInputValue,
   type DenShift,
 } from "@/lib/den-work"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -68,6 +68,8 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
 
   const [dialog, setDialog] = useState<{ editing: DenShift | null } | null>(null)
   const [form, setForm] = useState(EMPTY_SHIFT)
+  // What the form opened with, to tell whether closing it would lose anything.
+  const [openedForm, setOpenedForm] = useState(EMPTY_SHIFT)
   const [adding, setAdding] = useState<Record<string, string>>({})
 
   const refresh = () => {
@@ -94,8 +96,8 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
     mutationFn: async () => {
       const starts = fromLocalInputValue(form.starts)
       const ends = fromLocalInputValue(form.ends)
-      if (!starts || !ends) throw new Error("Give the shift a start and an end time.")
-      if (new Date(ends) <= new Date(starts)) throw new Error("The shift must end after it starts.")
+      if (!starts || !ends) throw new UserFacingError("Give the shift a start and an end time.")
+      if (new Date(ends) <= new Date(starts)) throw new UserFacingError("The shift must end after it starts.")
       const values = {
         title: form.title.trim(),
         starts_at: starts,
@@ -107,7 +109,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
       if (dialog?.editing) {
         const { data, error } = await db.from("den_shifts").update(values).eq("id", dialog.editing.id).select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this shift.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this shift.")
       } else {
         const { error } = await db.from("den_shifts").insert([{ ...values, program_id: programId, created_by: currentUserId }])
         if (error) throw error
@@ -121,7 +123,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
     mutationFn: async (id: string) => {
       const { data, error } = await db.from("den_shifts").delete().eq("id", id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to delete this shift.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to delete this shift.")
     },
     onSuccess: () => { refresh(); toast.success("Shift deleted") },
     onError: (error) => notifyError(error, "Could not delete this shift"),
@@ -151,20 +153,31 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
     mutationFn: async (id: string) => {
       const { data, error } = await db.from("den_shift_members").delete().eq("id", id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to change this shift.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to change this shift.")
     },
     onSuccess: () => { refresh(); toast.success("Officer taken off the shift") },
     onError: (error) => notifyError(error, "Could not take this officer off the shift"),
   })
 
   const openShift = (shift: DenShift | null) => {
-    setForm(shift
+    const values = shift
       ? {
         title: shift.title, starts: toLocalInputValue(shift.starts_at), ends: toLocalInputValue(shift.ends_at),
         nest_id: shift.nest_id ?? NO_LOCATION, officers_needed: String(shift.officers_needed), notes: shift.notes ?? "",
       }
-      : EMPTY_SHIFT)
+      : EMPTY_SHIFT
+    setForm(values)
+    setOpenedForm(values)
     setDialog({ editing: shift })
+  }
+
+  const takeOff = async (member: ShiftMember, name: string, shift: DenShift) => {
+    if (await confirm({
+      title: "Take this officer off the shift?",
+      message: `${name === "You" ? "You" : name} will be removed from "${shift.title}".${member.checked_in_at ? " The check-in time will be lost too." : ""}`,
+      confirmText: "Take off shift",
+      variant: "destructive",
+    })) removeMember.mutate(member.id)
   }
 
   const list = shifts.data ?? []
@@ -208,13 +221,13 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
           )}
         </CardHeader>
         <CardContent>
-          {shifts.isLoading ? (
-            <div className="grid gap-3 lg:grid-cols-2">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="h-40 rounded-xl" />)}</div>
-          ) : shifts.isError ? (
-            <ErrorState title="Could not load the roster" onRetry={() => shifts.refetch()} />
-          ) : list.length === 0 ? (
-            <EmptyState icon={CalendarDays} title="No shifts for this programme yet" description={canCoordinate ? "Add the first shift, then put officers on it." : undefined} className="py-8" />
-          ) : (
+          <ListState
+            query={shifts}
+            isEmpty={list.length === 0}
+            errorTitle="Could not load the roster"
+            skeleton={<div className="grid gap-3 lg:grid-cols-2" aria-hidden="true">{Array.from({ length: 2 }, (_, index) => <Skeleton key={index} className="h-40 rounded-xl" />)}</div>}
+            empty={<EmptyState icon={CalendarDays} title="No shifts for this programme yet" description={canCoordinate ? "Add the first shift, then put officers on it." : undefined} className="py-8" />}
+          >
             <div className="grid gap-3 lg:grid-cols-2">
               {list.map(shift => {
                 const gap = shiftGap(shift, shift.members.length)
@@ -240,7 +253,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                             <Button
                               aria-label={`Delete shift ${shift.title}`}
                               variant="ghost" size="icon" className="h-8 w-8"
-                              onClick={async () => { if (await confirm({ message: `Delete the shift "${shift.title}"?`, variant: "destructive" })) deleteShift.mutate(shift.id) }}
+                              onClick={async () => { if (await confirm({ title: "Delete this shift?", message: `"${shift.title}" will be deleted, with its officers and their check-in times.`, confirmText: "Delete shift", variant: "destructive" })) deleteShift.mutate(shift.id) }}
                             >
                               <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
@@ -288,7 +301,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                                 type="button"
                                 disabled={attend.isPending}
                                 onClick={() => attend.mutate({ memberId: member.id, action: attendance === "checked_in" ? "out" : "in" })}
-                                className="ml-1 rounded-full border px-2 py-1 font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                className="ml-1 min-h-11 rounded-full border px-3 font-medium sm:min-h-0 sm:px-2 sm:py-1 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
                               >
                                 {attendance === "checked_in" ? "Check out" : self ? "Check in" : "Mark present"}
                               </button>
@@ -297,10 +310,10 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                               <button
                                 type="button"
                                 aria-label={`Take ${name} off ${shift.title}`}
-                                className="-mr-1 rounded-full p-1.5 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                onClick={() => removeMember.mutate(member.id)}
+                                className="-mr-1 inline-flex h-11 w-11 items-center justify-center rounded-full sm:h-7 sm:w-7 hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                onClick={() => void takeOff(member, name, shift)}
                               >
-                                <X className="h-3 w-3" />
+                                <X className="h-3.5 w-3.5" aria-hidden="true" />
                               </button>
                             )}
                           </li>
@@ -320,10 +333,10 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                       >
                         <Select value={adding[shift.id] ?? ""} onValueChange={(value) => setAdding(current => ({ ...current, [shift.id]: value }))}>
                           <SelectTrigger className="h-9 min-w-0" aria-label={`Choose an officer for ${shift.title}`}>
-                            <SelectValue placeholder={available.length ? "Choose an officer" : "No one else on this programme"} />
+                            <SelectValue placeholder={available.length ? "Choose an officer" : team.data ? "No one else on this programme" : team.isError ? "The team could not be loaded" : "Loading the team"} />
                           </SelectTrigger>
                           <SelectContent>
-                            {available.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">Add more officers to the programme from the Overview tab.</p>}
+                            {available.length === 0 && <p className="px-2 py-3 text-sm text-muted-foreground">{team.data ? "Add more officers to the programme from the Overview tab." : "The programme team has not loaded. Check your connection and reopen this tab."}</p>}
                             {available.map(member => <SelectItem key={member.user_id} value={member.user_id}>{member.full_name ?? "Officer"}</SelectItem>)}
                           </SelectContent>
                         </Select>
@@ -337,11 +350,11 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                 )
               })}
             </div>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
-      <Dialog open={Boolean(dialog)} onOpenChange={(open) => { if (!open) setDialog(null) }}>
+      <Dialog open={Boolean(dialog)} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)} onOpenChange={(open) => { if (!open) setDialog(null) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{dialog?.editing ? "Edit shift" : "Add a shift"}</DialogTitle>
@@ -383,7 +396,7 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
               <Textarea id="den-shift-notes" rows={2} maxLength={1000} value={form.notes} onChange={(event) => setForm({ ...form, notes: event.target.value })} />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setDialog(null)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveShift.isPending} disabled={!form.title.trim()}>{dialog?.editing ? "Save shift" : "Add shift"}</Button>
             </div>
           </form>

@@ -52,14 +52,6 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Forbidden: Welfare or leadership access required' }, { status: 403 })
         }
 
-        // One alarm per two minutes per sender: this is a loud broadcast. Counted
-        // only for a signed-in, permitted sender, so a refused or signed-out
-        // attempt from the same venue Wi-Fi cannot block the real alarm.
-        const limitCheck = await checkRateLimit(req, `welfare-food-ready:${user.id}`, 1, 2 * 60 * 1000)
-        if (!limitCheck.success) {
-            return NextResponse.json({ error: 'Food alarm was just sent. Please wait before sending again.' }, { status: 429 })
-        }
-
         // Recipients: the programme's assigned officers, or every active officer
         // when the alarm is sent with no programme.
         let recipientIds: string[] = []
@@ -123,7 +115,16 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'No recipients found' }, { status: 400 })
         }
 
-        const title = '🍽️ Food is Ready!'
+        // One alarm per two minutes per sender: this is a loud broadcast. Counted
+        // only when there is somebody to alert, so an attempt that was refused
+        // (no permission, or a programme with no officers) cannot hold up the
+        // real alarm. Keyed on the sender, not the shared venue Wi-Fi.
+        const limitCheck = await checkRateLimit(req, `welfare-food-ready:${user.id}`, 1, 2 * 60 * 1000)
+        if (!limitCheck.success) {
+            return NextResponse.json({ error: 'Food alarm was just sent. Please wait before sending again.' }, { status: 429 })
+        }
+
+        const title = 'Food is ready'
         const message = [
             programName ? `${programName}:` : null,
             'Meals are now being served at the Lounge.',
@@ -149,6 +150,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, recipients: recipientIds.length })
     } catch (err: any) {
         console.error('Error in welfare/food-ready route:', err)
-        return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 })
+        return NextResponse.json({ error: 'The alarm could not be sent to everyone. Check the connection and try again.' }, { status: 500 })
     }
 }

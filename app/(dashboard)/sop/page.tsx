@@ -20,10 +20,10 @@ import {
 import { cn, isAdmin as hasAdminAccess } from '@/lib/utils'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { memberUnitSlugs } from '@/lib/unit-access'
+import { subsectionMatches, type SubSection } from '@/app/(dashboard)/sop/sop-search'
 import { MIN_ROUNDS, VICTOR_ROUTINE_ITEMS } from '@/components/theatre/DenChecklist'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-type SubSection = { heading: string; body?: string; list?: string[]; table?: { cols: string[]; rows: string[][] }; highlight?: string; script?: string[]; link?: { href: string; label: string } }
 type SOPSection = {
     id: string; title: string; icon: React.ComponentType<any>; color: string; bg: string;
     badge: string; roleGate?: string[]; subsections: SubSection[]
@@ -97,6 +97,7 @@ const SOP_SECTIONS: SOPSection[] = [
                 table: {
                     cols: ['Call Sign Code', 'Meaning / When to Use'],
                     rows: [
+                        ['Vanguard', 'At Eagle Square, waiting for Papa’s flight to land'],
                         ['First Course', 'Departure from Nest (hotel) to Theatre (venue)'],
                         ['Dessert', 'Departure from Theatre back to Nest'],
                         ['Cocktail', 'Principal currently in transit'],
@@ -104,7 +105,8 @@ const SOP_SECTIONS: SOPSection[] = [
                         ['Red Cocktail', 'Heavy traffic — significant delay'],
                         ['Re-order', 'Route change in progress'],
                         ['Chapman', 'Principal arrived at Theatre gate'],
-                        ['Broken Arrow 🚨', 'Emergency — major road/security incident. Triggers system-wide alert'],
+                        ['Arrived', 'Reached the destination of this trip'],
+                        ['Broken Arrow', 'Emergency — major road/security incident. Triggers system-wide alert'],
                     ],
                 },
             },
@@ -737,11 +739,6 @@ function docMatchesOfficer(target: string | null | undefined, unitSlugs: readonl
 
 const subsectionKey = (sectionId: string, index: number) => `${sectionId}-${index}`
 
-const subsectionMatches = (sub: SubSection, q: string) =>
-    sub.heading.toLowerCase().includes(q) ||
-    (sub.body ?? '').toLowerCase().includes(q) ||
-    (sub.list ?? []).some(l => l.toLowerCase().includes(q))
-
 function SOPContent() {
     const supabase = createClient()
     const params = useSearchParams()
@@ -769,7 +766,10 @@ function SOPContent() {
         let cancelled = false
         const load = async () => {
             try {
-                const { data: { user } } = await supabase.auth.getUser()
+                const { data: { user }, error: authError } = await supabase.auth.getUser()
+                // A dropped connection is not "signed out": the unit documents
+                // would be missing without a word.
+                if (!user && authError && authError.name !== 'AuthSessionMissingError') throw authError
                 if (!user) { if (!cancelled) setDocsStatus('ready'); return }
                 const { data, error: userError } = await supabase.from('users').select('role, has_admin_access').eq('id', user.id).single()
                 if (userError) throw userError
@@ -780,6 +780,8 @@ function SOPContent() {
                 if (docsError) throw docsError
                 if (cancelled) return
                 setCustomDocs((docs ?? []) as UnitDoc[])
+                // A link straight to a unit document arrives before the documents do.
+                setExpandedSections(prev => new Set([...prev, ...(docs ?? []).flatMap((_, i) => [subsectionKey('unit-sops', i), subsectionKey('unit-codes', i)])]))
                 setDocsStatus('ready')
             } catch (err) {
                 console.error('Unit SOP documents failed to load:', err)
@@ -897,17 +899,11 @@ function SOPContent() {
 
     const renderSubsection = (sub: SubSection) => (
         <div className="pb-4 last:pb-0">
-            {sub.heading && (
-                <h3 className="text-sm font-semibold text-foreground mb-2 flex items-center gap-2">
-                    <span className="h-1 w-4 rounded-full bg-primary/60 inline-block" />
-                    {sub.heading}
-                </h3>
-            )}
             {sub.highlight && (
                 <div className="text-[11px] uppercase font-bold tracking-widest text-primary/70 mb-2 pl-1">{sub.highlight}</div>
             )}
             {sub.body && (
-                <p className="text-sm text-muted-foreground leading-relaxed mb-2">{sub.body}</p>
+                <p className="whitespace-pre-line break-words text-sm text-muted-foreground leading-relaxed mb-2">{sub.body}</p>
             )}
             {sub.script && (
                 <div className="rounded-xl bg-muted/60 border border-border/50 p-4 font-mono text-xs text-foreground/90 space-y-1">
@@ -1088,6 +1084,8 @@ function SOPContent() {
                         })}
                     </nav>
                     {doQuickReference && <div className="mb-4 md:hidden">{doQuickReference}</div>}
+                    {/* A missing unit document must be noticed, so it is said at the top. */}
+                    {docsStatus === 'error' && <div className="mb-4 md:hidden">{docsNotice}</div>}
 
                     {waitingForSection ? (
                         <div className="max-w-3xl space-y-4" aria-label="Loading section">
@@ -1123,7 +1121,7 @@ function SOPContent() {
                                         </Badge>
                                     </div>
                                     {!query && activeSection.roleGate && (
-                                        <div className="flex items-center gap-1 text-xs text-red-500 font-semibold">
+                                        <div className="flex items-center gap-1 text-xs text-muted-foreground font-semibold">
                                             <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Delta Oscar reference material
                                         </div>
                                     )}
@@ -1137,7 +1135,7 @@ function SOPContent() {
                                     <Card key={key} className="border-border/50 shadow-sm overflow-hidden">
                                         <button
                                             type="button"
-                                            className="w-full text-left"
+                                            className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                                             aria-expanded={open}
                                             onClick={() => toggleSection(key)}
                                         >
@@ -1186,7 +1184,7 @@ function SOPContent() {
                                 )
                             })}
                         </div>
-                        {docsNotice && <div className="mt-3">{docsNotice}</div>}
+                        {docsStatus === 'loading' && <div className="mt-3">{docsNotice}</div>}
                     </nav>
                 </div>
             </div>

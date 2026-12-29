@@ -29,7 +29,7 @@ export function ErrorState({
       className={cn("flex flex-col items-center justify-center px-4 py-12 text-center", className)}
       {...props}
     >
-      <AlertTriangle className="h-10 w-10 text-destructive/70" aria-hidden="true" />
+      <AlertTriangle className="h-10 w-10 text-destructive" aria-hidden="true" />
       <p className="mt-4 text-sm font-medium text-foreground">{title}</p>
       {description && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>}
       {onRetry && (

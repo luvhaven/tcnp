@@ -59,6 +59,11 @@ export function isWithinFlightTrackingWindow(
   const arrivalMs = arrival ? new Date(arrival).getTime() : Number.NaN
   if (Number.isFinite(departureMs) && now < departureMs - windowMs) return false
   if (Number.isFinite(arrivalMs) && now > arrivalMs + windowMs) return false
+  // One time missing: no flight here lasts 18 hours, so the other end cannot be
+  // further away. A whole day would let in the same number flown a day apart.
+  const longest = 18 * 60 * 60 * 1000
+  if (!Number.isFinite(arrivalMs) && now > departureMs + longest) return false
+  if (!Number.isFinite(departureMs) && now < arrivalMs - longest) return false
   if (!Number.isFinite(departureMs) && !Number.isFinite(arrivalMs) && itineraryStatus !== 'active') return false
   return true
 }

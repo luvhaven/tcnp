@@ -5,9 +5,9 @@
  * it catches crashes that happen during hydration — the class of bug that is
  * invisible in local development and is why this integration exists.
  *
- * Keep this file cheap: Next warns in development if initialization exceeds
- * 16ms. Session Replay is lazy-loaded by the SDK, so the cost here is the
- * `Sentry.init` call itself.
+ * Keep this file cheap: everything imported here is downloaded before any page
+ * can start, and Next warns in development if initialization exceeds 16ms.
+ * Session Replay is therefore added after the page is up (see the end).
  */
 // Must stay first: older iPhones need these before any app code runs.
 import '@/lib/polyfills'
@@ -60,17 +60,12 @@ if (dsn) {
     // Session Replay: record ONLY the ~30s leading up to an error, never
     // ordinary sessions. All text and inputs are masked to blocks, so a
     // replay shows layout and interaction order but no officer names,
-    // addresses or journey data.
+    // addresses or journey data. The recorder itself is added below.
     replaysSessionSampleRate: 0,
     replaysOnErrorSampleRate: 1.0,
 
     integrations: [
       Sentry.browserTracingIntegration(),
-      Sentry.replayIntegration({
-        maskAllText: true,
-        maskAllInputs: true,
-        blockAllMedia: true,
-      }),
       // Serializes non-Error throw values (Supabase returns plain objects),
       // which otherwise arrive as an unhelpful "Object captured as exception".
       Sentry.extraErrorDataIntegration({ depth: 3 }),
@@ -111,6 +106,26 @@ if (dsn) {
       return breadcrumb
     },
   })
+
+  // The recorder is a third of the monitoring code and is needed by nobody
+  // until something breaks. Fetch it once the page has loaded and gone quiet;
+  // an error before that is still reported, only without a recording.
+  const addReplay = () => {
+    void import('@/lib/monitoring/sentry-replay')
+      .then(({ replayIntegration }) => Sentry.addIntegration(replayIntegration({
+        maskAllText: true,
+        maskAllInputs: true,
+        blockAllMedia: true,
+      })))
+      .catch(() => undefined)
+  }
+  const whenQuiet = () => {
+    // Safari has no requestIdleCallback.
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(addReplay, { timeout: 10_000 })
+    else setTimeout(addReplay, 3000)
+  }
+  if (document.readyState === 'complete') whenQuiet()
+  else window.addEventListener('load', whenQuiet, { once: true })
 }
 
 /**

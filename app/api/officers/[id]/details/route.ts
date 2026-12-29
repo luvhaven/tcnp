@@ -144,10 +144,11 @@ export async function GET(
     const [testProgrammes, testJourneys] = await Promise.all([testRecordIds(db, 'programs'), testRecordIds(db, 'journeys')])
 
     // The Oscars the officer belongs to beyond the one on their account.
-    const { data: membershipRows } = await db
+    const { data: membershipRows, error: membershipError } = await db
       .from('unit_memberships')
       .select('id, access_level, status, managed_by_legacy, units!inner(slug)')
       .eq('user_id', id)
+    if (membershipError) console.warn('Error fetching unit memberships for officer:', membershipError)
     const secondOscars = officerOscars(officer.oscar, ((membershipRows ?? []) as any[])
       .filter(row => row.units?.slug)
       .map(row => ({ id: row.id, slug: row.units.slug, access_level: row.access_level, status: row.status, managed_by_legacy: row.managed_by_legacy === true })),
@@ -157,10 +158,14 @@ export async function GET(
       officer,
       secondOscars,
       titleAssignments: (titleAssignments || []).filter((row: any) => !testProgrammes.has(row.programs?.id)),
-      dutyAssignments: (dutyAssignments || []).filter((row: any) => !testJourneys.has(row.journey_id))
+      dutyAssignments: (dutyAssignments || []).filter((row: any) => !testJourneys.has(row.journey_id)),
+      // An empty list that could not be read must not be shown as "none".
+      titlesFailed: Boolean(titleError),
+      dutiesFailed: Boolean(dutyError),
+      secondOscarFailed: Boolean(membershipError),
     }, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error: any) {
     console.error('Error in /api/officers/[id]/details:', error)
-    return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Officer details could not be loaded. Please try again.' }, { status: 500 })
   }
 }

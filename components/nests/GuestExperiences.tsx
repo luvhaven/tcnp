@@ -14,9 +14,11 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
+import { mustSave } from "@/lib/save-check"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -53,6 +55,8 @@ const CATEGORIES = [
   { value: "other", label: "Other", icon: Sparkles, color: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300" },
 ]
 
+const EMPTY_PLACE = { name: "", category: "sightseeing", description: "", address: "", city: "Lagos", tips: "", files: [] as File[] }
+
 function publicUrl(path: string) {
   return supabase.storage.from("hospitality-media").getPublicUrl(path).data.publicUrl
 }
@@ -73,17 +77,12 @@ export default function GuestExperiences() {
   const [editing, setEditing] = useState<Place | null>(null)
   const [uploading, setUploading] = useState(false)
   const [filterCategory, setFilterCategory] = useState("all")
-  const [form, setForm] = useState({
-    name: "",
-    category: "sightseeing",
-    description: "",
-    address: "",
-    city: "Lagos",
-    tips: "",
-    files: [] as File[],
-  })
+  const [form, setForm] = useState(EMPTY_PLACE)
+  // What the form opened with, to tell whether closing it would lose anything.
+  const [opened, setOpened] = useState(EMPTY_PLACE)
+  const words = ({ files, ...rest }: typeof EMPTY_PLACE) => JSON.stringify([rest, files.length])
 
-  const { data: places = [], isLoading } = useQuery({
+  const placesQuery = useQuery({
     queryKey: ["hospitality-places"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -98,8 +97,9 @@ export default function GuestExperiences() {
     },
   })
 
+  const places = placesQuery.data
   const filtered = useMemo(
-    () => places.filter(p => filterCategory === "all" || p.category === filterCategory),
+    () => (places ?? []).filter(p => filterCategory === "all" || p.category === filterCategory),
     [places, filterCategory]
   )
 
@@ -129,8 +129,7 @@ export default function GuestExperiences() {
         updated_at: new Date().toISOString(),
       }
       if (editing) {
-        const { error } = await supabase.from("hospitality_places").update(payload).eq("id", editing.id)
-        if (error) throw error
+        await mustSave(supabase.from("hospitality_places").update(payload).eq("id", editing.id).select("id"))
       } else {
         const { error } = await supabase.from("hospitality_places").insert({ ...payload, created_by: currentUser?.id ?? null })
         if (error) throw error
@@ -148,11 +147,11 @@ export default function GuestExperiences() {
 
   const deleteMutation = useMutation({
     mutationFn: async (place: Place) => {
+      // The place first: a refused delete must not leave it without its photos.
+      await mustSave(supabase.from("hospitality_places").delete().eq("id", place.id).select("id"))
       if (place.image_paths.length > 0) {
         await supabase.storage.from("hospitality-media").remove(place.image_paths)
       }
-      const { error } = await supabase.from("hospitality_places").delete().eq("id", place.id)
-      if (error) throw error
     },
     onSuccess: () => {
       toast.success("Place removed")
@@ -163,13 +162,14 @@ export default function GuestExperiences() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm({ name: "", category: "sightseeing", description: "", address: "", city: "Lagos", tips: "", files: [] })
+    setForm(EMPTY_PLACE)
+    setOpened(EMPTY_PLACE)
     setDialogOpen(true)
   }
 
   const openEdit = (place: Place) => {
     setEditing(place)
-    setForm({
+    const values = {
       name: place.name,
       category: place.category,
       description: place.description ?? "",
@@ -177,7 +177,9 @@ export default function GuestExperiences() {
       city: place.city ?? "",
       tips: place.tips ?? "",
       files: [],
-    })
+    }
+    setForm(values)
+    setOpened(values)
     setDialogOpen(true)
   }
 
@@ -208,9 +210,11 @@ export default function GuestExperiences() {
       {/* Category filter chips */}
       <div className="flex flex-wrap gap-2">
         <button
+          type="button"
+          aria-pressed={filterCategory === "all"}
           onClick={() => setFilterCategory("all")}
           className={cn(
-            "rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+            "min-h-11 sm:min-h-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
             filterCategory === "all" ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
           )}
         >
@@ -219,9 +223,11 @@ export default function GuestExperiences() {
         {CATEGORIES.map(c => (
           <button
             key={c.value}
+            type="button"
+            aria-pressed={filterCategory === c.value}
             onClick={() => setFilterCategory(c.value)}
             className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
+              "min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
               filterCategory === c.value ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
             )}
           >
@@ -231,17 +237,19 @@ export default function GuestExperiences() {
       </div>
 
       {/* Places grid */}
-      {isLoading ? (
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+      <ListState
+        query={placesQuery}
+        isEmpty={filtered.length === 0}
+        errorTitle="We couldn't load the places"
+        skeleton={<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
           {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-72 rounded-xl" />)}
-        </div>
-      ) : filtered.length === 0 ? (
-        <div className="empty-state rounded-xl border">
+        </div>}
+        empty={<div className="empty-state rounded-xl border">
           <Compass className="h-10 w-10" />
-          <p className="font-medium">No places yet</p>
-          <p className="text-sm text-muted-foreground">Add trusted destinations worth a Papa&apos;s time here.</p>
-        </div>
-      ) : (
+          <p className="font-medium">{filterCategory === "all" ? "No places yet" : "No places in this category"}</p>
+          {canEdit && <p className="text-sm text-muted-foreground">Add trusted destinations worth a Papa&apos;s time here.</p>}
+        </div>}
+      >
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence>
             {filtered.map(place => {
@@ -277,7 +285,7 @@ export default function GuestExperiences() {
                           <div className="flex shrink-0 gap-1">
                             <Button aria-label={`Edit ${place.name}`} variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => openEdit(place)}><Pencil className="h-3.5 w-3.5" /></Button>
                             <Button aria-label={`Remove ${place.name}`}
-                              variant="ghost" size="icon" className="h-11 w-11 text-red-500 sm:h-8 sm:w-8"
+                              variant="ghost" size="icon" className="h-11 w-11 text-destructive sm:h-8 sm:w-8"
                               onClick={async () => {
                                 const ok = await confirm({ title: "Remove place?", message: `"${place.name}" will be removed from the guide.` })
                                 if (ok) deleteMutation.mutate(place)
@@ -301,10 +309,10 @@ export default function GuestExperiences() {
             })}
           </AnimatePresence>
         </div>
-      )}
+      </ListState>
 
       {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={words(form) !== words(opened)}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit Place" : "Add Place"}</DialogTitle>
@@ -312,43 +320,43 @@ export default function GuestExperiences() {
           </DialogHeader>
           <form onSubmit={savePlace} className="mt-2 space-y-4">
             <div className="space-y-2">
-              <Label>Name *</Label>
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Nike Art Gallery" required />
+              <Label htmlFor="place-name">Name *</Label>
+              <Input id="place-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Nike Art Gallery" required />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-2">
-                <Label>Category *</Label>
+                <Label htmlFor="place-category">Category *</Label>
                 <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectTrigger id="place-category"><SelectValue /></SelectTrigger>
                   <SelectContent>
                     {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>City</Label>
-                <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+                <Label htmlFor="place-city">City</Label>
+                <Input id="place-city" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Address</Label>
-              <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="2 Elegushi Rd, Lekki Phase 1" />
+              <Label htmlFor="place-address">Address</Label>
+              <Input id="place-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="2 Elegushi Rd, Lekki Phase 1" />
             </div>
             <div className="space-y-2">
-              <Label>Description</Label>
-              <Textarea rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Why this place is worth a Papa's time…" />
+              <Label htmlFor="place-description">Description</Label>
+              <Textarea id="place-description" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Why this place is worth a Papa's time…" />
             </div>
             <div className="space-y-2">
-              <Label>Protocol tips</Label>
-              <Textarea rows={2} value={form.tips} onChange={(e) => setForm({ ...form, tips: e.target.value })} placeholder="Best visiting hours, security notes, reservations…" />
+              <Label htmlFor="place-tips">Protocol tips</Label>
+              <Textarea id="place-tips" rows={2} value={form.tips} onChange={(e) => setForm({ ...form, tips: e.target.value })} placeholder="Best visiting hours, security notes, reservations…" />
             </div>
             <div className="space-y-2">
-              <Label>{editing ? "Add more photos" : "Photos"}</Label>
-              <Input type="file" accept="image/*" multiple className="cursor-pointer" onChange={(e) => setForm({ ...form, files: Array.from(e.target.files ?? []) })} />
+              <Label htmlFor="place-photos">{editing ? "Add more photos" : "Photos"}</Label>
+              <Input id="place-photos" type="file" accept="image/*" multiple className="cursor-pointer" onChange={(e) => setForm({ ...form, files: Array.from(e.target.files ?? []) })} />
               {form.files.length > 0 && <p className="text-xs text-muted-foreground">{form.files.length} photo(s) selected</p>}
             </div>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <DialogClose className="flex-1">Cancel</DialogClose>
               <Button type="submit" className="flex-1 gap-2" disabled={uploading}>
                 {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
                 {uploading ? "Saving…" : editing ? "Save Changes" : "Add Place"}

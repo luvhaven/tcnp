@@ -11,6 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
@@ -189,7 +190,10 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
 
   const programmes = useUnitProgrammes(canView && (!controlled || Boolean(onProgramChange)))
   const addressPick = addressProgramme && programmes.data?.some(program => program.id === addressProgramme) ? addressProgramme : null
-  const programId = controlled ? controlledProgram : ownProgram !== undefined ? ownProgram : addressPick
+  // During a programme there is usually only one to choose.
+  const running = programmes.data?.filter(program => program.status === "active") ?? []
+  const onlyRunning = running.length === 1 ? running[0].id : null
+  const programId = controlled ? controlledProgram : ownProgram !== undefined ? ownProgram : addressPick ?? onlyRunning
   const team = useQuery({
     queryKey: unitProgrammeTeamKey(unitSlug, programId),
     enabled: canView && Boolean(programId),
@@ -227,7 +231,7 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
 
   const picker = (!controlled || onProgramChange) && (
     programmes.isLoading ? <Skeleton className="h-11 w-full rounded-md sm:w-72" />
-      : programmes.isError ? <ErrorState className="py-4" title="Could not load programmes" onRetry={() => programmes.refetch()} />
+      : programmes.isError && !programmes.data ? <ErrorState className="py-4" title="Could not load programmes" onRetry={() => programmes.refetch()} />
       : <UnitProgrammePicker id={`programme-team-${unitSlug}`} value={programId} onChange={choose} programs={programmes.data ?? []} />
   )
 
@@ -235,22 +239,22 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
   if (access.isLoading) {
     body = <Skeleton className="h-32 rounded-xl" />
   } else if (access.loadFailed) {
-    body = <ErrorState title="Could not check your unit access" description="Reload the page to try again." />
+    body = <ErrorState title="Could not check your unit access" description="Check your connection and try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
   } else if (!canView) {
     body = <EmptyState icon={Users} title="Members only" description="Only members of this unit can see who works its programmes." className="py-8" />
   } else if (!programId) {
     body = <EmptyState icon={Users} title="Choose a programme" description="Pick a programme to see who works it for this unit." className="py-8" />
-  } else if (team.isLoading) {
-    body = <div className="space-y-2">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-16 rounded-xl" />)}</div>
-  } else if (team.isError) {
-    body = <ErrorState title="Could not load the programme team" onRetry={() => team.refetch()} retrying={team.isRefetching} />
-  } else if (rows.length === 0) {
-    body = <EmptyState icon={Users} title="This unit has no members yet" description="Members appear here once they are added to the unit." className="py-8" />
   } else {
     body = (
+      <ListState
+        query={team}
+        isEmpty={rows.length === 0}
+        errorTitle="Could not load the programme team"
+        empty={<EmptyState icon={Users} title="This unit has no members yet" description="Members appear here once they are added to the unit." className="py-8" />}
+      >
       <div className="space-y-3">
         {summary.active === 0 && (
-          <div role="note" className="flex gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-200">
+          <div role="note" className="flex gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
             <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <p>
               Nobody in this unit is active on {programName ?? "this programme"} yet. Officers become active when they accept
@@ -272,7 +276,7 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
                     <span className="truncate">{row.full_name ?? "Officer"}{isSelf ? " (you)" : ""}</span>
                     {isUnitLead(row) && <Badge variant="outline">{LEVEL_LABEL[row.access_level] ?? row.access_level}</Badge>}
                     {state === "working" && (
-                      <Badge className="gap-1 bg-emerald-600 text-white hover:bg-emerald-600">
+                      <Badge className="gap-1 border-success/40 bg-success/10 text-success hover:bg-success/10">
                         <ShieldCheck className="h-3 w-3" aria-hidden="true" />
                         On the team
                       </Badge>
@@ -313,6 +317,7 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
           })}
         </ul>
       </div>
+      </ListState>
     )
   }
 

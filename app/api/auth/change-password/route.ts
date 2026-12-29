@@ -2,19 +2,22 @@ import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/app/api/auth/password-rule'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
 const bodySchema = z.object({
     current_password: z.string().min(1).max(4096),
-    new_password: z.string().min(8, 'Password must be at least 8 characters').max(72, 'Password must be at most 72 characters'),
+    new_password: z.string()
+        .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`)
+        .max(PASSWORD_MAX, `Password must be at most ${PASSWORD_MAX} characters`),
 })
 
 export async function POST(request: Request) {
     try {
         const limitCheck = await checkRateLimit(request, 'auth-change-password', 5, 5 * 60 * 1000)
         if (!limitCheck.success) {
-            return NextResponse.json({ error: 'Too many attempts. Please try again later.' }, { status: 429 })
+            return NextResponse.json({ error: 'Too many attempts. Wait 5 minutes, then try again.' }, { status: 429 })
         }
 
         const supabase = await createClient()
@@ -22,7 +25,7 @@ export async function POST(request: Request) {
         // Verify the requesting user
         const { data: { user } } = await supabase.auth.getUser()
         if (!user?.email) {
-            return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+            return NextResponse.json({ error: 'Your session has ended. Sign in again, then change your password.' }, { status: 401 })
         }
 
         const { data: account } = await supabase
@@ -91,6 +94,6 @@ export async function POST(request: Request) {
 
     } catch (error) {
         console.error('Unexpected error:', error)
-        return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+        return NextResponse.json({ error: 'Your password could not be updated. Please try again.' }, { status: 500 })
     }
 }

@@ -1,5 +1,7 @@
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
+import { AccessUnconfirmed } from '@/components/officers/AccessUnconfirmed'
+import { authUnanswered } from '@/components/officers/auth-unanswered'
 import { canApproveSignups } from '@/lib/utils'
 import { canApproveProgramAdditions } from '@/lib/program-additions'
 import { fetchActiveUnitMemberships, isCommandAuthority } from '@/lib/unit-access'
@@ -7,15 +9,19 @@ import ApprovalsClient from './ApprovalsClient'
 
 export default async function ApprovalsPage() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  // No answer about who this is (a dropped or slow request) is not "signed out".
+  if (authUnanswered(user, authError)) return <AccessUnconfirmed />
   if (!user) redirect('/login?next=%2Fapprovals')
 
-  const { data: caller } = await supabase
+  const { data: caller, error: callerError } = await supabase
     .from('users')
     .select('role, has_admin_access, activation_status, is_active')
     .eq('id', user.id)
     .maybeSingle()
 
+  // A failed read says nothing about this officer's access.
+  if (callerError) return <AccessUnconfirmed />
   if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
     redirect('/dashboard')
   }

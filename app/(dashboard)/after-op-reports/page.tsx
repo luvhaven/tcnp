@@ -1,8 +1,8 @@
 'use client'
 
 import { toast } from 'sonner'
-import { saveFile, saveFileError } from '@/lib/save-file'
-import { useState, useEffect, useMemo } from 'react'
+import { saveFile } from '@/lib/save-file'
+import { useCallback, useState, useEffect, useMemo } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -13,8 +13,11 @@ import { Switch } from '@/components/ui/switch'
 import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { EmptyState } from '@/components/ui/empty-state'
-import { ClipboardList, Star, AlertTriangle, Download, User, Calendar, MapPin, Gift, ChevronDown, Search } from 'lucide-react'
-import { format } from 'date-fns'
+import { ClipboardList, Star, Download, User, Calendar, MapPin, Gift, ChevronDown, Search, StickyNote } from 'lucide-react'
+import Link from 'next/link'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { formatLagosDateTime, todayInLagos } from '@/lib/lagos-date'
+import { csvCell, hasContent, loadAllPages } from './report-text'
 import { cn } from '@/lib/utils'
 import { isCommandAuthority } from '@/lib/unit-access'
 import { notifyError } from '@/lib/notify'
@@ -52,15 +55,13 @@ const REPORT_COLUMNS = `
             journey:journey_id(id, origin, destination, papas:papas!papa_id(full_name, title))
           `
 
-// Spreadsheet apps run a cell that starts with = + - @ (or a tab/return) as
-// a formula, so free text typed into a report is defused with an apostrophe.
-function csvCell(value: string) {
-    const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
-    return `"${safe.replace(/"/g, '""')}"`
-}
-
 function papaName(report: FeedbackReport) {
     return report.journey?.papas ? `${report.journey.papas.title || ''} ${report.journey.papas.full_name}`.trim() : ''
+}
+
+/** Duty Officers write gifts under Finance: the form has no field of its own for them. */
+function hasGiftOrFinance(report: FeedbackReport) {
+    return hasContent(report.monetary_gifts) || hasContent(report.finance_expenses)
 }
 
 function RatingStars({ rating }: { rating: number | null }) {
@@ -68,7 +69,7 @@ function RatingStars({ rating }: { rating: number | null }) {
     return (
         <span className="flex items-center gap-0.5" role="img" aria-label={`Rated ${rating} out of 5`}>
             {[1, 2, 3, 4, 5].map(s => (
-                <Star key={s} aria-hidden="true" className={cn('h-3 w-3', s <= rating ? 'text-yellow-500 fill-yellow-500' : 'text-muted-foreground')} />
+                <Star key={s} aria-hidden="true" className={cn('h-3 w-3', s <= rating ? 'text-warning fill-warning' : 'text-muted-foreground')} />
             ))}
             <span className="text-xs ml-1 text-muted-foreground" aria-hidden="true">{rating}/5</span>
         </span>
@@ -76,56 +77,53 @@ function RatingStars({ rating }: { rating: number | null }) {
 }
 
 export default function AfterOpReportPage() {
-    const supabase = createClient()
+    const [supabase] = useState(() => createClient())
+    const { data: currentUser, isPending: userPending, isFetching: userFetching, refetch: refetchUser } = useCurrentUser()
+    const userId = currentUser?.id ?? null
     const [reports, setReports] = useState<FeedbackReport[]>([])
     const [loading, setLoading] = useState(true)
     const [loadingMore, setLoadingMore] = useState(false)
     const [hasMore, setHasMore] = useState(false)
-    const [userRole, setUserRole] = useState<string | null>(null)
     const [loadFailed, setLoadFailed] = useState(false)
     const [attempt, setAttempt] = useState(0)
     const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
     const [search, setSearch] = useState('')
-    const [incidentsOnly, setIncidentsOnly] = useState(false)
+    const [notesOnly, setNotesOnly] = useState(false)
+    const [giftsOnly, setGiftsOnly] = useState(false)
+    const [exporting, setExporting] = useState<number | null>(null)
+
+    // One page, newest first. The id settles reports sent in the same moment.
+    const readPage = useCallback(async (from: number) => {
+        const { data, error } = await (supabase as any)
+            .from('do_feedback_forms')
+            .select(REPORT_COLUMNS)
+            .order('submitted_at', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, from + PAGE_SIZE - 1)
+        if (error) throw error
+        return (data || []) as FeedbackReport[]
+    }, [supabase])
 
     useEffect(() => {
-        const load = async () => {
-            try {
-                const { data: { user } } = await supabase.auth.getUser()
-                if (!user) return
-                const { data: ud } = await supabase.from('users').select('role, has_admin_access').eq('id', user.id).single()
-                setUserRole(ud?.has_admin_access ? 'admin' : ud?.role || null)
-
-                const { data, error } = await (supabase as any)
-                    .from('do_feedback_forms')
-                    .select(REPORT_COLUMNS)
-                    .order('submitted_at', { ascending: false })
-                    .range(0, PAGE_SIZE - 1)
-
-                if (error) throw error
-                setReports(data || [])
-                setHasMore((data?.length ?? 0) === PAGE_SIZE)
-                setLoadFailed(false)
-            } catch (err) {
-                console.error('After-op reports failed to load:', err)
-                setLoadFailed(true)
-            }
-            finally { setLoading(false) }
-        }
-        void load()
-    }, [supabase, attempt])
+        if (!userId) return
+        let current = true
+        readPage(0).then(page => {
+            if (!current) return
+            setReports(page)
+            setHasMore(page.length === PAGE_SIZE)
+            setLoadFailed(false)
+        }, err => {
+            if (!current) return
+            console.error('After-op reports failed to load:', err)
+            setLoadFailed(true)
+        }).finally(() => { if (current) setLoading(false) })
+        return () => { current = false }
+    }, [readPage, userId, attempt])
 
     const loadMore = async () => {
         setLoadingMore(true)
         try {
-            const from = reports.length
-            const { data, error } = await (supabase as any)
-                .from('do_feedback_forms')
-                .select(REPORT_COLUMNS)
-                .order('submitted_at', { ascending: false })
-                .range(from, from + PAGE_SIZE - 1)
-            if (error) throw error
-            const next = (data || []) as FeedbackReport[]
+            const next = await readPage(reports.length)
             // A report submitted meanwhile shifts the pages by one; skip anything already shown.
             setReports(current => {
                 const seen = new Set(current.map(r => r.id))
@@ -140,13 +138,15 @@ export default function AfterOpReportPage() {
     }
 
     const needle = search.trim().toLowerCase()
-    const filtersActive = incidentsOnly || needle !== ''
-    const visible = useMemo(() => reports.filter(r => {
-        if (incidentsOnly && !r.incidents?.trim()) return false
+    const filtersActive = notesOnly || giftsOnly || needle !== ''
+    const matches = useCallback((r: FeedbackReport) => {
+        if (notesOnly && !hasContent(r.incidents)) return false
+        if (giftsOnly && !hasGiftOrFinance(r)) return false
         if (!needle) return true
         return (r.submitted_by_name || '').toLowerCase().includes(needle) || papaName(r).toLowerCase().includes(needle)
-    }), [reports, incidentsOnly, needle])
-    const clearFilters = () => { setSearch(''); setIncidentsOnly(false) }
+    }, [notesOnly, giftsOnly, needle])
+    const visible = useMemo(() => reports.filter(matches), [reports, matches])
+    const clearFilters = () => { setSearch(''); setNotesOnly(false); setGiftsOnly(false) }
 
     const toggle = (id: string) => setExpanded(current => {
         const next = new Set(current)
@@ -155,10 +155,26 @@ export default function AfterOpReportPage() {
         return next
     })
 
-    const handleExportCSV = () => {
-        const headers = ['Date', 'DO Name', 'Papa', 'Origin', 'Destination', 'Rating', 'Wellbeing', 'What Went Well', 'What Didn\'t Go As Plan', 'Team Feedback', 'Finance & Expenses', 'Logistics', 'Accommodation', 'Incidents', 'Monetary Gifts', 'Improvements']
-        const rows = reports.map(r => [
-            format(new Date(r.submitted_at), 'yyyy-MM-dd HH:mm'),
+    // Every report that matches, not only the ones scrolled to so far.
+    const handleExportCSV = async () => {
+        if (exporting !== null) return
+        setExporting(0)
+        try {
+            const all = (await loadAllPages(readPage, PAGE_SIZE, setExporting)).filter(matches)
+            if (all.length === 0) { toast.info('No reports match these filters, so nothing was exported.'); return }
+            await saveReports(all)
+            toast.success(`${all.length} report${all.length === 1 ? '' : 's'} exported${filtersActive ? ' (those matching your filters)' : ''}.`)
+        } catch (err) {
+            notifyError(err, 'The reports could not be exported. Check your connection and try again.')
+        } finally {
+            setExporting(null)
+        }
+    }
+
+    const saveReports = (all: FeedbackReport[]) => {
+        const headers = ['Date (Lagos)', 'DO Name', 'Papa', 'Origin', 'Destination', 'Rating', 'Wellbeing', 'What Went Well', 'What Didn\'t Go As Plan', 'Team Feedback', 'Finance, Expenses & Gifts', 'Logistics', 'Accommodation', 'Additional Notes / Incidents', 'Monetary Gifts', 'Improvements']
+        const rows = all.map(r => [
+            formatLagosDateTime(r.submitted_at),
             r.submitted_by_name || '',
             papaName(r),
             r.journey?.origin || '',
@@ -176,13 +192,13 @@ export default function AfterOpReportPage() {
             r.improvements || '',
         ])
         const csv = [headers, ...rows].map(r => r.map(csvCell).join(',')).join('\n')
-        saveFile(new Blob([csv], { type: 'text/csv' }), `tcnp-post-op-reports-${format(new Date(), 'yyyy-MM-dd')}.csv`)
-            .catch(error => toast.error(saveFileError(error)))
+        return saveFile(new Blob(['\uFEFF', csv], { type: 'text/csv;charset=utf-8' }), `tcnp-post-op-reports-${todayInLagos()}.csv`)
     }
 
     // Mirrors the do_feedback_forms SELECT policy (own reports OR is_admin():
     // platform admins and Command), so 'All reports visible' and the export
     // only show to people the database returns every report to.
+    const userRole = currentUser?.has_admin_access ? 'admin' : currentUser?.role ?? null
     const isUserAdmin = isCommandAuthority(userRole)
 
     return (
@@ -190,15 +206,18 @@ export default function AfterOpReportPage() {
             <PageHeader
                 icon={ClipboardList}
                 title="After-Op Reports"
-                description={<>Consolidated DO post-operation feedback. {isUserAdmin ? 'All reports visible.' : 'Your submitted reports.'}</>}
+                description={isUserAdmin ? 'What Duty Officers reported after each trip.' : 'The post-op reports you have sent.'}
                 actions={reports.length > 0 && isUserAdmin && (
-                    <Button variant="outline" onClick={handleExportCSV}>
-                        <Download aria-hidden="true" />Export CSV
+                    <Button variant="outline" onClick={() => { void handleExportCSV() }} pending={exporting !== null}>
+                        {exporting === null && <Download aria-hidden="true" />}{exporting === null ? 'Export CSV' : `Reading reports… ${exporting}`}
                     </Button>
                 )}
             />
 
-            {loading ? (
+            {!currentUser && !userPending ? (
+                // Signed in but no profile: it did not load, which is not "no reports".
+                <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+            ) : loading ? (
                 <div className="space-y-3" role="status" aria-label="Loading reports">
                     {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}
                 </div>
@@ -208,8 +227,9 @@ export default function AfterOpReportPage() {
                 <Card>
                     <CardContent className="flex flex-col items-center justify-center py-16 text-center">
                         <ClipboardList className="h-12 w-12 text-muted-foreground/30 mb-4" aria-hidden="true" />
-                        <h3 className="font-semibold mb-1">No Reports Yet</h3>
-                        <p className="text-sm text-muted-foreground">DOs submit post-op reports from My Operations → Post-Op Report tab.</p>
+                        <h2 className="font-semibold mb-1">No reports yet</h2>
+                        <p className="text-sm text-muted-foreground">Duty Officers send their post-op report from My Operations once the trip is over.</p>
+                        <Button asChild variant="outline" className="mt-4"><Link href="/my-operations">Open My Operations</Link></Button>
                     </CardContent>
                 </Card>
             ) : (
@@ -227,8 +247,12 @@ export default function AfterOpReportPage() {
                             />
                         </div>
                         <div className="flex min-h-9 items-center gap-2">
-                            <Switch id="aor-incidents-only" checked={incidentsOnly} onCheckedChange={setIncidentsOnly} />
-                            <Label htmlFor="aor-incidents-only" className="cursor-pointer text-sm">Has an incident</Label>
+                            <Switch id="aor-notes-only" checked={notesOnly} onCheckedChange={setNotesOnly} />
+                            <Label htmlFor="aor-notes-only" className="cursor-pointer text-sm">Has notes</Label>
+                        </div>
+                        <div className="flex min-h-9 items-center gap-2">
+                            <Switch id="aor-gifts-only" checked={giftsOnly} onCheckedChange={setGiftsOnly} />
+                            <Label htmlFor="aor-gifts-only" className="cursor-pointer text-sm">Finance or gifts</Label>
                         </div>
                         <p className="text-sm text-muted-foreground sm:ml-auto" role="status">
                             {filtersActive ? `${visible.length} of ${reports.length} loaded` : `${reports.length} loaded`}
@@ -245,13 +269,13 @@ export default function AfterOpReportPage() {
                         />
                     ) : visible.map(report => {
                         const papa = papaName(report) || 'Unknown Papa'
-                        const hasIncident = !!report.incidents?.trim()
-                        const hasGifts = !!report.monetary_gifts?.trim()
+                        const hasNotes = hasContent(report.incidents)
+                        const hasGifts = hasGiftOrFinance(report)
                         const isOpen = expanded.has(report.id)
                         const panelId = `aor-${report.id}`
 
                         return (
-                            <Card key={report.id} className={cn('border-border/50', hasIncident && 'border-red-500/30')}>
+                            <Card key={report.id} className="border-border/50">
                                 <button
                                     type="button"
                                     onClick={() => toggle(report.id)}
@@ -262,14 +286,15 @@ export default function AfterOpReportPage() {
                                     <span className="block min-w-0 flex-1 space-y-1">
                                         <span className="flex flex-wrap items-center gap-2 text-sm font-semibold">
                                             <span className="min-w-0 break-words">{papa}</span>
-                                            {hasIncident && (
-                                                <Badge variant="destructive" className="text-[11px] gap-1">
-                                                    <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />Incident Reported
+                                            {/* The form asks for notes and incidents in one box, so this cannot say which. */}
+                                            {hasNotes && (
+                                                <Badge variant="outline" className="gap-1">
+                                                    <StickyNote className="h-3 w-3" aria-hidden="true" />Has notes
                                                 </Badge>
                                             )}
                                             {hasGifts && (
-                                                <Badge className="gap-1 bg-amber-500/20 text-amber-700 dark:text-amber-400 border-amber-500/30 text-[11px]">
-                                                    <Gift className="h-2.5 w-2.5" aria-hidden="true" />Gift Received
+                                                <Badge variant="outline" className="gap-1 border-warning/30 bg-warning/10 text-warning">
+                                                    <Gift className="h-3 w-3" aria-hidden="true" />Finance or gifts
                                                 </Badge>
                                             )}
                                         </span>
@@ -278,7 +303,7 @@ export default function AfterOpReportPage() {
                                                 <User className="h-3 w-3" aria-hidden="true" /><span className="sr-only">Duty Officer: </span>{report.submitted_by_name}
                                             </span>
                                             <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                                                <Calendar className="h-3 w-3" aria-hidden="true" />{format(new Date(report.submitted_at), 'dd MMM yyyy, HH:mm')}
+                                                <Calendar className="h-3 w-3" aria-hidden="true" />{formatLagosDateTime(report.submitted_at)}
                                             </span>
                                             {report.journey && (
                                                 <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
@@ -294,19 +319,19 @@ export default function AfterOpReportPage() {
                                     <CardContent id={panelId} className="pt-0 space-y-2">
                                         <div className="grid gap-2 text-xs">
                                             {[
-                                                { label: 'Principal Wellbeing', value: report.principal_wellbeing },
+                                                { label: 'Papa wellbeing', value: report.principal_wellbeing },
                                                 { label: 'What Went Well', value: report.what_went_well },
                                                 { label: 'What Didn\'t Go As Plan', value: report.what_didnt_go_as_plan },
                                                 { label: 'Team Feedback', value: report.team_feedback },
-                                                { label: 'Finance & Expenses', value: report.finance_expenses },
+                                                { label: 'Finance, expenses and gifts', value: report.finance_expenses, highlight: hasContent(report.finance_expenses), icon: Gift },
                                                 { label: 'Logistics', value: report.logistics_notes },
                                                 { label: 'Accommodation', value: report.accommodation_notes },
-                                                { label: 'Incidents', value: report.incidents, highlight: true, icon: AlertTriangle },
+                                                { label: 'Additional notes or incidents', value: report.incidents, highlight: hasNotes, icon: StickyNote },
                                                 { label: 'Monetary Gifts', value: report.monetary_gifts, highlight: true, icon: Gift },
                                                 { label: 'Required Improvements', value: report.improvements },
                                             ].filter(f => !!f.value?.trim()).map(field => (
-                                                <div key={field.label} className={cn('rounded-md px-3 py-2', field.highlight ? 'bg-amber-500/10 border border-amber-500/20' : 'bg-muted/30 border border-border/30')}>
-                                                    <p className="mb-0.5 flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                                <div key={field.label} className={cn('rounded-md px-3 py-2', field.highlight ? 'bg-warning/10 border border-warning/20' : 'bg-muted/30 border border-border/30')}>
+                                                    <p className="mb-0.5 flex items-center gap-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
                                                         {field.icon && <field.icon className="h-3 w-3" aria-hidden="true" />}
                                                         {field.label}
                                                     </p>

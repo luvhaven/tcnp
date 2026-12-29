@@ -34,10 +34,9 @@ const config: Config = {
   			primary: {
   				DEFAULT: 'hsl(var(--primary))',
   				foreground: 'hsl(var(--primary-foreground))',
-  				// The legible cut of the brand orange — use as a FILL behind white
-  				// text (bg-primary-text), where the vivid --primary only reaches
-  				// 2.94:1. Orange *text* is handled by the .text-primary override
-  				// in globals.css, so call sites don't need to change.
+  				// The brighter cut of the brand orange as a colour of its own
+  				// (bg-primary-text, border-primary-text). Orange *text* needs no
+  				// special class: see textColor below.
   				text: 'hsl(var(--primary-text))'
   			},
   			secondary: {
@@ -83,6 +82,18 @@ const config: Config = {
   				'4': 'hsl(var(--chart-4))',
   				'5': 'hsl(var(--chart-5))'
   			}
+  		},
+  		/* Words and icons in a status colour. The status values are fills that sit
+  		   under a label and are not legible as text in both themes, so every text-*
+  		   class for them (variants and /opacity included) resolves to the matching
+  		   text value instead. bg-*, border-* and ring-* keep the fill, and
+  		   text-*-foreground is unchanged. */
+  		textColor: {
+  			primary: { DEFAULT: 'hsl(var(--primary-text))' },
+  			destructive: { DEFAULT: 'hsl(var(--destructive-text))' },
+  			success: { DEFAULT: 'hsl(var(--success-text))' },
+  			warning: { DEFAULT: 'hsl(var(--warning-text))' },
+  			info: { DEFAULT: 'hsl(var(--info-text))' }
   		},
   		/* Radius steps come from the token scale so nested surfaces can be made
   		   concentric: an inner control inside a `rounded-lg` card with p-4 wants

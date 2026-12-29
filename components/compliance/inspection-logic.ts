@@ -131,7 +131,7 @@ export function lagosToday(now: Date = new Date()): string {
 
 // ───────────────────────── Page tabs ─────────────────────────
 
-export const COMPLIANCE_TABS = ['outfits', 'grooming', 'inspections', 'recognition'] as const
+export const COMPLIANCE_TABS = ['outfits', 'grooming', 'inspections', 'recognition', 'initiatives'] as const
 export type ComplianceTab = (typeof COMPLIANCE_TABS)[number]
 
 export function resolveComplianceTab(value: string | null | undefined): ComplianceTab {

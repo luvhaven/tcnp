@@ -1,16 +1,12 @@
 "use client"
 
-import { useState, type FormEvent } from "react"
+import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { UserCheck, UserX, RotateCcw, Phone, Mail, Users, ChevronDown } from "lucide-react"
 import { notifyError, UserFacingError } from "@/lib/notify"
-import {
-  normalizeOscarLabel,
-  SIGNUP_DECLINE_REASON_MAX,
-  SIGNUP_DECLINE_REASON_MIN,
-  SIGNUP_DECLINED_WINDOW_DAYS,
-} from "@/lib/utils"
+import { normalizeOscarLabel, SIGNUP_DECLINED_WINDOW_DAYS } from "@/lib/utils"
+import { formatLagosDate } from "@/lib/lagos-date"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -19,10 +15,8 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { DeclineSignupDialog, sendSignupDecision as sendDecision } from "@/components/officers/DeclineSignupDialog"
 import ProgramAdditionApprovals from "@/components/programs/ProgramAdditionApprovals"
 
 type PendingSignup = {
@@ -54,45 +48,16 @@ type ApprovalsResponse = {
   declinedFailed?: boolean
 }
 
-type Decision = "approve" | "decline" | "reopen"
-
 const QUERY_KEY = ["signup-approvals"]
 
 function initials(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(0, 2).map(n => n[0]).join("").toUpperCase()
 }
 
-function shortDate(value: string) {
-  return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })
-}
-
-/** A refused decision with its HTTP status (409 = already decided elsewhere). */
-class DecisionError extends UserFacingError {
-  constructor(message: string, readonly status: number) {
-    super(message)
-  }
-}
-
-async function sendDecision(officerId: string, decision: Decision, reason?: string) {
-  const res = await fetch("/api/officers/signup-approvals", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ officerId, decision, ...(reason ? { reason } : {}) }),
-  })
-  const body = await res.json().catch(() => ({}))
-  if (!res.ok) throw new DecisionError(body.error || "Couldn't save this decision", res.status)
-  return body
-}
-
 export default function ApprovalsClient() {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const [declining, setDeclining] = useState<PendingSignup | null>(null)
-  const [reason, setReason] = useState("")
-  const [reasonTouched, setReasonTouched] = useState(false)
-  // A refused decline keeps the dialog (and the typed reason) open with the
-  // server's message, so the head can fix it or retry without retyping.
-  const [declineError, setDeclineError] = useState<string | null>(null)
 
   // `null` means the viewer may not manage signups (403) — e.g. the Head of
   // Command without admin access, who reaches this page for programme
@@ -147,7 +112,7 @@ export default function ApprovalsClient() {
       sendDecision(applicant.id, "decline", reason),
     onMutate: ({ applicant }) => removePending(applicant.id),
     onSuccess: (_, { applicant }) => toast.success(`${applicant.full_name || applicant.email}'s signup was declined`),
-    // The card comes back; the message is shown inside the dialog (submitDecline).
+    // The card comes back; the message is shown inside the dialog.
     onError: (_err, _, context) => restore(context),
     onSettled: settle,
   })
@@ -170,42 +135,6 @@ export default function ApprovalsClient() {
   })
 
   const busy = approve.isPending || decline.isPending
-  const trimmedReason = reason.trim()
-  const reasonError = trimmedReason.length < SIGNUP_DECLINE_REASON_MIN
-    ? `Give a reason of at least ${SIGNUP_DECLINE_REASON_MIN} characters.`
-    : trimmedReason.length > SIGNUP_DECLINE_REASON_MAX
-      ? `Keep the reason under ${SIGNUP_DECLINE_REASON_MAX} characters.`
-      : null
-
-  const openDecline = (applicant: PendingSignup) => {
-    setDeclining(applicant)
-    setReason("")
-    setReasonTouched(false)
-    setDeclineError(null)
-  }
-  // The dialog stays open until the server answers.
-  const closeDecline = () => { if (!decline.isPending) setDeclining(null) }
-  const submitDecline = (event: FormEvent) => {
-    event.preventDefault()
-    setReasonTouched(true)
-    if (!declining || reasonError || decline.isPending) return
-    setDeclineError(null)
-    decline.mutate({ applicant: declining, reason: trimmedReason }, {
-      onSuccess: () => setDeclining(null),
-      onError: err => {
-        // Someone else already decided it: nothing left to decline here.
-        if (err instanceof DecisionError && err.status === 409) {
-          setDeclining(null)
-          notifyError(err, "This signup was already decided")
-          return
-        }
-        setDeclineError(err instanceof UserFacingError
-        ? err.message
-        : "Couldn't decline this signup. Check your connection and try again.")
-      },
-    })
-  }
-
   const askReopen = async (person: DeclinedSignup) => {
     const ok = await confirm({
       title: "Reopen this signup?",
@@ -228,8 +157,8 @@ export default function ApprovalsClient() {
       />
 
       <ProgramAdditionApprovals
-        emptyFallback={signupsHidden
-          ? <EmptyState icon={UserCheck} title="Nothing waiting for you" description="Programme additions that need your decision will appear here." />
+        emptyFallback={!showPending
+          ? <EmptyState icon={UserCheck} title="Nothing waiting for you" description={signupsHidden ? "Programme additions that need your decision will appear here." : "Unit heads and admins decide new signups. You can reopen a declined one below."} />
           : null}
       />
 
@@ -250,7 +179,7 @@ export default function ApprovalsClient() {
           ) : isError ? (
             <ErrorState onRetry={() => refetch()} retrying={isRefetching} />
           ) : pending.length === 0 ? (
-            <EmptyState icon={UserCheck} title="No pending signups" description="New signups for your unit will appear here." />
+            <EmptyState icon={UserCheck} title="No pending signups" description={data?.scope === "unit" ? "New signups for your unit will appear here." : "New signups will appear here."} />
           ) : (
             <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-label="Pending signups">
               {pending.map(applicant => {
@@ -262,11 +191,11 @@ export default function ApprovalsClient() {
                         <div className="flex items-start gap-3">
                           <Avatar>
                             {applicant.photo_url && <AvatarImage src={applicant.photo_url} alt="" />}
-                            <AvatarFallback className="bg-orange-500 text-white">{initials(name)}</AvatarFallback>
+                            <AvatarFallback>{initials(name)}</AvatarFallback>
                           </Avatar>
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium">{name}</p>
-                            <p className="text-xs text-muted-foreground">Signed up {shortDate(applicant.created_at)}</p>
+                            <p className="text-xs text-muted-foreground">Signed up {formatLagosDate(applicant.created_at)}</p>
                           </div>
                         </div>
 
@@ -277,8 +206,8 @@ export default function ApprovalsClient() {
                               {applicant.team && <Badge variant="outline" className="capitalize"><Users className="mr-1 h-3 w-3" aria-hidden="true" />Team {applicant.team}</Badge>}
                             </div>
                           )}
-                          <p className="flex min-w-0 items-center gap-2 text-muted-foreground"><Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><span className="truncate">{applicant.email}</span></p>
-                          {applicant.phone && <p className="flex items-center gap-2 text-muted-foreground"><Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{applicant.phone}</p>}
+                          <p className="flex min-w-0 items-center gap-2 text-muted-foreground"><Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><a href={`mailto:${applicant.email}`} className="truncate py-2 hover:text-foreground hover:underline">{applicant.email}</a></p>
+                          {applicant.phone && <p className="flex items-center gap-2 text-muted-foreground"><Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><a href={`tel:${applicant.phone.replace(/[^+\d]/g, "")}`} className="py-2 hover:text-foreground hover:underline">{applicant.phone}</a></p>}
                         </div>
 
                         <div className="mt-auto grid grid-cols-2 gap-2">
@@ -286,14 +215,14 @@ export default function ApprovalsClient() {
                             variant="outline"
                             className="h-11 w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
                             disabled={busy}
-                            onClick={() => openDecline(applicant)}
+                            onClick={() => setDeclining(applicant)}
                             aria-label={`Decline ${name}`}
                           >
                             <UserX aria-hidden="true" />
                             Decline
                           </Button>
                           <Button
-                            className="h-11 w-full bg-green-600 text-white hover:bg-green-700"
+                            className="h-11 w-full bg-success text-success-foreground hover:bg-success/90"
                             disabled={busy}
                             onClick={() => approve.mutate(applicant)}
                             aria-label={`Approve ${name}`}
@@ -314,7 +243,7 @@ export default function ApprovalsClient() {
 
       {!signupsHidden && canReopen && (
         <section aria-labelledby="declined-heading">
-          <details className="group rounded-xl border bg-card">
+          <details open={!showPending || undefined} className="group rounded-xl border bg-card">
             <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
               <span id="declined-heading" className="text-sm font-semibold">
                 Declined (last {SIGNUP_DECLINED_WINDOW_DAYS} days){data?.declined ? ` · ${declined.length}` : ""}
@@ -349,7 +278,7 @@ export default function ApprovalsClient() {
                           {person.oscar && <Badge variant="outline">{normalizeOscarLabel(person.oscar)}</Badge>}
                           {person.reason && <p className="break-words"><span className="text-muted-foreground">Reason: </span>{person.reason}</p>}
                           <p className="text-xs text-muted-foreground">
-                            Declined {shortDate(person.declined_at)}{person.declined_by_name ? ` by ${person.declined_by_name}` : ""}
+                            Declined {formatLagosDate(person.declined_at)}{person.declined_by_name ? ` by ${person.declined_by_name}` : ""}
                           </p>
                         </div>
                         <Button
@@ -373,51 +302,12 @@ export default function ApprovalsClient() {
         </section>
       )}
 
-      <Dialog open={declining !== null} onOpenChange={open => { if (!open) closeDecline() }}>
-        {declining && (
-          <DialogContent className="max-w-md">
-            <form onSubmit={submitDecline} className="space-y-4" noValidate>
-              <DialogHeader>
-                <DialogTitle>Decline {declining.full_name || declining.email}?</DialogTitle>
-                <DialogDescription>
-                  They will not be able to sign in, and they will see &quot;Your sign-up was not approved. Contact your unit head.&quot; The account is kept, and an admin can reopen it.
-                </DialogDescription>
-              </DialogHeader>
-              <div className="space-y-2">
-                <Label htmlFor="decline-reason">Reason (required)</Label>
-                <Textarea
-                  id="decline-reason"
-                  rows={3}
-                  value={reason}
-                  maxLength={SIGNUP_DECLINE_REASON_MAX}
-                  onChange={event => { setReason(event.target.value); setDeclineError(null) }}
-                  onBlur={() => setReasonTouched(true)}
-                  placeholder="For example: not known to the unit, or a duplicate account"
-                  aria-invalid={reasonTouched && reasonError ? true : undefined}
-                  aria-describedby={declineError ? "decline-reason-help decline-error" : "decline-reason-help"}
-                  readOnly={decline.isPending}
-                  required
-                />
-                <p id="decline-reason-help" className={reasonTouched && reasonError ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
-                  {reasonTouched && reasonError ? reasonError : `Recorded with your name. ${trimmedReason.length}/${SIGNUP_DECLINE_REASON_MAX}`}
-                </p>
-              </div>
-              {declineError && (
-                <p id="decline-error" role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                  {declineError}
-                </p>
-              )}
-              <DialogFooter>
-                <Button type="button" variant="outline" className="h-11" onClick={closeDecline} disabled={decline.isPending}>Cancel</Button>
-                <Button type="submit" variant="destructive" className="h-11" pending={decline.isPending} disabled={decline.isPending}>
-                  {!decline.isPending && <UserX aria-hidden="true" />}
-                  {decline.isPending ? "Declining…" : "Decline signup"}
-                </Button>
-              </DialogFooter>
-            </form>
-          </DialogContent>
-        )}
-      </Dialog>
+      <DeclineSignupDialog
+        applicant={declining}
+        pending={decline.isPending}
+        onClose={() => setDeclining(null)}
+        onDecline={async reason => { if (declining) await decline.mutateAsync({ applicant: declining, reason }) }}
+      />
     </div>
   )
 }

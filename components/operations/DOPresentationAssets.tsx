@@ -4,8 +4,11 @@ import { useCallback, useEffect, useRef, useState, type ChangeEvent } from "reac
 import { Download, FileUp, Loader2, Presentation, ShieldCheck } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
+import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { UserFacingError, notifyError } from "@/lib/notify"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 
 const BUCKET = "papa-presentations"
@@ -41,7 +44,8 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
-  const [available, setAvailable] = useState(true)
+  const [failed, setFailed] = useState(false)
+  const { data: currentUser } = useCurrentUser()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -53,13 +57,9 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
     query = programId ? query.eq("program_id", programId) : query.is("program_id", null)
     const { data, error } = await query
 
-    if (error) {
-      // The screen remains usable during the migration rollout; once the v4
-      // migration lands, realtime asset access appears without a client update.
-      setAvailable(false)
-      setAssets([])
-    } else {
-      setAvailable(true)
+    // Said, not hidden: the section used to open empty, as if there were no slides.
+    setFailed(Boolean(error))
+    if (!error) {
       setAssets((data || []) as PresentationAsset[])
     }
     setLoading(false)
@@ -86,8 +86,7 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
     setUploading(true)
     let path: string | null = null
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new Error("Your session has expired. Please sign in again.")
+      if (!currentUser?.id) throw new UserFacingError("Your sign-in could not be checked. Try again when you have a connection.")
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-")
       // The first segment is the Papa id used by private-bucket RLS.
       path = `${papaId}/${programId || "unassigned"}/${crypto.randomUUID()}-${safeName}`
@@ -104,17 +103,17 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
         original_name: file.name,
         mime_type: file.type || null,
         file_size: file.size,
-        uploaded_by: user.id,
+        uploaded_by: currentUser.id,
       })
       if (recordError) throw recordError
 
-      toast.success("Presentation uploaded for Victor Oscar.")
+      toast.success("Presentation sent to Victor.")
       setFile(null)
       if (inputRef.current) inputRef.current.value = ""
       await load()
-    } catch (error: any) {
+    } catch (error) {
       if (path) await supabase.storage.from(BUCKET).remove([path])
-      toast.error(error?.message || "The presentation could not be uploaded.")
+      notifyError(error, "The presentation could not be uploaded.")
     } finally {
       setUploading(false)
     }
@@ -125,13 +124,11 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
       .from(BUCKET)
       .createSignedUrl(asset.storage_path, 300, { download: asset.original_name })
     if (error || !data?.signedUrl) {
-      toast.error(error?.message || "A secure download link could not be created.")
+      notifyError(error, "A secure download link could not be created.")
       return
     }
     window.open(data.signedUrl, "_blank", "noopener,noreferrer")
   }
-
-  if (!available) return null
 
   return (
     <Card className="border-primary/15">
@@ -153,6 +150,8 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-3.5 w-3.5 animate-spin" /> Loading presentations…
           </div>
+        ) : failed ? (
+          <ErrorState className="py-4" title="Could not load the presentations" onRetry={() => void load()} />
         ) : assets.length > 0 ? (
           <div className="space-y-2">
             {assets.map((asset) => (
@@ -163,8 +162,8 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
                 className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border bg-muted/15 px-3 py-2 text-left transition-colors hover:bg-muted/40"
               >
                 <span className="min-w-0">
-                  <span className="block truncate text-xs font-medium">{asset.title}</span>
-                  <span className="text-[10px] text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
+                  <span className="block truncate text-sm font-medium">{asset.title}</span>
+                  <span className="text-xs text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
                 </span>
                 <Download className="h-4 w-4 shrink-0 text-primary" />
               </button>
@@ -183,13 +182,13 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
               type="file"
               accept=".pdf,.ppt,.pptx,application/pdf,application/vnd.ms-powerpoint,application/vnd.openxmlformats-officedocument.presentationml.presentation"
               onChange={selectFile}
-              className="h-9 text-xs"
+              aria-label="Presentation file" className="min-h-11 text-sm"
             />
-            <Button type="button" size="sm" onClick={() => void upload()} disabled={!file || uploading}>
+            <Button type="button" className="min-h-11" onClick={() => void upload()} disabled={!file || uploading}>
               {uploading ? <Loader2 className="animate-spin" /> : <FileUp />}
               {uploading ? "Uploading…" : "Send to Victor"}
             </Button>
-            <p className="flex items-center gap-1.5 text-[10px] text-muted-foreground sm:col-span-2">
+            <p className="flex items-center gap-1.5 text-xs text-muted-foreground sm:col-span-2">
               <ShieldCheck className="h-3 w-3" /> Private file · PDF/PPT/PPTX · 25 MB maximum
             </p>
           </div>

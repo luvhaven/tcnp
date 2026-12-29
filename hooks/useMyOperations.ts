@@ -2,6 +2,7 @@
 
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { notificationService } from '@/lib/services/notificationService'
@@ -86,6 +87,8 @@ const DO_COLUMNS = 'journey_id, user_id, is_lead, status, acknowledged_at, users
 const PROGRAM_COLUMNS = 'id, name, description, status, start_date, end_date, theatres:theatre_id(name, address)'
 const ACTIVE_DO_STATUSES = ['pending', 'acknowledged']
 const RELOAD_DEBOUNCE_MS = 1500
+/** Extra random wait, so one call sign does not make every open phone ask at the same moment. */
+const RELOAD_SPREAD_MS = 1500
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -144,6 +147,86 @@ export function isOpenProgramStatus(status: string | null | undefined): boolean 
   return status !== 'completed' && status !== 'archived'
 }
 
+/**
+ * The programme to name first: one that is running, then the next to start. A
+ * leader with no title of his own used to be told he was deployed to the
+ * programme furthest in the future.
+ */
+export function currentProgramFirst<T extends Pick<ActiveProgram, 'status' | 'start_date'>>(programs: readonly T[]): T[] {
+  const startsAt = (p: T) => Date.parse(p.start_date ?? '') || Number.POSITIVE_INFINITY
+  const group = (p: T) => (p.status === 'active' ? 0 : 1)
+  return [...programs].sort((a, b) => {
+    if (group(a) !== group(b)) return group(a) - group(b)
+    const first = startsAt(a), second = startsAt(b)
+    return first === second ? 0 : first - second
+  })
+}
+
+// ── What a live journey change means for this phone ─────────────────────────
+
+const CLOSED_STATUSES = ['completed', 'cancelled']
+/** Columns that tie a journey to other rows (Papa, vehicle, places): a change needs a real read. */
+const LINK_COLUMNS = ['program_id', 'papa_id', 'assigned_duty_officer_id', 'assigned_cheetah_id', 'assigned_nest_id', 'assigned_eagle_square_id', 'assigned_theatre_id'] as const
+/** Columns shown as they are, which the live message already carries. */
+const PLAIN_COLUMNS = ['status', 'origin', 'destination', 'scheduled_departure', 'scheduled_arrival', 'etd', 'eta', 'notes', 'status_updated_at', 'journey_type', 'do_return_destination', 'do_completion_reason', 'completed_at'] as const
+
+type JourneyChange = { eventType: string; new?: Record<string, any> | null; old?: Record<string, any> | null }
+export type JourneyChangeContext = {
+  userId: string
+  isAdminUser: boolean
+  unitSlugs: readonly string[]
+  /** The programmes this officer's feed covers. */
+  programIds: ReadonlySet<string>
+  journeys: readonly OpsJourney[]
+  /** Finished duties, and the Papas in them: another trip decides when a report is due. */
+  completedIds: ReadonlySet<string>
+  completedPapaIds: ReadonlySet<string>
+}
+export type JourneyChangeEffect =
+  | { kind: 'ignore' }
+  | { kind: 'reload' }
+  | { kind: 'remove'; id: string }
+  | { kind: 'patch'; id: string; patch: Partial<OpsJourney> }
+
+/**
+ * Every call sign in the system reaches every phone with My Operations open.
+ * Reading everything again each time was about ten requests per phone, mostly
+ * for journeys the officer does not hold. The message already carries the new
+ * row, so a journey that is only in his feed is updated from it; a full read is
+ * kept for his own journeys and for anything the message cannot answer.
+ */
+export function journeyChangeEffect(change: JourneyChange, context: JourneyChangeContext): JourneyChangeEffect {
+  const row = change.new && change.new.id ? change.new : null
+  const id: string | undefined = row?.id ?? change.old?.id
+  if (!id) return { kind: 'reload' }
+  const listed = context.journeys.find(j => j.id === id)
+  if (listed ? isOwnAssignment(listed, context.userId) : context.completedIds.has(id)) return { kind: 'reload' }
+  if (change.eventType === 'DELETE') return listed ? { kind: 'remove', id } : { kind: 'ignore' }
+  if (!row || typeof row.status !== 'string') return { kind: 'reload' }
+  if (row.assigned_duty_officer_id === context.userId) return { kind: 'reload' }
+  if (row.papa_id && context.completedPapaIds.has(row.papa_id)) return { kind: 'reload' }
+
+  const closed = CLOSED_STATUSES.includes(row.status) || row.is_deleted === true
+  if (listed) {
+    if (closed) return { kind: 'remove', id }
+    if (change.eventType !== 'UPDATE') return { kind: 'reload' }
+    const known = listed as Record<string, any>
+    const linkChanged = LINK_COLUMNS.some(column => {
+      const before = column === 'assigned_cheetah_id' ? listed.cheetahs?.id : known[column]
+      return column in row && (row[column] ?? null) !== (before ?? null)
+    })
+    if (linkChanged) return { kind: 'reload' }
+    const patch: Record<string, any> = {}
+    for (const column of PLAIN_COLUMNS) if (column in row) patch[column] = row[column]
+    return { kind: 'patch', id, patch: patch as Partial<OpsJourney> }
+  }
+  // Not on this phone: read again only if it now belongs here.
+  if (closed) return { kind: 'ignore' }
+  const inFeed = context.isAdminUser || Boolean(row.program_id && context.programIds.has(row.program_id)
+    && journeyInUnitScope(row as OpsJourney, context.unitSlugs, context.userId))
+  return inFeed ? { kind: 'reload' } : { kind: 'ignore' }
+}
+
 function toActiveProgram(p: any, extra: Pick<ActiveProgram, 'assigned_title' | 'assigned_unit' | 'assigned_at'>): ActiveProgram {
   return {
     id: p.id,
@@ -171,6 +254,7 @@ function toActiveProgram(p: any, extra: Pick<ActiveProgram, 'assigned_title' | '
  */
 export function useMyOperations() {
   const supabase = createClient()
+  const router = useRouter()
   const [loading, setLoading] = useState(true)
   const [journeys, setJourneys] = useState<OpsJourney[]>([])
   const [activePrograms, setActivePrograms] = useState<ActiveProgram[]>([])
@@ -188,6 +272,15 @@ export function useMyOperations() {
   const knownOwnIds = useRef<Set<string> | null>(null)
   const reloadTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const lastUnitSlugs = useRef<string[] | null>(null)
+  // Last good answers of the reads the page can live without for one reload.
+  const lastTitleViewRows = useRef<any[]>([])
+  const lastDrivers = useRef<Record<string, JourneyDriver>>({})
+  const lastPapaNames = useRef<Record<string, NonNullable<OpsJourney['papas']>>>({})
+  // What journeyChangeEffect needs, as of the last good load.
+  const feedScope = useRef<Omit<JourneyChangeContext, 'journeys' | 'userId'> | null>(null)
+  const journeysRef = useRef<OpsJourney[]>([])
+  const settledSeq = useRef(0)
+  useEffect(() => { journeysRef.current = journeys }, [journeys])
 
   // A failed background reload must not leave the pill saying "Live".
   const [loadFailed, setLoadFailed] = useState(false)
@@ -196,10 +289,19 @@ export function useMyOperations() {
     const isCurrent = () => seq === loadSeq.current
     try {
       if (isInitial) setLoading(true)
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user || !isCurrent()) return
+      const { data: { user }, error: userError } = await supabase.auth.getUser()
+      if (!isCurrent()) return
+      if (!user) {
+        // Only a phone with no stored session is signed out. A sign-in that
+        // could not be checked on a weak signal is a failed load: saying
+        // nothing here left an officer in transit reading "No active mission".
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+        if (!isCurrent()) return
+        if (!session && !sessionError) { setLoadFailed(true); router.replace('/login'); return }
+        throw userError ?? sessionError ?? new Error('Your sign-in could not be checked')
+      }
 
-      const [{ data: userData }, membershipRes] = await Promise.all([
+      const [{ data: userData, error: userDataError }, membershipRes] = await Promise.all([
         supabase
           .from('users')
           .select('id, role, has_admin_access')
@@ -209,6 +311,8 @@ export function useMyOperations() {
         fetchActiveUnitMemberships(supabase as any, user.id),
       ])
 
+      // Without the profile a leader is treated as an officer and loses the feed.
+      if (userDataError) throw userDataError
       const role = (userData as any)?.role ?? null
       // Leadership comes from the role or the admin grant only; the Oscar is a label.
       const isAdminUser = isAdmin(role, userData?.has_admin_access)
@@ -246,9 +350,13 @@ export function useMyOperations() {
           .select('journey_id, status')
           .eq('user_id', user.id),
       ])
-      if (titleRes.error) console.error('title_assignments read failed:', titleRes.error)
+      // Both decide which journeys are asked for. Going on without them took the
+      // officer's own mission off the screen and still said "Live"; failing keeps
+      // the last good page and says "Out of date".
+      if (titleRes.error) throw titleRes.error
+      if (myDORes.error) throw myDORes.error
       if (currentRes.error) console.error('current_title_assignments read failed:', currentRes.error)
-      if (myDORes.error) console.error('journey_duty_officers read failed:', myDORes.error)
+      else lastTitleViewRows.current = currentRes.data || []
 
       const programs: ActiveProgram[] = []
       const programIds = new Set<string>()
@@ -265,14 +373,14 @@ export function useMyOperations() {
       }
 
       // Fallback rows from the view: fetch their programs in ONE batched read
-      const fallbackRows = (currentRes.data || []).filter((r: any) => r.program_id && !programIds.has(r.program_id))
+      const fallbackRows = lastTitleViewRows.current.filter((r: any) => r.program_id && !programIds.has(r.program_id))
       const fallbackIds = Array.from(new Set<string>(fallbackRows.map((r: any) => r.program_id)))
       if (fallbackIds.length > 0) {
         const { data: progRows, error: progError } = await (supabase as any)
           .from('programs')
           .select(PROGRAM_COLUMNS)
           .in('id', fallbackIds)
-        if (progError) console.error('programs read failed:', progError)
+        if (progError) throw progError
         const byId = new Map<string, any>((progRows || []).map((p: any) => [p.id, p]))
         for (const row of fallbackRows) {
           const p = byId.get(row.program_id)
@@ -294,8 +402,8 @@ export function useMyOperations() {
           .select(PROGRAM_COLUMNS)
           .in('status', ['active', 'planning'])
           .order('start_date', { ascending: false })
-        if (allError) console.error('programs read failed:', allError)
-        for (const p of allProgs || []) {
+        if (allError) throw allError
+        for (const p of currentProgramFirst<any>(allProgs || [])) {
           if (!programIds.has(p.id)) {
             programIds.add(p.id)
             programs.push(toActiveProgram(p, { assigned_title: 'Leadership / Command', assigned_unit: 'Command', assigned_at: null }))
@@ -388,7 +496,8 @@ export function useMyOperations() {
             .or('is_deleted.is.null,is_deleted.eq.false')
           : Promise.resolve({ data: [], error: null }),
       ])
-      if (doRes.error) console.error('Duty officer team read failed:', doRes.error)
+      // The team rows say which missions are his and whether he has accepted.
+      if (doRes.error) throw doRes.error
       if (driverRes.error) console.warn('Driver contact read failed (non-critical):', driverRes.error)
       if (feedbackRes.error) console.error('Submitted report read failed:', feedbackRes.error)
       if (papaJourneysRes.error) console.warn('Papa journeys read failed; using own journeys only:', papaJourneysRes.error)
@@ -399,7 +508,7 @@ export function useMyOperations() {
 
       const doMap: Record<string, DutyOfficer[]> = {}
       for (const row of doRes.data || []) (doMap[row.journey_id] ??= []).push(row)
-      const driverMap: Record<string, JourneyDriver> = {}
+      const driverMap: Record<string, JourneyDriver> = driverRes.error ? { ...lastDrivers.current } : {}
       for (const row of driverRes.data || []) {
         if (!row.driver_name && !row.driver_phone) continue
         // Prefer the primary vehicle's driver when a journey has several
@@ -407,6 +516,7 @@ export function useMyOperations() {
           driverMap[row.journey_id] = { driver_name: row.driver_name ?? null, driver_phone: row.driver_phone ?? null }
         }
       }
+      lastDrivers.current = driverMap
       // The full papas table is closed to most officers by RLS (stage-scoped),
       // so the embedded Papa comes back null for the very duty officer who is
       // escorting them and the mission read "Unknown Papa". papas_basic is the
@@ -414,11 +524,12 @@ export function useMyOperations() {
       const namelessPapaIds = Array.from(new Set(
         [...rawActive, ...rawCompleted].filter(j => j.papa_id && !j.papas).map(j => j.papa_id as string)
       ))
-      const papaNames: Record<string, NonNullable<OpsJourney['papas']>> = {}
+      const papaNames: Record<string, NonNullable<OpsJourney['papas']>> = { ...lastPapaNames.current }
       if (namelessPapaIds.length) {
         const basicRes = await withMusicMinisterMark<any>(hasMark => (supabase as any).from('papas_basic').select(`id, full_name, title${hasMark ? ', is_music_minister' : ''}`).in('id', namelessPapaIds))
         if (basicRes.error) console.warn('Papa names read failed (non-critical):', basicRes.error)
         for (const row of basicRes.data || []) papaNames[row.id] = { full_name: row.full_name, title: row.title ?? '', is_music_minister: row.is_music_minister }
+        lastPapaNames.current = papaNames
       }
       const enrich = (j: any): OpsJourney => ({
         ...j,
@@ -438,12 +549,12 @@ export function useMyOperations() {
         for (const j of active) {
           if (!ownIds.has(j.id) || knownOwnIds.current.has(j.id)) continue
           const papa = j.papas?.full_name || 'Unknown Papa'
-          toast.info(`📋 New assignment: ${papa}`, {
+          toast.info(`New assignment: ${papa}`, {
             description: `${j.origin} → ${j.destination}`,
             duration: 10000,
           })
           void notificationService.showNotification({
-            title: `📋 New Assignment: ${papa}`,
+            title: `New assignment: ${papa}`,
             body: `${j.origin} → ${j.destination}`,
             tag: `assign-${j.id}`,
             requireInteraction: true,
@@ -457,10 +568,24 @@ export function useMyOperations() {
       setAdminGranted(userData?.has_admin_access === true)
       setActivePrograms(programs)
       setJourneys(active)
-      setCompletedAssignments(completed)
-      setSubmittedReportIds(new Set((feedbackRes.data || []).map((r: any) => r.journey_id)))
-      setFinishedPapaKeys(finishedPapas)
-      setLoadFailed(false)
+      // Finished duties and the reports already sent for them belong together:
+      // without the second, a report that was sent is asked for again. When
+      // either read fails, what was on the page stays.
+      const reportsKnown = !completedRes.error && !feedbackRes.error
+      if (reportsKnown) {
+        setCompletedAssignments(completed)
+        setSubmittedReportIds(new Set((feedbackRes.data || []).map((r: any) => r.journey_id)))
+        if (!papaJourneysRes.error) setFinishedPapaKeys(finishedPapas)
+      }
+      feedScope.current = {
+        isAdminUser,
+        unitSlugs,
+        programIds,
+        completedIds: new Set(completedIds),
+        completedPapaIds: new Set(completedPapaIds),
+      }
+      // The pill says "Out of date" while any part of the page is the older copy.
+      setLoadFailed(Boolean(completedRes.error || feedbackRes.error || papaJourneysRes.error || driverRes.error || currentRes.error))
     } catch (err) {
       console.error('Error loading operations:', err)
       if (isCurrent()) setLoadFailed(true)
@@ -469,9 +594,9 @@ export function useMyOperations() {
       // Whichever load is newest ends the spinner. A background reload that
       // starts while the first load is still running supersedes it; if only
       // the first load could clear the spinner, it would spin forever.
-      if (isCurrent()) setLoading(false)
+      if (isCurrent()) { settledSeq.current = seq; setLoading(false) }
     }
-  }, [supabase])
+  }, [router, supabase])
 
   /** Coalesce bursts of realtime events into one reload. */
   const scheduleReload = useCallback(() => {
@@ -479,47 +604,55 @@ export function useMyOperations() {
     reloadTimer.current = setTimeout(() => {
       reloadTimer.current = null
       void load(false)
-    }, RELOAD_DEBOUNCE_MS)
+    }, RELOAD_DEBOUNCE_MS + Math.random() * RELOAD_SPREAD_MS)
   }, [load])
 
   const reload = useCallback(() => load(false), [load])
   useReloadOnDeletion(['programs', 'journeys', 'papas', 'cheetahs', 'nests', 'journey_cheetahs'], scheduleReload)
 
-  // Initial load, then realtime once we know who the user is (filters need the uid)
   useEffect(() => {
-    let channel: ReturnType<typeof supabase.channel> | undefined
+    void load(true)
+    return () => { if (reloadTimer.current) clearTimeout(reloadTimer.current) }
+  }, [load])
+
+  const onJourneyChange = useCallback((change: JourneyChange) => {
+    const scope = feedScope.current
+    // A load on its way may have read the row before this change: ask again.
+    if (!scope || !userId || settledSeq.current !== loadSeq.current) { scheduleReload(); return }
+    const effect = journeyChangeEffect(change, { ...scope, userId, journeys: journeysRef.current })
+    if (effect.kind === 'reload') scheduleReload()
+    else if (effect.kind === 'remove') setJourneys(prev => prev.filter(j => j.id !== effect.id))
+    else if (effect.kind === 'patch') setJourneys(prev => prev.map(j => (j.id === effect.id ? { ...j, ...effect.patch } : j)))
+  }, [scheduleReload, userId])
+
+  // Live updates start as soon as any load has told us who the officer is. They
+  // used to be tried once, after the first load: opened on a weak signal, the
+  // page then stayed on "Reconnecting" for the whole visit.
+  useEffect(() => {
+    if (!userId) return
     let active = true
-    const init = async () => {
-      await load(true)
-      if (!active) return
-      const { data: { session } } = await supabase.auth.getSession()
-      const uid = session?.user.id
-      if (!active || !uid) return
-      // Unique per mount: a fast remount must not join the topic the previous
-      // mount is still tearing down.
-      const suffix = Math.random().toString(36).slice(2, 10)
-      channel = supabase
-        .channel(`my-ops-${uid}-${suffix}`)
-        // journeys can't be filtered to "mine": program-feed rows appear by
-        // program_id, so take every change and rely on the debounce.
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, scheduleReload)
-        .on('postgres_changes', { event: '*', schema: 'public', table: 'journey_duty_officers', filter: `user_id=eq.${uid}` }, scheduleReload)
-        // A programme marked completed or archived leaves this page at once,
-        // without waiting for the officer to reload.
-        .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'programs' }, scheduleReload)
-        .subscribe((status) => {
-          if (!active) return
-          if (status === 'SUBSCRIBED') setChannelStatus('live')
-          else setChannelStatus('reconnecting') // CHANNEL_ERROR | TIMED_OUT | CLOSED
-        })
-    }
-    void init()
+    // Unique per mount: a fast remount must not join the topic the previous
+    // mount is still tearing down.
+    const suffix = Math.random().toString(36).slice(2, 10)
+    const channel = supabase
+      .channel(`my-ops-${userId}-${suffix}`)
+      // journeys can't be filtered to "mine": feed rows appear by program_id.
+      // journeyChangeEffect decides what each change is worth.
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, onJourneyChange)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'journey_duty_officers', filter: `user_id=eq.${userId}` }, scheduleReload)
+      // A programme marked completed or archived leaves this page at once,
+      // without waiting for the officer to reload.
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'programs' }, scheduleReload)
+      .subscribe((status) => {
+        if (!active) return
+        if (status === 'SUBSCRIBED') setChannelStatus('live')
+        else setChannelStatus('reconnecting') // CHANNEL_ERROR | TIMED_OUT | CLOSED
+      })
     return () => {
       active = false
-      if (reloadTimer.current) clearTimeout(reloadTimer.current)
-      if (channel) void supabase.removeChannel(channel)
+      void supabase.removeChannel(channel)
     }
-  }, [load, scheduleReload, supabase])
+  }, [onJourneyChange, scheduleReload, supabase, userId])
 
   // Catch up after the phone sleeps or the network returns — realtime events
   // sent while the socket was down are not replayed.

@@ -93,7 +93,7 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
   const Icon = status === 'on' ? CheckCircle2 : status === 'blocked' ? BellOff : support === 'ios-install' ? Smartphone : Bell
   return <section className={compact ? 'space-y-3' : 'space-y-3 rounded-xl border p-4'} aria-label="Device notifications" data-status={status}>
     <div>
-      <h3 className="flex items-center gap-2 font-medium"><Icon className={`h-4 w-4 ${status === 'on' ? 'text-emerald-600 dark:text-emerald-400' : ''}`} aria-hidden />Device notifications</h3>
+      <h3 className="flex items-center gap-2 font-medium"><Icon className={`h-4 w-4 ${status === 'on' ? 'text-success' : ''}`} aria-hidden />Device notifications</h3>
       <p className="mt-1 text-sm text-muted-foreground" role="status" aria-live="polite">{message}</p>
     </div>
     <div className="flex flex-wrap gap-2">

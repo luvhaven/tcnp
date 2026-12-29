@@ -344,10 +344,11 @@ function signupRoute(existingStatus, oscar = 'Tango Oscar', fullName = 'Person')
     'next/server': nextServer,
     '@/lib/supabase/server': { createClient: async () => ({}) },
     '@/lib/supabase/admin': { createAdminClient: () => admin },
-    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }) },
+    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }), rateLimit: () => ({ success: true }) },
+    '@/app/api/auth/password-rule': compile('app/api/auth/password-rule.ts'),
     '@/lib/utils': utils,
   })
-  return { run: () => route.POST({ json: async () => ({ email: 'Person@X.test', password: 'secret1', full_name: fullName, ...(oscar ? { oscar } : {}) }) }), writes, created: () => created }
+  return { run: () => route.POST({ json: async () => ({ email: 'Person@X.test', password: 'secret12', full_name: fullName, ...(oscar ? { oscar } : {}) }) }), writes, created: () => created }
 }
 
 test('signing up again with a declined email gives the same clear message and creates nothing', async () => {
@@ -482,6 +483,8 @@ async function approvalsGate({ caller, memberships = [], membershipError = null,
     '@/lib/utils': utils,
     '@/lib/program-additions': compile('lib/program-additions.ts'),
     '@/lib/unit-access': unitAccess,
+    '@/components/officers/auth-unanswered': compile('components/officers/auth-unanswered.ts'),
+    '@/components/officers/AccessUnconfirmed': { AccessUnconfirmed: function AccessUnconfirmed() { return null } },
     './ApprovalsClient': { default: function ApprovalsClient() { return null } },
   })
   try {

@@ -8,19 +8,26 @@ import { notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
+import { ListState } from "@/components/ui/list-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
+import { useUnitAccess } from "@/hooks/useUnitAccess"
+import { DEN_GUESTS_KEY } from "@/lib/den-plan"
 import {
-  MEAL_TYPES, buildOrderPayload, dietaryNotes, findExistingOrder, hasDietaryRestriction,
-  menuForSlot, menuItemsForSlot, normalizeSelectedItems, orderProgress, papaDisplayName, toggleItem,
-  type MenuForSlot, type OrderStatus, type OrderablePapa, type PapaMealOrder,
+  MEAL_TYPES, NO_DIETARY_NOTE, ORDER_STATUS_LABEL, buildOrderPayload, confirmedOrders, denDietaryNotes, denNotesCaveat, dietaryNotes,
+  findExistingOrder, hasDietaryRestriction, menuForSlot, menuItemsForSlot, menusForProgramme, normalizeSelectedItems,
+  offMenuItems, orderListText, orderProgress, papaDisplayName, toggleItem,
+  type DietaryDenNote, type MenuForSlot, type OrderStatus, type OrderablePapa, type PapaMealOrder,
 } from "@/lib/papa-meal-orders"
 import {
-  ClipboardList, Check, ChevronDown, Store, Utensils, ShieldAlert, Loader2, Send, Undo2,
+  ClipboardList, Check, ChevronDown, Store, Utensils, ShieldAlert, Share2, Undo2,
 } from "lucide-react"
 import { todayInLagos } from "@/lib/lagos-date"
+import { mustSave } from "@/lib/save-check"
 
 const supabase = createClient()
 
@@ -42,15 +49,16 @@ type Props = {
   currentUserId?: string | null
 }
 
-const STATUS_LABEL: Record<string, string> = {
-  draft: "Draft",
-  submitted: "Sent to vendor",
-  fulfilled: "Served",
-  cancelled: "Cancelled",
-}
-
 export default function PapaMealOrders({ canOrder, selectedProgram, currentUserId }: Props) {
   const queryClient = useQueryClient()
+  const confirm = useConfirm()
+  // Den notes are readable by Command, the Den's leads and Den officers on that
+  // programme (can_view_den_program). Anyone else gets an empty answer, which
+  // must not read as "no allergies". The page has already asked for the standing.
+  const denAccess = useUnitAccess("november_den")
+  const leadsDen = denAccess.canCoordinate || denAccess.isCommand
+  const { activeOnProgramme } = useProgrammeStanding(selectedProgram === "all" ? null : selectedProgram, denAccess.isMember && !leadsDen)
+  const readsDenNotes = leadsDen || (denAccess.isMember && activeOnProgramme === true)
   const today = todayInLagos()
   const [orderDate, setOrderDate] = useState(today)
   const [mealType, setMealType] = useState<string>("lunch")
@@ -83,7 +91,8 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
         .from("program_menus")
         .select("id, program_id, menu_date, meal_type, title, items, vendors(id, name, is_active)")
         .eq("menu_date", orderDate)
-      if (selectedProgram !== "all") query = query.eq("program_id", selectedProgram)
+      // A general menu (no programme) is on offer whichever programme is chosen.
+      if (selectedProgram !== "all") query = query.or(`program_id.eq.${selectedProgram},program_id.is.null`)
       const { data, error } = await query
       if (error) throw error
       return (data ?? []) as MenuForSlot[]
@@ -104,6 +113,28 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
     },
   })
 
+  // What the Den has written down about these Papas and food: an allergy a
+  // colleague noted is as binding as one on the Papa's own profile.
+  const papaIds = useMemo(() => (papasQuery.data ?? []).map(papa => papa.id), [papasQuery.data])
+  const denNotesQuery = useQuery({
+    // Under the guests key, so an allergy just written on the Guests tab is read again here.
+    queryKey: [...DEN_GUESTS_KEY, "food-notes", selectedProgram, papaIds],
+    enabled: (leadsDen || denAccess.isMember) && papaIds.length > 0,
+    queryFn: async () => {
+      // In two halves at most: the ids travel in the address, which has a length limit.
+      const batches = [papaIds.slice(0, 100), papaIds.slice(100)].filter(batch => batch.length > 0)
+      const answers = await Promise.all(batches.map(batch => db
+        .from("den_guest_notes")
+        .select("papa_id, category, note")
+        .in("category", ["allergy", "dietary"])
+        .in("papa_id", batch)))
+      return answers.flatMap(({ data, error }) => {
+        if (error) throw error
+        return (data ?? []) as DietaryDenNote[]
+      })
+    },
+  })
+
   // Memoised because the `?? []` fallbacks would otherwise hand a fresh array to
   // the memos below on every render while a query is still loading or errored.
   const orders = useMemo(() => ordersQuery.data?.orders ?? [], [ordersQuery.data])
@@ -111,23 +142,33 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
   const papas = useMemo(() => papasQuery.data ?? [], [papasQuery.data])
   const menus = useMemo(() => menusQuery.data ?? [], [menusQuery.data])
 
-  const availableItems = useMemo(
-    () => menuItemsForSlot(menus, orderDate, mealType),
-    [menus, orderDate, mealType]
-  )
-  const slotMenu = useMemo(() => menuForSlot(menus, orderDate, mealType), [menus, orderDate, mealType])
+  const denNotes = useMemo(() => denNotesQuery.data ?? [], [denNotesQuery.data])
+
+  const anyMenu = menuItemsForSlot(menus, orderDate, mealType).length > 0
+  // The vendors cooking this meal; more than one when every programme is shown.
+  const vendors = Array.from(new Set(menus
+    .filter(menu => menuForSlot([menu], orderDate, mealType) && menu.vendors?.name)
+    .map(menu => `${menu.vendors!.name}${menu.vendors!.is_active === false ? " (retired)" : ""}`)))
+  const confirmed = confirmedOrders(orders, orderDate, mealType)
+  // Confirmed for a Papa this officer's list does not hold: no name to print, so say so.
+  const unlisted = papasQuery.data ? confirmed.filter(order => !papaIds.includes(order.papa_id)).length : 0
+  const drafts = orders.filter(order => order.order_date === orderDate && order.meal_type === mealType && order.status === "draft").length
   const progress = useMemo(
     () => orderProgress(papas, orders, orderDate, mealType),
     [papas, orders, orderDate, mealType]
   )
 
+  // The Den Overview's "not yet served" count sits under this key too.
+  const refreshOrders = () => queryClient.invalidateQueries({ queryKey: ["papa-meal-orders"] })
+
   const saveMutation = useMutation({
     mutationFn: async ({ papaId, status }: { papaId: string; status: OrderStatus }) => {
       const papa = papas.find(p => p.id === papaId)
+      const programId = papa?.program_id ?? (selectedProgram !== "all" ? selectedProgram : null)
       const payload = buildOrderPayload({
         papaId,
-        programId: papa?.program_id ?? (selectedProgram !== "all" ? selectedProgram : null),
-        menuId: slotMenu?.id ?? null,
+        programId,
+        menuId: menuForSlot(menusForProgramme(menus, programId), orderDate, mealType)?.id ?? null,
         date: orderDate,
         mealType,
         selectedItems: draftItems,
@@ -149,28 +190,57 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
       return status
     },
     onSuccess: (status) => {
-      toast.success(status === "submitted" ? "Order sent to the vendor" : "Order saved")
+      toast.success(status === "draft" ? "Draft saved" : status === "submitted" ? "Order confirmed" : "Order updated")
       setOpenPapaId(null)
-      queryClient.invalidateQueries({ queryKey: ["papa-meal-orders"] })
+      refreshOrders()
     },
     onError: (err: any) => notifyError(err, "Failed to save the order"),
   })
 
-  const cancelMutation = useMutation({
-    mutationFn: async (orderId: string) => {
-      const { error } = await db
+  const statusMutation = useMutation({
+    mutationFn: async ({ orderId, status }: { orderId: string; status: OrderStatus }) => {
+      await mustSave(db
         .from("papa_meal_orders")
-        .update({ status: "cancelled", updated_at: new Date().toISOString() })
+        .update({ status, updated_at: new Date().toISOString() })
         .eq("id", orderId)
-      if (error) throw error
+        .select("id"))
+      return status
     },
-    onSuccess: () => {
-      toast.success("Order cancelled")
+    onSuccess: (status) => {
+      toast.success(status === "cancelled" ? "Order cancelled" : status === "fulfilled" ? "Marked as served" : "Back to confirmed")
       setOpenPapaId(null)
-      queryClient.invalidateQueries({ queryKey: ["papa-meal-orders"] })
+      refreshOrders()
     },
-    onError: (err: any) => notifyError(err, "Failed to cancel the order"),
+    onError: (err: any) => notifyError(err, "Failed to change the order"),
   })
+
+  const cancelOrder = async (papa: OrderablePapa, orderId: string) => {
+    if (await confirm({
+      title: "Cancel this order?",
+      message: `The order for ${papaDisplayName(papa)} will no longer be counted or shared.`,
+      confirmText: "Cancel order",
+      cancelText: "Keep it",
+      variant: "destructive",
+    })) statusMutation.mutate({ orderId, status: "cancelled" })
+  }
+
+  // Nothing here reaches the vendor by itself, so the list is handed to the
+  // officer's own messaging app. Without a share sheet it is copied instead.
+  const shareOrderList = async () => {
+    const text = orderListText({ papas, orders, date: orderDate, mealType, heading: "Meal orders" })
+    if (!text) return
+    try {
+      if (navigator.share) {
+        await navigator.share({ title: "Meal orders", text })
+        return
+      }
+      await navigator.clipboard.writeText(text)
+      toast.success("Order list copied. Paste it into a message to the vendor.")
+    } catch (error) {
+      // Closing the share sheet is a choice, not a failure.
+      if ((error as Error)?.name !== "AbortError") notifyError(error, "The order list could not be shared. Please try again.")
+    }
+  }
 
   const openPapa = (papa: OrderablePapa) => {
     if (openPapaId === papa.id) {
@@ -200,7 +270,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
           <ClipboardList className="h-5 w-5 text-primary" /> Meal orders
         </h3>
         <p className="text-sm text-muted-foreground">
-          Take each Papa&apos;s order at their chair, then send the day&apos;s list to the vendor.
+          Take each Papa&apos;s order at their chair and confirm it, then share the list with the vendor.
         </p>
       </div>
 
@@ -210,13 +280,14 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
           <Label htmlFor="meal-order-date" className="text-xs">Day</Label>
           <Input
             id="meal-order-date" type="date" value={orderDate} className="h-11"
-            onChange={event => changeSlot({ date: event.target.value })}
+            // Clearing the box gives an empty date, which cannot be looked up.
+            onChange={event => { if (event.target.value) changeSlot({ date: event.target.value }) }}
           />
         </div>
         <div className="space-y-1">
-          <Label className="text-xs">Meal</Label>
+          <Label htmlFor="meal-order-meal" className="text-xs">Meal</Label>
           <Select value={mealType} onValueChange={value => changeSlot({ meal: value })}>
-            <SelectTrigger className="h-11"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="meal-order-meal" className="h-11"><SelectValue /></SelectTrigger>
             <SelectContent>
               {MEAL_TYPES.map(meal => (
                 <SelectItem key={meal.value} value={meal.value} className="py-3">{meal.label}</SelectItem>
@@ -225,49 +296,87 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
           </Select>
         </div>
         <div className="col-span-2 flex items-center gap-2 text-sm sm:col-span-1 sm:pb-1">
-          <Badge variant="secondary" className="tabular-nums">{progress.taken}/{progress.total} ordered</Badge>
-          {slotMenu?.vendors?.name && (
+          {papasQuery.data && ordersQuery.data && (
+            <Badge variant="secondary" className="tabular-nums">{progress.taken}/{progress.total} ordered</Badge>
+          )}
+          {vendors.length > 0 && (
             <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <Store className="h-3 w-3" />{slotMenu.vendors.name}
-              {slotMenu.vendors.is_active === false && " (retired)"}
+              <Store className="h-3 w-3" aria-hidden="true" />{vendors.join(", ")}
             </span>
           )}
         </div>
       </div>
 
       {!schemaReady && (
-        <p className="rounded-xl border border-amber-500/40 bg-amber-500/5 p-4 text-sm text-amber-700 dark:text-amber-400">
+        <p className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">
           Meal ordering is not live on this environment yet — its database migration has not been applied.
           Orders cannot be taken or read until it is.
         </p>
       )}
 
-      {ordersQuery.isError && (
-        <p className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 text-sm">
-          Orders could not be loaded.{" "}
-          <button type="button" className="underline" onClick={() => void ordersQuery.refetch()}>Try again</button>
+      {schemaReady && confirmed.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-sm">
+            {confirmed.length} confirmed. The vendor is not told by the app: share the list with them.
+            {drafts > 0 && ` ${drafts} still in draft, not on the list.`}
+            {unlisted > 0 && ` ${unlisted} confirmed for Papas not shown here, so not on the list.`}
+          </p>
+          <Button type="button" variant="outline" className="h-11 shrink-0 gap-2" disabled={!papasQuery.data || unlisted === confirmed.length} onClick={() => void shareOrderList()}>
+            <Share2 className="h-4 w-4" aria-hidden="true" />Share order list
+          </Button>
+        </div>
+      )}
+
+      {!denAccess.isLoading && !readsDenNotes && (
+        <p className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">
+          Some allergy notes written by the Den may not be shown to you here. Check with a Den officer before you confirm an order.
+        </p>
+      )}
+      {denNotesQuery.isError && (
+        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
+          The Den&apos;s allergy notes could not be loaded, so an allergy may be missing below.{" "}
+          <button type="button" className="font-medium underline" onClick={() => void denNotesQuery.refetch()}>Try again</button>
         </p>
       )}
 
-      {availableItems.length === 0 && schemaReady && (
+      {menusQuery.isError ? (
+        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
+          The menu could not be loaded, so dishes may be missing.{" "}
+          <button type="button" className="font-medium underline" onClick={() => void menusQuery.refetch()}>Try again</button>
+        </p>
+      ) : menusQuery.data && !anyMenu && schemaReady && (
         <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
           No menu is published for this day and meal. You can still record what a Papa asked for as a note.
         </p>
       )}
 
-      {papasQuery.isLoading || ordersQuery.isLoading ? (
-        <div className="flex justify-center rounded-xl border py-14"><Loader2 className="h-5 w-5 animate-spin" /></div>
-      ) : papas.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-14 text-center">
-          <Utensils className="mx-auto h-8 w-8 text-muted-foreground/40" />
-          <p className="mt-3 text-sm font-medium">No Papas to order for in this view</p>
-        </div>
-      ) : (
+      {/* Both are needed: a list of Papas without their orders would read as "No order taken". */}
+      <ListState
+        query={ordersQuery.data === undefined ? ordersQuery : papasQuery}
+        isEmpty={papas.length === 0}
+        errorTitle={ordersQuery.data === undefined ? "We couldn't load the orders" : "We couldn't load the Papas"}
+        empty={
+          <div className="rounded-xl border border-dashed py-14 text-center">
+            <Utensils className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
+            <p className="mt-3 text-sm font-medium">No Papas to order for in this view</p>
+          </div>
+        }
+      >
         <ul className="space-y-2">
           {papas.map(papa => {
+            const foodNotes = denDietaryNotes(denNotes, papa.id)
+            const caveat = denNotesCaveat({
+              readable: readsDenNotes, loaded: denNotesQuery.data !== undefined, failed: denNotesQuery.isError, shown: foodNotes.length,
+            })
             const existing = findExistingOrder(orders, papa.id, orderDate, mealType)
             const isOpen = openPapaId === papa.id
             const ordered = !!existing && existing.status !== "cancelled"
+            const settled = existing?.status === "submitted" || existing?.status === "fulfilled"
+            const orderedItems = normalizeSelectedItems(existing?.selected_items)
+            const available = menuItemsForSlot(menusForProgramme(menus, papa.program_id), orderDate, mealType)
+            const offMenu = offMenuItems(orderedItems, available)
+            const edited = draftNote !== (existing?.note ?? "")
+              || draftItems.length !== orderedItems.length || draftItems.some(label => !orderedItems.includes(label))
             return (
               <li key={papa.id} className="overflow-hidden rounded-xl border bg-card">
                 {/* The whole row is the target — a 56px bar, not an icon to aim at. */}
@@ -286,12 +395,12 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{papaDisplayName(papa)}</span>
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {existing ? `${STATUS_LABEL[existing.status] ?? existing.status} · ${normalizeSelectedItems(existing.selected_items).length} item(s)` : "No order taken"}
+                      {existing ? `${ORDER_STATUS_LABEL[existing.status as OrderStatus] ?? existing.status} · ${orderedItems.length} item(s)` : "No order taken"}
                     </span>
                   </span>
-                  {hasDietaryRestriction(papa) && (
+                  {(hasDietaryRestriction(papa) || foodNotes.length > 0) && (
                     <Badge variant="outline" className="shrink-0 gap-1 text-xs">
-                      <ShieldAlert className="h-3 w-3" />Dietary
+                      <ShieldAlert className="h-3 w-3" aria-hidden="true" />{foodNotes[0]?.category === "allergy" ? "Allergy" : "Dietary"}
                     </Badge>
                   )}
                   <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} />
@@ -306,21 +415,35 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                       className="overflow-hidden border-t"
                     >
                       <div className="space-y-4 p-4">
-                        {/* Dietary context stays on screen while ordering — same
-                            precedence as the Nest arrivals card. */}
+                        {/* Dietary context stays on screen while ordering, never shortened. */}
                         <div className="rounded-lg bg-muted/40 p-3">
                           <p className="flex items-center gap-2 text-xs font-medium"><Utensils className="h-3.5 w-3.5 text-primary" />Dietary and allergy notes</p>
-                          <p className="mt-1 text-sm text-muted-foreground">{dietaryNotes(papa)}</p>
+                          {foodNotes.length > 0 && (
+                            <ul className="mt-1 space-y-1 text-sm">
+                              {foodNotes.map((note, index) => (
+                                <li key={index} className="whitespace-pre-wrap break-words">
+                                  <span className="font-medium">{note.category === "allergy" ? "Allergy" : "Dietary"} (Den note):</span> {note.note}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {(foodNotes.length === 0 || dietaryNotes(papa) !== NO_DIETARY_NOTE) && (
+                            <p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{dietaryNotes(papa)}</p>
+                          )}
+                          {caveat && <p role="status" className="mt-1 text-sm font-medium text-warning">{caveat}</p>}
                           {papa.special_requirements && (
                             <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
-                              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" />{papa.special_requirements}
+                              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />{papa.special_requirements}
                             </p>
                           )}
                         </div>
 
-                        {availableItems.length > 0 && (
+                        {menusQuery.data && anyMenu && available.length === 0 && (
+                          <p className="text-sm text-muted-foreground">There is no menu for this Papa&apos;s programme at this meal. Record what he asked for as a note.</p>
+                        )}
+                        {available.length + offMenu.length > 0 && (
                           <ul className="space-y-2">
-                            {availableItems.map(label => {
+                            {[...available, ...offMenu].map(label => {
                               const checked = draftItems.includes(label)
                               return (
                                 <li key={label}>
@@ -338,7 +461,13 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
                                     >
                                       {checked && <Check className="h-4 w-4" />}
                                     </span>
-                                    <span className="text-sm">{label}</span>
+                                    <span className="text-sm">
+                                      {label}
+                                      {/* Only once the menu has loaded can a dish be said to have left it. */}
+                                      {menusQuery.data && offMenu.includes(label) && (
+                                        <span className="block text-xs text-warning">No longer on the menu</span>
+                                      )}
+                                    </span>
                                   </button>
                                 </li>
                               )
@@ -357,27 +486,50 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
 
                         {canOrder && (
                           <div className="flex flex-col gap-2 sm:flex-row">
-                            <Button
-                              type="button" variant="outline" className="h-11 flex-1"
-                              disabled={saveMutation.isPending}
-                              onClick={() => saveMutation.mutate({ papaId: papa.id, status: "draft" })}
-                            >
-                              Save draft
-                            </Button>
-                            <Button
-                              type="button" className="h-11 flex-1 gap-2"
-                              disabled={saveMutation.isPending}
-                              onClick={() => saveMutation.mutate({ papaId: papa.id, status: "submitted" })}
-                            >
-                              <Send className="h-4 w-4" />Send to vendor
-                            </Button>
+                            {existing && settled ? (
+                              <>
+                                {/* Saving changes keeps the status: a confirmed order must not slip back to a draft. */}
+                                <Button
+                                  type="button" variant="outline" className="h-11 flex-1"
+                                  disabled={!edited || saveMutation.isPending}
+                                  onClick={() => saveMutation.mutate({ papaId: papa.id, status: existing.status as OrderStatus })}
+                                >
+                                  Update order
+                                </Button>
+                                <Button
+                                  type="button" className="h-11 flex-1 gap-2"
+                                  variant={existing.status === "fulfilled" ? "outline" : "default"}
+                                  disabled={edited || statusMutation.isPending}
+                                  onClick={() => statusMutation.mutate({ orderId: existing.id, status: existing.status === "fulfilled" ? "submitted" : "fulfilled" })}
+                                >
+                                  {existing.status === "fulfilled" ? "Not served yet" : <><Check className="h-4 w-4" aria-hidden="true" />Mark served</>}
+                                </Button>
+                              </>
+                            ) : (
+                              <>
+                                <Button
+                                  type="button" variant="outline" className="h-11 flex-1"
+                                  disabled={saveMutation.isPending}
+                                  onClick={() => saveMutation.mutate({ papaId: papa.id, status: "draft" })}
+                                >
+                                  Save draft
+                                </Button>
+                                <Button
+                                  type="button" className="h-11 flex-1 gap-2"
+                                  disabled={saveMutation.isPending}
+                                  onClick={() => saveMutation.mutate({ papaId: papa.id, status: "submitted" })}
+                                >
+                                  <Check className="h-4 w-4" aria-hidden="true" />Confirm order
+                                </Button>
+                              </>
+                            )}
                             {existing && existing.status !== "cancelled" && (
                               <Button
                                 type="button" variant="ghost" className="h-11 gap-2 text-destructive"
-                                disabled={cancelMutation.isPending}
-                                onClick={() => cancelMutation.mutate(existing.id)}
+                                disabled={statusMutation.isPending}
+                                onClick={() => void cancelOrder(papa, existing.id)}
                               >
-                                <Undo2 className="h-4 w-4" />Cancel
+                                <Undo2 className="h-4 w-4" aria-hidden="true" />Cancel order
                               </Button>
                             )}
                           </div>
@@ -390,7 +542,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
             )
           })}
         </ul>
-      )}
+      </ListState>
     </div>
   )
 }

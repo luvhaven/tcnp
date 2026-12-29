@@ -7,6 +7,7 @@ import { AlertTriangle, ArrowRight, CalendarDays, Check, ClipboardList } from "l
 import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { ErrorState } from "@/components/ui/error-state"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { DEN_ANALYTICS_KEY, type DenAnalytics } from "@/lib/den-analytics"
 import { DEN_PLAN_KEY } from "@/lib/den-plan"
@@ -43,7 +44,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
     },
   })
 
-  const { data } = useQuery({
+  const work = useQuery({
     queryKey: [...DEN_MY_WORK_KEY, currentUserId],
     enabled: Boolean(currentUserId),
     staleTime: 60 * 1000,
@@ -61,7 +62,10 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
           .eq("user_id", currentUserId)
           .gte("shift.ends_at", new Date().toISOString()),
       ])
-      // Before the Den tables exist, or for officers outside the Den, there is simply nothing to show.
+      // Before the Den tables exist there is simply nothing to show. Any other
+      // failure is one: it used to take a Check in button off the page quietly.
+      const failure = [tasks.error, shifts.error].find(error => error && !["42P01", "PGRST205"].includes(error.code))
+      if (failure) throw failure
       return {
         tasks: tasks.error ? [] : ((tasks.data ?? []) as MyTask[]).sort((a, b) => compareDenTasks(a, b)),
         shifts: shifts.error ? [] : ((shifts.data ?? []) as MyShift[])
@@ -100,9 +104,18 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
     onError: (error) => notifyError(error, "Could not update attendance"),
   })
 
-  const tasks = data?.tasks ?? []
-  const shifts = data?.shifts ?? []
+  const tasks = work.data?.tasks ?? []
+  const shifts = work.data?.shifts ?? []
   const alerts = leadsTheDen && analytics ? denLeadAlerts(analytics) : []
+  // Officers outside the Den are not told about a list they do not have.
+  if (work.isError && !work.data && (denUnit.isMember || leadsTheDen)) {
+    return (
+      <section aria-labelledby="my-den-work" className="rounded-2xl border bg-card p-4 shadow-xs sm:p-5">
+        <h2 id="my-den-work" className="text-sm font-semibold">My Den work</h2>
+        <ErrorState className="py-6" title="Could not load your Den tasks and shifts" onRetry={() => void work.refetch()} retrying={work.isRefetching} />
+      </section>
+    )
+  }
   if (tasks.length === 0 && shifts.length === 0 && alerts.length === 0) return null
 
   const overdue = tasks.filter(task => isTaskOverdue(task)).length
@@ -115,7 +128,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
           My Den work
           {overdue > 0 && <Badge variant="destructive">{overdue} overdue</Badge>}
         </h2>
-        <Link href="/den?tab=work" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
+        <Link href="/den?tab=work" className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary hover:underline">
           Open the Den
           <ArrowRight className="h-3 w-3" aria-hidden="true" />
         </Link>
@@ -127,7 +140,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
             <li key={alert.tab}>
               <Link
                 href={`/den?tab=${alert.tab}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-amber-500/40 bg-amber-500/10 px-3 py-1 text-xs font-medium text-amber-800 hover:bg-amber-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring dark:text-amber-300"
+                className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-medium text-warning hover:bg-warning/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                 {alert.label}
@@ -145,7 +158,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
               <li key={task.id} className="flex items-center gap-3 p-3">
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{task.title}</p>
-                  <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive dark:text-red-400")}>
+                  <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive")}>
                     {late && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
                     {task.due_at ? `${late ? "Overdue: " : "Due "}${format(new Date(task.due_at), "EEE d MMM, HH:mm")}` : "No deadline"}
                     {task.project?.program?.name && <span className="font-normal text-muted-foreground">· {task.project.program.name}</span>}
@@ -179,7 +192,7 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
                     {format(new Date(row.shift!.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(row.shift!.ends_at), "HH:mm")}
                     {row.shift!.program?.name && ` · ${row.shift!.program.name}`}
                   </p>
-                  {state !== "upcoming" && <p className={cn("mt-0.5 text-xs", state === "checked_in" && "font-medium text-emerald-600 dark:text-emerald-400")}>{ATTENDANCE_LABEL[state]}</p>}
+                  {state !== "upcoming" && <p className={cn("mt-0.5 text-xs", state === "checked_in" && "font-medium text-success")}>{ATTENDANCE_LABEL[state]}</p>}
                 </div>
                 {(state === "open" || state === "checked_in") && (
                   <Button

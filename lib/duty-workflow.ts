@@ -299,3 +299,39 @@ export function postOpReports<T extends { id: string; papa_id?: string | null; c
   })
   return { due, submitted, waiting }
 }
+
+// ── Which mission comes first ────────────────────────────────────────────────
+// An officer can hold several journeys at once. My Operations and the Dashboard
+// both open on the first of this list, so they always name the same one.
+
+/** Every status before the convoy leaves, not only 'planned'. */
+const NOT_LEFT_YET = ['planned', 'planning', 'scheduled']
+export const isPreDeparture = (status?: string | null) => Boolean(status) && NOT_LEFT_YET.includes(status as string)
+
+type MissionRow = { status?: string | null; etd?: string | null; scheduled_departure?: string | null }
+
+/** Soonest departure first. A journey with no time is not the next one: it goes last. */
+export function byDeparture(a: MissionRow, b: MissionRow): number {
+  const at = (row: MissionRow) => timeOf(row.etd ?? row.scheduled_departure) || Number.POSITIVE_INFINITY
+  const first = at(a), second = at(b)
+  return first === second ? 0 : first - second
+}
+
+/**
+ * The officer's missions, most pressing first: an emergency, then a journey
+ * under way, then one waiting for his answer, then the next to leave. A new
+ * assignment must never take the place of the mission he is driving.
+ */
+export function orderMissions<T extends MissionRow>(missions: readonly T[], awaitsAnswer: (mission: T) => boolean): T[] {
+  const rank = (mission: T) => {
+    if (mission.status === 'broken_arrow') return 0
+    // Command can start a journey for an officer who has not accepted it yet:
+    // it is under way, but the one he accepted and is driving is still first.
+    if (!isPreDeparture(mission.status)) return awaitsAnswer(mission) ? 2 : 1
+    return awaitsAnswer(mission) ? 3 : 4
+  }
+  return missions
+    .map((mission, index) => ({ mission, index, rank: rank(mission) }))
+    .sort((a, b) => a.rank - b.rank || byDeparture(a.mission, b.mission) || a.index - b.index)
+    .map(row => row.mission)
+}

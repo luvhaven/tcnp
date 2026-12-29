@@ -30,13 +30,8 @@ async function readAll<T>(build: () => any): Promise<T[]> {
   }
 }
 
-/** A source that is not available (an older database) counts as empty, never as a failure. */
-async function optional<T>(label: string, read: () => Promise<T[]>): Promise<T[]> {
-  try { return await read() } catch (error) {
-    console.warn(`[officers/participation] ${label} not read:`, (error as { message?: string })?.message ?? error)
-    return []
-  }
-}
+/** The table is not in this database yet: PostgreSQL's and PostgREST's answers. */
+const TABLE_MISSING = new Set(['42P01', 'PGRST205'])
 
 /**
  * Which programmes each officer took part in, from WOFBEC 2027 onwards.
@@ -107,8 +102,20 @@ export async function GET() {
       .order('id'))
     const roster: RosterRow[] = rosterRows.map(row => ({ user_id: row.user_id, program_id: row.program_id, title: row.official_titles?.name ?? null }))
 
+    // A source this database does not have yet counts as empty. Any other
+    // failure would make the counts silently low, so it is named in the answer.
+    const incomplete: string[] = []
+    const optional = async <T,>(label: string, read: () => Promise<T[]>): Promise<T[]> => {
+      try { return await read() } catch (error) {
+        const { code, message } = (error ?? {}) as { code?: string; message?: string }
+        console.warn(`[officers/participation] ${label} not read:`, message ?? error)
+        if (!TABLE_MISSING.has(code ?? '')) incomplete.push(label)
+        return []
+      }
+    }
+
     const [duty, unitWork, denShifts] = await Promise.all([
-      optional<DutyRow>('duty officers', async () => {
+      optional<DutyRow>('duty officer work', async () => {
         const journeys = await readAll<any>(() => db
           .from('journeys')
           .select('id, program_id, status, assigned_do_id, assigned_duty_officer_id')
@@ -170,7 +177,7 @@ export async function GET() {
 
     const known = new Set(officers.map(officer => officer.id))
     const records = buildParticipationRecords({ roster, duty, unitWork, denShifts }).filter(record => known.has(record.user_id))
-    const body: ParticipationData = { since: PARTICIPATION_START, today, programs, officers, records }
+    const body: ParticipationData & { incomplete: string[] } = { since: PARTICIPATION_START, today, programs, officers, records, incomplete }
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } })
   } catch (error) {
     console.error('[officers/participation] failed:', error)

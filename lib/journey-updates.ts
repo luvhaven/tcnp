@@ -9,7 +9,7 @@
  * they are on the programme's team; unit heads always hear.
  */
 export type JourneyUpdateEvent = 'call_sign' | 'broken_arrow' | 'return_started' | 'completed' | 'acknowledged' | 'declined'
-  | 'travel_started' | 'travel_arrived' | 'travel_cancelled'
+  | 'travel_started' | 'travel_arrived' | 'travel_cancelled' | 'cancelled'
 
 export type JourneyForUpdate = {
   journey_type?: string | null
@@ -86,7 +86,8 @@ export function unitsForJourneyUpdate(event: JourneyUpdateEvent, callSign: strin
   // In another city the Nest, the Theatre gate and Eagle Square at home are
   // not involved: Command and the duty team follow the journey.
   if (outOfStation(journey)) return units
-  if (event === 'broken_arrow') {
+  // Every unit that was going to receive him can stand down.
+  if (event === 'broken_arrow' || event === 'cancelled') {
     if (touches.eagleSquare) units.add('alpha')
     if (touches.nest) units.add('november_nest')
     if (touches.theatre) units.add('victor')
@@ -227,6 +228,14 @@ export function journeyUpdateMessage(input: {
       message: `${actorName} closed the duty: ${reason}. This journey is accomplished.`,
     }
   }
+  if (event === 'cancelled') {
+    const route = [journey.origin, journey.destination].filter(Boolean).join(' to ')
+    return {
+      type: 'call_sign', kind: 'journey_cancelled',
+      title: `Journey cancelled: ${papaName}`,
+      message: `${actorName} cancelled ${papaName}'s journey${route ? `, ${route}` : ''}. Stand down unless Command tells you otherwise.`,
+    }
+  }
   if (event === 'declined') {
     return {
       type: 'call_sign', kind: 'journey_declined',
@@ -271,23 +280,31 @@ export function journeyUpdateMessage(input: {
   }
 }
 
+/** Waits before asking again: a dropped connection, a busy server or a burst of taps. */
+const ALERT_RETRY_MS = [4_000, 15_000, 45_000]
+
 /**
  * Sends the alert for a change the screen has just saved. It never throws and
  * never blocks the officer: the change itself is already recorded.
+ *
+ * Resolves true once the server confirms the alert, false when it could not be
+ * sent, so a screen says "Command has been alerted" only when that is known.
  */
-export function broadcastJourneyUpdate(journeyId: string | null | undefined, event: JourneyUpdateEvent, callSign?: string | null) {
-  if (!journeyId || typeof fetch === 'undefined') return
-  // One retry after a busy moment or a dropped connection. The server ignores
-  // a repeat of an alert it already sent.
-  const send = (attempt: number) => fetch('/api/journeys/notify', {
+export async function broadcastJourneyUpdate(journeyId: string | null | undefined, event: JourneyUpdateEvent, callSign?: string | null): Promise<boolean> {
+  if (!journeyId || typeof fetch === 'undefined') return false
+  const send = () => fetch('/api/journeys/notify', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ journey_id: journeyId, event, call_sign: callSign ?? undefined }),
     keepalive: true,
-  }).then((response) => {
-    if (response.status >= 500 && attempt === 0) setTimeout(() => void send(1), 4000)
-  }).catch(() => {
-    if (attempt === 0) setTimeout(() => void send(1), 4000)
-  })
-  void send(0)
+  }).then(response => response.status, () => 0)
+  for (let attempt = 0; ; attempt++) {
+    const status = await send()
+    if (status >= 200 && status < 300) return true
+    // Any other answer stands: the journey is no longer in the announced state.
+    const worthRepeating = status === 0 || status === 429 || status >= 500
+    if (!worthRepeating || attempt >= ALERT_RETRY_MS.length) return false
+    // The server ignores a repeat of an alert it already sent.
+    await new Promise(resolve => setTimeout(resolve, ALERT_RETRY_MS[attempt]))
+  }
 }

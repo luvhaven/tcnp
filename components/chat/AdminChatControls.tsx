@@ -63,7 +63,7 @@ export function AdminChatControls({ programId, papaId, programName, team, teamNa
   }
   const archive = async () => {
     if (loading || (!programId && !team)) return
-    if (!await confirm({ title: 'Archive room messages?', message: `Messages in ${contextName} will be hidden from the conversation. Other rooms are unaffected.`, variant: 'destructive' })) return
+    if (!await confirm({ title: 'Archive room messages?', message: `Everyone loses the messages in ${contextName}. This cannot be undone in the app, so export them first if they may be needed. Other rooms are not affected.`, confirmText: 'Archive messages', variant: 'destructive' })) return
     setLoading(true)
     try {
       const response = await fetch('/api/admin/chat', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'archive', programId, papaId, team }) })

@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNotifications, AppNotification, NotificationType, resolveNotificationRoute } from "@/hooks/useNotifications"
 import { Button } from "@/components/ui/button"
 import { syncAppBadge } from "@/lib/device-push"
+import { createClient } from "@/lib/supabase/client"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   Bell,
@@ -34,20 +35,20 @@ import { OPEN_NOTIFICATIONS_EVENT, UNREAD_NOTIFICATIONS_EVENT } from "@/lib/sign
 
 const TYPE_META: Record<
   NotificationType,
-  { icon: React.ElementType; color: string; bg: string; border: string; label: string }
+  { icon: React.ElementType; color: string; bg: string; border: string }
 > = {
-  info:         { icon: Info,          color: "text-blue-500",  bg: "bg-blue-50 dark:bg-blue-950/40",  border: "border-l-blue-500",  label: "Info"        },
-  success:      { icon: CheckCircle2,  color: "text-green-500", bg: "bg-green-50 dark:bg-green-950/40",border: "border-l-green-500", label: "Success"     },
-  warning:      { icon: AlertTriangle, color: "text-amber-500", bg: "bg-amber-50 dark:bg-amber-950/40",border: "border-l-amber-500", label: "Warning"     },
-  error:        { icon: AlertOctagon,  color: "text-red-500",   bg: "bg-red-50 dark:bg-red-950/40",    border: "border-l-red-500",   label: "Error"       },
-  broken_arrow: { icon: AlertOctagon,  color: "text-red-600",   bg: "bg-red-100 dark:bg-red-950/60",   border: "border-l-red-600",   label: "BROKEN ARROW"},
-  call_sign:    { icon: Radio,         color: "text-primary",   bg: "bg-primary/5",                    border: "border-l-primary",   label: "Call-Sign"   },
-  chat:         { icon: MessageCircle, color: "text-primary", bg: "bg-primary/10", border: "border-l-primary", label: "Chat" },
-  announcement: { icon: Megaphone, color: "text-sky-700 dark:text-sky-300", bg: "bg-sky-50 dark:bg-sky-950/40", border: "border-l-sky-600", label: "Announcement" },
-  birthday_reminder: { icon: CakeSlice,color: "text-pink-500",  bg: "bg-pink-50 dark:bg-pink-950/40", border: "border-l-pink-500",  label: "Birthday"    },
-  alert:        { icon: AlertTriangle, color: "text-amber-500", bg: "bg-amber-50 dark:bg-amber-950/40",border: "border-l-amber-500", label: "Alert"       },
-  reminder:     { icon: Clock3,        color: "text-sky-500",   bg: "bg-sky-50 dark:bg-sky-950/40",  border: "border-l-sky-500",   label: "Reminder"    },
-  assignment:   { icon: ClipboardList, color: "text-primary",   bg: "bg-primary/5",                    border: "border-l-primary",   label: "Assignment"  },
+  info:              { icon: Info,          color: "text-info",        bg: "bg-info/10",        border: "border-l-info" },
+  success:           { icon: CheckCircle2,  color: "text-success",     bg: "bg-success/10",     border: "border-l-success" },
+  warning:           { icon: AlertTriangle, color: "text-warning",     bg: "bg-warning/10",     border: "border-l-warning" },
+  error:             { icon: AlertOctagon,  color: "text-destructive", bg: "bg-destructive/10", border: "border-l-destructive" },
+  broken_arrow:      { icon: AlertOctagon,  color: "text-destructive", bg: "bg-destructive/15", border: "border-l-destructive" },
+  call_sign:         { icon: Radio,         color: "text-primary",     bg: "bg-primary/5",      border: "border-l-primary" },
+  chat:              { icon: MessageCircle, color: "text-primary",     bg: "bg-primary/10",     border: "border-l-primary" },
+  announcement:      { icon: Megaphone,     color: "text-info",        bg: "bg-info/10",        border: "border-l-info" },
+  birthday_reminder: { icon: CakeSlice,     color: "text-primary",     bg: "bg-primary/5",      border: "border-l-primary" },
+  alert:             { icon: AlertTriangle, color: "text-warning",     bg: "bg-warning/10",     border: "border-l-warning" },
+  reminder:          { icon: Clock3,        color: "text-info",        bg: "bg-info/10",        border: "border-l-info" },
+  assignment:        { icon: ClipboardList, color: "text-primary",     bg: "bg-primary/5",      border: "border-l-primary" },
 }
 
 function getTypeMeta(type: string) {
@@ -70,6 +71,9 @@ function NotificationItem({
   const meta = getTypeMeta(notification.type)
   const Icon = meta.icon
   const isBrokenArrow = notification.type === 'broken_arrow'
+  const route = resolveNotificationRoute(notification)
+  // An alert that leads nowhere opens here instead, or its text could never be read in full.
+  const [expanded, setExpanded] = useState(false)
 
   const timeAgo = notification.created_at && !isNaN(new Date(notification.created_at).getTime())
     ? formatDistanceToNow(new Date(notification.created_at), { addSuffix: true })
@@ -84,28 +88,35 @@ function NotificationItem({
       transition={{ type: "spring", stiffness: 400, damping: 30 }}
       className={cn(
         "group relative flex gap-3 border-l-[3px] px-4 py-3 transition-colors",
-        meta.bg,
         meta.border,
-        !notification.is_read && "font-medium",
-        isBrokenArrow && "animate-pulse-once"
+        // Only what is still unread is tinted, so the two can be told apart.
+        !notification.is_read && meta.bg,
+        isBrokenArrow && !notification.is_read && "animate-pulse-once"
       )}
     >
       {/* Type Icon */}
       <div className={cn("mt-0.5 flex-shrink-0", meta.color)}>
-        <Icon className={cn("h-4 w-4", isBrokenArrow && "animate-ping-slow")} />
+        <Icon className="h-4 w-4" aria-hidden="true" />
       </div>
 
       {/* Content */}
       <button
         type="button"
-        className="min-w-0 flex-1 cursor-pointer rounded-md pr-16 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+        // Clear of the buttons beside it: 44px each on a phone, 32px from sm up.
+        className={cn(
+          "min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:pr-16",
+          notification.is_read ? "pr-12" : "pr-24"
+        )}
+        aria-expanded={route ? undefined : expanded}
         onClick={() => {
           if (!notification.is_read) onMarkRead(notification.id)
-          onNavigate(resolveNotificationRoute(notification))
+          if (route) onNavigate(route)
+          else setExpanded(open => !open)
         }}
       >
         <span className="flex items-start justify-between gap-2">
-          <span className={cn("text-sm leading-snug", meta.color, isBrokenArrow && "font-bold uppercase tracking-wide")}>
+          <span className={cn("min-w-0 break-words text-sm leading-snug text-foreground", !notification.is_read && "font-semibold", isBrokenArrow && "uppercase tracking-wide")}>
+            {!notification.is_read && <span className="sr-only">Unread: </span>}
             {notification.title}
           </span>
           {!notification.is_read && (
@@ -116,10 +127,10 @@ function NotificationItem({
             />
           )}
         </span>
-        <span className="mt-0.5 block text-xs text-muted-foreground line-clamp-2">
+        <span className={cn("mt-0.5 text-xs text-muted-foreground", expanded ? "block whitespace-pre-line break-words" : "line-clamp-2")}>
           {notification.message}
         </span>
-        <span className="mt-1 block text-xs text-muted-foreground/70">{timeAgo}</span>
+        <span className="mt-1 block text-xs text-muted-foreground">{timeAgo}</span>
       </button>
 
       {/* Actions.
@@ -162,6 +173,73 @@ function NotificationItem({
 // ─── Filter Tab ──────────────────────────────────────────────────────────────
 
 type FilterTab = "all" | "unread" | "broken_arrow"
+const TAB_LABEL: Record<FilterTab, string> = { all: "All", unread: "Unread", broken_arrow: "Emergency" }
+const inTab = (tab: FilterTab, n: AppNotification) =>
+  tab === "unread" ? !n.is_read : tab === "broken_arrow" ? n.type === "broken_arrow" : true
+
+/** What useNotifications keeps up to date. */
+const NEWEST_HELD = 10
+const ROWS_PER_LOAD = 20
+
+/**
+ * The rows of one tab, read when it is looked at.
+ *
+ * useNotifications holds only the newest 10, which is enough for "All" until
+ * the officer asks for older ones. Filtering those 10 for the other two tabs
+ * said "You're all caught up!" beside a badge of 34, and lost a Broken Arrow
+ * under ten newer call signs.
+ */
+function useTabRows(tab: FilterTab, open: boolean, userId: string | null, newest: AppNotification[]) {
+  const [limits, setLimits] = useState<Record<FilterTab, number>>({ all: 0, unread: ROWS_PER_LOAD, broken_arrow: ROWS_PER_LOAD })
+  const [loaded, setLoaded] = useState<Partial<Record<FilterTab, { rows: AppNotification[]; limit: number }>>>({})
+  const [status, setStatus] = useState<"idle" | "loading" | "failed">("idle")
+  const request = useRef(0)
+  const limit = limits[tab]
+
+  const load = useCallback(async () => {
+    const mine = ++request.current
+    if (!userId || limit === 0) { setStatus("idle"); return }
+    setStatus("loading")
+    let query = createClient().from("notifications").select("*").eq("user_id", userId)
+    if (tab === "unread") query = query.eq("is_read", false)
+    if (tab === "broken_arrow") query = query.eq("type", "broken_arrow")
+    const { data, error } = await query.order("created_at", { ascending: false }).limit(limit)
+      .then(answer => answer, (failure: unknown) => ({ data: null, error: failure }))
+    // The officer has moved to another tab, or asked again, since.
+    if (mine !== request.current) return
+    if (error || !data) { setStatus("failed"); return }
+    setLoaded(current => ({ ...current, [tab]: { rows: data as unknown as AppNotification[], limit } }))
+    setStatus("idle")
+  }, [tab, limit, userId])
+
+  useEffect(() => { if (open) void Promise.resolve().then(load) }, [open, load])
+  // A save can finish after the officer has moved to another tab. It must read
+  // the tab they are on: reading the old one cancelled the read of the new one,
+  // which then showed its loading rows for ever.
+  const current = useRef(load)
+  useEffect(() => { current.current = load }, [load])
+
+  const held = loaded[tab]
+  const rows = useMemo(() => {
+    // The live rows win: they already know what was read or has just arrived.
+    const byId = new Map([...(held?.rows ?? []), ...newest].map(n => [n.id, n] as const))
+    return [...byId.values()].filter(n => inTab(tab, n)).sort((x, y) => Date.parse(y.created_at) - Date.parse(x.created_at))
+  }, [held, newest, tab])
+
+  return {
+    rows,
+    status,
+    reload: () => current.current(),
+    /** The rows have not been read yet, so an empty tab means nothing. */
+    unread: limit > 0 && !held,
+    /** A full page came back, so there may be more. */
+    hasOlder: held ? held.rows.length >= held.limit : tab === "all" && newest.length >= NEWEST_HELD,
+    loadOlder: () => setLimits(current => ({ ...current, [tab]: (current[tab] || NEWEST_HELD) + ROWS_PER_LOAD })),
+    /** Takes a dismissed row (or all of them) off every tab at once. */
+    drop: (id?: string) => setLoaded(current => Object.fromEntries(
+      Object.entries(current).map(([key, value]) => [key, { ...value, rows: id ? value.rows.filter(n => n.id !== id) : [] }]))),
+  }
+}
 
 // ─── Main NotificationCenter ─────────────────────────────────────────────────
 
@@ -216,7 +294,7 @@ export default function NotificationCenter() {
   // officers to a "no permission" screen.
   const { data: currentUser } = useCurrentUser()
   const showActivityLog = canReadAuditLogs(currentUser?.role, currentUser?.has_admin_access)
-  const { notifications, unreadCount, loading, error, reload, markAsRead, markAllAsRead, deleteNotification, dismissAll } = useNotifications()
+  const { notifications, unreadCount, loading, error, reload, userId, markAsRead, markAllAsRead, deleteNotification, dismissAll } = useNotifications()
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState<FilterTab>("all")
   const panelRef = useRef<HTMLDivElement>(null)
@@ -254,11 +332,27 @@ export default function NotificationCenter() {
     }
   }, [open])
 
-  const filtered = notifications.filter((n) => {
-    if (filter === "unread") return !n.is_read
-    if (filter === "broken_arrow") return n.type === "broken_arrow"
-    return true
-  })
+  const list = useTabRows(filter, open, userId, notifications)
+  const filtered = list.rows
+  // Afterwards the tab is read again: a change that failed leaves the row as it was.
+  const markRead = async (id: string) => { await markAsRead(id); await list.reload() }
+  const markAllRead = async () => { await markAllAsRead(); await list.reload() }
+  const dismissOne = async (id: string) => { await deleteNotification(id); list.drop(id); await list.reload() }
+  const dismissEvery = async () => {
+    const done = await dismissAll()
+    if (done) { list.drop(); await list.reload() }
+    return done
+  }
+
+  // One swing when something new arrives. Swinging for as long as anything was
+  // unread meant it never stopped, for anyone.
+  const [swings, setSwings] = useState(0)
+  const countBefore = useRef<number | null>(null)
+  useEffect(() => {
+    if (loading) return
+    if (countBefore.current !== null && unreadCount > countBefore.current) setSwings(n => n + 1)
+    countBefore.current = unreadCount
+  }, [unreadCount, loading])
 
   const emergencyCount = notifications.filter((n) => n.type === "broken_arrow" && !n.is_read).length
 
@@ -281,10 +375,11 @@ export default function NotificationCenter() {
         aria-controls={open ? 'notification-panel' : undefined}
       >
         <motion.div
-          animate={unreadCount > 0 ? { rotate: [0, -15, 15, -10, 10, 0] } : {}}
-          transition={{ duration: 0.5, repeat: Infinity, repeatDelay: 4 }}
+          key={swings}
+          animate={swings > 0 ? { rotate: [0, -15, 15, -10, 10, 0] } : {}}
+          transition={{ duration: 0.5 }}
         >
-          <Bell className="h-5 w-5" />
+          <Bell className="h-5 w-5" aria-hidden="true" />
         </motion.div>
 
         <AnimatePresence>
@@ -297,7 +392,8 @@ export default function NotificationCenter() {
               transition={{ type: "spring", stiffness: 500, damping: 25 }}
               className={cn(
                 "notification-badge badge-pop",
-                emergencyCount > 0 && "bg-red-600 animate-pulse"
+                // Only an unread emergency keeps moving.
+                emergencyCount > 0 && "motion-safe:!animate-pulse"
               )}
             >
               {unreadCount > 99 ? "99+" : unreadCount}
@@ -320,8 +416,10 @@ export default function NotificationCenter() {
               exit={{ opacity: 0, y: -8, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 400, damping: 28 }}
               className={cn(
-                // Mobile: fixed to viewport so it never overflows
-                "notification-panel fixed right-2 top-[68px] z-50",
+                // Mobile: fixed so it never overflows. Fixed to the header, whose
+                // backdrop filter confines it, and which is taller by the notch
+                // in the installed app; without that the panel covered the bell.
+                "notification-panel fixed right-2 top-[calc(var(--safe-top)+68px)] z-50",
                 // sm+: back to absolute anchored to the bell button
                 "sm:absolute sm:right-0 sm:top-[calc(100%+8px)]",
                 // Responsive width: fills the screen on mobile, capped at 380px on desktop
@@ -329,7 +427,9 @@ export default function NotificationCenter() {
                 "rounded-xl border bg-popover shadow-2xl shadow-black/15 ring-1 ring-border/50",
                 // dvh, not vh: iOS Safari's 100vh includes the area behind its toolbar.
                 // Also clear the bottom nav and the home-indicator inset.
-                "flex flex-col max-h-[calc(100dvh_-_80px_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))] sm:max-h-[520px]"
+                "flex flex-col max-h-[calc(100dvh_-_80px_-_var(--safe-top)_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))] sm:max-h-[520px]",
+                // The offline strip pushes the header down, and this panel with it.
+                "max-sm:[.offline-strip~*_&]:max-h-[calc(100dvh_-_180px_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))]"
               )}
             >
               {/* Header */}
@@ -348,7 +448,7 @@ export default function NotificationCenter() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      onClick={markAllAsRead}
+                      onClick={() => { void markAllRead() }}
                       className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-primary"
                     >
                       <CheckCheck className="h-3.5 w-3.5" />
@@ -376,13 +476,13 @@ export default function NotificationCenter() {
                     onClick={() => setFilter(tab)}
                     aria-pressed={filter === tab}
                     className={cn(
-                      "relative px-3 py-2 text-xs font-medium capitalize transition-colors",
+                      "relative min-h-11 px-3 py-2 text-xs font-medium transition-colors sm:min-h-0",
                       filter === tab
                         ? "text-primary"
                         : "text-muted-foreground hover:text-foreground"
                     )}
                   >
-                    {tab === "broken_arrow" ? "🚨 Emergency" : tab.charAt(0).toUpperCase() + tab.slice(1)}
+                    {TAB_LABEL[tab]}
                     {filter === tab && (
                       <motion.div
                         layoutId="tab-indicator"
@@ -395,7 +495,7 @@ export default function NotificationCenter() {
                       </span>
                     )}
                     {tab === "broken_arrow" && emergencyCount > 0 && (
-                      <span className="ml-1 rounded-full bg-red-500/20 px-1.5 py-0.5 text-xs font-semibold text-red-500">
+                      <span className="ml-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-xs font-semibold text-destructive">
                         {emergencyCount}
                       </span>
                     )}
@@ -405,8 +505,9 @@ export default function NotificationCenter() {
 
               {/* Notification List */}
               <div className="flex-1 overflow-y-auto overscroll-contain">
-                {loading ? (
-                  <div className="space-y-0.5 p-2">
+                {loading || (filtered.length === 0 && list.unread && list.status !== "failed") ? (
+                  <div className="space-y-0.5 p-2" role="status">
+                    <span className="sr-only">Loading</span>
                     {[1, 2, 3].map((i) => (
                       <div key={i} className="flex gap-3 rounded-lg p-3">
                         <div className="h-4 w-4 rounded-full skeleton flex-shrink-0" />
@@ -418,10 +519,10 @@ export default function NotificationCenter() {
                       </div>
                     ))}
                   </div>
-                ) : error && notifications.length === 0 ? (
+                ) : filtered.length === 0 && (list.status === "failed" || (error && filter === "all")) ? (
                   <div role="alert" className="flex flex-col items-center gap-3 px-6 py-10 text-center">
                     <p className="text-sm text-muted-foreground">Notifications couldn&apos;t load. Check your connection.</p>
-                    <button type="button" onClick={() => { void reload() }} className="rounded-md border px-3 py-1.5 text-xs font-medium hover:bg-muted">
+                    <button type="button" onClick={() => { void reload(); void list.reload() }} className="min-h-11 rounded-md border px-4 text-xs font-medium hover:bg-muted sm:min-h-8">
                       Retry
                     </button>
                   </div>
@@ -432,12 +533,14 @@ export default function NotificationCenter() {
                     </div>
                     <div>
                       <p className="text-sm font-medium text-muted-foreground">
-                        {filter === "unread" ? "You're all caught up!" : "No notifications"}
+                        {filter === "unread" ? "You're all caught up!" : filter === "broken_arrow" ? "No emergency alerts" : "No notifications"}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground/70">
+                      <p className="mt-0.5 text-xs text-muted-foreground">
                         {filter === "unread"
                           ? "No unread notifications."
-                          : "New notifications will appear here."}
+                          : filter === "broken_arrow"
+                            ? "Broken Arrow alerts sent to you appear here."
+                            : "New notifications will appear here."}
                       </p>
                     </div>
                   </div>
@@ -448,18 +551,34 @@ export default function NotificationCenter() {
                         <NotificationItem
                           key={n.id}
                           notification={n}
-                          onMarkRead={markAsRead}
-                          onDelete={deleteNotification}
+                          onMarkRead={(id) => { void markRead(id) }}
+                          onDelete={(id) => { void dismissOne(id) }}
                           onNavigate={handleNavigate}
                         />
                       ))}
                     </div>
                   </AnimatePresence>
                 )}
+                {!loading && filtered.length > 0 && (list.hasOlder || list.status === "failed") && (
+                  <div className="border-t p-2">
+                    {list.status === "failed" && (
+                      <p role="alert" className="px-2 pb-1 text-center text-xs text-muted-foreground">Older notifications could not be loaded.</p>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      className="w-full text-xs"
+                      pending={list.status === "loading"}
+                      onClick={() => { if (list.status === "failed") void list.reload(); else list.loadOlder() }}
+                    >
+                      {list.status === "failed" ? "Try again" : "Load older"}
+                    </Button>
+                  </div>
+                )}
               </div>
 
               {/* Dismiss all */}
-              {!loading && notifications.length > 0 && <DismissAll onDismissAll={dismissAll} />}
+              {!loading && notifications.length > 0 && <DismissAll onDismissAll={dismissEvery} />}
 
               {/* Footer */}
               {notifications.length > 0 && showActivityLog && (

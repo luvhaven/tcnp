@@ -1,7 +1,7 @@
 "use client"
 
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
-import { Suspense, useEffect, useState, useCallback } from "react"
+import { Suspense, useEffect, useState } from "react"
 import EchoBriefings from "@/components/echo/EchoBriefings"
 import EOChecklist from "@/components/echo/EOChecklist"
 import { useEchoProgrammeWork } from "@/components/echo/useEchoProgrammeWork"
@@ -10,22 +10,25 @@ import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { useQueryClient } from "@tanstack/react-query"
 import { createClient } from "@/lib/supabase/client"
-import { isPlatformAdministrator } from "@/lib/utils"
+import { cn, isPlatformAdministrator } from "@/lib/utils"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Badge } from "@/components/ui/badge"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { mustSave } from "@/lib/save-check"
+import { isOpenProgramme, useProgrammes } from "@/lib/use-programmes"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { ErrorState } from "@/components/ui/error-state"
 import {
     Volume2,
@@ -44,7 +47,7 @@ import {
     XCircle,
     RefreshCw,
     Search,
-    Filter,
+    ClipboardCheck,
     ClipboardList,
     UsersRound
 } from "lucide-react"
@@ -61,11 +64,11 @@ const EQUIPMENT_TYPES = [
 ]
 
 const STATUS_CONFIG = {
-    available: { label: 'Available', color: 'bg-green-500', icon: CheckCircle, textColor: 'text-green-700' },
-    in_use: { label: 'In Use', color: 'bg-blue-500', icon: RefreshCw, textColor: 'text-blue-700' },
-    maintenance: { label: 'Maintenance', color: 'bg-orange-500', icon: Wrench, textColor: 'text-orange-700' },
-    damaged: { label: 'Damaged', color: 'bg-red-500', icon: AlertTriangle, textColor: 'text-red-700' },
-    retired: { label: 'Retired', color: 'bg-gray-500', icon: XCircle, textColor: 'text-gray-700' },
+    available: { label: 'Available', className: 'border-success/30 bg-success/10 text-success', icon: CheckCircle },
+    in_use: { label: 'In Use', className: 'border-info/30 bg-info/10 text-info', icon: RefreshCw },
+    maintenance: { label: 'Maintenance', className: 'border-warning/40 bg-warning/10 text-warning', icon: Wrench },
+    damaged: { label: 'Damaged', className: 'border-destructive/30 bg-destructive/10 text-destructive', icon: AlertTriangle },
+    retired: { label: 'Retired', className: 'border-border bg-muted text-muted-foreground', icon: XCircle },
 }
 
 type Equipment = {
@@ -86,11 +89,29 @@ type Equipment = {
     assigned_user?: { full_name: string; oscar: string } | null
 }
 
-type Program = {
-    id: string
-    name: string
-    status: string
+const EMPTY_FORM = {
+    name: '',
+    type: 'sound',
+    subtype: '',
+    quantity: 1,
+    status: 'available',
+    program_id: '',
+    serial_number: '',
+    location: '',
+    additional_info: ''
 }
+
+const formOf = (item: Equipment): typeof EMPTY_FORM => ({
+    name: item.name,
+    type: item.type,
+    subtype: item.subtype || '',
+    quantity: item.quantity,
+    status: item.status,
+    program_id: item.program_id || '',
+    serial_number: item.serial_number || '',
+    location: item.location || '',
+    additional_info: item.additional_info || ''
+})
 
 const NOT_YOURS = 'You cannot change this item. It may belong to a programme you do not work on for Echo.'
 
@@ -122,16 +143,18 @@ function EchoPageContent() {
     const supabase = createClient()
     const confirm = useConfirm()
     const [equipment, setEquipment] = useState<Equipment[]>([])
-    const [programs, setPrograms] = useState<Program[]>([])
+    const { programmes: programs, isLoading: programmesLoading, isError: programmesFailed, refetch: retryProgrammes } = useProgrammes()
     const [loading, setLoading] = useState(true)
     const [loadFailed, setLoadFailed] = useState(false)
     const [retrying, setRetrying] = useState(false)
+    const [opened, setOpened] = useState(false)
     const [dialogOpen, setDialogOpen] = useState(false)
     const [saving, setSaving] = useState(false)
     const [editing, setEditing] = useState<Equipment | null>(null)
-    const [roleCanManage, setRoleCanManage] = useState(false)
     const queryClient = useQueryClient()
     const echoUnit = useUnitAccess('echo')
+    const me = echoUnit.currentUser
+    const roleCanManage = Boolean(me && (isPlatformAdministrator(me.role, me.has_admin_access) || ALLOWED_ROLES.includes(me.role ?? '')))
     // Equipment writes on every row (equipment_manage_authorized): the policy's
     // non-unit roles, or an Echo head/sub-lead. Admin and Command are never reduced.
     const canManage = roleCanManage || echoUnit.canCoordinate
@@ -152,27 +175,28 @@ function EchoPageContent() {
     // Tasks and Programme team: Echo members and Command (the components decide
     // who adds, assigns or grants). The Echo head gives programme work here.
     const canSeeWork = canSeeUnitWork(echoUnit)
-    const [pageTab, selectPageTab] = useAddressTab(canSeeWork ? ["equipment", "tasks", "team"] : ["equipment"])
+    // On duty the check and the briefings are the work, so an Echo officer with
+    // an open programme starts there. Anyone else came for the inventory.
+    const onOpenProgramme = echoUnit.isMember && programs.some(program =>
+        isOpenProgramme(program) && (echoUnit.canCoordinate || echoWork.isActiveOn(program.id)))
+    const pageTabs = [
+        ...(canLogEoCheck && onOpenProgramme ? ["preop"] : []),
+        "equipment",
+        ...(canLogEoCheck && !onOpenProgramme ? ["preop"] : []),
+        ...(canSeeWork ? ["tasks", "team"] : []),
+    ]
+    const [pageTab, selectPageTab] = useAddressTab(pageTabs)
     const [searchQuery, setSearchQuery] = useState('')
-    const [filterType, setFilterType] = useState('all')
     const [filterStatus, setFilterStatus] = useState('all')
     const [activeTab, setActiveTab] = useState('all')
 
-    const [formData, setFormData] = useState({
-        name: '',
-        type: 'sound',
-        subtype: '',
-        quantity: 1,
-        status: 'available',
-        program_id: '',
-        serial_number: '',
-        location: '',
-        additional_info: ''
-    })
+    const [formData, setFormData] = useState(EMPTY_FORM)
+    // What the form opened with, so closing asks only when something changed.
+    const [openedWith, setOpenedWith] = useState(EMPTY_FORM)
+    const formChanged = JSON.stringify(formData) !== JSON.stringify(openedWith)
 
     useEffect(() => {
         loadData()
-        checkPermissions()
 
         // Subscribe to realtime updates
         const channel = supabase
@@ -186,25 +210,6 @@ function EchoPageContent() {
             supabase.removeChannel(channel)
         }
     }, [])
-
-    const checkPermissions = async () => {
-        try {
-            const { data: { user } } = await supabase.auth.getUser()
-            if (!user) return
-
-            const { data } = await supabase
-                .from('users')
-                .select('role, has_admin_access')
-                .eq('id', user.id)
-                .single()
-
-            if (data && (isPlatformAdministrator(data.role, data.has_admin_access) || ALLOWED_ROLES.includes(data.role))) {
-                setRoleCanManage(true)
-            }
-        } catch (error) {
-            console.error('Error checking permissions:', error)
-        }
-    }
 
     const loadData = async () => {
         try {
@@ -221,18 +226,11 @@ function EchoPageContent() {
             if (equipmentError) throw equipmentError
             setEquipment(equipmentData || [])
             setLoadFailed(false)
-
-            // Load programs
-            const { data: programsData } = await supabase
-                .from('programs')
-                .select('id, name, status')
-                .order('name')
-
-            setPrograms(programsData || [])
         } catch (error) {
             console.error('Error loading data:', error)
             setLoadFailed(true)
-            toast.error('Failed to load equipment data')
+            // With items on screen, a failed refresh keeps them and says so.
+            toast.error('Equipment could not be refreshed', { id: 'echo-equipment-load' })
         } finally {
             setLoading(false)
         }
@@ -255,8 +253,6 @@ function EchoPageContent() {
         if (saving) return
         setSaving(true)
         try {
-            const { data: { user } } = await supabase.auth.getUser()
-
             if (!canManage && !(formData.program_id && echoWork.canWork(formData.program_id))) {
                 throw new UserFacingError('Choose a programme you work on for Echo.')
             }
@@ -275,31 +271,27 @@ function EchoPageContent() {
             }
 
             if (editing) {
-                const { data: updated, error } = await (supabase as any)
+                // RLS hides rows the officer may not change, so an update can match nothing.
+                await mustSave<{ id: string }>((supabase as any)
                     .from('equipment')
                     .update(payload)
                     .eq('id', editing.id)
-                    .select('id')
-
-                if (error) throw error
-                // RLS hides rows the officer may not change, so an update can match nothing.
-                if (!updated?.length) throw new UserFacingError(NOT_YOURS)
-                toast.success('Equipment updated successfully')
+                    .select('id'), NOT_YOURS)
+                toast.success('Equipment updated')
             } else {
                 const { error } = await (supabase as any)
                     .from('equipment')
-                    .insert([{ ...payload, created_by: user?.id }])
+                    .insert([{ ...payload, created_by: me?.id }])
 
                 if (error) throw error
-                toast.success('Equipment added successfully')
+                toast.success('Equipment added')
             }
 
             setDialogOpen(false)
             resetForm()
             loadData()
-        } catch (error: any) {
-            console.error('Error saving equipment:', error)
-            notifyError(error, 'Failed to save equipment')
+        } catch (error) {
+            notifyError(error, 'The equipment could not be saved')
         } finally {
             setSaving(false)
         }
@@ -307,84 +299,59 @@ function EchoPageContent() {
 
     const handleEdit = (item: Equipment) => {
         setEditing(item)
-        setFormData({
-            name: item.name,
-            type: item.type,
-            subtype: item.subtype || '',
-            quantity: item.quantity,
-            status: item.status,
-            program_id: item.program_id || '',
-            serial_number: item.serial_number || '',
-            location: item.location || '',
-            additional_info: item.additional_info || ''
-        })
+        setFormData(formOf(item))
+        setOpenedWith(formOf(item))
         setDialogOpen(true)
     }
 
-    const handleDelete = async (id: string) => {
-        if (!await confirm({ message: 'Are you sure you want to delete this equipment?', variant: 'destructive' })) return
+    const handleDelete = async (item: Equipment) => {
+        if (!await confirm({
+            title: 'Delete this equipment?',
+            message: `${item.name} is removed from the inventory. To keep its record, set it to Retired instead.`,
+            confirmText: 'Delete equipment',
+            variant: 'destructive',
+        })) return
 
         try {
-            const { data: deleted, error } = await (supabase as any)
-                .from('equipment')
-                .delete()
-                .eq('id', id)
-                .select('id')
-
-            if (error) throw error
-            if (!deleted?.length) throw new UserFacingError(NOT_YOURS)
+            await mustSave<{ id: string }>((supabase as any).from('equipment').delete().eq('id', item.id).select('id'), NOT_YOURS)
             toast.success('Equipment deleted')
             loadData()
-        } catch (error: any) {
-            notifyError(error, 'Failed to delete')
+        } catch (error) {
+            notifyError(error, 'The equipment could not be deleted')
         }
     }
 
     const handleStatusChange = async (id: string, newStatus: string) => {
         try {
-            const { data: { user } } = await supabase.auth.getUser()
-
-            const { data: updated, error } = await (supabase as any)
+            await mustSave<{ id: string }>((supabase as any)
                 .from('equipment')
                 .update({
                     status: newStatus,
                     last_checked_at: new Date().toISOString(),
-                    last_checked_by: user?.id,
+                    last_checked_by: me?.id,
                     updated_at: new Date().toISOString()
                 })
                 .eq('id', id)
-                .select('id')
-
-            if (error) throw error
-            if (!updated?.length) throw new UserFacingError(NOT_YOURS)
+                .select('id'), NOT_YOURS)
 
             // Log the action
             await (supabase as any).from('equipment_logs').insert([{
                 equipment_id: id,
                 action: 'status_change',
                 new_status: newStatus,
-                performed_by: user?.id
+                performed_by: me?.id
             }])
 
             toast.success(`Status updated to ${STATUS_CONFIG[newStatus as keyof typeof STATUS_CONFIG]?.label}`)
             loadData()
-        } catch (error: any) {
-            notifyError(error, 'Failed to update status')
+        } catch (error) {
+            notifyError(error, 'The status could not be changed')
         }
     }
 
     const resetForm = () => {
-        setFormData({
-            name: '',
-            type: 'sound',
-            subtype: '',
-            quantity: 1,
-            status: 'available',
-            program_id: '',
-            serial_number: '',
-            location: '',
-            additional_info: ''
-        })
+        setFormData(EMPTY_FORM)
+        setOpenedWith(EMPTY_FORM)
         setEditing(null)
     }
 
@@ -392,7 +359,9 @@ function EchoPageContent() {
         resetForm()
         // A programme worker files equipment under a programme they work on.
         if (!canManage && workablePrograms.length > 0) {
-            setFormData(prev => ({ ...prev, program_id: workablePrograms[0].id }))
+            const start = { ...EMPTY_FORM, program_id: workablePrograms[0].id }
+            setFormData(start)
+            setOpenedWith(start)
         }
         setDialogOpen(true)
     }
@@ -407,10 +376,9 @@ function EchoPageContent() {
         const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
             item.serial_number?.toLowerCase().includes(searchQuery.toLowerCase()) ||
             item.location?.toLowerCase().includes(searchQuery.toLowerCase())
-        const matchesType = filterType === 'all' || item.type === filterType
         const matchesStatus = filterStatus === 'all' || item.status === filterStatus
         const matchesTab = activeTab === 'all' || item.type === activeTab
-        return matchesSearch && matchesType && matchesStatus && matchesTab
+        return matchesSearch && matchesStatus && matchesTab
     })
 
     // Stats
@@ -418,10 +386,15 @@ function EchoPageContent() {
         total: equipment.length,
         available: equipment.filter(e => e.status === 'available').length,
         inUse: equipment.filter(e => e.status === 'in_use').length,
-        maintenance: equipment.filter(e => e.status === 'maintenance').length,
+        attention: equipment.filter(e => e.status === 'maintenance' || e.status === 'damaged').length,
     }
 
-    if (loading) {
+    // Until the programmes and Echo access are known, the page cannot tell which
+    // tab to open on. Only the first time: a later read must not take the page
+    // away from under a half-filled check or form.
+    const ready = !(loading || programmesLoading || echoUnit.isLoading || echoWork.isLoading)
+    if (ready && !opened) setOpened(true)
+    if (!ready && !opened) {
         return (
             <div className="space-y-6">
                 <div className="flex items-center justify-between">
@@ -447,8 +420,7 @@ function EchoPageContent() {
             <PageHeader
                 icon={Volume2}
                 title="Echo"
-                badge="Equipment Management"
-                description="Manage multimedia and sound equipment for programs."
+                description="Sound and multimedia for each programme: the pre-op check, Papa briefings and equipment."
                 actions={canAddEquipment && (
                     <Button onClick={openCreateDialog}>
                         <Plus aria-hidden="true" />
@@ -468,12 +440,32 @@ function EchoPageContent() {
             )}
 
             <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
-            {canSeeWork && (
-                <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1" aria-label="Echo sections">
+            {pageTabs.length > 1 && (
+                <TabsList className={cn("grid h-auto w-full max-w-2xl grid-cols-2 gap-1 p-1", pageTabs.length > 2 && "sm:grid-cols-4")} aria-label="Echo sections">
+                    {canLogEoCheck && <TabsTrigger value="preop" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Pre-op</TabsTrigger>}
                     <TabsTrigger value="equipment" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><Volume2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Equipment</TabsTrigger>
-                    <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-                    <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+                    {canSeeWork && (
+                        <>
+                            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
+                            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
+                        </>
+                    )}
                 </TabsList>
+            )}
+
+            {canLogEoCheck && (
+                // Kept while another tab is open, or a look at the inventory
+                // would clear the ticks made so far.
+                <TabsContent value="preop" forceMount className="space-y-6 data-[state=inactive]:hidden">
+                    <EOChecklist programs={programs} programsFailed={programmesFailed} onRetryPrograms={() => { void retryProgrammes() }} />
+                    {echoUnit.isMember && (
+                        <EchoBriefings
+                            userId={echoUnit.currentUser?.id}
+                            canCoordinate={echoUnit.canCoordinate}
+                            work={echoWork}
+                        />
+                    )}
+                </TabsContent>
             )}
 
             <TabsContent value="equipment" className="space-y-6">
@@ -498,7 +490,7 @@ function EchoPageContent() {
                 <StatCard label="Total Equipment" value={stats.total} />
                 <StatCard label="Available" value={stats.available} tone="success" />
                 <StatCard label="In Use" value={stats.inUse} tone="info" />
-                <StatCard label="Maintenance" value={stats.maintenance} tone="warning" />
+                <StatCard label="Needs repair" value={stats.attention} tone="warning" />
             </StatGrid>
 
             {/* Filters */}
@@ -508,14 +500,15 @@ function EchoPageContent() {
                         <div className="relative flex-1">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             <Input
-                                placeholder="Search equipment..."
+                                placeholder="Search equipment"
+                                aria-label="Search equipment by name, serial number or location"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="pl-9"
                             />
                         </div>
                         <Select value={filterStatus} onValueChange={setFilterStatus}>
-                            <SelectTrigger className="w-full sm:w-[180px]">
+                            <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by status">
                                 <SelectValue placeholder="Filter by status" />
                             </SelectTrigger>
                             <SelectContent>
@@ -545,15 +538,13 @@ function EchoPageContent() {
                 <TabsContent value={activeTab} className="mt-4">
                     {filteredEquipment.length === 0 ? (
                         <Card>
-                            <CardContent className="flex flex-col items-center justify-center py-12 text-center">
-                                <Package className="h-12 w-12 text-muted-foreground/50" />
-                                <p className="mt-4 text-lg font-medium">No equipment found</p>
-                                <p className="text-sm text-muted-foreground">
-                                    {searchQuery || filterStatus !== 'all'
-                                        ? 'Try adjusting your filters'
-                                        : 'Add your first piece of equipment'}
-                                </p>
-                            </CardContent>
+                            <EmptyState
+                                icon={Package}
+                                title={equipment.length === 0 ? 'No equipment recorded yet' : 'No equipment matches'}
+                                description={equipment.length === 0
+                                    ? canAddEquipment ? 'Add the first item to start the inventory.' : 'Items appear here once Echo adds them.'
+                                    : 'Try another type, status or search.'}
+                            />
                         </Card>
                     ) : (
                         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
@@ -577,7 +568,7 @@ function EchoPageContent() {
                                                         )}
                                                     </div>
                                                 </div>
-                                                <Badge className={`${statusConfig.color} text-white shrink-0 whitespace-nowrap`}>
+                                                <Badge variant="outline" className={cn(statusConfig.className, 'shrink-0')}>
                                                     <StatusIcon className="h-3 w-3 mr-1" aria-hidden="true" />
                                                     {statusConfig.label}
                                                 </Badge>
@@ -637,7 +628,7 @@ function EchoPageContent() {
                                                         variant="outline"
                                                         size="icon"
                                                         className="h-11 w-11 sm:h-8 sm:w-8 text-destructive hover:text-destructive"
-                                                        onClick={() => handleDelete(item.id)}
+                                                        onClick={() => handleDelete(item)}
                                                     >
                                                         <Trash2 className="h-3 w-3" />
                                                     </Button>
@@ -652,23 +643,6 @@ function EchoPageContent() {
                 </TabsContent>
             </Tabs>
             </>
-            )}
-            {/* Briefings and the pre-op checklist follow the inventory, which is
-                what this tab is opened for. */}
-            {/* ── Papa AV Briefings (Echo members) + EO Pre-Op Checklist (Echo members, Command, admins) ── */}
-            {canLogEoCheck && (
-                <div className={echoUnit.isMember ? "grid gap-4 md:grid-cols-2" : "grid gap-4"}>
-                    {echoUnit.isMember && (
-                        <div className="min-w-0">
-                            <EchoBriefings
-                                userId={echoUnit.currentUser?.id}
-                                canCoordinate={echoUnit.canCoordinate}
-                                work={echoWork}
-                            />
-                        </div>
-                    )}
-                    <EOChecklist programs={programs} />
-                </div>
             )}
             </TabsContent>
 
@@ -685,8 +659,8 @@ function EchoPageContent() {
             </Tabs>
 
             {/* Create/Edit Dialog */}
-            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-                <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+            <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={formChanged}>
+                <DialogContent className="max-w-lg">
                     <DialogHeader>
                         <DialogTitle>{editing ? 'Edit Equipment' : 'Add Equipment'}</DialogTitle>
                         <DialogDescription>
@@ -696,125 +670,132 @@ function EchoPageContent() {
 
                     <form onSubmit={handleSubmit} className="space-y-4">
                         <div className="grid gap-4 md:grid-cols-2">
-                            <div className="space-y-2 md:col-span-2">
-                                <Label htmlFor="name">Name *</Label>
-                                <Input
-                                    id="name"
-                                    required
-                                    placeholder="e.g., Shure SM58 Microphone"
-                                    value={formData.name}
-                                    onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                                />
-                            </div>
+                            <Field label="Name" required className="md:col-span-2">
+                                {(control) => (
+                                    <Input
+                                        {...control}
+                                        required
+                                        placeholder="e.g., Shure SM58 Microphone"
+                                        value={formData.name}
+                                        onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+                                    />
+                                )}
+                            </Field>
 
-                            <div className="space-y-2">
-                                <Label htmlFor="type">Type *</Label>
-                                <Select value={formData.type} onValueChange={(value) => setFormData({ ...formData, type: value })}>
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {EQUIPMENT_TYPES.map((type) => (
-                                            <SelectItem key={type.value} value={type.value}>
-                                                <div className="flex items-center gap-2">
-                                                    <type.icon className="h-4 w-4" />
-                                                    {type.label}
-                                                </div>
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                            <Field label="Type" required>
+                                {(control) => (
+                                    <Select value={formData.type} onValueChange={(value) => setFormData({ ...formData, type: value })}>
+                                        <SelectTrigger {...control}>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {EQUIPMENT_TYPES.map((type) => (
+                                                <SelectItem key={type.value} value={type.value}>
+                                                    <div className="flex items-center gap-2">
+                                                        <type.icon className="h-4 w-4" />
+                                                        {type.label}
+                                                    </div>
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                            </Field>
 
-                            <div className="space-y-2">
-                                <Label htmlFor="subtype">Subtype</Label>
-                                <Input
-                                    id="subtype"
-                                    placeholder="e.g., Wireless, Handheld"
-                                    value={formData.subtype}
-                                    onChange={(e) => setFormData({ ...formData, subtype: e.target.value })}
-                                />
-                            </div>
+                            <Field label="Subtype">
+                                {(control) => (
+                                    <Input
+                                        {...control}
+                                        placeholder="e.g., Wireless, Handheld"
+                                        value={formData.subtype}
+                                        onChange={(e) => setFormData({ ...formData, subtype: e.target.value })}
+                                    />
+                                )}
+                            </Field>
 
-                            <div className="space-y-2">
-                                <Label htmlFor="quantity">Quantity</Label>
-                                <Input
-                                    id="quantity"
-                                    type="number"
-                                    min="1"
-                                    value={formData.quantity}
-                                    onChange={(e) => setFormData({ ...formData, quantity: parseInt(e.target.value) || 1 })}
-                                />
-                            </div>
+                            <Field label="Quantity">
+                                {(control) => (
+                                    <Input
+                                        {...control}
+                                        type="number"
+                                        min="1"
+                                        value={formData.quantity}
+                                        onChange={(e) => setFormData({ ...formData, quantity: parseInt(e.target.value) || 1 })}
+                                    />
+                                )}
+                            </Field>
 
-                            <div className="space-y-2">
-                                <Label htmlFor="status">Status</Label>
-                                <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value })}>
-                                    <SelectTrigger>
-                                        <SelectValue />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {Object.entries(STATUS_CONFIG).map(([key, config]) => (
-                                            <SelectItem key={key} value={key}>{config.label}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                            <Field label="Status">
+                                {(control) => (
+                                    <Select value={formData.status} onValueChange={(value) => setFormData({ ...formData, status: value })}>
+                                        <SelectTrigger {...control}>
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {Object.entries(STATUS_CONFIG).map(([key, config]) => (
+                                                <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                            </Field>
 
-                            <div className="space-y-2">
-                                <Label htmlFor="program_id">Assigned Program</Label>
-                                <Select
-                                    value={formData.program_id || (canManage ? 'unassigned' : '')}
-                                    onValueChange={(value) => setFormData({ ...formData, program_id: value === 'unassigned' ? '' : value })}
-                                >
-                                    <SelectTrigger>
-                                        <SelectValue placeholder="Select a program" />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {canManage && <SelectItem value="unassigned">No Program</SelectItem>}
-                                        {(canManage ? programs : workablePrograms).map((program) => (
-                                            <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                            </div>
+                            <Field label="Programme">
+                                {(control) => (
+                                    <Select
+                                        value={formData.program_id || (canManage ? 'unassigned' : '')}
+                                        onValueChange={(value) => setFormData({ ...formData, program_id: value === 'unassigned' ? '' : value })}
+                                    >
+                                        <SelectTrigger {...control}>
+                                            <SelectValue placeholder="Choose a programme" />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {canManage && <SelectItem value="unassigned">No programme</SelectItem>}
+                                            {(canManage ? programs : workablePrograms).map((program) => (
+                                                <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                )}
+                            </Field>
 
-                            <div className="space-y-2">
-                                <Label htmlFor="serial_number">Serial Number</Label>
-                                <Input
-                                    id="serial_number"
-                                    placeholder="e.g., SN-12345"
-                                    value={formData.serial_number}
-                                    onChange={(e) => setFormData({ ...formData, serial_number: e.target.value })}
-                                />
-                            </div>
+                            <Field label="Serial Number">
+                                {(control) => (
+                                    <Input
+                                        {...control}
+                                        placeholder="e.g., SN-12345"
+                                        value={formData.serial_number}
+                                        onChange={(e) => setFormData({ ...formData, serial_number: e.target.value })}
+                                    />
+                                )}
+                            </Field>
 
-                            <div className="space-y-2 md:col-span-2">
-                                <Label htmlFor="location">Storage Location</Label>
-                                <Input
-                                    id="location"
-                                    placeholder="e.g., Sound Room, Cabinet A"
-                                    value={formData.location}
-                                    onChange={(e) => setFormData({ ...formData, location: e.target.value })}
-                                />
-                            </div>
+                            <Field label="Storage Location" className="md:col-span-2">
+                                {(control) => (
+                                    <Input
+                                        {...control}
+                                        placeholder="e.g., Sound Room, Cabinet A"
+                                        value={formData.location}
+                                        onChange={(e) => setFormData({ ...formData, location: e.target.value })}
+                                    />
+                                )}
+                            </Field>
 
-                            <div className="space-y-2 md:col-span-2">
-                                <Label htmlFor="additional_info">Additional Information</Label>
-                                <Textarea
-                                    id="additional_info"
-                                    placeholder="Any additional details, notes, or specifications..."
-                                    value={formData.additional_info}
-                                    onChange={(e) => setFormData({ ...formData, additional_info: e.target.value })}
-                                    rows={3}
-                                />
-                            </div>
+                            <Field label="Additional Information" className="md:col-span-2">
+                                {(control) => (
+                                    <Textarea
+                                        {...control}
+                                        placeholder="Any additional details, notes, or specifications..."
+                                        value={formData.additional_info}
+                                        onChange={(e) => setFormData({ ...formData, additional_info: e.target.value })}
+                                        rows={3}
+                                    />
+                                )}
+                            </Field>
                         </div>
 
                         <DialogFooter>
-                            <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                                Cancel
-                            </Button>
+                            <DialogClose>Cancel</DialogClose>
                             <Button type="submit" pending={saving}>
                                 {editing ? 'Update' : 'Add'} Equipment
                             </Button>

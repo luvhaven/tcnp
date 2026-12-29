@@ -224,7 +224,8 @@ test('a clearance screen never accuses an officer it could not check', () => {
   // current role (Unassigned)" at officers who had clearance all along.
   for (const page of ['app/(dashboard)/tracking/live/page.tsx', 'app/(dashboard)/command/page.tsx']) {
     const source = fs.readFileSync(page, 'utf8')
-    const errorBranch = source.indexOf('if (clearanceUnknown) {')
+    // `&& !currentUser` keeps the page up when only a refresh failed.
+    const errorBranch = source.search(/if \(clearanceUnknown(?: && !currentUser)?\) \{/)
     const denial = source.indexOf('if (!hasAccess) {')
     assert.ok(errorBranch >= 0, `${page} does not separate a failed read from a denial`)
     assert.ok(errorBranch < denial, `${page} denies access before checking whether it could read the profile`)

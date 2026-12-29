@@ -10,7 +10,8 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { toast } from 'sonner'
 import { ClipboardList, Send, Star } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { UserFacingError, notifyError } from '@/lib/notify'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 
 interface DOFeedbackFormProps {
     journeyId: string
@@ -64,6 +65,7 @@ function clearDraft(journeyId: string) {
 
 export default function DOFeedbackForm({ journeyId, papaNme, onSubmit }: DOFeedbackFormProps) {
     const supabase = createClient()
+    const { data: currentUser } = useCurrentUser()
     const [saving, setSaving] = useState(false)
     const [submitted, setSubmitted] = useState(false)
     // Only ever rendered client-side after the page's data load, so reading
@@ -89,14 +91,12 @@ export default function DOFeedbackForm({ journeyId, papaNme, onSubmit }: DOFeedb
         }
         setSaving(true)
         try {
-            const { data: { user } } = await supabase.auth.getUser()
-            if (!user) throw new Error('Not authenticated')
-            const { data: ud } = await supabase.from('users').select('full_name').eq('id', user.id).single()
+            if (!currentUser?.id) throw new UserFacingError('Your sign-in could not be checked. Your draft is kept on this phone. Try again when you have a connection.')
 
             const { error } = await (supabase as any).from('do_feedback_forms').insert([{
                 journey_id: journeyId,
-                submitted_by: user.id,
-                submitted_by_name: ud?.full_name || user.email,
+                submitted_by: currentUser.id,
+                submitted_by_name: currentUser.full_name || currentUser.email,
                 overall_rating: rating ? parseInt(rating[0]) : null,
                 ...fields,
                 submitted_at: new Date().toISOString(),
@@ -107,10 +107,10 @@ export default function DOFeedbackForm({ journeyId, papaNme, onSubmit }: DOFeedb
 
             clearDraft(journeyId)
             setSubmitted(true)
-            toast.success('Post-operation feedback submitted', { description: 'Report has been logged to Command Centre.' })
+            toast.success('Post-op report submitted', { description: 'Command can read it in After-Op Reports.' })
             onSubmit?.()
-        } catch (err: any) {
-            toast.error(err.message || 'Failed to submit feedback')
+        } catch (err) {
+            notifyError(err, 'The report was not submitted. Your draft is kept on this phone. Try again.')
         } finally {
             setSaving(false)
         }
@@ -122,7 +122,7 @@ export default function DOFeedbackForm({ journeyId, papaNme, onSubmit }: DOFeedb
                 <CardTitle className="flex items-center gap-2 text-sm font-semibold">
                     <ClipboardList className="h-4 w-4 text-amber-500" />
                     Post-Operation DO Report
-                    <Badge variant="secondary" className="text-[9px] font-mono">TCNP.01.08</Badge>
+                    <Badge variant="secondary" className="text-xs font-mono">TCNP.01.08</Badge>
                 </CardTitle>
                 <p className="text-sm text-muted-foreground mt-0.5">
                     Papa: <span className="font-medium text-foreground">{papaNme}</span>
@@ -130,16 +130,16 @@ export default function DOFeedbackForm({ journeyId, papaNme, onSubmit }: DOFeedb
             </CardHeader>
             <CardContent className="p-4">
                 {submitted ? (
-                    <p role="status" className="rounded-md border border-emerald-500/30 bg-emerald-500/5 p-3 text-sm text-emerald-700">Your report has been submitted successfully.</p>
+                    <p role="status" className="rounded-md border border-success/30 bg-success/5 p-3 text-sm text-success">Your report has been submitted successfully.</p>
                 ) : <form onSubmit={handleSubmit} className="space-y-4">
                     {/* Overall Rating */}
                     <div className="space-y-1.5">
-                        <Label className="text-sm flex items-center gap-1.5">
-                            <Star className="h-3 w-3 text-yellow-500" />
+                        <Label htmlFor={`${journeyId}-rating`} className="text-sm flex items-center gap-1.5">
+                            <Star className="h-3 w-3 text-warning" aria-hidden />
                             Overall Operation Rating
                         </Label>
                         <Select value={rating} onValueChange={setRating}>
-                            <SelectTrigger className="text-base min-h-11">
+                            <SelectTrigger id={`${journeyId}-rating`} className="text-base min-h-11">
                                 <SelectValue placeholder="Select rating…" />
                             </SelectTrigger>
                             <SelectContent>

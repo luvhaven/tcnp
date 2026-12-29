@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Activity, Columns2, MapPin, Maximize2, X } from 'lucide-react'
 import JourneyStatusTable from '@/components/operations/JourneyStatusTable'
@@ -11,6 +11,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { canAccessCommandCentre, canViewLiveTracking, cn } from '@/lib/utils'
 import {
   closeWatchPane,
+  fitWatchView,
   watchExitHref,
   watchHref,
   type WatchOrigin,
@@ -29,10 +30,20 @@ const VIEWS: Array<{ view: WatchView; label: string; icon: typeof Activity }> = 
   { view: 'map', label: 'Map', icon: MapPin },
 ]
 
+// Tailwind's lg: from here the two panes sit side by side.
+const WIDE = '(min-width: 1024px)'
+const watchWidth = (changed: () => void) => {
+  const query = window.matchMedia(WIDE)
+  query.addEventListener('change', changed)
+  return () => query.removeEventListener('change', changed)
+}
+
 export default function WatchClient({ initialView, from }: { initialView: WatchView; from: WatchOrigin | null }) {
   const router = useRouter()
   const { data: currentUser, isLoading, isError, refetch, isFetching } = useCurrentUser()
-  const [chosen, setChosen] = useState<WatchView>(initialView)
+  const [asked, setAsked] = useState<WatchView>(initialView)
+  const wide = useSyncExternalStore(watchWidth, () => window.matchMedia(WIDE).matches, () => true)
+  const chosen = fitWatchView(asked, wide)
 
   // Same checks the two pages apply on their own, so nothing here opens a
   // screen the officer could not open directly.
@@ -41,7 +52,7 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
   const view: WatchView = canViewMap ? chosen : 'monitor'
 
   const show = (next: WatchView) => {
-    setChosen(next)
+    setAsked(next)
     // Keeps the address in step so a refresh or a shared link opens the same view.
     window.history.replaceState(null, '', watchHref(next, from))
   }
@@ -61,8 +72,9 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
     )
   }
 
-  // The profile did not load, so clearance for the map was never checked.
-  if (isError) {
+  // The profile did not load, so clearance for the map was never checked. A
+  // failed refresh keeps the profile already held, and both panes with it.
+  if (isError && !currentUser) {
     return (
       <ErrorState
         title="We couldn't confirm your clearance"
@@ -77,6 +89,7 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
     <WatchFrame
       view={view}
       canViewMap={canViewMap}
+      canSplit={wide}
       exitLabel={canOpenCommand && from !== 'dashboard' ? 'Close and return to Command' : 'Close and return to Dashboard'}
       onShow={show}
       onClose={close}
@@ -96,9 +109,11 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
 }
 
 /** The frame alone: the view switch, the two panes and their controls. */
-export function WatchFrame({ view, canViewMap, exitLabel, onShow, onClose, onLeave, renderPane }: {
+export function WatchFrame({ view, canViewMap, canSplit, exitLabel, onShow, onClose, onLeave, renderPane }: {
   view: WatchView
   canViewMap: boolean
+  /** The screen is wide enough for both panes. */
+  canSplit: boolean
   exitLabel: string
   onShow: (view: WatchView) => void
   onClose: (pane: WatchPane) => void
@@ -110,11 +125,11 @@ export function WatchFrame({ view, canViewMap, exitLabel, onShow, onClose, onLea
   const panes: WatchPane[] = split ? ['monitor', 'map'] : [view]
 
   return (
-    <div className="-mx-3 -mb-4 flex h-[calc(100dvh-4rem-var(--bottom-nav-h)-var(--safe-bottom)-1.5rem)] flex-col gap-2 overflow-hidden bg-background px-2 pb-2 sm:-mx-4 sm:-mb-6 sm:px-3">
+    <div className="-mx-3 -mb-4 flex h-[calc(var(--app-h)-4rem-var(--safe-top)-var(--bottom-nav-h)-var(--safe-bottom)-1.5rem)] flex-col gap-2 overflow-hidden bg-background px-2 pb-2 sm:-mx-4 sm:-mb-6 sm:px-3">
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         {canViewMap ? (
           <div role="group" aria-label="What to show" className="inline-flex rounded-lg border border-border bg-card p-0.5">
-            {VIEWS.map(({ view: option, label, icon: Icon }) => (
+            {VIEWS.filter(({ view: option }) => canSplit || option !== 'split').map(({ view: option, label, icon: Icon }) => (
               <button
                 key={option}
                 type="button"
@@ -133,9 +148,9 @@ export function WatchFrame({ view, canViewMap, exitLabel, onShow, onClose, onLea
         ) : (
           <p className="text-sm text-muted-foreground">The live map is available to Command and leadership.</p>
         )}
-        <Button variant="outline" size="sm" className="min-h-10" onClick={onLeave}>
+        <Button variant="outline" size="sm" className="min-h-10 max-sm:min-w-11" aria-label={exitLabel} onClick={onLeave}>
           <X aria-hidden="true" />
-          {exitLabel}
+          <span className="max-sm:hidden">{exitLabel}</span>
         </Button>
       </div>
 
@@ -160,7 +175,7 @@ export function WatchFrame({ view, canViewMap, exitLabel, onShow, onClose, onLea
                       <Maximize2 aria-hidden="true" />
                       Full screen
                     </Button>
-                  ) : canViewMap && (
+                  ) : canViewMap && canSplit && (
                     <Button variant="ghost" size="sm" className="min-h-9" onClick={() => onShow('split')}>
                       <Columns2 aria-hidden="true" />
                       Side by side

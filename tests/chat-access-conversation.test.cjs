@@ -95,24 +95,34 @@ function hook(options = {}) {
   const feed = { rooms: [], hint: null, stopped: 0 }, shared = { users: [], insert: null, stopped: 0 }
   const user = { id: ME, role: 'tango_oscar' }
   const membersData = { members: config.members }
-  const queryClient = { async invalidateQueries(input) { invalidations.push(input) } }
+  const cache = new Map()
+  const queryClient = {
+    async invalidateQueries(input) { invalidations.push(input); config.onInvalidate?.(input.queryKey) },
+    getQueryData: key => cache.get(key.join('|')),
+    setQueryData(key, update) { cache.set(key.join('|'), typeof update === 'function' ? update(cache.get(key.join('|'))) : update) },
+  }
   function from(table) {
     const query = { table, action: 'select', filters: [] }
     async function result(single = false) {
       if (query.action === 'insert') {
         inserts.push(query.value)
+        await config.pendingInsert
         if (config.duplicate) return { data: null, error: { code: '23505' } }
         return { data: row(query.value.id, query.value), error: null }
       }
       reads.push(query)
+      if (config.failReads?.includes(table)) return { data: null, error: new Error('Offline') }
       if (config.pendingRead && !single) return new Promise(resolve => { config.resolveRead = resolve })
       let rows = table === 'message_reactions' ? config.reactions ?? [] : config.rows
+      // Newest first up to a limit, and older than a cursor, as the real reads ask.
+      if (config.paged && query.limit) rows = rows.filter(row => !query.before || conversation.compareChatMessages(row, query.before) < 0).slice().sort(conversation.compareChatMessages).reverse().slice(0, query.limit)
       for (const [method, field, value] of query.filters) rows = rows.filter(row => method === 'in' ? value.includes(row[field]) : row[field] === value)
       if (query.range) rows = rows.slice(query.range[0], query.range[1] + 1)
       return { data: single ? rows[0] ?? null : rows, error: null }
     }
     return {
-      select(columns) { query.columns = columns; return this }, or() { return this }, order() { return this }, limit() { return this },
+      select(columns) { query.columns = columns; return this }, order() { return this }, limit(count) { query.limit = count; return this },
+      or(filter) { const cursor = /^created_at\.lt\.([^,]+),.*id\.lt\.([^)]+)\)/.exec(filter); if (cursor) query.before = { created_at: cursor[1], id: cursor[2] }; return this },
       range(start, end) { query.range = [start, end]; return this },
       eq(field, value) { query.filters.push(['eq', field, value]); return this },
       is(field, value) { query.filters.push(['is', field, value]); return this },
@@ -153,7 +163,7 @@ function hook(options = {}) {
     '@/lib/chat-conversation': conversation,
   }, { ...browser, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
   runner.setRender(() => hookModule.useChatConversation({ programId: PROGRAM }))
-  return { runner, browser, config, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
+  return { runner, browser, config, cache, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
 }
 
 test('keyset pagination traverses hundreds of messages with identical timestamps without gaps', () => {
@@ -414,21 +424,214 @@ test('the listener shared with the badge keeps the room live if a hint is missed
   assert.equal(app.shared.stopped, 1)
 })
 
-test('reconnect clears stale history immediately and replaces it with fresh authorized rows', async () => {
+test('reconnect keeps the conversation readable and swaps in the fresh authorized rows once they are here', async () => {
   const kept = row(uuid(30)), removed = row(uuid(31))
   const app = hook({ rows: [kept, removed] })
   await app.runner.flush()
   assert.equal(app.runner.current.messages.length, 2)
   app.config.pendingRead = true
+  app.channels[0].state = 'joined'
   app.browser.emit('window', 'online')
   await app.runner.flush()
-  assert.equal(app.runner.current.messages.length, 0)
-  assert.equal(app.runner.current.loading, true)
+  assert.equal(app.runner.current.messages.length, 2, 'still readable while the page is on its way')
+  assert.equal(app.runner.current.loading, false)
+  assert.equal(app.runner.current.updating, true)
   app.config.pendingRead = false
   app.config.resolveRead({ data: [kept], error: null })
   await app.runner.flush()
   assert.deepEqual(Array.from(app.runner.current.messages, row => row.id), [kept.id])
+  assert.equal(app.runner.current.updating, false)
+  assert.equal(app.runner.current.refreshes, 1)
   app.runner.unmount()
+})
+
+const chatReads = app => app.reads.filter(query => query.table === 'chat_messages' && query.limit)
+
+test('a reload that fails keeps the messages, says they may be old, and is tried again on return', async () => {
+  const app = hook()
+  await app.runner.flush()
+  app.channels[0].state = 'joined'
+  app.config.failReads = ['chat_messages']
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 1)
+  assert.equal(app.runner.current.error, null, 'no error screen over readable messages')
+  assert.equal(app.runner.current.behind, true)
+  app.config.failReads = []
+  app.browser.emit('document', 'visibilitychange')
+  await app.runner.flush()
+  assert.equal(app.runner.current.behind, false)
+  app.runner.unmount()
+
+  // With nothing held there is nothing to keep: the error shows.
+  const first = hook({ failReads: ['chat_messages'] })
+  await first.runner.flush()
+  assert.match(first.runner.current.error, /could not load/)
+  assert.equal(first.runner.current.behind, false)
+  first.runner.unmount()
+})
+
+test('one outage is one read, and the header says connected when the live connection survived it', async () => {
+  // The connection dropped: the read happens as it returns, not before as well.
+  const app = hook()
+  await app.runner.flush()
+  app.channels[0].status('SUBSCRIBED')
+  const before = chatReads(app).length
+  app.browser.emit('window', 'offline')
+  app.channels[0].status('CHANNEL_ERROR')
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before)
+  app.channels[0].status('SUBSCRIBED')
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before + 1)
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before + 1, 'the fallback was cancelled')
+  assert.equal(app.runner.current.connection, 'connected')
+
+  // A blip the connection survived announces nothing more: read once, and say connected.
+  app.channels[0].state = 'joined'
+  app.browser.emit('window', 'offline')
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before + 2)
+  assert.equal(app.runner.current.connection, 'connected')
+
+  // Online, but the live connection stays away: read without it after a moment.
+  app.channels[0].state = 'errored'
+  app.browser.emit('window', 'offline')
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before + 2)
+  assert.equal(app.runner.current.connection, 'reconnecting')
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before + 3)
+  app.runner.unmount()
+})
+
+const many = (count, from = 100) => Array.from({ length: count }, (_, i) => row(uuid(from + i), { created_at: new Date(Date.parse('2026-10-25T10:00:00.000Z') + (from + i) * 1000).toISOString() }))
+
+test('earlier pages the officer loaded survive a reconnect; a gap is never hidden', async () => {
+  const rows = many(130)
+  const app = hook({ rows, paged: true })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 50)
+  await app.runner.current.loadEarlier()
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 100)
+  app.config.rows = [...rows, ...many(3, 230)]
+  app.channels[0].state = 'joined'
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.id), app.config.rows.slice(-103).map(message => message.id))
+  assert.equal(app.runner.current.hasMore, true)
+  await app.runner.current.loadEarlier()
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 133, 'paging goes on from the oldest one held')
+  // So many arrived meanwhile that the new page does not reach what was held.
+  app.config.rows = [...app.config.rows, ...many(400, 300)]
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  const ids = Array.from(app.runner.current.messages, message => message.id)
+  assert.deepEqual(ids, app.config.rows.slice(-ids.length).map(message => message.id), 'no gap in the middle')
+  assert.equal(app.runner.current.hasMore, true)
+  app.runner.unmount()
+})
+
+test('a message that arrives while the page is on its way, or is still being sent, is kept', () => {
+  const plain = value => JSON.parse(JSON.stringify(value))
+  const a = row(uuid(1), { created_at: '2026-10-25T10:00:01.000Z', read_by: [ME] }), gone = row(uuid(2), { created_at: '2026-10-25T10:00:02.000Z' })
+  const live = row(uuid(3), { created_at: '2026-10-25T10:00:03.000Z' }), mine = row(uuid(4), { created_at: '2026-10-25T10:00:04.000Z', pending: true })
+  const result = conversation.refreshedHistory([a, gone, live, mine], new Set([a.id, gone.id, mine.id]), [row(a.id, { created_at: a.created_at, content: 'Edited' })], false)
+  assert.deepEqual(plain(result.messages.map(message => [message.id, message.content])), [[a.id, 'Edited'], [live.id, 'Message'], [mine.id, 'Message']])
+  assert.deepEqual(plain(result.messages[0].read_by), [ME], 'receipts are kept')
+})
+
+test('a message saved while the history is read again is not dropped by an answer from before it', async () => {
+  const app = hook()
+  await app.runner.flush()
+  let saved
+  app.config.pendingInsert = new Promise(resolve => { saved = resolve })
+  const sending = app.runner.current.sendMessage({ id: uuid(70), content: 'On my way', mentions: [], isPrivate: false, replyId: null })
+  await app.runner.flush()
+  app.config.pendingRead = true
+  app.channels[0].state = 'joined'
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  saved()
+  await sending
+  await app.runner.flush()
+  app.config.pendingRead = false
+  app.config.resolveRead({ data: [row()], error: null })
+  await app.runner.flush()
+  assert.ok(app.runner.current.messages.some(message => message.id === uuid(70) && !message.pending))
+  app.runner.unmount()
+})
+
+test('reading the history again asks for the reactions of the messages that were missed', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const missed = row(uuid(71), { created_at: '2026-10-25T11:00:00.000Z' })
+  app.config.rows = [row(), missed]
+  app.reads.length = 0
+  app.config.onInvalidate = key => { if (key[0] === 'chat-reactions') void app.queries['chat-reactions']() }
+  app.channels[0].state = 'joined'
+  app.browser.emit('window', 'online')
+  await app.runner.flush()
+  const asked = app.reads.filter(read => read.table === 'message_reactions').flatMap(read => Array.from(read.filters.find(([op]) => op === 'in')[2]))
+  assert.deepEqual(asked, [MESSAGE, missed.id])
+  app.runner.unmount()
+})
+
+test('going offline again cancels the read that was waiting for the live connection', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const before = chatReads(app).length
+  app.channels[0].state = 'errored'
+  app.browser.emit('window', 'online')
+  app.browser.emit('window', 'offline')
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(chatReads(app).length, before)
+  app.runner.unmount()
+})
+
+test('reactions belong to the room, not to the list of messages: a new message reads none of them again', async () => {
+  const app = hook({ paged: true, rows: many(60), reactions: many(60).map(message => ({ id: message.id, message_id: message.id, user_id: MEMBER, emoji: '👍' })) })
+  await app.runner.flush()
+  const source = fs.readFileSync('hooks/useChatConversation.ts', 'utf8').replace(/\r\n/g, '\n')
+  assert.match(source, /queryKey: reactionKey,\n/)
+  app.cache.set(['chat-reactions', ME, `program:${PROGRAM}`].join('|'), await app.queries['chat-reactions']())
+  app.reads.length = 0
+  app.feed.hint({ messageId: uuid(900), op: 'INSERT', row: row(uuid(900), { created_at: '2026-10-25T12:00:00.000Z', users: undefined }) })
+  await app.runner.flush()
+  assert.equal(app.reads.filter(read => read.table === 'message_reactions').length, 0)
+  // An earlier page asks for its own messages only, and what was held stays.
+  await app.runner.current.loadEarlier()
+  await app.runner.flush()
+  const reads = app.reads.filter(read => read.table === 'message_reactions')
+  assert.equal(reads.length, 1)
+  assert.equal(reads[0].filters.find(([op]) => op === 'in')[2].length, 10)
+  assert.equal(Object.keys(app.cache.get(['chat-reactions', ME, `program:${PROGRAM}`].join('|'))).length, 60)
+  app.runner.unmount()
+})
+
+test('a linked message is paged back to, within a limit', async () => {
+  const rows = many(400)
+  const app = hook({ rows, paged: true })
+  await app.runner.flush()
+  assert.equal(await app.runner.current.loadBackTo(rows[260].id), 'shown')
+  await app.runner.flush()
+  assert.ok(app.runner.current.messages.some(message => message.id === rows[260].id))
+  assert.equal(await app.runner.current.loadBackTo(uuid(9999)), 'gone')
+  app.runner.unmount()
+  const far = hook({ rows, paged: true })
+  await far.runner.flush()
+  assert.equal(await far.runner.current.loadBackTo(rows[5].id), 'further')
+  assert.equal(chatReads(far).length, 5, 'the opening page and four more')
+  far.runner.unmount()
 })
 
 test('socket resubscription and foreground consistency checks remove rows hidden by RLS', async () => {
@@ -455,13 +658,14 @@ test('a history request started before reconnect cannot restore stale rows after
   const earlier = app.runner.current.loadEarlier()
   await app.runner.flush()
   const resolveEarlier = app.config.resolveRead
+  app.channels[0].state = 'joined'
   app.browser.emit('window', 'online')
   await app.runner.flush()
   const resolveReconnect = app.config.resolveRead
   resolveEarlier({ data: [stale], error: null })
   await earlier
   await app.runner.flush()
-  assert.equal(app.runner.current.messages.length, 0)
+  assert.deepEqual(Array.from(app.runner.current.messages, row => row.id), [kept.id])
   app.config.pendingRead = false
   resolveReconnect({ data: [kept], error: null })
   await app.runner.flush()
@@ -504,13 +708,14 @@ function ui(options = {}) {
   const browser = surface()
   let activeRunner
   const react = Object.fromEntries(['useState', 'useRef', 'useMemo', 'useCallback', 'useEffect', 'useLayoutEffect'].map(name => [name, (...args) => activeRunner.react[name](...args)]))
-  const markCalls = [], sends = [], edits = [], errors = [], announced = [], onScreen = []
+  const markCalls = [], sends = [], edits = [], errors = [], infos = [], announced = [], onScreen = []
   const chat = {
     me: { id: ME, role: 'tango_oscar' }, members: [], messages: [row(MESSAGE, { read_by: [ME] })],
     allowed: true, denied: false, loading: false, connection: 'connected', reactions: {}, unreadAtOpen: 0,
     async markRead(ids) { markCalls.push(ids); if (options.failMark) throw new Error('Offline') },
     async sendMessage(message) { sends.push(message); if (options.failSend) throw new Error('Offline') },
     async editMessage(id, content) { edits.push({ id, content }) },
+    async loadBackTo() { return 'gone' }, refreshes: 0,
     ...options.chat,
   }
   const jsx = (type, props) => ({ type, props })
@@ -518,7 +723,7 @@ function ui(options = {}) {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'next/navigation': { useSearchParams: () => new URLSearchParams(options.search ?? '') },
     'lucide-react': new Proxy({}, { get: (_target, name) => name }),
-    sonner: { toast: { error(message) { errors.push(message) } } },
+    sonner: { toast: { error(message) { errors.push(message) }, info(message) { infos.push(message) } } },
     '@/hooks/useChatConversation': { useChatConversation: () => chat },
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
@@ -530,8 +735,8 @@ function ui(options = {}) {
       setChatRoomOnScreen(roomId) { onScreen.push(roomId) },
       clearChatRoomOnScreen() { onScreen.push(null) },
     },
-    '@/lib/chat-photos': { canPostChatPhoto: () => false, chatPhotoOf: () => null, photoRoomKey: () => null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
-    '@/hooks/useChatPhotoUrl': { stageChatPhoto: async () => { throw new Error('unused') }, uploadChatPhoto: async () => { throw new Error('unused') } },
+    '@/lib/chat-photos': { canPostChatPhoto: () => Boolean(options.uploadPhoto), chatPhotoOf: () => null, photoRoomKey: () => options.uploadPhoto ? 'swift' : null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
+    '@/hooks/useChatPhotoUrl': { stageChatPhoto: async file => ({ file, previewUrl: `blob:${file}`, width: 4, height: 3 }), uploadChatPhoto: (...args) => options.uploadPhoto(...args) },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },
@@ -546,14 +751,16 @@ function ui(options = {}) {
     '@/lib/chat-seen': { canSeeWhoSaw: () => false },
     // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
     '@/lib/chat-mention-all': load('lib/chat-mention-all.ts'),
-  }, { ...browser, requestAnimationFrame: fn => fn() })
+    '@/lib/chat-mention-text': load('lib/chat-mention-text.ts'),
+  }, { ...browser, ResizeObserver: class { constructor(fn) { resized.push(fn) } observe() {} disconnect() {} }, requestAnimationFrame: fn => fn(), URL: { revokeObjectURL: url => released.push(url) } })
+  const released = [], resized = []
   function elements(node) {
     if (!node || typeof node !== 'object') return []
     if (Array.isArray(node)) return node.flatMap(elements)
     return [node, ...elements(node.props?.children)]
   }
   return {
-    chat, browser, markCalls, sends, edits, errors, announced, onScreen,
+    chat, browser, markCalls, sends, edits, errors, infos, announced, onScreen, released, resized,
     mount(props = {}) {
       const runner = lifecycle()
       runner.setRender(() => { activeRunner = runner; return componentModule.default({ programId: PROGRAM, ...props }) })
@@ -974,5 +1181,298 @@ test('editing a selected restricted name breaks its binding instead of matching 
   assert.equal(app.sends.length, 1)
   assert.equal(app.sends[0].isPrivate, true)
   assert.deepEqual(Array.from(app.sends[0].mentions), [MEMBER])
+  runner.unmount()
+})
+
+const type = async (runner, value) => { runner.find(node => node.type === 'textarea').props.onChange({ target: { value, selectionStart: value.length } }); await runner.flush() }
+const box = runner => runner.find(node => node.type === 'textarea').props.value
+const sendButton = runner => runner.find(node => node.props?.['aria-label'] === 'Send message')
+const later = () => { let done, fail; const promise = new Promise((resolve, reject) => { done = resolve; fail = reject }); return { promise, done, fail } }
+
+test('Send works while the message before it is still going: it is queued and goes next', async () => {
+  const first = later(), sends = []
+  const app = ui({ chat: { sendMessage(message) { sends.push(message.content); return sends.length === 1 ? first.promise : Promise.resolve() } } }), runner = app.mount()
+  await runner.flush()
+  await type(runner, 'One')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  await type(runner, 'Two')
+  assert.equal(sendButton(runner).props.disabled, false)
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  assert.deepEqual(sends, ['One'])
+  assert.ok(runner.find(node => String(node.props?.children).startsWith('This goes as soon as')), 'the officer is told it is waiting')
+  first.done()
+  await runner.flush()
+  assert.deepEqual(sends, ['One', 'Two'])
+  assert.equal(box(runner), '')
+  runner.unmount()
+})
+
+const pick = async (runner, file) => { runner.find(node => node.props?.type === 'file').props.onChange({ target: { files: [file], value: file } }); await runner.flush() }
+
+test('a photo frees the box when it is sent: what is typed during the upload is kept, a failed upload can be retried', async () => {
+  let upload = later()
+  const app = ui({ uploadPhoto: () => upload.promise }), runner = app.mount()
+  await runner.flush()
+  await pick(runner, 'gate.jpg')
+  await type(runner, 'The gate')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  assert.equal(box(runner), '')
+  assert.ok(runner.find(node => node.props?.src === 'blob:gate.jpg'), 'the photo is in the room, uploading')
+  await type(runner, 'Next message')
+  upload.fail(new Error('Failed to fetch'))
+  await runner.flush()
+  assert.equal(app.sends.length, 0)
+  assert.equal(box(runner), 'Next message')
+  assert.match(app.errors[0], /photo could not be uploaded/)
+  upload = later()
+  runner.find(node => node.type === 'Button' && node.props.children === 'Retry').props.onClick()
+  upload.done({ path: 'swift/a.jpg', width: 4, height: 3 })
+  await runner.flush()
+  assert.equal(app.sends.length, 1)
+  assert.equal(app.sends[0].content, 'The gate')
+  assert.equal(app.sends[0].photo.path, 'swift/a.jpg')
+  assert.equal('staged' in app.sends[0], false)
+  assert.equal(box(runner), 'Next message')
+  runner.unmount()
+})
+
+test('a photo chosen but not sent waits in its room', async () => {
+  const app = ui({ uploadPhoto: async () => ({}) })
+  let runner = app.mount()
+  await runner.flush()
+  await pick(runner, 'seat.jpg')
+  runner.unmount()
+  runner = app.mount()
+  await runner.flush()
+  assert.ok(runner.find(node => node.props?.src === 'blob:seat.jpg'))
+  assert.deepEqual(app.released, [])
+  runner.find(node => node.props?.['aria-label'] === 'Remove photo').props.onClick()
+  await runner.flush()
+  assert.deepEqual(app.released, ['blob:seat.jpg'])
+  runner.unmount()
+})
+
+test('editing sets the half-written message aside, and cancel, save or reply bring it back', async () => {
+  const mine = row(MESSAGE, { sender_id: ME, content: 'Old words' })
+  for (const leave of ['cancel', 'save', 'reply']) {
+    const app = ui({ chat: { messages: [mine] } }), runner = app.mount()
+    await runner.flush()
+    await type(runner, 'Half written')
+    const bubble = () => runner.find(node => node.type === 'MessageBubble')
+    bubble().props.handleEdit(mine)
+    await runner.flush()
+    assert.equal(box(runner), 'Old words')
+    if (leave === 'cancel') runner.find(node => node.props?.['aria-label'] === 'Cancel editing').props.onClick()
+    else if (leave === 'reply') bubble().props.handleReply(mine)
+    else { await type(runner, 'New words'); runner.find(node => node.props?.['aria-label'] === 'Save edited message').props.onClick() }
+    await runner.flush()
+    assert.equal(box(runner), 'Half written', leave)
+    assert.equal(app.edits.length, leave === 'save' ? 1 : 0)
+    await type(runner, '')
+    runner.unmount()
+  }
+})
+
+test('typing does not hand the bubbles anything new, so they are not drawn again', async () => {
+  const app = ui(), runner = app.mount()
+  await runner.flush()
+  const props = () => runner.find(node => node.type === 'MessageBubble').props
+  const before = props()
+  await type(runner, 'A')
+  await type(runner, 'A b')
+  for (const name of Object.keys(before)) if (!['confirm', 'setShowReactionPicker'].includes(name)) assert.ok(Object.is(before[name], props()[name]), name)
+  await type(runner, '')
+  runner.unmount()
+})
+
+test('a name typed without being picked is pointed out once, then sent as it is', async () => {
+  const app = ui({ chat: { members: [{ id: MEMBER, full_name: 'John Obi' }] } }), runner = app.mount()
+  await runner.flush()
+  await type(runner, '@John please come')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  assert.equal(app.sends.length, 0)
+  assert.match(app.infos[0], /Choose John from the list/)
+  assert.ok(runner.find(node => node.props?.role === 'option'), 'the list is open on him')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  assert.equal(app.sends.length, 1)
+  assert.deepEqual(Array.from(app.sends[0].mentions), [])
+
+  await type(runner, '@John please come')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  // The same words were already offered: they go. A new wording is offered again, and he can be picked.
+  await type(runner, '@John come now')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  runner.find(node => node.props?.role === 'option').props.onClick()
+  await runner.flush()
+  assert.equal(box(runner), '@John Obi come now')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  assert.deepEqual(Array.from(app.sends.at(-1).mentions), [MEMBER])
+  runner.unmount()
+})
+
+test('search ignores the space a phone keyboard adds, and finds a sender by name', async () => {
+  const app = ui({ chat: { messages: [row(MESSAGE, { content: 'See the cocktail.', read_by: [ME] }), row(uuid(6), { content: 'Yes', users: { full_name: 'Ada Obi' }, read_by: [ME] })] } }), runner = app.mount()
+  await runner.flush()
+  const search = async value => { runner.find(node => node.props?.['aria-label'] === 'Search this conversation').props.onChange({ target: { value } }); await runner.flush(); return runner.find(node => node.type === 'MessageBubble')?.props }
+  assert.equal((await search('cocktail ')).msg.id, MESSAGE)
+  assert.equal((await search('cocktail ')).searchQuery, 'cocktail')
+  assert.equal((await search('ada')).msg.id, uuid(6))
+  runner.unmount()
+})
+
+test('more unread than are loaded: the line sits at the top, says so, and moves up with an earlier page', async () => {
+  const at = n => row(uuid(200 + n), { created_at: `2026-10-25T10:${String(n).padStart(2, '0')}:00.000+00:00`, read_by: [ME] })
+  const app = ui({ chat: { messages: [at(10), at(11)], unreadAtOpen: 3, hasMore: true } }), runner = app.mount()
+  await runner.flush()
+  assert.deepEqual(unreadLine(runner), { label: '3 unread messages', above: at(10).id })
+  assert.ok(runner.find(node => node.props?.role === 'separator').props.children[1].props.children.includes(', more above'))
+  app.chat.messages = [at(8), at(9), at(10), at(11), at(12)]
+  await runner.rerender()
+  assert.deepEqual(unreadLine(runner), { label: '3 unread messages', above: at(9).id }, 'the message that came since is not counted')
+  runner.unmount()
+})
+
+test('messages missed while the room stayed open are marked when the history is read again', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 0 } }), runner = app.mount()
+  await runner.flush()
+  assert.equal(unreadLine(runner), null)
+  app.chat.messages = [...app.chat.messages, row(uuid(90), { created_at: minute(40) })]
+  app.chat.refreshes = 1
+  await runner.rerender()
+  assert.deepEqual(unreadLine(runner), { label: '1 unread message', above: uuid(90) })
+  runner.unmount()
+})
+
+test('a linked message older than the page is looked for, and the officer is told when it is too far or gone', async () => {
+  for (const [answer, check] of [
+    ['further', (app, runner) => { assert.ok(runner.find(node => node.props?.children === 'That message is further back.')); assert.equal(app.infos.length, 0) }],
+    ['gone', (app, runner) => { assert.match(app.infos[0], /no longer in this chat/); assert.equal(runner.find(node => node.props?.children === 'That message is further back.'), undefined) }],
+  ]) {
+    const asked = []
+    const app = ui({ search: `highlight=${uuid(77)}`, chat: { hasMore: true, async loadBackTo(id) { asked.push(id); return answer } } }), runner = app.mount()
+    await runner.flush()
+    app.chat.messages = [...app.chat.messages, row(uuid(91), { created_at: minute(50) })]
+    await runner.rerender()
+    assert.deepEqual(asked, [uuid(77)], 'asked once')
+    check(app, runner)
+    runner.unmount()
+  }
+})
+
+test('the pane follows the newest message when its height or the list changes, and only then', async () => {
+  const app = ui({ chat: { hasMore: true, async loadEarlier() { return null } } }), runner = app.mount()
+  await runner.flush()
+  const pane = atBottom(runner).props.ref.current
+  runner.find(node => node.props?.className === 'w-full pb-1').props.ref({})
+  await runner.flush()
+  const resize = () => app.resized.at(-1)()
+  // The keyboard opens: the pane is shorter, and no scroll event says so.
+  pane.clientHeight = 40; pane.scrollHeight = 1100
+  resize()
+  assert.equal(pane.scrollTop, 1100)
+  // An earlier page that never came does not stop it following.
+  runner.find(node => node.type === 'Button' && String(node.props.children).includes('Load earlier messages')).props.onClick()
+  await runner.flush()
+  pane.scrollHeight = 1200
+  resize()
+  assert.equal(pane.scrollTop, 1200)
+  // Reading further up: nothing moves.
+  scrolledUp(runner)
+  const up = runner.find(node => node.props?.role === 'log').props.ref.current
+  up.scrollHeight = 1300
+  resize()
+  assert.equal(up.scrollTop, 0)
+  runner.unmount()
+})
+
+test('the way to the first unread message is offered until the officer has been there', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 2 } }), runner = app.mount()
+  await runner.flush()
+  const button = () => runner.find(node => node.type === 'button' && String(node.props.children).includes(' unread, go to first'))
+  let top = -500
+  const line = runner.find(node => node.props?.role === 'separator')
+  line.props.ref.current = { dataset: { line: line.props['data-line'] }, getBoundingClientRect: () => ({ top, bottom: top + 30 }) }
+  const scroll = async () => {
+    const log = runner.find(node => node.props?.role === 'log')
+    log.props.ref.current = { scrollHeight: 2000, scrollTop: 1000, clientHeight: 300, getBoundingClientRect: () => ({ top: 0, bottom: 300 }) }
+    log.props.onScroll()
+    await runner.flush()
+  }
+  await scroll()
+  assert.ok(button())
+  top = 100
+  await scroll()
+  assert.equal(button(), undefined)
+  top = -500
+  await scroll()
+  assert.equal(button(), undefined, 'not offered again on the way back down')
+  runner.unmount()
+})
+
+test('"more above" goes when nothing older remains', async () => {
+  const app = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 9, hasMore: true } }), runner = app.mount()
+  await runner.flush()
+  const words = () => runner.find(node => node.props?.role === 'separator').props.children[1].props.children
+  assert.ok(words().includes(', more above'))
+  app.chat.hasMore = false
+  await runner.rerender()
+  assert.ok(!words().includes(', more above'))
+  runner.unmount()
+})
+
+test('a queued message waits when the officer turns to editing, and a finished save does not undo what came after it', async () => {
+  const mine = row(MESSAGE, { sender_id: ME, content: 'Old words' })
+  const first = later(), sends = []
+  const app = ui({ chat: { messages: [mine], sendMessage(message) { sends.push(message.content); return first.promise } } }), runner = app.mount()
+  await runner.flush()
+  const bubble = () => runner.find(node => node.type === 'MessageBubble')
+  await type(runner, 'One')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  await type(runner, 'Two')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  bubble().props.handleEdit(mine)
+  await runner.flush()
+  first.done()
+  await runner.flush()
+  assert.equal(box(runner), 'Old words', 'still editing')
+  assert.deepEqual(sends, ['One'])
+
+  const save = later()
+  app.chat.editMessage = () => save.promise
+  await type(runner, 'New words')
+  runner.find(node => node.props?.['aria-label'] === 'Save edited message').props.onClick()
+  await runner.flush()
+  bubble().props.handleReply(mine)
+  await runner.flush()
+  assert.equal(box(runner), 'Two')
+  save.done()
+  await runner.flush()
+  assert.ok(runner.find(node => node.props?.['aria-label'] === 'Cancel reply'), 'the reply is still open')
+  await type(runner, '')
+  runner.find(node => node.props?.['aria-label'] === 'Cancel reply').props.onClick()
+  await runner.flush()
+  runner.unmount()
+})
+
+test('a picked name followed by a phone keyboard apostrophe is still a mention', async () => {
+  const app = ui({ chat: { members: [{ id: MEMBER, full_name: 'John Obi' }] } }), runner = app.mount()
+  await runner.flush()
+  await type(runner, '@Joh')
+  runner.find(node => node.props?.role === 'option').props.onClick()
+  await runner.flush()
+  await type(runner, '@John Obi’s car is here')
+  sendButton(runner).props.onClick()
+  await runner.flush()
+  assert.deepEqual(app.sends.map(message => Array.from(message.mentions)), [[MEMBER]])
   runner.unmount()
 })

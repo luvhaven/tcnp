@@ -108,7 +108,7 @@ export function hasFloorAccessFor(grantedProgramIds: readonly string[], selected
  */
 export function resolveDenProgramme(
   chosen: string | null | undefined,
-  programs: readonly { id: string; status: string }[],
+  programs: readonly { id: string; status: string | null }[],
   loaded = true,
 ): string {
   if (chosen === 'all') return 'all'

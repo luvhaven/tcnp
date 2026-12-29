@@ -3,11 +3,12 @@
 import { useId, useMemo, useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import { canUseMeetings } from '@/lib/meetings-access'
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { OFFICER_TEAMS } from '@/lib/utils'
 import {
@@ -74,6 +75,10 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
     notes,
   })
 
+  // What the form held when it opened, to ask before leaving changes behind.
+  const current = JSON.stringify([audience, title, mode, platform, joinUrl, venue, starts, ends, notes])
+  const [opened] = useState(current)
+
   const save = useMutation({
     mutationFn: async () => {
       const values = details()
@@ -86,7 +91,9 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
     },
     onSuccess: register => {
       toast.success(meeting ? 'Meeting updated' : 'Meeting set up', {
-        description: meeting ? undefined : 'Officers who are expected can see it now. The check-in code is on the register.',
+        description: meeting ? undefined
+          : canUseMeetings(null) ? 'Officers who are expected can see it now. The check-in code is on the register.'
+            : 'The check-in code is on the register. Officers cannot see it yet: only the Super Admin can open Meetings for now.',
       })
       onSaved(register)
     },
@@ -109,7 +116,7 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
   }
 
   return (
-    <Dialog open onOpenChange={open => { if (!open && !save.isPending) onClose() }}>
+    <Dialog open dirty={current !== opened} onOpenChange={open => { if (!open && !save.isPending) onClose() }}>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{meeting ? 'Change meeting' : 'New meeting'}</DialogTitle>
@@ -179,10 +186,10 @@ export function MeetingFormDialog({ organise, meeting, onClose, onSaved }: {
             <Textarea id={`${id}-notes`} value={notes} onChange={event => setNotes(event.target.value)} maxLength={2000} placeholder="Anything officers should know or bring" />
           </div>
 
-          {problem && <p role="alert" className="text-sm text-destructive dark:text-red-400">{problem}</p>}
+          {problem && <p role="alert" className="text-sm text-destructive">{problem}</p>}
 
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={save.isPending}>Cancel</Button>
+            <DialogClose disabled={save.isPending}>Cancel</DialogClose>
             <Button type="submit" pending={save.isPending}>{meeting ? 'Save changes' : 'Set up meeting'}</Button>
           </DialogFooter>
         </form>

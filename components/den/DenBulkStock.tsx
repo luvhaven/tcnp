@@ -5,11 +5,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { ListPlus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { DEN_INVENTORY_KEY, parseStockLines } from "@/lib/den-inventory"
-import { notifyError } from "@/lib/notify"
+import { friendlyErrorMessage, notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 
 /**
@@ -32,10 +32,10 @@ export default function DenBulkStock({ currentUserId, existingNames }: { current
         const { data: created, error } = await db.from("den_inventory_items")
           .insert([{ name: row.name, unit: row.unit, reorder_level: row.reorderLevel, category: row.category, created_by: currentUserId }])
           .select("id").single()
-        if (error) throw new Error(`${row.name}: ${error.code === "23505" ? "already on the list" : error.message}`)
+        if (error) throw new UserFacingError(`${row.name}: ${error.code === "23505" ? "already on the list" : friendlyErrorMessage(error, "could not be added")}`)
         if (row.quantity > 0) {
           const { error: stockError } = await db.rpc("den_record_stock", { target_item: created.id, movement: "receive", amount: row.quantity, movement_note: "Opening stock" })
-          if (stockError) throw new Error(`${row.name}: ${stockError.message}`)
+          if (stockError) throw new UserFacingError(`${row.name} was added, but not its opening stock. ${friendlyErrorMessage(stockError, "Receive it from the list.")}`)
         }
         added += 1
       }
@@ -52,7 +52,7 @@ export default function DenBulkStock({ currentUserId, existingNames }: { current
         <ListPlus aria-hidden="true" />
         Add several
       </Button>
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={setOpen} dirty={Boolean(text.trim())}>
         <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add several stock items</DialogTitle>
@@ -74,12 +74,12 @@ export default function DenBulkStock({ currentUserId, existingNames }: { current
               {parsed.rows.length ? `${parsed.rows.length} ${parsed.rows.length === 1 ? "item" : "items"} ready to add.` : "Nothing to add yet."}
             </p>
             {parsed.problems.length > 0 && (
-              <ul className="space-y-1 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-300">
+              <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
                 {parsed.problems.map(problem => <li key={problem}>{problem}</li>)}
               </ul>
             )}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={save.isPending} disabled={parsed.rows.length === 0}>Add {parsed.rows.length || ""} items</Button>
             </div>
           </form>

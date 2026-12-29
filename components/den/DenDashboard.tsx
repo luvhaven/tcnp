@@ -7,13 +7,14 @@ import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAx
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
+import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatCard } from "@/components/ui/stat-card"
 import type { DenTab } from "@/lib/den"
 import { DEN_ANALYTICS_KEY, percentLabel, teamWorkload, usageSeries, usageTrend, type DenAnalytics } from "@/lib/den-analytics"
 import { formatQuantity } from "@/lib/den-inventory"
 import { DEN_PLAN_STATUS_LABEL, readinessChecks, readinessScore, readinessTone, type DenPlanStatus } from "@/lib/den-plan"
+import { friendlyErrorMessage, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -43,14 +44,14 @@ function Section({ icon: Icon, title, description, children }: { icon: typeof Us
 export default function DenDashboard({ onNavigate }: Props) {
   const supabase = createClient()
 
-  const { data, isLoading, isError, refetch } = useQuery({
+  const analytics = useQuery({
     queryKey: DEN_ANALYTICS_KEY,
     // Built from records edited in the other tabs, so re-read whenever the tab is opened.
     refetchOnMount: "always",
     queryFn: async () => {
       const { data: result, error } = await (supabase as any).rpc("den_analytics")
       if (error) throw error
-      if (!result) throw new Error("The Den dashboard is not available to you.")
+      if (!result) throw new UserFacingError("The Den dashboard is not available to you.")
       return result as DenAnalytics
     },
   })
@@ -67,15 +68,24 @@ export default function DenDashboard({ onNavigate }: Props) {
   const attendedShifts = (attendance ?? []).reduce((sum, row) => sum + Number(row.attended), 0)
   const pastShifts = (attendance ?? []).reduce((sum, row) => sum + Number(row.shifts_past), 0)
 
-  if (isLoading) {
+  const { data } = analytics
+  // Only when there is nothing to show: figures already read stay up if a refresh fails.
+  if (!data) {
     return (
-      <div className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-2xl" />)}</div>
-        <Skeleton className="h-64 rounded-2xl" />
-      </div>
+      <ListState
+        query={analytics}
+        isEmpty={false}
+        empty={null}
+        errorTitle={friendlyErrorMessage(analytics.error, "Could not load the Den dashboard")}
+        skeleton={
+          <div className="space-y-4" aria-hidden="true">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-28 rounded-2xl" />)}</div>
+            <Skeleton className="h-64 rounded-2xl" />
+          </div>
+        }
+      >{null}</ListState>
     )
   }
-  if (isError || !data) return <Card><CardContent><ErrorState title="Could not load the Den dashboard" onRetry={() => refetch()} /></CardContent></Card>
 
   const { operational, team, inventory, reporting } = data
   const workload = teamWorkload(team.officers)

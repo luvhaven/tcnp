@@ -61,12 +61,16 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'This request expired; ask the officer to request again.' }, { status: 400 })
     }
 
-    const { data: target } = await db
+    const { data: target, error: targetError } = await db
       .from('users')
       .select('role, has_admin_access, email')
       .eq('id', resetReq.user_id)
       .maybeSingle()
 
+    if (targetError) {
+      console.error('[admin/password-resets/approve] Could not read the account:', targetError)
+      return NextResponse.json({ error: "We couldn't check this account, so nothing was approved. Please try again." }, { status: 503 })
+    }
     if (!target) {
       return NextResponse.json({ error: 'Account not found' }, { status: 404 })
     }
@@ -141,21 +145,20 @@ export async function POST(request: Request) {
     }
 
     // Insert audit log
-    try {
-      await db.from('audit_logs').insert({
-        user_id: caller.id,
-        user_email: caller.email,
-        user_role: caller.role,
-        action: 'password_reset_approved',
-        entity_type: 'password_reset_request',
-        entity_id: requestId,
-        target_id: resetReq.user_id,
-        status: 'success',
-        description: `Admin approved password reset for ${resetReq.email}`,
-      })
-    } catch (auditErr) {
-      console.warn('[admin/password-resets/approve] Audit log error:', auditErr)
-    }
+    const { error: auditError } = await db.from('audit_logs').insert({
+      user_id: caller.id,
+      user_email: caller.email,
+      user_role: caller.role,
+      action: 'password_reset_approved',
+      // Required by the table: without it the entry was refused and never kept.
+      target_type: 'users',
+      entity_type: 'password_reset_request',
+      entity_id: requestId,
+      target_id: resetReq.user_id,
+      status: 'success',
+      description: `Admin approved password reset for ${resetReq.email}`,
+    })
+    if (auditError) console.error('[admin/password-resets/approve] Audit log not written:', auditError.message)
 
     return NextResponse.json({
       success: true,

@@ -47,6 +47,15 @@ test('flight watch window excludes distant schedules and un-timed inactive itine
   assert.equal(isWithinFlightTrackingWindow(null, null, 'active', now), true)
 })
 
+test('with one time missing, the same number flown a day earlier or later is still outside the window', () => {
+  const arrivesTomorrow = '2026-09-28T09:00:00Z', leftYesterday = '2026-09-26T11:00:00Z'
+  const now = Date.parse('2026-09-27T10:00:00Z')
+  assert.equal(isWithinFlightTrackingWindow(null, arrivesTomorrow, 'scheduled', now), false)
+  assert.equal(isWithinFlightTrackingWindow(leftYesterday, null, 'scheduled', now), false)
+  assert.equal(isWithinFlightTrackingWindow(null, '2026-09-27T18:00:00Z', 'scheduled', now), true)
+  assert.equal(isWithinFlightTrackingWindow('2026-09-27T01:00:00Z', null, 'scheduled', now), true)
+})
+
 test('a ticket flight number matches the callsign the aircraft broadcasts', () => {
   assert.deepEqual([...flightCallsignCandidates('BA 075')], ['BA075', 'BAW75', 'BAW075', 'BA75'])
   assert.ok(flightCallsignCandidates('KL587').includes('KLM587'))

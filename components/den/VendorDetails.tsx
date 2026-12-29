@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { Star, Trash2 } from "lucide-react"
@@ -8,9 +8,8 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -23,7 +22,7 @@ import {
   type VendorEngagementStatus,
   type VendorSummary,
 } from "@/lib/den-inventory"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -60,7 +59,7 @@ export function Stars({ value, onChange, size = "h-4 w-4" }: { value: number; on
             aria-checked={value === star}
             aria-label={`${star} ${star === 1 ? "star" : "stars"}`}
             onClick={() => onChange(star)}
-            className="rounded p-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="inline-flex h-11 w-11 items-center justify-center rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:h-8 sm:w-8"
           >
             {icon}
           </button>
@@ -76,15 +75,36 @@ export function Stars({ value, onChange, size = "h-4 w-4" }: { value: number; on
  * officers rated them. Ratings are open to every officer; prices and spend to
  * the people who work with vendors.
  */
-export default function VendorDetails({ vendor, summary, canEdit, canRate, currentUserId, programs, selectedProgram, onClose }: Props) {
+export default function VendorDetails({ vendor, onClose, ...props }: Props) {
+  const [dirty, setDirty] = useState(false)
+  return (
+    <Dialog open={Boolean(vendor)} dirty={dirty} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
+        {/* A fresh copy per vendor: a price typed for one must never be waiting on the next. */}
+        {vendor && <VendorRecord key={vendor.id} vendor={vendor} onDirtyChange={setDirty} {...props} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, programs, selectedProgram, onDirtyChange }: Omit<Props, "vendor" | "onClose"> & {
+  vendor: VendorLite
+  onDirtyChange: (dirty: boolean) => void
+}) {
   const supabase = createClient()
   const db = supabase as any
   const queryClient = useQueryClient()
-  const vendorId = vendor?.id ?? null
+  const vendorId = vendor.id
 
   const [price, setPrice] = useState({ item: "", unit: "", price: "" })
   const [usage, setUsage] = useState({ service: "", amount: "", status: "planned" as VendorEngagementStatus })
   const [rating, setRating] = useState({ stars: 0, comment: "" })
+
+  const dirty = [price.item, price.unit, price.price, usage.service, usage.amount, rating.comment].some(value => value.trim()) || rating.stars > 0
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
 
   const programName = (id: string | null) => programs.find(program => program.id === id)?.name ?? null
   const programForNew = selectedProgram === "all" ? null : selectedProgram
@@ -95,7 +115,6 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
 
   const prices = useQuery({
     queryKey: [...DEN_VENDOR_KEY, "prices", vendorId],
-    enabled: Boolean(vendorId),
     queryFn: async () => {
       const { data, error } = await db.from("vendor_price_items").select("id, item, unit, price, currency, note").eq("vendor_id", vendorId).order("item")
       if (error) throw error
@@ -104,7 +123,6 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
   })
   const engagements = useQuery({
     queryKey: [...DEN_VENDOR_KEY, "engagements", vendorId],
-    enabled: Boolean(vendorId),
     queryFn: async () => {
       const { data, error } = await db.from("vendor_engagements").select("id, program_id, service, amount, currency, status, notes, created_at").eq("vendor_id", vendorId).order("created_at", { ascending: false })
       if (error) throw error
@@ -113,7 +131,6 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
   })
   const ratings = useQuery({
     queryKey: [...DEN_VENDOR_KEY, "ratings", vendorId],
-    enabled: Boolean(vendorId),
     queryFn: async () => {
       const { data, error } = await db.from("vendor_ratings")
         .select("id, program_id, rating, comment, created_by, created_at, author:users!vendor_ratings_created_by_fkey(full_name)")
@@ -124,13 +141,18 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
   })
 
   const mutate = useMutation({
-    mutationFn: async (action: { run: () => PromiseLike<{ error: unknown; data?: unknown }>; done: string; needRow?: boolean }) => {
+    mutationFn: async (action: { run: () => PromiseLike<{ error: unknown; data?: unknown }>; done: string; needRow?: boolean; saved?: () => void; undo?: () => void }) => {
       const { error, data } = await action.run()
       if (error) throw error
-      if (action.needRow && !(data as unknown[] | null)?.length) throw new Error("You are not allowed to change this.")
-      return action.done
+      if (action.needRow && !(data as unknown[] | null)?.length) throw new UserFacingError("You are not allowed to change this.")
+      return action
     },
-    onSuccess: (done) => { refresh(); toast.success(done) },
+    // The form empties only once its entry is stored; a failed save keeps it.
+    onSuccess: ({ done, saved, undo }) => {
+      saved?.()
+      refresh()
+      toast.success(done, undo && { action: { label: "Undo", onClick: undo } })
+    },
     onError: (error: any) => {
       if (error?.code === "23505") toast.error("You have already rated this vendor for that programme")
       else notifyError(error, "Could not save this")
@@ -143,8 +165,8 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
     mutate.mutate({
       run: () => db.from("vendor_price_items").insert([{ vendor_id: vendorId, item: price.item.trim(), unit: price.unit.trim() || null, price: amount, updated_by: currentUserId }]),
       done: "Price added",
+      saved: () => setPrice({ item: "", unit: "", price: "" }),
     })
-    setPrice({ item: "", unit: "", price: "" })
   }
   const addUsage = () => {
     const amount = usage.amount.trim() ? parseAmount(usage.amount, { allowZero: true }) : null
@@ -152,26 +174,32 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
     mutate.mutate({
       run: () => db.from("vendor_engagements").insert([{ vendor_id: vendorId, program_id: programForNew, service: usage.service.trim(), amount, status: usage.status, created_by: currentUserId }]),
       done: "Added to this vendor's history",
+      saved: () => setUsage({ service: "", amount: "", status: "planned" }),
     })
-    setUsage({ service: "", amount: "", status: "planned" })
   }
   const addRating = () => {
     if (rating.stars < 1) { toast.error("Choose a number of stars"); return }
     mutate.mutate({
       run: () => db.from("vendor_ratings").insert([{ vendor_id: vendorId, program_id: programForNew, rating: rating.stars, comment: rating.comment.trim() || null, created_by: currentUserId }]),
       done: "Rating saved",
+      saved: () => setRating({ stars: 0, comment: "" }),
     })
-    setRating({ stars: 0, comment: "" })
   }
-  const remove = (table: string, id: string, done: string) =>
-    mutate.mutate({ run: () => db.from(table).delete().eq("id", id).select("id"), done, needRow: true })
+  const removeRating = (id: string) =>
+    mutate.mutate({ run: () => db.from("vendor_ratings").delete().eq("id", id).select("id"), done: "Rating removed", needRow: true })
+  const removePrice = ({ id, ...row }: PriceItem) => mutate.mutate({
+    run: () => db.from("vendor_price_items").delete().eq("id", id).select("id"),
+    done: `Price for ${row.item} removed`,
+    needRow: true,
+    undo: () => mutate.mutate({
+      run: () => db.from("vendor_price_items").insert([{ ...row, vendor_id: vendorId, updated_by: currentUserId }]),
+      done: "Price put back",
+    }),
+  })
 
-  const categories = vendor?.service_categories ?? []
+  const categories = vendor.service_categories ?? []
 
   return (
-    <Dialog open={Boolean(vendor)} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[92vh] max-w-2xl overflow-y-auto">
-        {vendor && (
           <>
             <DialogHeader>
               <DialogTitle>{vendor.name}</DialogTitle>
@@ -195,25 +223,27 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
 
             <section className="mt-4 space-y-2">
               <h3 className="text-sm font-semibold">Price list</h3>
-              {prices.isLoading ? <Skeleton className="h-12 rounded-xl" /> : prices.isError ? (
-                <ErrorState title="Prices are not available to you" description="Prices are shown to the Den, vendor editors and leadership." className="py-6" />
-              ) : (prices.data ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No prices recorded.</p>
-              ) : (
+              <ListState
+                query={prices}
+                isEmpty={(prices.data ?? []).length === 0}
+                errorTitle="We couldn't load the prices"
+                skeleton={<Skeleton className="h-12 rounded-xl" />}
+                empty={<p className="text-sm text-muted-foreground">No prices recorded. Prices are shown to the Den, vendor editors and leadership.</p>}
+              >
                 <ul className="divide-y rounded-xl border">
                   {(prices.data ?? []).map(row => (
                     <li key={row.id} className="flex items-center gap-3 px-3 py-2 text-sm">
                       <span className="min-w-0 flex-1 truncate">{row.item}{row.unit && <span className="text-muted-foreground"> / {row.unit}</span>}</span>
                       <span className="shrink-0 font-medium tabular-nums">{formatMoney(row.price, row.currency)}</span>
                       {canEdit && (
-                        <Button aria-label={`Remove price for ${row.item}`} variant="ghost" size="icon" className="h-7 w-7 shrink-0" onClick={() => remove("vendor_price_items", row.id, "Price removed")}>
+                        <Button aria-label={`Remove price for ${row.item}`} variant="ghost" size="icon" className="h-7 w-7 shrink-0" disabled={mutate.isPending} onClick={() => removePrice(row)}>
                           <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                         </Button>
                       )}
                     </li>
                   ))}
                 </ul>
-              )}
+              </ListState>
               {canEdit && (
                 <form className="grid gap-2 sm:grid-cols-[1fr_110px_130px_auto]" onSubmit={(event) => { event.preventDefault(); addPrice() }}>
                   <Input aria-label="Item" placeholder="Item, e.g. Jollof rice" value={price.item} onChange={(event) => setPrice({ ...price, item: event.target.value })} />
@@ -226,13 +256,17 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
 
             <section className="mt-4 space-y-2">
               <h3 className="text-sm font-semibold">Where they have been used</h3>
-              {engagements.isLoading ? <Skeleton className="h-12 rounded-xl" /> : engagements.isError ? (
-                <ErrorState title="Usage history is not available to you" description="It is shown to the Den, vendor editors and leadership." className="py-6" />
-              ) : (engagements.data ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">
-                  No engagements recorded{summary?.menu_count ? `, though ${summary.menu_count} ${summary.menu_count === 1 ? "menu names" : "menus name"} this vendor` : ""}.
-                </p>
-              ) : (
+              <ListState
+                query={engagements}
+                isEmpty={(engagements.data ?? []).length === 0}
+                errorTitle="We couldn't load where they were used"
+                skeleton={<Skeleton className="h-12 rounded-xl" />}
+                empty={
+                  <p className="text-sm text-muted-foreground">
+                    No engagements recorded{summary?.menu_count ? `, though ${summary.menu_count} ${summary.menu_count === 1 ? "menu names" : "menus name"} this vendor` : ""}. They are shown to the Den, vendor editors and leadership.
+                  </p>
+                }
+              >
                 <ul className="divide-y rounded-xl border">
                   {(engagements.data ?? []).map(row => (
                     <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
@@ -252,7 +286,7 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
                     </li>
                   ))}
                 </ul>
-              )}
+              </ListState>
               {canEdit && (
                 <form className="grid gap-2 sm:grid-cols-[1fr_140px_130px_auto]" onSubmit={(event) => { event.preventDefault(); addUsage() }}>
                   <Input aria-label="What they supplied" placeholder={programForNew ? `Supplied for ${programName(programForNew) ?? "this programme"}` : "What they supplied"} value={usage.service} onChange={(event) => setUsage({ ...usage, service: event.target.value })} />
@@ -273,23 +307,27 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
               {canRate && (
                 <form className="space-y-2 rounded-xl border p-3" onSubmit={(event) => { event.preventDefault(); addRating() }}>
                   <div className="flex flex-wrap items-center gap-3">
-                    <Label className="text-xs">Your rating{programForNew ? ` for ${programName(programForNew) ?? "this programme"}` : ""}</Label>
+                    <span className="text-xs font-medium">Your rating{programForNew ? ` for ${programName(programForNew) ?? "this programme"}` : ""}</span>
                     <Stars value={rating.stars} onChange={(stars) => setRating({ ...rating, stars })} size="h-5 w-5" />
                   </div>
                   <Textarea aria-label="Comment" rows={2} maxLength={500} placeholder="What should the next team know about ordering from them?" value={rating.comment} onChange={(event) => setRating({ ...rating, comment: event.target.value })} />
                   <div className="flex justify-end"><Button type="submit" size="sm" disabled={mutate.isPending || rating.stars < 1}>Save rating</Button></div>
                 </form>
               )}
-              {ratings.isLoading ? <Skeleton className="h-12 rounded-xl" /> : (ratings.data ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No ratings yet.</p>
-              ) : (
+              <ListState
+                query={ratings}
+                isEmpty={(ratings.data ?? []).length === 0}
+                errorTitle="We couldn't load the ratings"
+                skeleton={<Skeleton className="h-12 rounded-xl" />}
+                empty={<p className="text-sm text-muted-foreground">No ratings yet.</p>}
+              >
                 <ul className="space-y-2">
                   {(ratings.data ?? []).map(row => (
                     <li key={row.id} className="rounded-xl border p-3">
                       <div className="flex items-center justify-between gap-2">
                         <Stars value={row.rating} />
                         {row.created_by === currentUserId && (
-                          <Button aria-label="Remove your rating" variant="ghost" size="icon" className="h-7 w-7" onClick={() => remove("vendor_ratings", row.id, "Rating removed")}>
+                          <Button aria-label="Remove your rating" variant="ghost" size="icon" className="h-7 w-7" onClick={() => removeRating(row.id)}>
                             <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
                           </Button>
                         )}
@@ -302,11 +340,8 @@ export default function VendorDetails({ vendor, summary, canEdit, canRate, curre
                     </li>
                   ))}
                 </ul>
-              )}
+              </ListState>
             </section>
           </>
-        )}
-      </DialogContent>
-    </Dialog>
   )
 }

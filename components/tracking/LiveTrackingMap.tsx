@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useMemo, useRef } from 'react'
 import dynamic from 'next/dynamic'
-import { formatDistanceToNow } from 'date-fns'
 import 'leaflet/dist/leaflet.css'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
@@ -11,7 +10,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import {
-  MapPin, Users, Navigation, Search, ChevronLeft, ChevronRight,
+  MapPin, Users, Navigation, Search,
   Wifi, WifiOff, Radio, Battery, Gauge, Signal, ChevronDown, ChevronUp, RefreshCw
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
@@ -52,6 +51,8 @@ type LiveTrackingLeafletProps = {
   getRoleDisplay: (role?: string | null) => { label: string; color: string }
   showTraffic?: boolean
   trafficTileUrl?: string
+  emergencyUserIds?: ReadonlySet<string>
+  focus?: { userId: string } | null
 }
 
 const LiveTrackingLeaflet = dynamic<LiveTrackingLeafletProps>(
@@ -62,10 +63,10 @@ const LiveTrackingLeaflet = dynamic<LiveTrackingLeafletProps>(
 type Journey = {
   id: string
   status: string
-  papas: { full_name: string } | null
-  cheetah: { call_sign: string } | null
-  callSignKey?: CallSignKey | null
 }
+
+/** A journey in Broken Arrow: whose it is, and which officers' pins to ring. */
+type Emergency = { id: string; papa: string | null; team: string[] }
 
 // One rule for how fresh a pin is, everywhere on this page: lib/location-freshness.
 type StatusCategory = Freshness
@@ -136,6 +137,7 @@ function SidebarSection({
     <div className="shrink-0 rounded-xl border border-border/60 bg-card shadow-sm overflow-hidden">
       <button
         type="button"
+        aria-expanded={open}
         onClick={() => setOpen(v => !v)}
         className="w-full flex items-center justify-between px-4 py-3 text-sm font-semibold hover:bg-muted/50 transition-colors"
       >
@@ -174,6 +176,9 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
   const locationRequest = useRef(0)
   const ownUserId = useRef(currentUser?.id)
   const [journeys, setJourneys] = useState<Journey[]>([])
+  const [emergencies, setEmergencies] = useState<Emergency[]>([])
+  const journeyRequest = useRef(0)
+  const [focus, setFocus] = useState<{ userId: string } | null>(null)
   const [searchTerm, setSearchTerm] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all')
@@ -232,14 +237,25 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
     // 10 seconds anyway, so polling at that pace looks the same. Hidden tabs
     // skip the poll and catch up when shown again.
     const LOCATION_POLL_MS = 10_000
+    // A programme changes journeys many times a minute; one read covers a burst.
+    let journeyTimer: ReturnType<typeof setTimeout> | null = null
     const journeyChannel = supabase
       .channel(`journeys-realtime-${channelSuffix}`)
-      .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, () => loadJourneys())
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, () => {
+        if (journeyTimer) clearTimeout(journeyTimer)
+        journeyTimer = setTimeout(() => { void loadJourneys() }, 800)
+      })
       .subscribe()
     const interval = setInterval(() => { if (document.visibilityState !== 'hidden') void loadUserLocations({ skipIfBusy: true }) }, LOCATION_POLL_MS)
-    const onVisible = () => { if (document.visibilityState === 'visible') void loadUserLocations() }
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return
+      void loadUserLocations()
+      // Changes made while the phone slept were not heard.
+      void loadJourneys()
+    }
     document.addEventListener('visibilitychange', onVisible)
     return () => {
+      if (journeyTimer) clearTimeout(journeyTimer)
       supabase.removeChannel(journeyChannel)
       clearInterval(interval)
       document.removeEventListener('visibilitychange', onVisible)
@@ -291,8 +307,8 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
       return true
     } catch (err) {
       if (requestId !== locationRequest.current) return false
-      console.error('❌ Error loading user locations:', err)
-      setLocationError('Location service unavailable. Showing last known positions.')
+      console.error('Error loading user locations:', err)
+      setLocationError('Officer positions could not be refreshed.')
       return false
     } finally {
       locationsInFlight.current = false
@@ -349,18 +365,43 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
     void loadUserLocations()
   }, [currentUser?.id, sharingEnabled])
 
+  // Journeys that have set off, for the counts, and the few facts needed to
+  // point at a Broken Arrow. Names are read only when there is one.
   const loadJourneys = async () => {
+    const requestId = ++journeyRequest.current
     try {
       const { data, error } = await supabase
         .from('journeys')
-        .select('id, status, papas:papa_id (full_name), cheetah:assigned_cheetah_id (call_sign)')
-        .order('created_at', { ascending: false })
+        .select('id, status')
+        .not('status', 'in', '(completed,cancelled,planned,scheduled,planning)')
+        .or('is_deleted.is.null,is_deleted.eq.false')
       if (error) throw error
-      setJourneys((data ?? []).map((j: any) => ({ ...j, callSignKey: j.status as CallSignKey | null })))
+      const underWay = (data ?? []) as Journey[]
+      const alarmed = underWay.filter(journey => journey.status === 'broken_arrow').map(journey => journey.id)
+      let found: Emergency[] = []
+      if (alarmed.length > 0) {
+        const { data: rows, error: teamError } = await supabase
+          .from('journeys')
+          .select('id, assigned_duty_officer_id, papas:papa_id (full_name), journey_duty_officers (user_id, status)')
+          .in('id', alarmed)
+        if (teamError) throw teamError
+        found = (rows ?? []).map((row: any) => ({
+          id: row.id,
+          papa: row.papas?.full_name ?? null,
+          team: Array.from(new Set<string>([
+            row.assigned_duty_officer_id,
+            ...(row.journey_duty_officers ?? []).filter((d: any) => d.status !== 'rejected').map((d: any) => d.user_id),
+          ].filter(Boolean))),
+        }))
+      }
+      if (requestId !== journeyRequest.current) return true
+      setJourneys(underWay)
+      setEmergencies(found)
       setJourneyError(null)
       return true
     } catch (err) {
-      console.error('❌ Error loading journeys:', (err as any)?.message || err)
+      if (requestId !== journeyRequest.current) return false
+      console.error('Error loading journeys:', (err as any)?.message || err)
       setJourneyError('Journey status could not be refreshed.')
       return false
     }
@@ -382,7 +423,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
   const roleOptions = useMemo(() => roleEntries.map(([r]) => r), [roleEntries])
 
   const journeyCallSignList = useMemo(() =>
-    journeys.filter(j => JOURNEY_PHASE_SET.has((j.callSignKey ?? j.status) as string)),
+    journeys.filter(j => JOURNEY_PHASE_SET.has(j.status)),
     [journeys]
   )
 
@@ -391,7 +432,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
       acc[cs.key] = 0; return acc
     }, {} as Record<CallSignKey, number>)
     journeyCallSignList.forEach(j => {
-      const key = (j.callSignKey ?? j.status) as CallSignKey
+      const key = j.status as CallSignKey
       if (JOURNEY_PHASE_SET.has(key)) counts[key] = (counts[key] ?? 0) + 1
     })
     return counts
@@ -441,10 +482,24 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
     [filteredLocations]
   )
 
+  const emergencyUserIds = useMemo(() => new Set(emergencies.flatMap(emergency => emergency.team)), [emergencies])
+
+  /** Centre the map on an officer and open the pin, clearing filters that hide it. */
+  const showOnMap = (userId: string) => {
+    if (!filteredLocations.some(location => location.user_id === userId)) {
+      setSearchTerm('')
+      setRoleFilter('all')
+      setStatusFilter('all')
+    }
+    // On a phone the list takes most of the screen; the map is what was asked for.
+    if (!window.matchMedia('(min-width: 1024px)').matches) setSidebarOpen(false)
+    setFocus({ userId })
+  }
+
   // ─── Loading skeleton ────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex h-[calc(100dvh-6rem)] flex-col gap-3 animate-pulse">
+      <div className="flex h-full min-h-0 flex-col gap-3 animate-pulse" role="status" aria-label="Loading the map">
         <div className="flex items-center justify-between">
           <div className="space-y-1.5">
             <div className="h-5 w-36 rounded-lg bg-muted" />
@@ -469,19 +524,35 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 animate-fade-in">
-      {(locationError || journeyError) && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{locationError} {journeyError} <button className="underline" onClick={handleManualRefresh}>Retry</button></div>}
+      {(locationError || journeyError) && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{locationError} {locationError && confirmedAt !== null && 'The pins are the last known positions.'} {journeyError} <button type="button" className="underline" onClick={handleManualRefresh}>Retry</button></div>}
       {feedDelayed(confirmedAt, now) && !locationError && (
-        <div role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-900 dark:text-amber-100">
+        <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
           Positions are delayed. Last confirmed at {lastUpdated}; pins may have moved since.
         </div>
       )}
-      {lastUpdated && <p className="text-xs text-muted-foreground">Locations last confirmed at {lastUpdated}</p>}
+      {emergencies.length > 0 && (
+        <div role="alert" className="shrink-0 space-y-1 rounded-lg bg-destructive px-3 py-2 text-sm text-destructive-foreground">
+          {emergencies.map(emergency => {
+            const pin = userLocations.find(location => emergency.team.includes(location.user_id) && location.latitude && location.longitude)
+            return (
+              <div key={emergency.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <p className="min-w-0 break-words font-semibold">Broken Arrow: {emergency.papa ?? pin?.papa_name ?? 'a Papa'}</p>
+                {pin ? (
+                  <button type="button" className="min-h-9 rounded px-1 font-medium underline underline-offset-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-destructive-foreground" onClick={() => showOnMap(pin.user_id)}>
+                    Show {pin.full_name} on the map
+                  </button>
+                ) : <span>No officer on this journey is sharing a position</span>}
+              </div>
+            )
+          })}
+        </div>
+      )}
 
       {/* ── Top bar ─────────────────────────────────────────────────────── */}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h1 className="text-lg font-bold tracking-tight sm:text-xl">Live Tracking</h1>
-          <p className="hidden text-xs text-muted-foreground sm:block">Journeys, vehicles, and team members in real time.</p>
+          {lastUpdated && <p className="text-xs text-muted-foreground">Positions confirmed at {lastUpdated}</p>}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -497,10 +568,10 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           ) : !sharingEnabled ? (
             <span className="text-xs text-muted-foreground" role="status">Location sharing is off — your pin is hidden</span>
           ) : broadcast === 'live' ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-400 select-none">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-success/10 border border-success/30 px-3 py-1 text-xs font-medium text-success select-none">
               <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
+                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-success opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-success" />
               </span>
               Broadcasting location
             </span>
@@ -523,7 +594,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
             <button
               type="button"
               onClick={handleEnableLocation}
-              className="inline-flex items-center gap-1.5 rounded-full bg-orange-500/10 border border-orange-500/30 px-3 py-1 text-xs font-medium text-orange-700 dark:text-orange-400 hover:bg-orange-500/20 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-full bg-warning/10 border border-warning/40 px-3 py-1 text-xs font-medium text-warning hover:bg-warning/20 transition-colors"
             >
               <Wifi className="h-3 w-3" />
               Waiting for location — tap to allow
@@ -533,13 +604,13 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           {/* Stat pills */}
           <div className="hidden sm:flex items-center gap-1.5 text-xs">
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-              <span className="h-1.5 w-1.5 rounded-full bg-green-500" />
-              <span className="font-semibold text-green-600 dark:text-green-400">{stats.active}</span>
+              <span className="h-1.5 w-1.5 rounded-full bg-success" />
+              <span className="font-semibold text-success">{stats.active}</span>
               <span className="text-muted-foreground">active</span>
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
-              <Navigation className="h-3 w-3 text-yellow-500" />
-              <span className="font-semibold text-yellow-600 dark:text-yellow-400">{stats.journeys}</span>
+              <Navigation className="h-3 w-3 text-warning" aria-hidden="true" />
+              <span className="font-semibold text-foreground">{stats.journeys}</span>
               <span className="text-muted-foreground">journeys</span>
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1">
@@ -562,10 +633,11 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
               }
               setShowTraffic(v => !v)
             }}
+            aria-pressed={showTraffic}
             disabled={trafficAvailable === null}
             title={trafficAvailable === false ? 'Live traffic is not configured' : 'Toggle live TomTom traffic'}
           >
-            <Radio className="h-3.5 w-3.5" />
+            <Radio className="h-3.5 w-3.5" aria-hidden="true" />
             Traffic
           </Button>
 
@@ -585,12 +657,13 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           <Button
             type="button"
             variant="outline"
-            size="icon"
-            className="h-8 w-8 rounded-full"
+            size="sm"
+            className="h-8 gap-1.5 text-xs"
             onClick={() => setSidebarOpen(v => !v)}
-            aria-label={sidebarOpen ? 'Collapse panel' : 'Expand panel'}
+            aria-expanded={sidebarOpen}
           >
-            {sidebarOpen ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+            <Users className="h-3.5 w-3.5" aria-hidden="true" />
+            {sidebarOpen ? 'Hide officers' : 'Show officers'}
           </Button>
         </div>
       </div>
@@ -624,6 +697,8 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                       getRoleDisplay={getRoleDisplayMeta}
                       showTraffic={showTraffic}
                       trafficTileUrl="/api/maps/traffic/{z}/{x}/{y}"
+                      emergencyUserIds={emergencyUserIds}
+                      focus={focus}
                     />
                   </ErrorBoundary>
                 )}
@@ -649,7 +724,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
         <div
           className={cn(
             'flex-1 min-h-0 lg:flex-[0.26] w-full lg:w-auto flex flex-col gap-3 overflow-y-auto overscroll-contain pb-2 transition-all duration-300 ease-in-out [-webkit-overflow-scrolling:touch]',
-            sidebarOpen ? 'min-w-[240px] opacity-100' : 'hidden lg:flex pointer-events-none opacity-0 lg:max-w-0 lg:min-w-0 lg:overflow-hidden'
+            sidebarOpen ? 'min-w-[240px] opacity-100' : 'hidden lg:flex invisible pointer-events-none opacity-0 lg:max-w-0 lg:min-w-0 lg:overflow-hidden'
           )}
           style={{ willChange: 'opacity, max-width' }}
         >
@@ -660,7 +735,8 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <Input
-                  placeholder="Name, OSCAR, or role…"
+                  placeholder="Name, Oscar or role"
+                  aria-label="Find an officer by name, Oscar or role"
                   value={searchTerm}
                   onChange={e => setSearchTerm(e.target.value)}
                   className="pl-9 h-10 text-base sm:h-8 sm:text-sm"
@@ -668,7 +744,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
               </div>
 
               <Select value={roleFilter} onValueChange={setRoleFilter}>
-                <SelectTrigger className="h-8 text-sm">
+                <SelectTrigger className="h-8 text-sm" aria-label="Filter by role">
                   <SelectValue placeholder="All Roles" />
                 </SelectTrigger>
                 <SelectContent>
@@ -690,6 +766,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                     <button
                       key={key}
                       type="button"
+                      aria-pressed={statusFilter === key}
                       onClick={() => setStatusFilter(key)}
                       className={cn(
                         'inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium border transition-colors',
@@ -709,7 +786,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
           </SidebarSection>
 
           {/* Team Snapshot */}
-          <SidebarSection title={`Team Snapshot (${recentLocations.length})`} defaultOpen>
+          <SidebarSection title={`Officers (${recentLocations.length})`} defaultOpen>
             {recentLocations.length === 0 ? (
               <p className="text-xs text-muted-foreground pt-1">No matching officers yet.</p>
             ) : (
@@ -722,7 +799,14 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                   const battery = loc.battery_level != null ? `${Math.round(loc.battery_level)}%` : null
 
                   return (
-                    <div key={loc.user_id} className="relative rounded-lg border border-border/60 bg-card p-3 shadow-sm overflow-hidden">
+                    <div key={loc.user_id} className={cn('relative rounded-lg border border-border/60 bg-card p-3 shadow-sm transition-colors hover:bg-muted/50', emergencyUserIds.has(loc.user_id) && 'border-destructive')}>
+                      {/* The whole card is the button; its text stays readable to a screen reader. */}
+                      <button
+                        type="button"
+                        className="absolute inset-0 z-10 rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        aria-label={`Show ${loc.full_name} on the map`}
+                        onClick={() => showOnMap(loc.user_id)}
+                      />
                       <div className={cn('absolute left-0 top-0 bottom-0 w-1 rounded-l-lg', meta.colorClass)} />
                       <div className="pl-2.5">
                         <div className="flex items-start justify-between gap-2">
@@ -732,11 +816,12 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
                               {formatRole(loc.role)}{loc.oscar ? ` · ${loc.oscar}` : ''}
                             </p>
                             {loc.papa_name && (
-                              <p className="text-xs mt-0.5 text-blue-600 dark:text-blue-400 font-medium">📋 {loc.papa_name}</p>
+                              <p className="text-xs mt-0.5 font-medium text-info">With {loc.papa_name}</p>
                             )}
                           </div>
                           {/* Coloured by freshness, like the stripe and the pin, not by role. */}
-                          <span className={cn('shrink-0 rounded-full px-2 py-0.5 text-xs font-semibold text-white', meta.colorClass)}>
+                          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-border px-2 py-0.5 text-xs font-semibold">
+                            <span className={cn('h-1.5 w-1.5 rounded-full', meta.colorClass)} aria-hidden="true" />
                             {meta.label}
                           </span>
                         </div>

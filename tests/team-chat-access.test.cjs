@@ -48,6 +48,7 @@ function chat(initialProfile, options = {}) {
   const requests = []
   const invalidations = []
   const successes = []
+  const questions = []
   let fetchImpl = async () => ({ ok: true, json: async () => ({ success: true }) })
   const react = {
     useState(initial) {
@@ -68,6 +69,7 @@ function chat(initialProfile, options = {}) {
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: options.loading ?? false }) },
     '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' },
+    '@/components/providers/ConfirmProvider': { useConfirm: () => async question => { questions.push(question); return options.agree ?? true } },
     '@/components/chat/ChatSystem': { default: SharedChatSystem },
     '@tanstack/react-query': {
       useQueryClient: () => ({
@@ -92,7 +94,7 @@ function chat(initialProfile, options = {}) {
     assert.ok(button, `Missing room choice: ${teamLabel}`)
     button.props.onClick()
   }
-  return { render, select, requests, invalidations, successes, profile: () => profile, setFetch: value => { fetchImpl = value } }
+  return { render, select, questions, requests, invalidations, successes, profile: () => profile, setFetch: value => { fetchImpl = value } }
 }
 
 async function settle() { for (let i = 0; i < 15; i++) await Promise.resolve() }
@@ -136,6 +138,10 @@ test('first join uses the guarded API once and refreshes both profile and room a
   app.setFetch(() => new Promise(resolve => { resolveJoin = resolve }))
   app.select('Team Wisdom')
   app.select('Team Swift')
+  await settle()
+  assert.equal(app.questions.length, 1)
+  assert.match(app.questions[0].title, /Join Team Wisdom\?/)
+  assert.match(app.questions[0].message, /Only a team head or an administrator can change your team/)
   assert.equal(app.requests.length, 1, 'immediate duplicate clicks must not send a second membership request')
   assert.equal(app.requests[0][0], '/api/teams/join')
   assert.equal(app.requests[0][1].method, 'POST')
@@ -146,6 +152,18 @@ test('first join uses the guarded API once and refreshes both profile and room a
   assert.equal(app.profile().team, 'wisdom')
   assert.deepEqual(app.invalidations.map(value => Array.from(value.queryKey)), [['currentUser'], ['chat-rooms']])
   assert.equal(app.render().tree, null, 'joinOnly collapses once membership is confirmed')
+})
+
+test('a wrong tap can be taken back before anything is saved', async () => {
+  const app = chat({ id: 'member', role: 'tango_oscar', team: null }, { agree: false })
+  app.select('Team Swift')
+  await settle()
+  assert.equal(app.requests.length, 0)
+  assert.equal(app.profile().team, null)
+  assert.ok(app.render().buttons.every(button => !button.props.disabled))
+  app.select('Team Wisdom')
+  await settle()
+  assert.equal(app.questions.length, 2, 'and another team can be chosen')
 })
 
 test('a failed join keeps the profile unchanged and offers an inline error and retry', async () => {

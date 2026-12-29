@@ -5,6 +5,7 @@ import { format } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { atTime, parsePickerDate, parseTime } from "@/lib/picker-date"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import {
@@ -13,13 +14,18 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover"
 import { Input } from "@/components/ui/input"
+import { Label } from "@/components/ui/label"
 
-interface DateTimePickerProps {
+export interface DateTimePickerProps {
     value: string
     onChange: (value: string) => void
     placeholder?: string
     disabled?: boolean
     minDate?: Date
+    /** Point the field's <Label htmlFor> here. */
+    id?: string
+    "aria-describedby"?: string
+    "aria-invalid"?: boolean
 }
 
 export function DateTimePicker({
@@ -28,67 +34,60 @@ export function DateTimePicker({
     placeholder = "Pick a date and time",
     disabled = false,
     minDate,
+    id,
+    "aria-describedby": describedBy,
+    "aria-invalid": invalid,
 }: DateTimePickerProps) {
-    const [date, setDate] = React.useState<Date | undefined>(
-        value ? new Date(value) : undefined
-    )
-    const [time, setTime] = React.useState<string>(
-        value ? format(new Date(value), "HH:mm") : "12:00"
-    )
+    // Always the form's value, never a copy (see date-picker.tsx).
+    const date = parsePickerDate(value)
+    // The time chosen before there is a day to put it on.
+    const [timeForLater, setTimeForLater] = React.useState("12:00")
+    const time = date ? format(date, "HH:mm") : timeForLater
+    // What is in the time box while it is being edited. A half-typed or cleared
+    // time stays on screen but is not a time yet, so nothing is sent and the
+    // last complete one still counts.
+    const [draftTime, setDraftTime] = React.useState<string | null>(null)
+    const valueId = React.useId()
+    const timeId = React.useId()
 
-    const handleDateSelect = (newDate: Date | undefined) => {
-        if (!newDate) {
-            setDate(undefined)
-            onChange("")
-            return
-        }
-
-        setDate(newDate)
-
-        // Combine date and time
-        const [hours, minutes] = time.split(":")
-        newDate.setHours(parseInt(hours), parseInt(minutes))
-
+    const handleDateSelect = (picked: Date | undefined) => {
+        const next = picked && atTime(picked, time)
         // Format as ISO string for database
-        onChange(newDate.toISOString())
+        onChange(next ? next.toISOString() : "")
     }
 
-    const handleTimeChange = (newTime: string) => {
-        setTime(newTime)
-
-        if (date) {
-            const [hours, minutes] = newTime.split(":")
-            const newDate = new Date(date)
-            newDate.setHours(parseInt(hours), parseInt(minutes))
-            onChange(newDate.toISOString())
-        }
+    const handleTimeChange = (typed: string) => {
+        setDraftTime(typed)
+        if (!parseTime(typed)) return
+        setTimeForLater(typed)
+        const next = date && atTime(date, typed)
+        if (next) onChange(next.toISOString())
     }
-
-    // Format display value as DD/MM/YYYY HH:mm
-    const displayValue = date
-        ? `${format(date, "dd/MM/yyyy")} ${time}`
-        : ""
 
     return (
         <div className="flex gap-2">
             <Popover>
                 <PopoverTrigger asChild>
                     <Button
+                        id={id}
                         variant={"outline"}
+                        aria-describedby={[valueId, describedBy].filter(Boolean).join(" ")}
+                        aria-invalid={invalid}
                         className={cn(
                             "flex-1 justify-start text-left font-normal",
                             !date && "text-muted-foreground"
                         )}
                         disabled={disabled}
                     >
-                        <CalendarIcon className="mr-2 h-4 w-4" />
-                        {displayValue || placeholder}
+                        <CalendarIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+                        <span id={valueId}>{date ? `${format(date, "dd/MM/yyyy")} ${time}` : placeholder}</span>
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent className="w-auto p-0" align="start">
                     <Calendar
                         mode="single"
                         selected={date}
+                        defaultMonth={date}
                         onSelect={handleDateSelect}
                         disabled={(d) => {
                             if (minDate) {
@@ -101,25 +100,18 @@ export function DateTimePicker({
                         initialFocus
                     />
                     <div className="p-3 border-t">
-                        <Label className="text-sm font-medium mb-2 block">Time</Label>
+                        <Label htmlFor={timeId} className="text-sm font-medium mb-2 block">Time</Label>
                         <Input
+                            id={timeId}
                             type="time"
-                            value={time}
+                            value={draftTime ?? time}
                             onChange={(e) => handleTimeChange(e.target.value)}
+                            onBlur={() => setDraftTime(null)}
                             className="w-full"
                         />
                     </div>
                 </PopoverContent>
             </Popover>
         </div>
-    )
-}
-
-// Simple label component if not imported
-function Label({ className, children, ...props }: React.HTMLAttributes<HTMLLabelElement>) {
-    return (
-        <label className={cn("text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70", className)} {...props}>
-            {children}
-        </label>
     )
 }

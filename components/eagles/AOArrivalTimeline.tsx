@@ -398,6 +398,14 @@ export default function AOArrivalTimeline({ access, initialProgrammeId = null, i
                     </div>
                 )}
 
+                {/* The Papas stay on screen when a refresh fails, so say they may be old. */}
+                {programmeId && boardQuery.isError && board.length > 0 && (
+                    <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                        <span>This could not be refreshed and may be out of date.</span>
+                        <Button type="button" variant="outline" size="sm" pending={boardQuery.isFetching} onClick={() => void boardQuery.refetch()}>Retry</Button>
+                    </div>
+                )}
+
                 {programmeId && (
                     boardQuery.isError && board.length === 0 ? (
                         <ErrorState

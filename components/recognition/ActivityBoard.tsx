@@ -72,8 +72,10 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
     onError: (error) => notifyError(error, "The nomination could not be saved"),
   })
 
+  const startNomination = (row: OfficerActivity) => { setNominating(row); setCategoryId(open.length === 1 ? open[0].id : "") }
+
   if (activity.isPending) return <div className="space-y-2">{Array.from({ length: 5 }, (_, i) => <Skeleton key={i} className="h-12 w-full" />)}</div>
-  if (activity.isError) return <ErrorState title="Activity could not be loaded" description={activity.error.message} onRetry={() => activity.refetch()} />
+  if (activity.isError) return <ErrorState title="Activity could not be loaded" description={activity.error.message} onRetry={() => activity.refetch()} retrying={activity.isFetching} />
 
   return (
     <div className="space-y-4">
@@ -97,7 +99,44 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
         <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search officer, Oscar or team" className="pl-9" aria-label="Search officers" />
       </div>
 
-      <div className="table-scroll-wrapper rounded-xl border">
+      {rows.length === 0 && <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{search.trim() ? "No officers match that search." : "No activity recorded yet."}</p>}
+      {canNominate && categories.data && open.length === 0 && <p className="text-sm text-muted-foreground">To nominate an officer, first add an award on the Awards tab.</p>}
+
+      {/* Phones: the ranking and Nominate without sideways scrolling; the counts open underneath. */}
+      <ol className="space-y-2 md:hidden" aria-label={`Officers by activity in ${year}`}>
+        {rows.map((row) => (
+          <li key={row.id} className="rounded-xl border p-3">
+            <div className="flex items-center gap-3">
+              <span className="w-7 shrink-0 text-right text-sm tabular-nums text-muted-foreground">{row.rank}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate font-medium">{row.full_name ?? "Officer"}</p>
+                <p className="truncate text-xs capitalize text-muted-foreground">{[normalizeOscarLabel(row.oscar), row.team].filter(Boolean).join(" · ")}</p>
+              </div>
+              <p className="shrink-0 text-lg font-semibold tabular-nums"><span className="sr-only">Score </span>{row.score}</p>
+            </div>
+            <div className="mt-1 flex items-start justify-between gap-2">
+              <details className="min-w-0 flex-1 text-sm">
+                <summary className="flex min-h-11 cursor-pointer items-center text-xs font-medium text-muted-foreground">What makes up the score</summary>
+                <dl className="space-y-1.5 pb-1">
+                  {ACTIVITY_METRICS.map((m) => (
+                    <div key={m.key} className="flex justify-between gap-3">
+                      <dt className="min-w-0">{m.label}<span className="block text-xs text-muted-foreground">{m.hint}</span></dt>
+                      <dd className="font-medium tabular-nums">{row.counts[m.key]}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+              {canNominate && (
+                <Button type="button" size="sm" variant="outline" className="shrink-0 gap-1.5" disabled={open.length === 0} aria-label={`Nominate ${row.full_name ?? "officer"}`} onClick={() => startNomination(row)}>
+                  <Award className="h-4 w-4" aria-hidden="true" />Nominate
+                </Button>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+
+      <div className={rows.length === 0 ? "hidden" : "table-scroll-wrapper hidden rounded-xl border md:block"}>
         <table className="w-full min-w-[960px] text-sm">
           <thead className="bg-muted/50 text-left text-xs text-muted-foreground">
             <tr>
@@ -120,7 +159,7 @@ export default function ActivityBoard({ year, canNominate }: { year: number; can
                 {ACTIVITY_METRICS.map((m) => <td key={m.key} className="p-3 text-right tabular-nums">{row.counts[m.key]}</td>)}
                 {canNominate && (
                   <td className="p-3 text-right">
-                    <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={open.length === 0} title={open.length === 0 ? "Add an award with nominations open first" : undefined} onClick={() => { setNominating(row); setCategoryId(open.length === 1 ? open[0].id : "") }}>
+                    <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={open.length === 0} title={open.length === 0 ? "Add an award with nominations open first" : undefined} onClick={() => startNomination(row)}>
                       <Award className="h-4 w-4" aria-hidden="true" />Nominate
                     </Button>
                   </td>

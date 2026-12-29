@@ -2,11 +2,11 @@
 
 import Link from 'next/link'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { BellOff, FlaskConical } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { usePlatformState } from '@/hooks/usePlatformState'
 import { createClient } from '@/lib/supabase/client'
+import { formatLagosDateTime } from '@/lib/lagos-date'
 import { notifyError } from '@/lib/notify'
 import { APP_WIDE_NOTIFICATIONS_LABEL, PLATFORM_OVERVIEW_QUERY_KEY, PLATFORM_STATE_QUERY_KEY, resetPlatformStateCache } from '@/lib/platform-controls'
 
@@ -69,7 +69,7 @@ export function PlatformStateBanner() {
             <BellOff className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
             <span>
               <strong>{APP_WIDE_NOTIFICATIONS_LABEL} are off.</strong> No officer but you is being alerted
-              {state.officerNotificationsResumeAt ? ` until ${format(new Date(state.officerNotificationsResumeAt), 'd MMM, HH:mm')}` : ''}.
+              {state.officerNotificationsResumeAt ? ` until ${formatLagosDateTime(state.officerNotificationsResumeAt)}` : ''}.
             </span>
           </p>
           <Button type="button" variant="outline" size="sm" className="h-8 shrink-0 bg-background text-foreground" disabled={turnNotificationsOn.isPending} onClick={() => turnNotificationsOn.mutate()}>Turn back on</Button>

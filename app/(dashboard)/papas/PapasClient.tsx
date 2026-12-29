@@ -29,7 +29,6 @@ import {
   Mic,
   Droplets,
   Sliders,
-  UserCheck,
   Eye,
   PlaneLanding,
   Music,
@@ -37,6 +36,9 @@ import {
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import PapaFormTabs from "@/components/papas/PapaFormTabs"
+import { arrivalLine, byArrival, isArrivalFilter, matchesArrival, type ArrivalFilter } from "@/components/papas/papa-arrivals"
+import { mustSave } from "@/lib/save-check"
+import { PROGRAMMES_KEY, useProgrammes } from "@/lib/use-programmes"
 import KnownPapaPicker from "@/components/papas/KnownPapaPicker"
 import { papaColumns, withMusicMinisterMark } from "@/lib/music-ministers"
 import { withoutSpeakerDetails } from "@/lib/constants/papaBriefingFields"
@@ -100,6 +102,13 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPapa, setEditingPapa] = useState<Papa | null>(null)
+  // The form holds something the officer would lose by closing it.
+  const [formDirty, setFormDirty] = useState(false)
+  const closeForm = () => {
+    setDialogOpen(false)
+    setEditingPapa(null)
+    setFormDirty(false)
+  }
   // Adding starts from the Papas already on record; the empty form is for someone new.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [newPapaStart, setNewPapaStart] = useState<{ full_name: string; event_id: string } | undefined>()
@@ -107,8 +116,11 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
   // The programme and the arrivals quick filter live in the address bar so a
   // shared link or a refresh lands on the same view.
   const searchParams = useSearchParams()
-  const [programmeFilter, setProgrammeFilter] = useState<string>(() => searchParams.get('programme') || 'all')
-  const [arrivingSoon, setArrivingSoon] = useState<boolean>(() => searchParams.get('arriving') === '24h')
+  const [chosenProgramme, setChosenProgramme] = useState<string | null>(() => searchParams.get('programme'))
+  const [arrival, setArrival] = useState<ArrivalFilter | null>(() => {
+    const asked = searchParams.get('arriving')
+    return isArrivalFilter(asked) ? asked : null
+  })
   const writeAddress = (name: 'programme' | 'arriving', value: string | null) => {
     const url = new URL(window.location.href)
     if (value) url.searchParams.set(name, value)
@@ -116,13 +128,14 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     window.history.replaceState(null, '', url)
   }
   const selectProgramme = (next: string) => {
-    setProgrammeFilter(next)
-    writeAddress('programme', next === 'all' ? null : next)
+    setChosenProgramme(next)
+    // 'all' is written too: with nothing in the address the active Programme is shown.
+    writeAddress('programme', next)
   }
-  const toggleArrivingSoon = () => {
-    const next = !arrivingSoon
-    setArrivingSoon(next)
-    writeAddress('arriving', next ? '24h' : null)
+  const selectArrival = (next: ArrivalFilter) => {
+    const value = arrival === next ? null : next
+    setArrival(value)
+    writeAddress('arriving', value)
   }
   // After a Papa is created (or from the details view) we walk through photo → details.
   const [viewer, setViewer] = useState<{ papaId: string; step: 'photo' | 'details'; fromCreate?: boolean } | null>(null)
@@ -160,14 +173,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     initialData: initialPapasError ? undefined : initialPapas,
   })
 
-  const { data: programs = [] } = useQuery({
-    queryKey: ['programs', 'lite'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('programs').select('id, name, status').order('name')
-      if (error) throw error
-      return data || []
-    }
-  })
+  const { programmes: programs } = useProgrammes()
 
   const programMap = useMemo(() => {
     const map = new Map<string, string>()
@@ -175,26 +181,33 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     return map
   }, [programs])
 
+  // Everyone from past Programmes was mixed in. The one active Programme is
+  // shown first, unless the officer or a link chose otherwise.
+  const activeProgrammes = programs.filter(p => p.status === 'active')
+  const currentProgramme = activeProgrammes.length === 1 && papas.some(p => p.program_id === activeProgrammes[0].id) ? activeProgrammes[0].id : 'all'
+  const programmeFilter = chosenProgramme ?? currentProgramme
+
+  const programmePapas = useMemo(
+    () => programmeFilter === 'all' ? papas : papas.filter(p => p.program_id === programmeFilter),
+    [papas, programmeFilter],
+  )
   const filteredPapas = useMemo(() => {
     const q = search.trim().toLowerCase()
-    const now = new Date().getTime()
-    const horizon = now + 24 * 60 * 60 * 1000
-    return papas.filter((p) => {
-      if (programmeFilter !== 'all' && p.program_id !== programmeFilter) return false
-      if (arrivingSoon) {
-        const arrival = p.flight_arrival_time ? new Date(p.flight_arrival_time).getTime() : NaN
-        if (Number.isNaN(arrival) || arrival < now || arrival > horizon) return false
-      }
+    const matching = programmePapas.filter((p) => {
+      if (arrival && !matchesArrival(p, arrival)) return false
       if (!q) return true
       return [p.full_name, p.title, p.nationality, p.phone, p.email, p.flight_number, p.airline, p.is_music_minister && 'music minister']
         .filter(Boolean).join(' ').toLowerCase().includes(q)
     })
-  }, [papas, search, programmeFilter, arrivingSoon])
-  const hasFilters = !!search || programmeFilter !== 'all' || arrivingSoon
+    // Looking for arrivals: the next to land comes first.
+    return arrival ? matching.sort(byArrival) : matching
+  }, [programmePapas, search, arrival])
+  const hasFilters = !!search || programmeFilter !== 'all' || arrival !== null
   const clearFilters = () => {
     setSearch('')
     selectProgramme('all')
-    if (arrivingSoon) toggleArrivingSoon()
+    setArrival(null)
+    writeAddress('arriving', null)
   }
 
   // Passport details are read on demand, one Papa at a time, and only for
@@ -245,7 +258,11 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         flight_departure_time: fromLocalInputValue(rest.flight_departure_time || ''),
         flight_arrival_time: fromLocalInputValue(rest.flight_arrival_time || ''),
         speaking_schedule: speaking_schedule || [],
-        personal_assistants: personal_assistants || []
+        personal_assistants: personal_assistants || [],
+        // Briefings fall back to the older column when this figure is 0, so a
+        // changed figure goes to both. An untouched one leaves it alone: it may
+        // hold the only number there is.
+        ...(editingPapa && (rest.entourage_count || 0) !== (editingPapa.entourage_count || 0) ? { entourage_size: rest.entourage_count || null } : {}),
       }
       const writePrivate = shouldWritePapaPrivate({
         allowed: canEditPassport,
@@ -263,10 +280,10 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       let isEdit = false
       let result: Papa[] | null = null
       if (editingPapa) {
-        const { data: updated, error } = await withMusicMinisterMark(hasMark => supabase.from('papas').update(withMark(hasMark)).eq('id', editingPapa.id).select(papaColumns(hasMark)))
-        if (error) throw error
         isEdit = true
-        result = updated as unknown as Papa[]
+        // A Papa removed meanwhile, or hidden by the access rules, answers with
+        // no rows and no error: that must not read as saved.
+        result = await mustSave<Papa>(withMusicMinisterMark(hasMark => supabase.from('papas').update(withMark(hasMark)).eq('id', editingPapa.id).select(papaColumns(hasMark))) as any)
       } else {
         const { data: inserted, error } = await withMusicMinisterMark(hasMark => supabase.from('papas').insert([withMark(hasMark)]).select(papaColumns(hasMark)))
         if (error) throw error
@@ -297,17 +314,16 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         if (data.savedPrivate) setPrivateCache(saved.id, data.savedPrivate)
       }
       queryClient.invalidateQueries({ queryKey: ['papas'] })
-      toast.success(data.isEdit ? 'Papa updated successfully!' : 'Papa added successfully!')
+      toast.success(data.isEdit ? 'Papa updated' : 'Papa added')
       if (data.privateError) {
         notifyError(data.privateError, 'The Papa was saved, but the passport details were not. Open the Papa to try again.')
       }
-      setDialogOpen(false)
-      setEditingPapa(null)
+      closeForm()
       if (saved) setViewer({ papaId: saved.id, step: data.isEdit ? 'details' : 'photo', fromCreate: !data.isEdit })
     },
     onError: (error: any) => {
       console.error('Error saving papa:', error)
-      notifyError(error, 'Failed to save Papa')
+      notifyError(error, 'We could not save this Papa')
     }
   })
 
@@ -333,11 +349,11 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     onSuccess: (id) => {
       // The passport row went with the Papa (ON DELETE CASCADE).
       queryClient.removeQueries({ queryKey: papaPrivateKey(id) })
-      toast.success('Papa deleted successfully!')
+      toast.success('Papa deleted')
     },
     onError: (err, _id, context) => {
       queryClient.setQueryData(['papas'], context?.previousPapas)
-      notifyError(err, 'Failed to delete Papa')
+      notifyError(err, 'We could not delete this Papa')
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['papas'] })
@@ -357,13 +373,18 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     setDialogOpen(true)
   }
 
-  const handleDelete = async (id: string) => {
+  const handleDelete = async (papa: Papa) => {
     if (!canManage) {
       toast.error('You are not authorized to manage Papas')
       return
     }
-    if (!await confirm({ message: 'Are you sure you want to delete this Papa?', variant: 'destructive' })) return
-    deleteMutation.mutate(id)
+    if (!await confirm({
+      title: `Delete ${papa.full_name}?`,
+      message: 'His details, photo and passport record are removed for everyone. This cannot be undone.',
+      confirmText: 'Delete Papa',
+      variant: 'destructive',
+    })) return
+    deleteMutation.mutate(papa.id)
   }
 
   const viewerPapa = viewer ? papas.find(p => p.id === viewer.papaId) ?? null : null
@@ -386,7 +407,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     if (papas.length === 0) return openCreateDialog()
     setPickerOpen(true)
     // A programme may have been created or completed since the page loaded.
-    void queryClient.invalidateQueries({ queryKey: ['programs', 'lite'] })
+    void queryClient.invalidateQueries({ queryKey: PROGRAMMES_KEY })
   }
 
   const handleKnownPapasAdded = (created: Papa[], programmeId: string) => {
@@ -419,10 +440,10 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
       {/* Stats Cards */}
       <StatGrid>
-        <StatCard label="Total Papas" value={papas.length} icon={Users} />
-        <StatCard label="With Flights" value={papas.filter(p => p.flight_number).length} icon={Plane} tone="info" />
-        <StatCard label="Stage Directives" value={papas.map(withoutSpeakerDetails).filter(p => p.needs_water_on_stage || p.has_slides || p.uses_stage_props).length} icon={Sparkles} tone="warning" />
-        <StatCard label="With Entourage" value={papas.filter(p => (p.entourage_count || 0) > 0).length} icon={UserCheck} tone="success" />
+        <StatCard label="Papas" value={programmePapas.length} icon={Users} />
+        <StatCard label="Arriving today" value={programmePapas.filter(p => matchesArrival(p, 'today')).length} icon={PlaneLanding} tone="info" onClick={() => selectArrival('today')} selected={arrival === 'today'} />
+        <StatCard label="No flight details" value={programmePapas.filter(p => matchesArrival(p, 'none')).length} icon={Plane} tone="warning" onClick={() => selectArrival('none')} selected={arrival === 'none'} />
+        <StatCard label="Stage Directives" value={programmePapas.map(withoutSpeakerDetails).filter(p => p.needs_water_on_stage || p.has_slides || p.uses_stage_props).length} icon={Sparkles} />
       </StatGrid>
 
       {/* Registry Card */}
@@ -439,7 +460,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               </CardDescription>
             </div>
             <Badge variant="outline" className="self-start sm:self-auto text-xs font-medium bg-background">
-              {filteredPapas.length} of {papas.length} Ministers
+              {filteredPapas.length} of {papas.length} Papas
             </Badge>
           </div>
 
@@ -450,40 +471,40 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               <Input
                 placeholder="Search by name, title, nationality, flight number…"
                 aria-label="Search Papas"
-                className="pl-9 bg-background h-9 text-base sm:text-xs"
+                className="pl-9 bg-background text-base sm:h-9 sm:text-xs"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
             <Select value={programmeFilter} onValueChange={selectProgramme}>
-              <SelectTrigger className="h-9 w-full bg-background text-xs sm:w-56" aria-label="Filter by programme">
-                <SelectValue placeholder="All programmes" />
+              <SelectTrigger className="w-full bg-background sm:h-9 sm:w-56 sm:text-xs" aria-label="Filter by Programme">
+                <SelectValue placeholder="All Programmes" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All programmes</SelectItem>
+                <SelectItem value="all">All Programmes</SelectItem>
                 {programs.map(p => (
                   <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>
                 ))}
                 {/* A programme from the link that is not in the list (deleted, or not visible to you). */}
                 {programmeFilter !== 'all' && !programMap.has(programmeFilter) && (
-                  <SelectItem value={programmeFilter}>Unknown programme</SelectItem>
+                  <SelectItem value={programmeFilter}>Unknown Programme</SelectItem>
                 )}
               </SelectContent>
             </Select>
             <Button
               type="button"
-              variant={arrivingSoon ? 'default' : 'outline'}
+              variant={arrival === '24h' ? 'default' : 'outline'}
               size="sm"
-              aria-pressed={arrivingSoon}
-              onClick={toggleArrivingSoon}
-              className="h-9 gap-1.5 text-xs"
+              aria-pressed={arrival === '24h'}
+              onClick={() => selectArrival('24h')}
+              className="h-11 gap-1.5 text-xs sm:h-9"
             >
               <PlaneLanding className="h-3.5 w-3.5" aria-hidden="true" />
               Arriving in the next 24 hours
             </Button>
             {hasFilters && (
-              <Button variant="ghost" size="sm" onClick={clearFilters} className="text-xs h-9">
-                Clear
+              <Button variant="ghost" size="sm" onClick={clearFilters} className="h-11 text-xs sm:h-9">
+                {!search && !arrival ? 'Show all Programmes' : 'Clear'}
               </Button>
             )}
           </div>
@@ -515,7 +536,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                 {search
                   ? `No results matched "${search}". Try checking the spelling or search term.`
                   : hasFilters
-                    ? 'No Papas match these filters. Try another programme or clear the filters.'
+                    ? 'No Papas match these filters. Try another Programme or clear the filters.'
                     : 'Register guest ministers to track flights, stage preferences, and hotel nests.'}
               </p>
               {canManage && !hasFilters && (
@@ -526,10 +547,11 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               )}
             </div>
           ) : (
-            <motion.div layout className="grid gap-3 sm:gap-4">
+            <motion.div layout className="grid grid-cols-1 gap-3 sm:gap-4">
               <AnimatePresence>
                 {filteredPapas.map((papa) => {
                   const programName = papa.program_id ? programMap.get(papa.program_id) : null
+                  const arrives = arrivalLine(papa)
                   const initials = papa.full_name
                     .split(' ')
                     .map(n => n[0])
@@ -546,7 +568,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                       exit={{ opacity: 0, scale: 0.95 }}
                       transition={{ duration: 0.2 }}
                       key={papa.id}
-                      className="group relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 rounded-xl border border-border/70 bg-card hover:border-primary/40 hover:shadow-sm transition-all"
+                      className="group relative flex min-w-0 flex-col sm:flex-row sm:items-center sm:justify-between gap-4 p-4 rounded-xl border border-border/70 bg-card hover:border-primary/40 hover:shadow-sm transition-all"
                     >
                       <div className="flex items-start gap-3.5 min-w-0 flex-1">
                         {/* VIP photo, falling back to initials */}
@@ -566,7 +588,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-semibold text-base text-foreground truncate">
+                            <h3 className="min-w-0 break-words font-semibold text-base text-foreground">
                               {papa.title} {papa.full_name}
                             </h3>
                             {programName && (
@@ -582,6 +604,12 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                             )}
                           </div>
 
+                          {arrives && (
+                            <p className="mt-1 flex items-start gap-1.5 text-sm font-medium">
+                              <PlaneLanding className="mt-0.5 h-3.5 w-3.5 shrink-0 text-info" aria-hidden="true" />
+                              {arrives}
+                            </p>
+                          )}
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                             {papa.nationality && (
                               <span className="inline-flex items-center gap-1">
@@ -590,7 +618,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                               </span>
                             )}
                             {papa.flight_number && (
-                              <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-medium">
+                              <span className="inline-flex items-center gap-1 text-info font-medium">
                                 <Plane className="h-3 w-3" />
                                 {papa.airline ? `${papa.airline} ` : ''}{papa.flight_number}
                               </span>
@@ -657,10 +685,10 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                         )}
                         {canManage && (
                           <>
-                            <Button variant="ghost" size="icon" onClick={() => handleEdit(papa)} className="h-9 w-9 hover:bg-primary/10" aria-label={`Edit ${papa.full_name}`}>
+                            <Button variant="ghost" size="icon" onClick={() => handleEdit(papa)} className="h-11 w-11 hover:bg-primary/10 sm:h-9 sm:w-9" aria-label={`Edit ${papa.full_name}`}>
                               <Edit className="h-3.5 w-3.5 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
                             </Button>
-                            <Button variant="ghost" size="icon" onClick={() => handleDelete(papa.id)} className="h-9 w-9 hover:bg-destructive/10 text-destructive" aria-label={`Delete ${papa.full_name}`}>
+                            <Button variant="ghost" size="icon" onClick={() => handleDelete(papa)} className="h-11 w-11 hover:bg-destructive/10 text-destructive sm:h-9 sm:w-9" aria-label={`Delete ${papa.full_name}`}>
                               <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                             </Button>
                           </>
@@ -694,7 +722,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
       </Dialog>
 
       {/* Edit / Create Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeForm() }} dirty={formDirty}>
         <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-xl font-bold">{editingPapa ? 'Edit Papa Dossier' : 'Add New Guest Minister'}</DialogTitle>
@@ -717,10 +745,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               } as any : newPapaStart}
               events={programs}
               onSubmit={handleSubmit}
-              onCancel={() => {
-                setDialogOpen(false)
-                setEditingPapa(null)
-              }}
+              onDirtyChange={setFormDirty}
               isEditing={!!editingPapa}
               pending={saveMutation.isPending}
               showPassport={canEditPassport && editPrivateLoaded}

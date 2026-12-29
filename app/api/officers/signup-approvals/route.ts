@@ -25,12 +25,17 @@ async function getApprover() {
   const { data: { user } } = await supabase.auth.getUser()
   if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) }
 
-  const { data: caller } = await supabase
+  const { data: caller, error: callerError } = await supabase
     .from('users')
     .select('id, role, has_admin_access, activation_status, is_active')
     .eq('id', user.id)
     .maybeSingle()
 
+  // The page hides the sign-ups on a 403, so a failed read must not look like one.
+  if (callerError) {
+    console.error('[signup-approvals] caller read failed:', callerError)
+    return { error: NextResponse.json({ error: "We couldn't confirm your access. Please try again." }, { status: 503 }) }
+  }
   if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
     return { error: NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 }) }
   }

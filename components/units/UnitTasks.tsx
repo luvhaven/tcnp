@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState, type ReactNode } from "react"
+import { useSearchParams } from "next/navigation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { AlertTriangle, CalendarClock, ClipboardList, MoreHorizontal, Plus } from "lucide-react"
@@ -8,12 +9,13 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -137,14 +139,19 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
   const canRead = access.isMember || access.isCommand || access.isPlatformAdmin
   const canCoordinate = access.canCoordinate
 
-  const [ownProgram, setOwnProgram] = useState<string | null>(null)
+  // undefined until the officer picks; until then ?programme= (a notification)
+  // opens that programme's list when they can see it. null is all the unit's work.
+  const [ownProgram, setOwnProgram] = useState<string | null | undefined>(undefined)
+  const addressProgramme = useSearchParams()?.get("programme") ?? null
   const controlled = controlledProgram !== undefined
-  const programId = controlled ? controlledProgram : ownProgram
   const programmes = useUnitProgrammes(canRead && !controlled)
+  const addressPick = addressProgramme && programmes.data?.some(program => program.id === addressProgramme) ? addressProgramme : null
+  const programId = controlled ? controlledProgram : ownProgram !== undefined ? ownProgram : addressPick
   const programName = givenProgramName ?? programmes.data?.find(program => program.id === programId)?.name ?? null
 
   const [dialog, setDialog] = useState<{ editing: UnitTask | null } | null>(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  const [openedForm, setOpenedForm] = useState(EMPTY_FORM)
 
   const unit = useQuery({
     queryKey: ["unit-by-slug", unitSlug],
@@ -282,7 +289,7 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
     onSuccess: (wasEdit) => {
       refresh()
       setDialog(null)
-      toast.success(wasEdit ? "Task updated" : form.assigned_to === UNASSIGNED ? "Task added" : `Task assigned to ${nameOf(form.assigned_to)}. They have been notified.`)
+      toast.success(wasEdit ? "Task updated" : form.assigned_to === UNASSIGNED ? "Task added" : form.assigned_to === currentUserId ? "Task assigned to you" : `Task assigned to ${nameOf(form.assigned_to)}. They will be notified.`)
     },
     onError: (error) => notifyError(error, "Could not save this task"),
   })
@@ -309,9 +316,11 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
 
   const openDialog = (task: UnitTask | null) => {
     const firstProject = programId ? PROGRAMME_LIST : (projects.data?.[0]?.id ?? PROGRAMME_LIST)
-    setForm(task
+    const opened = task
       ? { title: task.title, description: task.description ?? "", assigned_to: task.assigned_to ?? UNASSIGNED, due: toLocalInputValue(task.due_at), project: task.project_id }
-      : { ...EMPTY_FORM, project: firstProject })
+      : { ...EMPTY_FORM, project: firstProject }
+    setForm(opened)
+    setOpenedForm(opened)
     setDialog({ editing: task })
   }
 
@@ -323,17 +332,11 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
   if (access.isLoading) {
     body = <Skeleton className="h-32 rounded-xl" />
   } else if (access.loadFailed) {
-    body = <ErrorState title="Could not check your unit access" description="Reload the page to try again." />
+    body = <ErrorState title="Could not check your unit access" description="Check your connection and try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
   } else if (!canRead) {
     body = <EmptyState icon={ClipboardList} title="Members only" description="Only members of this unit can see its tasks." className="py-8" />
-  } else if (unit.isError) {
-    body = <ErrorState title="Could not load this unit" onRetry={() => unit.refetch()} />
-  } else if (unit.isLoading || tasks.isLoading) {
-    body = <div className="space-y-2">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-16 rounded-xl" />)}</div>
-  } else if (tasks.isError) {
-    body = <ErrorState title="Could not load tasks" onRetry={() => tasks.refetch()} retrying={tasks.isRefetching} />
-  } else if (list.length === 0) {
-    body = (
+  } else {
+    const empty = (
       <EmptyState
         icon={ClipboardList}
         title={programId ? "No tasks for this programme yet" : "No tasks yet"}
@@ -343,8 +346,8 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
         className="py-8"
       />
     )
-  } else {
     body = (
+      <ListState query={unit.data === undefined ? unit : tasks} isEmpty={list.length === 0} errorTitle={unit.data === undefined ? "Could not load this unit" : "Could not load tasks"} empty={empty}>
       <ul className="divide-y rounded-xl border" aria-label="Tasks">
         {list.map(task => {
           const late = isTaskOverdue(task)
@@ -356,7 +359,7 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
                 <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                   <span>{nameOf(task.assigned_to)}</span>
                   {task.due_at && (
-                    <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive dark:text-red-400")}>
+                    <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive")}>
                       {late ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : <CalendarClock className="h-3 w-3" aria-hidden="true" />}
                       {late ? "Overdue: " : "Due "}{format(new Date(task.due_at), "EEE d MMM, HH:mm")}
                     </span>
@@ -398,6 +401,7 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
           )
         })}
       </ul>
+      </ListState>
     )
   }
 
@@ -424,14 +428,14 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
       </CardHeader>
       <CardContent className="space-y-4">
         {!controlled && canRead && (
-          programmes.isError
+          programmes.isError && !programmes.data
             ? <ErrorState className="py-4" title="Could not load programmes" onRetry={() => programmes.refetch()} />
             : <UnitProgrammePicker id={`unit-tasks-programme-${unitSlug}`} value={programId} onChange={setOwnProgram} programs={programmes.data ?? []} allowAll />
         )}
         {body}
       </CardContent>
 
-      <Dialog open={Boolean(dialog)} onOpenChange={(open) => { if (!open) setDialog(null) }}>
+      <Dialog open={Boolean(dialog)} onOpenChange={(open) => { if (!open) setDialog(null) }} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{dialog?.editing ? "Edit task" : "Add a task"}</DialogTitle>
@@ -484,7 +488,7 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
               <Textarea id={`unit-task-notes-${unitSlug}`} rows={3} maxLength={2000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
             </div>
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="outline" className="h-11" onClick={() => setDialog(null)}>Cancel</Button>
+              <DialogClose className="h-11">Cancel</DialogClose>
               <Button type="submit" className="h-11" pending={saveTask.isPending} disabled={!form.title.trim()}>{dialog?.editing ? "Save task" : "Add task"}</Button>
             </div>
           </form>

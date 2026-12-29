@@ -57,7 +57,7 @@ export function SafeProviders({ children }: { children: React.ReactNode }) {
 
                 {/* Toaster can sometimes cause hydration issues on iOS, wait for mount */}
                 {mounted && (
-                    <ErrorBoundary>
+                    <ErrorBoundary name="Toaster" fallback={null}>
                         <ThemedToaster />
                     </ErrorBoundary>
                 )}

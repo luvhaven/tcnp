@@ -1,7 +1,7 @@
 "use client"
 
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
-import { useEffect, useState, useMemo, useRef } from "react"
+import { useCallback, useEffect, useState, useMemo, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -9,11 +9,12 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn, canManageJourney, isAdmin } from "@/lib/utils"
+import { isPlatformAdminAuthority } from "@/lib/unit-access"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import {
   MapPin,
@@ -27,9 +28,8 @@ import {
   User,
   Car,
   Hotel,
-  Plane,
-  Calendar,
   Pencil,
+  Phone,
   Trash2,
   History,
   Route,
@@ -41,22 +41,33 @@ import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDial
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { format, formatDistanceToNow, isValid } from "date-fns"
+import { formatDistanceToNow } from "date-fns"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
+import { formatLagosDate, formatLagosDateTime } from '@/lib/lagos-date'
 import { papaChoices } from '@/lib/papa-reuse'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
+import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { isReportableCallSign, receiptTime, sendJourneyReport } from "@/lib/journey-report"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
-import { usePagination } from "@/hooks/usePagination"
 import OperationalReadiness from "@/components/journeys/OperationalReadiness"
 import { DutyOfficerPicker } from "@/components/journeys/DutyOfficerPicker"
 import type { PickerOfficer } from "@/lib/duty-officer-picker"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
-import { journeyTypeForEditedRoute, journeyTypeForRoute } from '@/lib/journey-type'
+import { journeyTypeForEditedRoute, journeyTypeForRoute, SELF_ARRIVAL } from '@/lib/journey-type'
 import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
+import { availableCallSigns } from '@/components/journeys/next-call-sign'
+import {
+  BLANK_JOURNEY_FORM, byUrgency, changedJourneyFields, JOURNEY_PLACES, journeyFormChanged, journeyFormErrors, journeyFormFrom,
+  otherJourneyFor, theatreForRoute, type JourneyForm, type JourneyFormErrors,
+} from '@/components/journeys/journey-form'
+import {
+  FINISHED_PAGE_SIZE, FINISHED_STATUS_LIST, FINISHED_STATUSES, JOURNEY_LIST_SELECT, LIVE_JOURNEY_LIMIT, NOT_DELETED_JOURNEYS,
+  PLANNER_CHEETAH_COLUMNS, PLANNER_PAPA_COLUMNS, PLANNER_PROGRAMME_COLUMNS,
+} from '@/components/journeys/journey-query'
 
 /**
  * The role journey permissions are checked against: 'admin' for an admin
@@ -111,24 +122,19 @@ const getStatusLabel = (status: string): string =>
 type Journey = {
   id: string
   papa_id: string
-  assigned_cheetah_id: string
+  assigned_cheetah_id: string | null
   status: string
   journey_type?: string | null
   assigned_do_id?: string | null
   assigned_duty_officer_id?: string | null
-  assigned_nest_id?: string | null
-  assigned_eagle_square_id?: string | null
   assigned_theatre_id?: string | null
   program_id?: string | null
   origin: string
   destination: string
-  scheduled_departure: string
-  scheduled_arrival: string | null
-  actual_departure: string | null
-  actual_arrival: string | null
   notes: string | null
   created_at: string
   updated_at?: string | null
+  status_updated_at?: string | null
   is_deleted?: boolean | null
   eta: string | null
   etd: string | null
@@ -139,12 +145,14 @@ type Journey = {
   eagle_squares?: { name: string; code: string } | null
   journey_duty_officers?: { user_id: string; status: string }[] | null
   do_return_destination?: string | null
+  do_travel_started_at?: string | null
+  do_travel_arrived_at?: string | null
 }
 
 // Everything that isn't finished is live. A fixed allow-list here once hid
 // journeys in Cocktail (Papa in transit) and other early statuses until the
 // DO sent a later call sign.
-const FINISHED_JOURNEY_STATUSES = new Set(['completed', 'cancelled'])
+const FINISHED_JOURNEY_STATUSES = new Set<string>(FINISHED_STATUSES)
 
 /** The lead duty officer, or any officer on the journey's duty team who has accepted it. */
 const isOnDutyTeam = (journey: Journey, userId: string) => journey.assigned_do_id === userId
@@ -154,82 +162,82 @@ const isActiveJourneyStatus = (status?: string | null) => !!status && !FINISHED_
 type JourneyTab = 'active' | 'completed'
 const resolveJourneyTab = (value: string | null): JourneyTab => value === 'completed' ? 'completed' : 'active'
 
-/** ETD as a timestamp for sorting; journeys without a usable ETD sort last. */
-const etdSortKey = (journey: Journey) => {
-  const time = journey.etd ? new Date(journey.etd).getTime() : NaN
-  return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time
+/** Which live journeys the figures at the top have narrowed the list to. */
+type LivePhase = 'all' | 'moving' | 'planned' | 'broken_arrow'
+const phaseOf = (status: string): LivePhase =>
+  status === 'broken_arrow' ? 'broken_arrow' : ['planned', 'planning', 'scheduled'].includes(status) ? 'planned' : 'moving'
+
+const papaNameOf = (journey: Pick<Journey, 'papas'> | null | undefined) =>
+  [journey?.papas?.title, journey?.papas?.full_name].filter(Boolean).join(' ') || 'this Papa'
+const routeOf = (journey: Pick<Journey, 'origin' | 'destination'>) => `${journey.origin} → ${journey.destination}`
+
+const etdLine = (journey: Journey) => {
+  const etd = formatLagosDateTime(journey.etd), eta = formatLagosDateTime(journey.eta)
+  return [etd ? `ETD ${etd}` : 'No ETD', eta && `ETA ${eta}`].filter(Boolean).join(' · ')
 }
 
-const formatEtd = (etd: string | null) => {
-  if (!etd) return 'No ETD'
-  const date = new Date(etd)
-  return isValid(date) ? `ETD: ${format(date, 'EEE d MMM, HH:mm')}` : 'No ETD'
-}
+const SELECT_CLASS = "flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 sm:h-10 sm:text-sm"
 
 // Realtime sends one event per changed row; a DO sending a call sign can touch
 // several rows at once. Wait for the burst to settle and reload once.
 const REALTIME_RELOAD_DELAY_MS = 1000
 
+type PlannerPapa = { id: string; title: string | null; full_name: string; program_id: string | null }
+type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string }
+type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null }
+
 export default function JourneysClient({
   initialJourneys,
-  initialPapas,
-  initialCheetahs,
   initialPrograms,
-  initialOfficers,
-  initialNests,
-  initialEagleSquares
 }: {
-  /** null when the server read failed; the client then loads them itself. */
+  /** Every unfinished journey. null when the server read failed; the client then loads them itself. */
   initialJourneys: Journey[] | null
-  initialPapas: any[]
-  initialCheetahs: any[]
-  initialPrograms: any[]
-  initialOfficers: any[]
-  initialNests: any[]
-  initialEagleSquares: any[]
+  /** null when the server read failed. */
+  initialPrograms: PlannerProgramme[] | null
 }) {
-  const supabase = createClient()
-  // The server's first page does not exclude soft-deleted journeys; hide them
-  // here and re-read that page (below) so "Load more" offsets line up.
-  const [journeys, setJourneys] = useState<Journey[]>(() => (initialJourneys ?? []).filter(j => j.is_deleted !== true))
-  const serverJourneysIncludedDeleted = useRef((initialJourneys ?? []).some(j => j.is_deleted === true))
-  const [papas, setPapas] = useState<any[]>(initialPapas)
-  const [cheetahs, setCheetahs] = useState<any[]>(initialCheetahs)
-  const [programs, setPrograms] = useState<any[]>(initialPrograms)
-  const [officers, setOfficers] = useState<any[]>(initialOfficers)
-  const [nests, setNests] = useState<any[]>(initialNests)
-  const [eagleSquares, setEagleSquares] = useState<any[]>(initialEagleSquares)
-  // Start in the loading state when the server could not supply the first
-  // page, so "No active journeys" is never shown for a list we never read.
-  const serverJourneysMissing = useRef(initialJourneys == null)
+  const [supabase] = useState(() => createClient())
+  const [liveJourneys, setLiveJourneys] = useState<Journey[]>(() => (initialJourneys ?? []).filter(j => isActiveJourneyStatus(j.status)))
+  const [finishedJourneysLoaded, setFinishedJourneysLoaded] = useState<Journey[]>([])
+  // 'stale': loaded before, but a journey changed since. Read again when shown.
+  const [finishedState, setFinishedState] = useState<'idle' | 'loading' | 'ready' | 'stale' | 'failed'>('idle')
+  const [finishedHasMore, setFinishedHasMore] = useState(false)
+  // A finished journey an alert pointed at, which may be older than the loaded page.
+  const [linkedJourney, setLinkedJourney] = useState<Journey | null>(null)
+  const [papas, setPapas] = useState<PlannerPapa[]>([])
+  const [cheetahs, setCheetahs] = useState<PlannerCheetah[]>([])
+  const [plannerLists, setPlannerLists] = useState<'idle' | 'loading' | 'ready' | 'failed'>('idle')
+  const [programs, setPrograms] = useState<PlannerProgramme[]>(initialPrograms ?? [])
+  // Start in the loading state when the server could not supply the list, so
+  // "No active journeys" is never shown for a list we never read.
   const [loading, setLoading] = useState(initialJourneys == null)
   const [journeysLoadFailed, setJourneysLoadFailed] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
-  const { page, from, to, hasMore, setHasMore, nextPage, resetPage } = usePagination({ pageSize: 50 })
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [isCreatingJourney, setIsCreatingJourney] = useState(false)
   const [isUpdatingJourney, setIsUpdatingJourney] = useState(false)
   const createJourneyInFlight = useRef(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
-  const [callSignDialogOpen, setCallSignDialogOpen] = useState(false)
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false)
   const [journeyToDelete, setJourneyToDelete] = useState<Journey | null>(null)
   const [isDeleting, setIsDeleting] = useState(false)
+  // The journey in the Edit form. The call-sign dialog keeps its own below:
+  // sharing one let a call sign sent during an edit load empty the form's
+  // journey, or point it at another one.
   const [selectedJourney, setSelectedJourney] = useState<Journey | null>(null)
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
-  const [currentRole, setCurrentRole] = useState<string | null>(null)
+  const [callSignFor, setCallSignFor] = useState<Journey | null>(null)
+  const [sendingSign, setSendingSign] = useState<string | null>(null)
+  const signInFlight = useRef(false)
   const { data: currentUser } = useCurrentUser()
 
   // Derive role/id from the shared cached hook — no async race condition.
   // Leadership comes from the role or the admin grant only; the Oscar is a
   // display label and never makes anyone leadership. A Delta Oscar keeps their
   // own journey powers through the assigned-DO check below.
-  const resolvedRole = useMemo(() => {
-    if (!currentUser) return currentRole
-    return journeyAuthorityRole(currentUser.role, currentUser.has_admin_access)
-  }, [currentUser, currentRole])
-
-  const resolvedUserId = currentUser?.id ?? currentUserId
+  const resolvedRole = useMemo(
+    () => currentUser ? journeyAuthorityRole(currentUser.role, currentUser.has_admin_access) : null,
+    [currentUser],
+  )
+  const resolvedUserId = currentUser?.id ?? null
 
   // Timeline UI State
   const [timelineJourneyId, setTimelineJourneyId] = useState<string | null>(null)
@@ -254,12 +262,12 @@ export default function JourneysClient({
   const [activeTab, setActiveTab] = useState<JourneyTab>(() => resolveJourneyTab(searchParams.get('tab')))
   const [journeySearch, setJourneySearch] = useState(() => searchParams.get('q') ?? '')
   const [programmeFilter, setProgrammeFilter] = useState(() => searchParams.get('programme') || 'all')
+  const [phase, setPhase] = useState<LivePhase>('all')
   const writeAddress = (name: 'tab' | 'q' | 'programme', value: string | null) => {
     const url = new URL(window.location.href)
     if (value) url.searchParams.set(name, value)
     else url.searchParams.delete(name)
-    // A notification's ?highlight= has done its job once the view changes;
-    // leaving it would re-scroll to that journey on every filter change.
+    // A notification's ?highlight= has done its job once the view changes.
     url.searchParams.delete('highlight')
     window.history.replaceState(null, '', url)
   }
@@ -267,6 +275,12 @@ export default function JourneysClient({
     const tab = resolveJourneyTab(next)
     setActiveTab(tab)
     writeAddress('tab', tab === 'active' ? null : tab)
+  }
+  const selectPhase = (next: LivePhase) => {
+    // From the finished tab a figure always opens its journeys; only a second
+    // tap on the list it already narrows widens that list again.
+    setPhase(current => current === next && activeTab === 'active' ? 'all' : next)
+    if (activeTab !== 'active') selectTab('active')
   }
   const changeSearch = (next: string) => {
     setJourneySearch(next)
@@ -279,43 +293,39 @@ export default function JourneysClient({
   const clearFilters = () => {
     setJourneySearch('')
     setProgrammeFilter('all')
+    setPhase('all')
     const url = new URL(window.location.href)
     url.searchParams.delete('q')
     url.searchParams.delete('programme')
     url.searchParams.delete('highlight')
     window.history.replaceState(null, '', url)
   }
-  const hasFilters = journeySearch.trim() !== '' || programmeFilter !== 'all'
+  const hasFilters = journeySearch.trim() !== '' || programmeFilter !== 'all' || (activeTab === 'active' && phase !== 'all')
 
   const [selectedDOs, setSelectedDOs] = useState<string[]>([])
   const [teamLeadId, setTeamLeadId] = useState<string>('')
   // True once the officer adds or removes a duty officer in the open dialog.
-  // An edited list is authoritative (it may be empty); an untouched one keeps
-  // the journey's existing lead.
+  // Only an edited list is sent, and it is authoritative (it may be empty).
   const [doListTouched, setDOListTouched] = useState(false)
-  // True when the journey's duty officer team could not be read for editing.
-  // The form then shows the lead only, and saving that untouched list would
-  // delete every other officer from the journey.
-  const doTeamLoadFailed = useRef(false)
+  // The duty team of the journey being edited. Until it has been read the
+  // picker is not shown: a list missing officers, once saved, removes them.
+  const [teamState, setTeamState] = useState<'ready' | 'loading' | 'failed'>('ready')
+  // Which journey the Edit form is waiting for; a slower answer for one the
+  // planner has left is dropped.
+  const editRequest = useRef(0)
+  // Said under the picker when changing the Programme cleared the choice.
+  const [teamCleared, setTeamCleared] = useState(false)
 
-  const [formData, setFormData] = useState({
-    papa_id: '',
-    secondary_papa_ids: [] as string[],
-    assigned_cheetah_id: '',
-    program_id: '',
-    journey_type: 'airport_to_nest_to_theatre',
-    assigned_duty_officer_id: '',
-    assigned_nest_id: '',
-    assigned_eagle_square_id: '',
-    assigned_theatre_id: '',
-    origin: '',
-    destination: '',
-    scheduled_departure: '',
-    scheduled_arrival: '',
-    etd: '',
-    eta: '',
-    notes: ''
-  })
+  const [formData, setFormData] = useState<JourneyForm>(BLANK_JOURNEY_FORM)
+  /** What the Edit form opened with, to send only what changed. */
+  const [formBefore, setFormBefore] = useState<JourneyForm>(BLANK_JOURNEY_FORM)
+  const [formErrors, setFormErrors] = useState<JourneyFormErrors>({})
+  const changeForm = (change: Partial<JourneyForm>) => {
+    setFormData(current => ({ ...current, ...change }))
+    setFormErrors({})
+  }
+  const formDirty = journeyFormChanged(formBefore, formData) || doListTouched
+  const selfDriven = journeyTypeForRoute(formData.origin, formData.destination, null) === SELF_ARRIVAL
 
   // Leadership plans journeys on any programme; a programme's HOP plans them on
   // their own. The database applies the same rule (journeys_hop_* policies).
@@ -324,15 +334,14 @@ export default function JourneysClient({
   const canCreateJourney = isJourneyLeadership || headedProgrammes.size > 0
   const canEditJourney = (journey: Pick<Journey, 'program_id'>) =>
     isJourneyLeadership || headedProgrammes.has(journey.program_id ?? '')
-  const plannablePrograms = isJourneyLeadership ? programs : programs.filter((program: any) => headedProgrammes.has(program.id))
+  // The database lets only an administrator or the programme's HOP move a
+  // journey to another Papa, so for others the field is shown but not offered.
+  const canChangePapa = isPlatformAdminAuthority(currentUser?.role, currentUser?.has_admin_access)
+    || headedProgrammes.has(selectedJourney?.program_id ?? '')
+  const plannablePrograms = isJourneyLeadership ? programs : programs.filter(program => headedProgrammes.has(program.id))
   // A finished programme takes no new journeys. The edit form keeps the full
   // list, so a journey already on one still shows its programme.
-  const openPrograms = plannablePrograms.filter((program: any) => !['completed', 'archived'].includes(program.status))
-  // A Papa used again has a record on each programme: only the one on the chosen programme is offered.
-  const papaOptions = useMemo(
-    () => papaChoices(papas, { programId: formData.program_id, selectedId: formData.papa_id, programmes: programs }),
-    [papas, programs, formData.program_id, formData.papa_id],
-  )
+  const openPrograms = plannablePrograms.filter(program => !['completed', 'archived'].includes(program.status ?? ''))
 
   // Fetch officers eligible for the SELECTED program only — eligible means
   // formally title-assigned to it, or having responded "available" to a
@@ -353,29 +362,15 @@ export default function JourneysClient({
       try {
         const res = await fetch(`/api/officers/by-program?program_id=${formData.program_id}`)
         if (cancelled) return
-        if (!res.ok) {
-          const errText = await res.text()
-          if (cancelled) return
-          console.error('by-program error response:', errText)
-          toast.error('Could not load officers for this program')
-          setProgramOfficers([])
-          setOfficersLoadFailed(true)
-          return
-        }
+        if (!res.ok) throw new Error(`Officers could not be loaded (${res.status})`)
         const json = await res.json()
         if (cancelled) return
-        if (json.error) {
-          console.error('by-program API error:', json.error)
-          notifyError(json.error, 'Could not load officers')
-          setProgramOfficers([])
-          setOfficersLoadFailed(true)
-        } else {
-          setProgramOfficers(json.officers || [])
-        }
+        if (json.error) throw new Error(json.error)
+        setProgramOfficers(json.officers || [])
       } catch (err) {
         if (cancelled) return
-        console.error('Error fetching program officers:', err)
-        toast.error('Failed to load officers for this program')
+        // The picker itself says so and offers a retry.
+        console.error('Error fetching programme officers:', err)
         setProgramOfficers([])
         setOfficersLoadFailed(true)
       } finally {
@@ -386,34 +381,27 @@ export default function JourneysClient({
     return () => { cancelled = true }
   }, [formData.program_id, officersReload])
 
-  // Deep link from a notification (e.g. "/journeys?highlight=<id>") — scroll
-  // the referenced journey into view and pulse it so it's unmistakable which
-  // row the notification was about.
-  useEffect(() => {
-    const highlightId = searchParams.get('highlight')
-    if (!highlightId || journeys.length === 0) return
-    const match = journeys.find(j => j.id === highlightId)
-    if (!match) return
-    const t = setTimeout(() => {
-      const el = document.getElementById(`journey-${highlightId}`)
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      setPulsingJourneyId(highlightId)
-      setTimeout(() => setPulsingJourneyId(null), 2600)
-    }, 250)
-    return () => clearTimeout(t)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [journeys, searchParams])
-
-  const loadedCountRef = useRef(0)
-  useEffect(() => { loadedCountRef.current = journeys.length }, [journeys])
-
   const toggleDO = (userId: string) => {
     // Work out the next selection and lead together in the handler, not inside
     // a state updater, so the lead can never point at an unselected officer.
     const next = selectedDOs.includes(userId) ? selectedDOs.filter(id => id !== userId) : [...selectedDOs, userId]
     setSelectedDOs(next)
     setDOListTouched(true)
+    setTeamCleared(false)
     if (next.length === 1 || !next.includes(teamLeadId)) setTeamLeadId(next[0] ?? '')
+  }
+  const chooseLead = (userId: string) => {
+    setTeamLeadId(userId)
+    setDOListTouched(true)
+  }
+
+  // Officers are chosen for one Programme. On a new journey, changing it used
+  // to keep the old choice, visible only as a count.
+  const chooseProgrammeForNewJourney = (programId: string) => {
+    changeForm({ program_id: programId })
+    if (selectedDOs.length === 0) return
+    resetDOState()
+    setTeamCleared(true)
   }
 
   const resetDOState = () => {
@@ -421,16 +409,15 @@ export default function JourneysClient({
     setSelectedDOs([])
     setTeamLeadId('')
     setDOListTouched(false)
+    setTeamCleared(false)
   }
 
   const resetJourneyForm = () => {
-    setFormData({
-      papa_id: '', secondary_papa_ids: [], assigned_cheetah_id: '', program_id: '',
-      journey_type: 'airport_to_nest_to_theatre', assigned_duty_officer_id: '',
-      assigned_nest_id: '', assigned_eagle_square_id: '', assigned_theatre_id: '', origin: '',
-      destination: '', scheduled_departure: '', scheduled_arrival: '',
-      etd: '', eta: '', notes: ''
-    })
+    editRequest.current += 1
+    setFormData(BLANK_JOURNEY_FORM)
+    setFormBefore(BLANK_JOURNEY_FORM)
+    setFormErrors({})
+    setTeamState('ready')
     resetDOState()
   }
 
@@ -442,51 +429,112 @@ export default function JourneysClient({
     resetJourneyForm()
     setCreateDialogOpen(true)
     void refreshPrograms()
+    void loadPlannerLists()
   }
 
   // The list is read once per visit; a programme may have been completed since.
   // On failure the list already on screen stays.
   const refreshPrograms = async () => {
-    const { data } = await supabase.from('programs').select('*').order('name')
-    if (data) setPrograms(data)
+    const { data } = await supabase.from('programs').select(PLANNER_PROGRAMME_COLUMNS).order('name')
+    if (data) setPrograms(data as unknown as PlannerProgramme[])
   }
 
-  useEffect(() => {
-    const init = async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser()
-        if (user) {
-          setCurrentUserId(user.id)
-          // Also set currentRole as fallback in case useCurrentUser hasn't resolved yet
-          const { data: userRow } = await supabase
-            .from('users')
-            .select('role, has_admin_access')
-            .eq('id', user.id)
-            .single<any>()
-          if (userRow?.role) setCurrentRole(journeyAuthorityRole(userRow.role, userRow.has_admin_access))
-        }
-      } catch (error) {
-        console.error('Error loading current user for JourneysPage:', error)
-      }
+  // Papas and Cheetahs, for the form only. The lists on screen stay up while
+  // they are read again, so opening the form twice does not empty it.
+  const loadPlannerLists = async () => {
+    setPlannerLists(current => current === 'ready' ? current : 'loading')
+    const [papasRes, cheetahsRes] = await Promise.all([
+      supabase.from('papas_basic').select(PLANNER_PAPA_COLUMNS).order('full_name'),
+      supabase.from('cheetahs').select(PLANNER_CHEETAH_COLUMNS).order('registration_number'),
+    ])
+    if (papasRes.data) setPapas(papasRes.data as unknown as PlannerPapa[])
+    if (cheetahsRes.data) setCheetahs(cheetahsRes.data as unknown as PlannerCheetah[])
+    if (papasRes.error || cheetahsRes.error) {
+      console.error('Error loading the journey form lists:', papasRes.error ?? cheetahsRes.error)
+      setPlannerLists(current => current === 'ready' ? current : 'failed')
+    } else setPlannerLists('ready')
+  }
+
+  const loadJourneys = useCallback(async (reportError = true): Promise<boolean> => {
+    try {
+      const { data, error } = await supabase.from('journeys').select(JOURNEY_LIST_SELECT)
+        .or(NOT_DELETED_JOURNEYS)
+        .not('status', 'in', FINISHED_STATUS_LIST)
+        .order('etd', { ascending: true, nullsFirst: false })
+        .order('created_at', { ascending: false })
+        .limit(LIVE_JOURNEY_LIMIT)
+      if (error) throw error
+      setLiveJourneys(((data ?? []) as unknown as Journey[]).filter(journey => isActiveJourneyStatus(journey.status)))
+      setJourneysLoadFailed(false)
+      return true
+    } catch (error) {
+      console.error('Error loading journeys data:', error)
+      setJourneysLoadFailed(true)
+      if (reportError) notifyError(error, 'Failed to load journeys')
+      return false
+    } finally {
+      setLoading(false)
     }
-    init()
-    if (serverJourneysMissing.current) void loadJourneys(false)
-    else if (serverJourneysIncludedDeleted.current) void loadJourneys(false, false)
+  }, [supabase])
+
+  const finishedCount = useRef(0)
+  useEffect(() => { finishedCount.current = finishedJourneysLoaded.length }, [finishedJourneysLoaded])
+  /** Finished journeys, newest first, a page at a time; only once their tab is opened. */
+  const loadFinished = useCallback(async (from = 0) => {
+    // Reading the list again keeps every page already on screen, so a call sign
+    // sent elsewhere does not throw the officer back to the first one.
+    const size = from === 0 ? Math.max(1, Math.ceil(finishedCount.current / FINISHED_PAGE_SIZE)) * FINISHED_PAGE_SIZE : FINISHED_PAGE_SIZE
+    if (from === 0) setFinishedState(current => current === 'ready' || current === 'stale' ? 'ready' : 'loading')
+    else setLoadingMore(true)
+    try {
+      const { data, error } = await supabase.from('journeys').select(JOURNEY_LIST_SELECT)
+        .or(NOT_DELETED_JOURNEYS)
+        .in('status', [...FINISHED_STATUSES] as any)
+        .order('created_at', { ascending: false })
+        .range(from, from + size - 1)
+      if (error) throw error
+      const rows = (data ?? []) as unknown as Journey[]
+      const finished = rows.filter(journey => FINISHED_JOURNEY_STATUSES.has(journey.status))
+      setFinishedJourneysLoaded(current => from === 0 ? finished : [...current, ...finished.filter(row => !current.some(known => known.id === row.id))])
+      setFinishedHasMore(rows.length === size)
+      setFinishedState('ready')
+    } catch (error) {
+      console.error('Error loading finished journeys:', error)
+      // The first read says so on the page, with a retry; it often runs in the background.
+      if (from === 0) setFinishedState('failed')
+      else notifyError(error, 'More finished journeys could not be loaded')
+    } finally {
+      setLoadingMore(false)
+    }
+  }, [supabase])
+
+  useEffect(() => {
+    if (activeTab === 'completed' && (finishedState === 'idle' || finishedState === 'stale')) void loadFinished()
+  }, [activeTab, finishedState, loadFinished])
+
+  /** Reads the live list again; the finished one follows when it is next on screen. */
+  const refreshJourneys = useCallback((reportError = false) => {
+    setFinishedState(current => current === 'ready' ? 'stale' : current)
+    return loadJourneys(reportError)
+  }, [loadJourneys])
+
+  const missedOnServer = useRef({ journeys: initialJourneys == null, programmes: initialPrograms == null })
+  useEffect(() => {
+    if (missedOnServer.current.journeys) void loadJourneys()
+    if (missedOnServer.current.programmes) void refreshPrograms()
 
     // Subscribe to real-time updates
     let reloadTimer: ReturnType<typeof setTimeout> | null = null
     const channel = supabase
       .channel(`journeys_changes_${Math.random().toString(36).slice(2)}`)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'journeys' }, () => {
-        // Refresh in place, keeping every page already loaded, instead of
-        // throwing the user back to page one on each DO call sign.
-        // Realtime refreshes are background work. Their failures must not
-        // emit a second, contradictory toast after a successful create/update.
-        // Debounced so a burst of changes triggers a single reload.
+        // Refresh in place. Realtime refreshes are background work: their
+        // failures must not emit a second, contradictory toast after a
+        // successful create/update. Debounced so a burst reloads once.
         if (reloadTimer) clearTimeout(reloadTimer)
         reloadTimer = setTimeout(() => {
           reloadTimer = null
-          void loadJourneys(false, false, loadedCountRef.current)
+          void refreshJourneys()
         }, REALTIME_RELOAD_DELAY_MS)
       })
       .subscribe()
@@ -495,106 +543,59 @@ export default function JourneysClient({
       if (reloadTimer) clearTimeout(reloadTimer)
       supabase.removeChannel(channel)
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  useEffect(() => {
-    if (page > 0) loadJourneys(true)
-  }, [page])
-
-  const loadJourneys = async (isLoadMore = false, reportError = true, keepLoaded = 0): Promise<boolean> => {
-    if (isLoadMore) setLoadingMore(true)
-    try {
-      const rangeFrom = isLoadMore ? from : 0
-      const rangeTo = isLoadMore ? to : Math.max(49, keepLoaded - 1)
-
-      const { data, error } = await supabase.from('journeys').select(`
-        *,
-        papas!journeys_papa_id_fkey(title, full_name),
-        cheetahs (call_sign, registration_number, driver_name, driver_phone),
-        assigned_do:users!journeys_assigned_duty_officer_id_fkey (full_name),
-        nests (name),
-        eagle_squares (name, code),
-        programs (name, status),
-        journey_duty_officers (user_id, status)
-      `)
-        // Soft-deleted journeys are hidden, as in My Operations and Ops Monitor.
-        .or('is_deleted.is.null,is_deleted.eq.false')
-        .order('created_at', { ascending: false })
-        .range(rangeFrom, rangeTo)
-
-      if (error) throw error
-
-      if (data) {
-        if (isLoadMore) {
-          setJourneys(prev => {
-            const existingIds = new Set(prev.map(j => j.id))
-            const newItems = data.filter(j => !existingIds.has(j.id))
-            return [...prev, ...newItems] as any
-          })
-        } else {
-          setJourneys(data as any)
-        }
-        setHasMore(isLoadMore || !keepLoaded ? data.length === 50 : data.length >= Math.max(50, keepLoaded))
-      }
-      if (!isLoadMore) setJourneysLoadFailed(false)
-      return true
-    } catch (error) {
-      console.error('Error loading journeys data:', error)
-      if (!isLoadMore) setJourneysLoadFailed(true)
-      if (reportError) notifyError(error, 'Failed to load journeys')
-      return false
-    } finally {
-      if (isLoadMore) setLoadingMore(false)
-      else setLoading(false)
-    }
-  }
-
-  const loadLookups = async () => {
-    try {
-      const [papasRes, cheetahsRes, programsRes, officersResult] = await Promise.all([
-        supabase.from('papas_basic').select('*').order('full_name'),
-        supabase.from('cheetahs').select('*').order('registration_number'),
-        supabase.from('programs').select('*').order('name'),
-        supabase.from('users').select('id, full_name, role').eq('role', 'delta_oscar').order('full_name')
-      ])
-
-      if (papasRes.data) setPapas(papasRes.data)
-      if (cheetahsRes.data) setCheetahs(cheetahsRes.data)
-      if (programsRes.data) setPrograms(programsRes.data)
-      if (officersResult.error) throw officersResult.error
-      setOfficers(officersResult.data || [])
-
-      // Fetch Nests
-      const nestsResult = await supabase
-        .from('nests')
-        .select('*')
-        .order('name', { ascending: true })
-
-      if (!nestsResult.error) {
-        setNests(nestsResult.data || [])
-      }
-
-      // Fetch Eagle Squares
-      const eagleResult = await supabase
-        .from('eagle_squares')
-        .select('*')
-        .order('name', { ascending: true })
-
-      if (!eagleResult.error) {
-        setEagleSquares(eagleResult.data || [])
-      }
-
-    } catch (error) {
-      console.error('Error loading lookups:', error)
-    }
-  }
-
-  useReloadOnDeletion(['programs', 'papas', 'cheetahs', 'nests', 'eagle_squares', 'users'], () => {
-    void loadLookups()
+  useReloadOnDeletion(['programs', 'papas', 'cheetahs'], () => {
+    void refreshPrograms()
+    if (plannerLists === 'ready') void loadPlannerLists()
   })
   useReloadOnDeletion(['programs', 'journeys', 'papas', 'cheetahs', 'nests', 'eagle_squares', 'users'], () => {
-    void loadJourneys(false, false, loadedCountRef.current)
+    void refreshJourneys()
   })
+
+  // A link from an alert ("/journeys?highlight=<id>"): show that journey once.
+  // The id is remembered, because this effect also runs when the list reloads,
+  // and each call sign from any DO used to drag the page back to it.
+  const shownHighlight = useRef<string | null>(null)
+  useEffect(() => {
+    const id = searchParams.get('highlight')
+    if (!id) { shownHighlight.current = null; return }
+    if (loading || shownHighlight.current === id) return
+    shownHighlight.current = id
+
+    const show = async () => {
+      let journey = liveJourneys.find(row => row.id === id)
+      if (!journey) {
+        // Finished, or not in the list yet: read that one.
+        const { data, error } = await supabase.from('journeys').select(JOURNEY_LIST_SELECT).or(NOT_DELETED_JOURNEYS).eq('id', id).maybeSingle()
+        if (error) return void notifyError(error, 'That journey could not be opened. Reload the page to try again.')
+        if (!data) return void toast.info('That journey is no longer available to you.')
+        journey = data as unknown as Journey
+      }
+      const live = isActiveJourneyStatus(journey.status)
+      if (live) {
+        const found = journey
+        setLiveJourneys(rows => rows.some(row => row.id === id) ? rows : [found, ...rows])
+      } else setLinkedJourney(journey)
+      setActiveTab(live ? 'active' : 'completed')
+      setPhase('all')
+      setJourneySearch('')
+      setProgrammeFilter('all')
+      // The address follows what is on screen, and lets go of the id so a second
+      // alert about the same journey opens it again.
+      const url = new URL(window.location.href)
+      for (const name of ['highlight', 'q', 'programme', 'tab']) url.searchParams.delete(name)
+      if (!live) url.searchParams.set('tab', 'completed')
+      window.history.replaceState(null, '', url)
+      setTimeout(() => {
+        document.getElementById(`journey-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+        setPulsingJourneyId(id)
+        setTimeout(() => setPulsingJourneyId(null), 2600)
+      }, 250)
+    }
+    void show()
+  }, [searchParams, loading, liveJourneys, supabase])
 
   const handleCreateJourney = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -603,6 +604,8 @@ export default function JourneysClient({
       toast.error('You are not authorized to create journeys')
       return
     }
+    const problems = journeyFormErrors(formData)
+    if (problems.destination || problems.eta) return showFormErrors(problems)
 
     // React state updates on the next render; the ref closes the window for a
     // second submit event arriving before the button becomes disabled.
@@ -612,92 +615,46 @@ export default function JourneysClient({
 
     try {
       const lead = teamLeadId || selectedDOs[0] || null
-      // secondary_papa_ids is client-only form state for the journey_papas
-      // junction table below — it has no matching column on `journeys`
-      // itself, so it must never be spread into this insert payload.
-      const { secondary_papa_ids: _secondaryPapaIds, ...formDataForJourneysTable } = formData
-      // Convert empty-string UUID fields to null to avoid Postgres uuid parse errors
-      const sanitized = {
-        ...formDataForJourneysTable,
-        papa_id: formData.papa_id || null,
-        assigned_cheetah_id: formData.assigned_cheetah_id || null,
-        program_id: formData.program_id || null,
-        assigned_nest_id: formData.assigned_nest_id || null,
-        assigned_eagle_square_id: formData.assigned_eagle_square_id || null,
-        // Each leg names its ends as Eagle Square, Nest or Theatre. A leg to or
-        // from the Theatre is tied to the programme's own venue so Victor and
-        // the duty rules see it, without the planner choosing it again.
-        assigned_theatre_id: formData.assigned_theatre_id
-          || ([formData.origin, formData.destination].includes('Theatre')
-            ? programs.find(p => p.id === formData.program_id)?.theatre_id ?? null
-            : null),
+      const journey = {
+        // Empty choices are null: the database refuses '' for an id or a time.
+        ...Object.fromEntries(Object.entries(formData).map(([key, value]) => [key, value || null])),
+        assigned_theatre_id: theatreForRoute(formData, programs) || null,
         assigned_duty_officer_id: lead,
         assigned_do_id: lead,
         journey_type: journeyTypeForRoute(formData.origin, formData.destination, formData.journey_type),
-        scheduled_departure: formData.scheduled_departure || null,
-        scheduled_arrival: formData.scheduled_arrival || null,
-        etd: formData.etd || null,
-        eta: formData.eta || null,
       }
       const { data: newJourney, error } = await (supabase as any)
         .from('journeys')
-        .insert([{ ...sanitized, status: 'planned' }])
+        .insert([{ ...journey, status: 'planned' }])
         .select('id')
         .single()
 
       if (error) throw error
       if (!newJourney?.id) throw new Error('Journey was not returned after creation')
 
-      let relatedSaveFailed = false
-      // Save DO assignments to junction table
-      if (selectedDOs.length > 0 && newJourney?.id) {
+      let teamSaveFailed = false
+      if (selectedDOs.length > 0) {
         try {
-          const doPayload = selectedDOs.map(uid => ({ user_id: uid, is_lead: uid === (lead ?? '') }))
-          const response = await fetch('/api/journey-duty-officers', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ journey_id: newJourney.id, officers: doPayload })
-          })
-          if (!response.ok) throw new Error(`Duty officer assignment failed (${response.status})`)
+          await saveTeam(newJourney.id, lead)
         } catch (assignmentError) {
           console.error('Journey created, but duty officer assignments could not be saved:', assignmentError)
           // The journey exists; report this as a partial save below, not as a
           // failed journey creation.
-          relatedSaveFailed = true
-        }
-      }
-
-      // Save secondary papas if junction table migration is applied
-      if (formData.secondary_papa_ids.length > 0 && newJourney?.id) {
-        try {
-          const papaPayload = formData.secondary_papa_ids.map(pid => ({ journey_id: newJourney.id, papa_id: pid, is_primary: false }))
-          const { error: papaError } = await (supabase as any).from('journey_papas').insert(papaPayload)
-          if (papaError) throw papaError
-        } catch (papaError) {
-          console.warn('Journey created, but secondary papas could not be saved.', papaError)
-          relatedSaveFailed = true
+          teamSaveFailed = true
         }
       }
 
       setCreateDialogOpen(false)
-      setFormData({
-        papa_id: '', secondary_papa_ids: [], assigned_cheetah_id: '', program_id: '',
-        journey_type: 'airport_to_nest_to_theatre', assigned_duty_officer_id: '',
-        assigned_nest_id: '', assigned_eagle_square_id: '', assigned_theatre_id: '', origin: '',
-        destination: '', scheduled_departure: '', scheduled_arrival: '',
-        etd: '', eta: '', notes: ''
-      })
-      resetDOState()
-      resetPage()
-      const journeyListRefreshed = await loadJourneys(false, false)
-      if (relatedSaveFailed || !journeyListRefreshed) {
+      resetJourneyForm()
+      const journeyListRefreshed = await refreshJourneys()
+      if (teamSaveFailed || !journeyListRefreshed) {
         const followUpIssues = [
-          relatedSaveFailed && 'some assignments could not be saved',
+          teamSaveFailed && 'the duty officers could not be saved. Open it with Edit to assign them again',
           !journeyListRefreshed && 'the journey list could not be refreshed',
         ].filter(Boolean)
-        toast.warning(`Journey created, but ${followUpIssues.join(' and ')}.`)
+        toast.warning(`Journey created, but ${followUpIssues.join(', and ')}.`)
       } else {
-        toast.success('Journey created successfully!')
+        toast.success('Journey created')
       }
     } catch (error: any) {
       console.error('Error creating journey:', error)
@@ -708,75 +665,64 @@ export default function JourneysClient({
     }
   }
 
-  const handleEditClick = async (journey: Journey, e: React.MouseEvent) => {
-    e.stopPropagation() // Prevent card click
-    setSelectedJourney(journey)
+  const showFormErrors = (problems: JourneyFormErrors) => {
+    setFormErrors(problems)
+    // The message can be off screen in a long sheet on a phone.
+    const field = document.getElementById(`${editDialogOpen ? 'edit_' : ''}${problems.destination ? 'destination' : 'eta'}`)
+    field?.scrollIntoView?.({ block: 'center' })
+    field?.focus()
+  }
 
-    let initialDOs: string[] = []
-    let journeyTeam: PickerOfficer[] = []
-    let initialLead = journey.assigned_duty_officer_id || journey.assigned_do_id || ''
-    if (initialLead) {
-      initialDOs = [initialLead]
-    }
+  const saveTeam = async (journeyId: string, lead: string | null) => {
+    const response = await fetch('/api/journey-duty-officers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ journey_id: journeyId, officers: selectedDOs.map(uid => ({ user_id: uid, is_lead: uid === (lead ?? '') })) })
+    })
+    if (!response.ok) throw new Error(`Duty officer assignment failed (${response.status})`)
+  }
 
-    doTeamLoadFailed.current = false
+  const loadTeam = async (journey: Journey) => {
+    const request = ++editRequest.current
+    setTeamState('loading')
     try {
       const res = await fetch(`/api/journey-duty-officers?journey_id=${journey.id}`)
-      if (!res.ok) doTeamLoadFailed.current = true
-      if (res.ok) {
-        const json = await res.json()
-        if (json.duty_officers && json.duty_officers.length > 0) {
-          initialDOs = json.duty_officers.map((d: any) => d.user_id)
-          journeyTeam = json.duty_officers
-            .filter((d: any) => d.users && !d.users.is_directory_hidden)
-            .map((d: any) => ({ id: d.user_id, full_name: d.users.full_name, oscar: d.users.oscar, role: d.users.role }))
-          const leadObj = json.duty_officers.find((d: any) => d.is_lead)
-          initialLead = leadObj ? leadObj.user_id : initialDOs[0]
-        }
-      }
-    } catch {
-      doTeamLoadFailed.current = true
-      console.warn("Using legacy DO assignment scalar")
+      if (!res.ok) throw new Error(`Duty team could not be read (${res.status})`)
+      const team: any[] = (await res.json()).duty_officers ?? []
+      if (request !== editRequest.current) return
+      const legacyLead = journey.assigned_duty_officer_id || journey.assigned_do_id || ''
+      setSelectedDOs(team.length > 0 ? team.map(row => row.user_id) : legacyLead ? [legacyLead] : [])
+      setTeamLeadId(team.length > 0 ? (team.find(row => row.is_lead) ?? team[0]).user_id : legacyLead)
+      setJourneyOfficers(team
+        .filter(row => row.users && !row.users.is_directory_hidden)
+        .map(row => ({ id: row.user_id, full_name: row.users.full_name, oscar: row.users.oscar, role: row.users.role })))
+      setDOListTouched(false)
+      setTeamState('ready')
+    } catch (error) {
+      if (request !== editRequest.current) return
+      console.error('Duty team could not be loaded:', error)
+      setTeamState('failed')
     }
+  }
 
-    setSelectedDOs(initialDOs)
-    setJourneyOfficers(journeyTeam)
-    setTeamLeadId(initialLead)
-    setDOListTouched(false)
-
-    let initialSecondaryPapas: string[] = []
-    try {
-      const { data } = await (supabase as any)
-        .from('journey_papas')
-        .select('papa_id')
-        .eq('journey_id', journey.id)
-        .eq('is_primary', false)
-      if (data) {
-        initialSecondaryPapas = data.map((row: any) => row.papa_id)
-      }
-    } catch (e) {
-      console.warn('Could not fetch secondary papas', e)
-    }
-
-    setFormData({
-      papa_id: journey.papa_id || '',
-      secondary_papa_ids: initialSecondaryPapas,
-      assigned_cheetah_id: journey.assigned_cheetah_id || '',
-      program_id: journey.program_id || '',
-      journey_type: journey.journey_type || 'airport_to_nest_to_theatre',
-      assigned_duty_officer_id: initialLead,
-      assigned_nest_id: journey.assigned_nest_id || '',
-      assigned_eagle_square_id: journey.assigned_eagle_square_id || '',
-      assigned_theatre_id: journey.assigned_theatre_id || '',
-      origin: journey.origin || '',
-      destination: journey.destination || '',
-      scheduled_departure: journey.scheduled_departure ? new Date(journey.scheduled_departure).toISOString().slice(0, 16) : '',
-      scheduled_arrival: journey.scheduled_arrival ? new Date(journey.scheduled_arrival).toISOString().slice(0, 16) : '',
-      etd: journey.etd || '',
-      eta: journey.eta || '',
-      notes: journey.notes || ''
-    })
+  const handleEditClick = (journey: Journey, e: React.MouseEvent) => {
+    e.stopPropagation() // Prevent card click
+    // The form opens at once with this journey's own details, so what is on
+    // screen and what will be saved are always the same journey.
+    resetJourneyForm()
+    const form = journeyFormFrom(journey)
+    setSelectedJourney(journey)
+    setFormData(form)
+    setFormBefore(form)
     setEditDialogOpen(true)
+    void loadTeam(journey)
+    void loadPlannerLists()
+  }
+
+  const closeEditDialog = () => {
+    setEditDialogOpen(false)
+    setSelectedJourney(null)
+    resetJourneyForm()
   }
 
   const handleUpdateJourney = async (e: React.FormEvent) => {
@@ -787,86 +733,48 @@ export default function JourneysClient({
       toast.error('You are not authorized to edit journeys')
       return
     }
+    const routeChanged = formBefore.origin !== formData.origin || formBefore.destination !== formData.destination
+    const problems = journeyFormErrors({ ...formData, etd: '', eta: '' })
+    if (routeChanged && problems.destination) return showFormErrors(problems)
 
     if (isUpdatingJourney) return
     setIsUpdatingJourney(true)
     try {
-      // An edited DO list is authoritative, so removing every DO clears the
-      // lead. Only an untouched list falls back to the journey's old lead.
-      const lead = doListTouched
-        ? (teamLeadId || selectedDOs[0] || null)
-        : (teamLeadId || selectedDOs[0] || formData.assigned_duty_officer_id || null)
-      // secondary_papa_ids is client-only form state for the journey_papas
-      // junction table below — no matching column on `journeys` itself.
-      const { secondary_papa_ids: _secondaryPapaIds, ...formDataForJourneysTable } = formData
-      const sanitized = {
-        ...formDataForJourneysTable,
-        papa_id: formData.papa_id || null,
-        assigned_cheetah_id: formData.assigned_cheetah_id || null,
-        program_id: formData.program_id || null,
-        assigned_nest_id: formData.assigned_nest_id || null,
-        assigned_eagle_square_id: formData.assigned_eagle_square_id || null,
-        assigned_theatre_id: formData.assigned_theatre_id || null,
-        assigned_duty_officer_id: lead,
-        assigned_do_id: lead,
+      const changes = changedJourneyFields(formBefore, {
+        ...formData,
+        assigned_theatre_id: theatreForRoute(formData, programs, formBefore),
         journey_type: journeyTypeForEditedRoute(selectedJourney, formData.origin, formData.destination, formData.journey_type),
-        scheduled_departure: formData.scheduled_departure || null,
-        scheduled_arrival: formData.scheduled_arrival || null,
-        etd: formData.etd || null,
-        eta: formData.eta || null,
-        updated_at: new Date().toISOString(),
-      }
-      const { error } = await (supabase as any)
-        .from('journeys')
-        .update(sanitized)
-        .eq('id', selectedJourney.id)
-
-      if (error) throw error
-
-      const failedParts: string[] = []
-
-      // Update secondary papas. supabase-js returns errors rather than
-      // throwing, so each response is checked explicitly.
-      try {
-        const { error: deleteError } = await (supabase as any).from('journey_papas').delete().eq('journey_id', selectedJourney.id).eq('is_primary', false)
-        if (deleteError) throw deleteError
-        if (formData.secondary_papa_ids.length > 0) {
-          const papaPayload = formData.secondary_papa_ids.map(pid => ({ journey_id: selectedJourney.id, papa_id: pid, is_primary: false }))
-          const { error: insertError } = await (supabase as any).from('journey_papas').insert(papaPayload)
-          if (insertError) throw insertError
-        }
-      } catch (e) {
-        console.warn('Journey updated, but secondary papas could not be saved.', e)
-        failedParts.push('the secondary Papas')
+      })
+      // An edited duty list is authoritative, so removing every DO clears the lead.
+      const lead = teamLeadId || selectedDOs[0] || null
+      if (doListTouched) Object.assign(changes, { assigned_duty_officer_id: lead, assigned_do_id: lead })
+      if (Object.keys(changes).length > 0) {
+        await mustSave((supabase as any)
+          .from('journeys')
+          .update({ ...changes, updated_at: new Date().toISOString() })
+          .eq('id', selectedJourney.id)
+          .select('id'))
       }
 
-      // Sync DO assignments. An edited list is always sent, even when empty,
-      // so removing every DO actually clears them.
-      if (doListTouched || (selectedDOs.length > 0 && !doTeamLoadFailed.current)) {
+      let teamSaveFailed = false
+      if (doListTouched) {
         try {
-          const doPayload = selectedDOs.map(uid => ({ user_id: uid, is_lead: uid === (lead ?? '') }))
-          const response = await fetch('/api/journey-duty-officers', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ journey_id: selectedJourney.id, officers: doPayload })
-          })
-          if (!response.ok) throw new Error(`Duty officer assignment failed (${response.status})`)
+          await saveTeam(selectedJourney.id, lead)
         } catch (assignmentError) {
           console.error('Journey updated, but duty officer assignments could not be saved:', assignmentError)
-          failedParts.push('the duty officers')
+          teamSaveFailed = true
         }
       }
 
-      if (failedParts.length > 0) {
-        toast.warning(`Journey updated, but ${failedParts.join(' and ')} could not be saved.`)
+      if (teamSaveFailed) {
+        toast.warning(`Journey updated, but the duty officers could not be saved. Open it again to retry.`)
       } else {
-        toast.success('Journey updated successfully!')
+        toast.success('Journey updated')
       }
       setEditDialogOpen(false)
       setSelectedJourney(null)
       resetJourneyForm()
-      resetPage()
-      loadJourneys(false)
+      void refreshJourneys()
     } catch (error: any) {
       console.error('Error updating journey:', error)
       notifyError(error, 'Failed to update journey')
@@ -876,6 +784,11 @@ export default function JourneysClient({
   }
 
   const handleCallSign = async (journey: Journey, newStatus: string) => {
+    // One tap, one report: each send has its own report id, so a second tap
+    // while the first was on its way recorded the call sign twice.
+    if (signInFlight.current) return
+    signInFlight.current = true
+    setSendingSign(newStatus)
     try {
       const canUpdate = resolvedRole && resolvedUserId
         ? canManageJourney(resolvedRole, canEditJourney(journey) || isOnDutyTeam(journey, resolvedUserId))
@@ -890,21 +803,28 @@ export default function JourneysClient({
       // the Operations Monitor: status, timeline and (for Broken Arrow) the
       // incident together, with a receipt.
       if (isReportableCallSign(newStatus)) {
+        const label = getCallSignLabel(newStatus) ?? newStatus.replace(/_/g, ' ')
         const outcome = await sendJourneyReport({
           journeyId: journey.id,
           callSign: newStatus,
           source: 'journeys',
-          seenStatusAt: (journey as any).status_updated_at ?? null,
+          seenStatusAt: journey.status_updated_at ?? null,
+          allowQueue: true,
+          about: `${papaNameOf(journey)}, ${journey.origin} to ${journey.destination}`,
         })
         if (outcome.state === 'received') {
-          toast.success(`${getCallSignLabel(newStatus) ?? newStatus.replace(/_/g, ' ')} received ${receiptTime(outcome.receipt.receivedAt)}`, {
+          toast.success(`${label} received ${receiptTime(outcome.receipt.receivedAt)}`, {
             description: outcome.receipt.incidentId ? 'Critical incident opened. Command is being alerted.' : undefined,
           })
+        } else {
+          toast.warning(`${label} is saved in your Outbox`, {
+            description: newStatus === 'broken_arrow'
+              ? 'Command has NOT been told yet. It will be sent when you are connected. Call Command now.'
+              : 'It has not been sent yet. It goes by itself when you are connected.',
+          })
         }
-        setCallSignDialogOpen(false)
-        setSelectedJourney(null)
-        resetPage()
-        loadJourneys(false)
+        setCallSignFor(null)
+        void refreshJourneys()
         return
       }
 
@@ -915,6 +835,8 @@ export default function JourneysClient({
         .from('journeys')
         .update({ status: newStatus, current_status: newStatus, status_updated_at: now, updated_at: now })
         .eq('id', journey.id)
+        // A journey its duty officer has just finished stays finished.
+        .not('status', 'in', FINISHED_STATUS_LIST)
         .select('id')
 
       if (error) {
@@ -922,19 +844,27 @@ export default function JourneysClient({
       }
       // RLS filters a refused update to zero rows rather than raising.
       if (!updated || updated.length === 0) {
-        toast.error('You are not authorized to update this journey')
+        toast.error('Nothing was changed. The journey may already be finished, or you may not have permission to change it.')
+        void refreshJourneys()
         return
       }
 
-      toast.success(`Call-sign ${newStatus.replace(/_/g, ' ').toUpperCase()} executed!`)
-      // Close the dialog too: clearing the journey alone left an empty dialog open.
-      setCallSignDialogOpen(false)
-      setSelectedJourney(null)
-      resetPage()
-      loadJourneys(false)
+      if (newStatus === 'cancelled') {
+        const id = toast.success('Journey cancelled', { description: 'Alerting the duty officer and the receiving unit. Tell the driver yourself.' })
+        void broadcastJourneyUpdate(journey.id, 'cancelled').then(told => {
+          if (told) toast.success('Journey cancelled', { id, description: 'The duty officer and the receiving unit have been alerted. Tell the driver yourself.' })
+          else toast.warning('Journey cancelled', { id, duration: 30000, description: 'The alert did not go out. Tell the duty officer, the driver and the receiving unit yourself.' })
+        })
+      }
+      else toast.success(`Journey marked ${getStatusLabel(newStatus)}`)
+      setCallSignFor(null)
+      void refreshJourneys()
     } catch (error: any) {
       console.error('Error updating journey:', error)
       notifyError(error, 'Failed to update journey')
+    } finally {
+      signInFlight.current = false
+      setSendingSign(null)
     }
   }
 
@@ -948,18 +878,16 @@ export default function JourneysClient({
     if (!journeyToDelete) return
     setIsDeleting(true)
     try {
-      const { error } = await supabase
-        .from('journeys')
-        .delete()
-        .eq('id', journeyToDelete.id)
+      await mustSave(
+        supabase.from('journeys').delete().eq('id', journeyToDelete.id).select('id'),
+        'The journey was not deleted. It may already be gone, or you may not have permission to delete it.',
+      )
 
-      if (error) throw error
-
-      toast.success('Journey deleted successfully')
+      toast.success('Journey deleted')
       setDeleteDialogOpen(false)
+      setLinkedJourney(current => current?.id === journeyToDelete.id ? null : current)
       setJourneyToDelete(null)
-      resetPage()
-      await loadJourneys(false)
+      await refreshJourneys()
     } catch (err: any) {
       console.error('Error deleting journey:', err)
       notifyError(err, 'Failed to delete journey')
@@ -968,80 +896,30 @@ export default function JourneysClient({
     }
   }
 
-
-
-  const getAvailableCallSigns = (currentStatus: string, journeyType?: string | null, returnDestination?: string | null, origin?: string | null) => {
-    // Once the duty officer is escorting the Papa back (Nest or Eagle Square),
-    // they close the duty from My Operations with the final checkpoint.
-    if (returnDestination) return ['broken_arrow', 'cancelled']
-    const type = journeyType || 'airport_to_nest_to_theatre'
-    // Same order as My Operations (nextCallSignFor in lib/constants/call-signs.ts).
-    // From Eagle Square via the Nest: Cocktail (in transit) → First Course
-    // (Nest to Theatre) → Chapman (Theatre gate) → Dessert (leaving). From the
-    // Nest: First Course → Cocktail → Chapman → Dessert.
-    const fromNest = /nest|hotel/i.test(origin ?? '')
-    const workflows: Record<string, Record<string, string[]>> = {
-      airport_to_nest_to_theatre: fromNest ? {
-        planned: ['first_course', 'broken_arrow', 'cancelled'],
-        first_course: ['cocktail', 'broken_arrow', 'cancelled'],
-        cocktail: ['chapman', 'broken_arrow', 'cancelled'],
-        chapman: ['dessert', 'broken_arrow', 'cancelled'],
-        dessert: ['completed', 'broken_arrow', 'cancelled'],
-        broken_arrow: ['cocktail', 'cancelled'],
-      } : {
-        planned: ['cocktail', 'broken_arrow', 'cancelled'],
-        cocktail: ['first_course', 'broken_arrow', 'cancelled'],
-        first_course: ['chapman', 'broken_arrow', 'cancelled'],
-        chapman: ['dessert', 'broken_arrow', 'cancelled'],
-        dessert: ['completed', 'broken_arrow', 'cancelled'],
-        // Broken Arrow resumes with Cocktail once the Cheetah moves again
-        // (NEXT_CALL_SIGN in lib/constants/call-signs.ts), or is cancelled.
-        broken_arrow: ['cocktail', 'cancelled'],
-      },
-      airport_to_theatre: {
-        planned: ['cocktail', 'broken_arrow', 'cancelled'],
-        cocktail: ['chapman', 'broken_arrow', 'cancelled'],
-        chapman: ['dessert', 'broken_arrow', 'cancelled'],
-        dessert: ['completed', 'broken_arrow', 'cancelled'],
-      },
-      self_arrival: {
-        planned: ['chapman', 'broken_arrow', 'cancelled'],
-        chapman: ['dessert', 'broken_arrow', 'cancelled'],
-        dessert: ['completed', 'broken_arrow', 'cancelled'],
-      },
-    }
-    const workflow = workflows[type] ?? workflows.airport_to_nest_to_theatre
-    // Statuses a type's map leaves out (e.g. cocktail after an Eagle Square
-    // escort) fall back to the default workflow, so Broken Arrow and Cancel
-    // stay available on every active status.
-    return workflow[currentStatus] ?? workflows.airport_to_nest_to_theatre[currentStatus] ?? []
-  }
-
   // One rule for opening the call-sign dialog, showing its actions and
   // executing a call sign (handleCallSign applies the same check).
   const canUpdateJourney = (journey: Journey | null) => journey && resolvedRole && resolvedUserId
     ? canManageJourney(resolvedRole, canEditJourney(journey) || isOnDutyTeam(journey, resolvedUserId))
     : false
-  const canUpdateSelectedJourney = canUpdateJourney(selectedJourney)
-
-  const openCallSignDialog = (journey: Journey) => {
-    setSelectedJourney(journey)
-    setCallSignDialogOpen(true)
-  }
+  // The row as it is now, so the dialog never offers the step after a status
+  // that has already moved on. It closes when the journey is finished elsewhere.
+  const callSignJourney = callSignFor ? liveJourneys.find(journey => journey.id === callSignFor.id) ?? null : null
+  const canUpdateSelectedJourney = canUpdateJourney(callSignJourney)
 
   // Broken Arrow raises an incident and Cancelled ends the journey: ask first.
   const executeCallSign = async (journey: Journey, callSign: string) => {
     if (callSign === 'broken_arrow' && !await confirm({
       title: 'Declare Broken Arrow?',
-      message: `This marks the journey for ${journey.papas?.title ?? ''} ${journey.papas?.full_name ?? 'this Papa'} as an incident (BROKEN ARROW).`.replace(/\s+/g, ' '),
+      message: `This marks the journey for ${papaNameOf(journey)} as an incident (BROKEN ARROW) and alerts Command.`,
       confirmText: 'Declare Broken Arrow',
-      // Not 'destructive': that variant plays the delete animation.
+      variant: 'destructive',
     })) return
     if (callSign === 'cancelled' && !await confirm({
       title: 'Cancel this journey?',
-      message: `The journey for ${journey.papas?.title ?? ''} ${journey.papas?.full_name ?? 'this Papa'} will be marked Cancelled and leave the active list.`.replace(/\s+/g, ' '),
+      message: `The journey for ${papaNameOf(journey)}, ${journey.origin} to ${journey.destination}, will leave the active list. ${journey.assigned_do?.full_name || 'The duty officer'} and the receiving unit will be alerted. Tell the driver yourself.`,
       confirmText: 'Cancel journey',
       cancelText: 'Keep journey',
+      variant: 'destructive',
     })) return
     await handleCallSign(journey, callSign)
   }
@@ -1056,16 +934,69 @@ export default function JourneysClient({
       journey.assigned_do?.full_name,
       journey.cheetahs?.call_sign,
       journey.cheetahs?.registration_number,
+      journey.origin,
+      journey.destination,
       getStatusLabel(journey.status),
     ].filter(Boolean).join(' ').toLowerCase().includes(q)
   }
-  const allActiveJourneys = journeys.filter(j => isActiveJourneyStatus(j.status))
-  const allFinishedJourneys = journeys.filter(j => ['completed', 'cancelled'].includes(j.status))
-  // Soonest ETD first; journeys without an ETD after them, newest first.
-  const activeJourneys = allActiveJourneys
-    .filter(matchesJourneyFilters)
-    .sort((a, b) => etdSortKey(a) - etdSortKey(b) || new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  const activeJourneys = liveJourneys
+    .filter(journey => (phase === 'all' || phaseOf(journey.status) === phase) && matchesJourneyFilters(journey))
+    .sort(byUrgency)
+  const allFinishedJourneys = linkedJourney && !finishedJourneysLoaded.some(row => row.id === linkedJourney.id)
+    ? [linkedJourney, ...finishedJourneysLoaded]
+    : finishedJourneysLoaded
   const finishedJourneys = allFinishedJourneys.filter(matchesJourneyFilters)
+  const inPhase = (wanted: LivePhase) => liveJourneys.filter(journey => phaseOf(journey.status) === wanted).length
+  // "0" would be a guess while the list could not be read.
+  const figure = (count: number) => journeysLoadFailed && liveJourneys.length === 0 ? '–' : count
+
+  // Papas of the chosen Programme first; the rest stay reachable.
+  const papaOptions = () => {
+    // A Papa used again has a record on each programme: only the one on the chosen programme is offered.
+    const choices = papaChoices(papas, { programId: formData.program_id, selectedId: formData.papa_id, programmes: programs })
+    const option = (choice: (typeof choices)[number]) => <option key={choice.id} value={choice.id}>{choice.label}</option>
+    const own = choices.filter(({ papa }) => formData.program_id && papa.program_id === formData.program_id)
+    const others = choices.filter(choice => !own.includes(choice))
+    if (own.length === 0) return others.map(option)
+    return <>
+      <optgroup label="Papas on this Programme">{own.map(option)}</optgroup>
+      {others.length > 0 && <optgroup label="Other Papas">{others.map(option)}</optgroup>}
+    </>
+  }
+  const plannerListNote = plannerLists === 'loading'
+    ? <p className="text-xs text-muted-foreground" role="status">Loading Papas and Cheetahs…</p>
+    : plannerLists === 'failed'
+      ? <p className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
+          Papas and Cheetahs could not be loaded.
+          <Button type="button" variant="outline" size="sm" onClick={() => { void loadPlannerLists() }}>Try again</Button>
+        </p>
+      : null
+
+  // A clash is a note, not a refusal: one Papa can have several trips a day.
+  const clashNote = (kind: 'papa' | 'cheetah', id: string) => {
+    const other = otherJourneyFor(liveJourneys, kind, id, selectedJourney?.id)
+    if (!other) return null
+    return <p className="text-xs text-warning" role="status">
+      Already on another journey: {kind === 'cheetah' && `${papaNameOf(other)}, `}{other.origin} to {other.destination}, {etdLine(other)}.
+    </p>
+  }
+  const busyOfficers = selectedDOs
+    .filter(id => otherJourneyFor(liveJourneys, 'officer', id, selectedJourney?.id))
+    .map(id => [...programOfficers, ...journeyOfficers].find(officer => officer.id === id)?.full_name)
+    .filter(Boolean)
+  const officerNotes = <>
+    {teamCleared && <p className="text-xs text-warning" role="status">The Programme changed, so your duty officer choice was cleared. Choose again.</p>}
+    {busyOfficers.length > 0 && <p className="text-xs text-warning" role="status">Already on another journey: {busyOfficers.join(', ')}.</p>}
+  </>
+
+  // Older journeys can hold a place typed by hand; it stays in the list.
+  const placeOptions = (current: string) => <>
+    {current && !(JOURNEY_PLACES as readonly string[]).includes(current) && <option value={current}>{current}</option>}
+    {JOURNEY_PLACES.map(place => <option key={place} value={place}>{place}</option>)}
+  </>
+  const errorNote = (id: string, message: string | undefined) => message
+    ? <p id={id} className="text-xs text-destructive" role="alert">{message}</p>
+    : null
 
   if (loading) {
     return (
@@ -1165,29 +1096,20 @@ export default function JourneysClient({
       />
 
       {/* Registry readiness — journeys compose unit-owned registries, never create them */}
-      {canCreateJourney && (
-        <OperationalReadiness
-          programs={programs.length}
-          papas={papas.length}
-          cheetahs={cheetahs.length}
-          nests={nests.length}
-          eagleSquares={eagleSquares.length}
-        />
-      )}
+      {canCreateJourney && <OperationalReadiness />}
 
       {/* Stats */}
-      <StatGrid>
-        <StatCard label="Total Journeys" icon={Route} value={journeys.length} />
-        <StatCard label="Active" icon={Radio} tone="info" value={journeys.filter(j => isActiveJourneyStatus(j.status) && !['planned', 'planning', 'scheduled'].includes(j.status)).length} />
-        <StatCard label="Completed" icon={CheckCircle} tone="success" value={journeys.filter(j => j.status === 'completed').length} />
-        <StatCard label="Incidents" icon={AlertTriangle} tone="destructive" value={journeys.filter(j => j.status === 'broken_arrow').length} />
+      <StatGrid columns={3}>
+        <StatCard label="On the road" icon={Radio} tone="info" value={figure(inPhase('moving'))} onClick={() => selectPhase('moving')} selected={phase === 'moving'} />
+        <StatCard label="Planned" icon={Route} value={figure(inPhase('planned'))} onClick={() => selectPhase('planned')} selected={phase === 'planned'} />
+        <StatCard label="Incidents" icon={AlertTriangle} tone="destructive" value={figure(inPhase('broken_arrow'))} onClick={() => selectPhase('broken_arrow')} selected={phase === 'broken_arrow'} />
       </StatGrid>
 
       {/* Journeys Tabs */}
       <Tabs value={activeTab} onValueChange={selectTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="active">Active Journeys</TabsTrigger>
-          <TabsTrigger value="completed">Completed / Archived</TabsTrigger>
+          <TabsTrigger value="completed">Completed / Cancelled</TabsTrigger>
         </TabsList>
 
         {/* Search and programme filter apply to both tabs. */}
@@ -1198,28 +1120,28 @@ export default function JourneysClient({
               type="search"
               aria-label="Search journeys"
               placeholder="Search Papa, DO or call sign…"
-              className="h-9 bg-background pl-9 text-base sm:text-sm"
+              className="bg-background pl-9 text-base sm:h-9 sm:text-sm"
               value={journeySearch}
               onChange={(e) => changeSearch(e.target.value)}
             />
           </div>
           <Select value={programmeFilter} onValueChange={selectProgramme}>
-            <SelectTrigger className="h-9 w-full bg-background sm:w-56" aria-label="Filter by programme">
-              <SelectValue placeholder="All programmes" />
+            <SelectTrigger className="h-11 w-full bg-background sm:h-9 sm:w-56" aria-label="Filter by Programme">
+              <SelectValue placeholder="All Programmes" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All programmes</SelectItem>
-              {programs.map((program: any) => (
+              <SelectItem value="all">All Programmes</SelectItem>
+              {programs.map((program) => (
                 <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
               ))}
               {/* A programme from the link that is not in the list (deleted, or not visible to you). */}
-              {programmeFilter !== 'all' && !programs.some((program: any) => program.id === programmeFilter) && (
-                <SelectItem value={programmeFilter}>Unknown programme</SelectItem>
+              {programmeFilter !== 'all' && !programs.some((program) => program.id === programmeFilter) && (
+                <SelectItem value={programmeFilter}>Unknown Programme</SelectItem>
               )}
             </SelectContent>
           </Select>
           {hasFilters && (
-            <Button variant="ghost" size="sm" className="h-9" onClick={clearFilters}>
+            <Button variant="ghost" size="sm" className="h-11 sm:h-9" onClick={clearFilters}>
               Clear
             </Button>
           )}
@@ -1232,9 +1154,15 @@ export default function JourneysClient({
               <CardDescription>Live monitoring of ongoing movements</CardDescription>
             </CardHeader>
             <CardContent>
-              {journeysLoadFailed && journeys.length === 0 ? (
+              {journeysLoadFailed && liveJourneys.length > 0 && (
+                <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
+                  The list could not be refreshed, so it may be out of date.
+                  <Button variant="outline" size="sm" onClick={() => { void loadJourneys() }}>Try again</Button>
+                </p>
+              )}
+              {journeysLoadFailed && liveJourneys.length === 0 ? (
                 <ErrorState title="Couldn't load journeys" onRetry={() => { setLoading(true); void loadJourneys(false) }} />
-              ) : allActiveJourneys.length === 0 ? (
+              ) : liveJourneys.length === 0 ? (
                 <EmptyState
                   icon={MapPin}
                   title="No active journeys"
@@ -1250,11 +1178,14 @@ export default function JourneysClient({
                 <EmptyState
                   icon={Search}
                   title="No active journeys match"
-                  description="Try another search or programme."
-                  action={<Button variant="outline" className="h-9" onClick={clearFilters}>Clear filters</Button>}
+                  description="Try another search or Programme."
+                  action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
                 />
               ) : (
                 <div className="space-y-4">
+                  {liveJourneys.length >= LIVE_JOURNEY_LIMIT && (
+                    <p className="text-sm text-muted-foreground">Showing the {LIVE_JOURNEY_LIMIT} unfinished journeys that leave first. Complete or cancel old ones to see the rest.</p>
+                  )}
                   {activeJourneys
                     .map((journey) => {
                       // Only people the call-sign dialog would accept can open it.
@@ -1264,14 +1195,15 @@ export default function JourneysClient({
                         key={journey.id}
                         id={`journey-${journey.id}`}
                         className={cn(
-                          "flex flex-col gap-4 rounded-lg border p-4 transition-all animate-slide-up",
+                          "flex min-w-0 flex-col gap-4 rounded-lg border p-4 transition-all animate-slide-up",
+                          journey.status === 'broken_arrow' && "border-destructive ring-1 ring-destructive",
                           canOpen && "cursor-pointer hover:bg-accent/50 hover:shadow-md",
                           pulsingJourneyId === journey.id && "ring-2 ring-primary animate-pulse-highlight"
                         )}
                         // The card stays a plain container so its History/Edit/Delete
                         // buttons remain separate controls; the status badge below is
                         // the real button for keyboard and screen-reader users.
-                        onClick={canOpen ? () => openCallSignDialog(journey) : undefined}
+                        onClick={canOpen ? () => setCallSignFor(journey) : undefined}
                       >
                         {/* Header Row: Status & Time */}
                         <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -1292,10 +1224,10 @@ export default function JourneysClient({
                                 <button
                                   type="button"
                                   className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  aria-label={`Execute call-sign for ${[journey.papas?.title, journey.papas?.full_name].filter(Boolean).join(' ') || 'this journey'} (status: ${getStatusLabel(journey.status)})`}
+                                  aria-label={`Update status for ${papaNameOf(journey)} (now ${getStatusLabel(journey.status)})`}
                                   onClick={(e) => {
                                     e.stopPropagation()
-                                    openCallSignDialog(journey)
+                                    setCallSignFor(journey)
                                   }}
                                 >
                                   {badge}
@@ -1303,8 +1235,8 @@ export default function JourneysClient({
                               ) : badge
                             })()}
                             <span className="text-sm text-muted-foreground flex items-center gap-1">
-                              <Clock className="h-3 w-3" />
-                              {formatEtd(journey.etd)}
+                              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              {etdLine(journey)}
                             </span>
                           </div>
 
@@ -1315,23 +1247,23 @@ export default function JourneysClient({
                             <Button
                               variant="ghost"
                               size="icon"
-                              className="h-9 w-9 hover:bg-muted text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/30"
+                              className="h-11 w-11 text-info hover:bg-muted sm:h-9 sm:w-9"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 setTimelineJourneyId(journey.id)
-                                setTimelinePapaName(`${journey.papas?.title || ''} ${journey.papas?.full_name || ''}`)
+                                setTimelinePapaName(papaNameOf(journey))
                               }}
-                              title="View Audit Trail"
+                              title="View timeline"
                             >
                               <History className="h-4 w-4" />
-                              <span className="sr-only">History</span>
+                              <span className="sr-only">Timeline</span>
                             </Button>
                             {canEditJourney(journey) && (
                               <>
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="h-9 w-9 hover:bg-muted"
+                                  className="h-11 w-11 hover:bg-muted sm:h-9 sm:w-9"
                                   onClick={(e) => handleEditClick(journey, e)}
                                   title="Edit Journey"
                                 >
@@ -1341,7 +1273,7 @@ export default function JourneysClient({
                                 <Button
                                   variant="ghost"
                                   size="icon"
-                                  className="h-9 w-9 hover:bg-destructive/10 text-destructive hover:text-destructive"
+                                  className="h-11 w-11 hover:bg-destructive/10 text-destructive hover:text-destructive sm:h-9 sm:w-9"
                                   onClick={(e) => handleDeleteClick(journey, e)}
                                   title="Delete Journey"
                                 >
@@ -1361,8 +1293,8 @@ export default function JourneysClient({
                               <User className="h-4 w-4 text-primary" />
                             </div>
                             <div>
-                              <p className="text-sm font-semibold">{journey.papas?.title} {journey.papas?.full_name}</p>
-                              <p className="text-xs text-muted-foreground">Guest</p>
+                              <p className="break-words text-sm font-semibold">{papaNameOf(journey)}</p>
+                              <p className="text-xs text-muted-foreground">Papa</p>
                             </div>
                           </div>
 
@@ -1372,7 +1304,7 @@ export default function JourneysClient({
                               <MapPin className="h-4 w-4 text-orange-600 dark:text-orange-400" />
                             </div>
                             <div>
-                              <p className="text-sm font-medium">{journey.origin} → {journey.destination}</p>
+                              <p className="break-words text-sm font-medium">{routeOf(journey)}</p>
                               <p className="text-xs text-muted-foreground">Route</p>
                             </div>
                           </div>
@@ -1386,40 +1318,62 @@ export default function JourneysClient({
                               <p className="text-sm font-medium">
                                 {journey.cheetahs?.call_sign
                                   ? `${journey.cheetahs.call_sign}`
-                                  : (journey.cheetahs?.registration_number ? 'Vehicle' : 'No Vehicle')
+                                  : (journey.cheetahs?.registration_number ? 'Cheetah' : 'No Cheetah')
                                 }
                                 {journey.cheetahs?.registration_number && ` (${journey.cheetahs.registration_number})`}
                               </p>
                               <p className="text-xs text-muted-foreground">
                                 DO: {journey.assigned_do?.full_name || 'Unassigned'}
-                                {journey.assigned_do?.oscar && ` (${journey.assigned_do.oscar})`}
                               </p>
+                              {journey.cheetahs?.driver_phone && (
+                                <a
+                                  href={`tel:${journey.cheetahs.driver_phone}`}
+                                  onClick={(e) => e.stopPropagation()}
+                                  className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-info sm:min-h-0"
+                                >
+                                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                                  Call {journey.cheetahs.driver_name || 'driver'}
+                                </a>
+                              )}
                             </div>
                           </div>
 
-                          {/* Nest/Eagle */}
-                          <div className="flex items-start gap-2">
-                            <div className="mt-1 p-1.5 bg-primary/10 rounded-full">
-                              <Hotel className="h-4 w-4 text-primary" />
+                          {/* Nest/Eagle: only when one is set. New journeys name the place in the route. */}
+                          {(journey.nests?.name || journey.eagle_squares?.name) && (
+                            <div className="flex items-start gap-2">
+                              <div className="mt-1 p-1.5 bg-primary/10 rounded-full">
+                                <Hotel className="h-4 w-4 text-primary" />
+                              </div>
+                              <div>
+                                <p className="text-sm font-medium">{journey.nests?.name || journey.eagle_squares?.name}</p>
+                                <p className="text-xs text-muted-foreground">{journey.nests?.name ? 'Nest' : 'Eagle Square'}</p>
+                              </div>
                             </div>
-                            <div>
-                              <p className="text-sm font-medium">{journey.nests?.name || journey.eagle_squares?.name || 'Not Assigned'}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {journey.nests?.name ? 'Nest' : journey.eagle_squares?.name ? 'Eagle Square' : 'Base Location'}
-                              </p>
-                            </div>
-                          </div>
+                          )}
                         </div>
+
+                        {(canOpen || journey.status === 'broken_arrow') && (
+                          <div className="flex flex-wrap gap-2">
+                            {canOpen && (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                aria-label={`Update status of ${papaNameOf(journey)}`}
+                                onClick={(e) => { e.stopPropagation(); setCallSignFor(journey) }}
+                              >
+                                <Radio aria-hidden="true" />Update status
+                              </Button>
+                            )}
+                            {journey.status === 'broken_arrow' && canCreateJourney && (
+                              <Button asChild size="sm" variant="destructive">
+                                <Link href="/operations-monitor" onClick={(e) => e.stopPropagation()}><Activity aria-hidden="true" />Open Ops Monitor</Link>
+                              </Button>
+                            )}
+                          </div>
+                        )}
                       </div>
                       )
                     })}
-                </div>
-              )}
-              {hasMore && (
-                <div className="flex justify-center pt-4">
-                  <Button variant="outline" onClick={nextPage} disabled={loadingMore}>
-                    {loadingMore ? 'Loading...' : 'Load More'}
-                  </Button>
                 </div>
               )}
             </CardContent>
@@ -1429,7 +1383,7 @@ export default function JourneysClient({
         <TabsContent value="completed">
           <Card>
             <CardHeader>
-              <CardTitle>Completed & Archived</CardTitle>
+              <CardTitle>Completed and cancelled</CardTitle>
               <CardDescription>History of past journeys</CardDescription>
             </CardHeader>
             <CardContent>
@@ -1448,10 +1402,10 @@ export default function JourneysClient({
                         <div className={cn('h-3 w-3 shrink-0 rounded-full', getStatusIndicatorClass(journey.status))} />
                         <div className="min-w-0">
                           <p className="truncate font-medium">
-                            {journey.papas?.title} {journey.papas?.full_name}
+                            {papaNameOf(journey)}
                           </p>
                           <p className="truncate text-sm text-muted-foreground">
-                            {journey.origin} → {journey.destination}
+                            {routeOf(journey)}
                           </p>
                         </div>
                       </div>
@@ -1462,13 +1416,13 @@ export default function JourneysClient({
                         <Button aria-label="View timeline"
                           variant="ghost"
                           size="icon"
-                          className="h-9 w-9 hover:bg-muted text-blue-600"
+                          className="h-11 w-11 text-info hover:bg-muted sm:h-9 sm:w-9"
                           onClick={(e) => {
                             e.stopPropagation()
                             setTimelineJourneyId(journey.id)
-                            setTimelinePapaName(`${journey.papas?.title || ''} ${journey.papas?.full_name || ''}`)
+                            setTimelinePapaName(papaNameOf(journey))
                           }}
-                          title="View Audit Trail"
+                          title="View timeline"
                         >
                           <History className="h-4 w-4" />
                         </Button>
@@ -1476,7 +1430,7 @@ export default function JourneysClient({
                           <Button
                             variant="ghost"
                             size="icon"
-                            className="h-9 w-9 hover:bg-destructive/10 text-destructive hover:text-destructive"
+                            className="h-11 w-11 hover:bg-destructive/10 text-destructive hover:text-destructive sm:h-9 sm:w-9"
                             onClick={(e) => handleDeleteClick(journey, e)}
                             title="Delete Journey"
                           >
@@ -1485,28 +1439,33 @@ export default function JourneysClient({
                           </Button>
                         )}
                         <span className="text-xs text-muted-foreground">
-                          {new Date(journey.created_at).toLocaleDateString()}
+                          {formatLagosDate(journey.etd ?? journey.created_at)}
                         </span>
                       </div>
                     </div>
                   ))}
-                {journeysLoadFailed && journeys.length === 0 && (
-                  <ErrorState title="Couldn't load journeys" onRetry={() => { setLoading(true); void loadJourneys(false) }} />
+                {finishedState === 'failed' && (
+                  <ErrorState title="Couldn't load finished journeys" onRetry={() => { void loadFinished() }} />
                 )}
-                {!journeysLoadFailed && finishedJourneys.length === 0 && (
+                {(finishedState === 'idle' || finishedState === 'loading') && (
+                  <div className="space-y-3" role="status" aria-label="Loading finished journeys">
+                    {[0, 1, 2].map(row => <div key={row} className="h-20 rounded-lg skeleton" />)}
+                  </div>
+                )}
+                {(finishedState === 'ready' || finishedState === 'stale') && finishedJourneys.length === 0 && (
                   <div className="text-center py-8 text-muted-foreground">
                     {allFinishedJourneys.length > 0 ? (
                       <div className="flex flex-col items-center gap-3">
-                        <span>No completed journeys match these filters</span>
-                        <Button variant="outline" className="h-9" onClick={clearFilters}>Clear filters</Button>
+                        <span>{finishedHasMore ? 'No match in the finished journeys loaded so far. Load more to look further back.' : 'No finished journeys match these filters'}</span>
+                        <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
                       </div>
-                    ) : 'No completed journeys found'}
+                    ) : 'No finished journeys yet'}
                   </div>
                 )}
-                {hasMore && (
+                {finishedHasMore && (
                   <div className="flex justify-center pt-4">
-                    <Button variant="outline" onClick={nextPage} disabled={loadingMore}>
-                      {loadingMore ? 'Loading...' : 'Load More'}
+                    <Button variant="outline" onClick={() => { void loadFinished(finishedJourneysLoaded.length) }} pending={loadingMore}>
+                      Load more
                     </Button>
                   </div>
                 )}
@@ -1517,24 +1476,29 @@ export default function JourneysClient({
       </Tabs>
 
       {/* Create Journey Dialog */}
-      <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+      <Dialog
+        open={createDialogOpen}
+        dirty={formDirty}
+        onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) resetJourneyForm() }}
+      >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Create New Journey</DialogTitle>
             <DialogDescription>One journey is one trip for a Papa. Create another for each trip that follows.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateJourney} className="space-y-4 mt-4">
+            {plannerListNote}
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="program_id">Program *</Label>
+                <Label htmlFor="program_id">Programme *</Label>
                 <select
                   id="program_id"
                   required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className={SELECT_CLASS}
                   value={formData.program_id}
-                  onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
+                  onChange={(e) => chooseProgrammeForNewJourney(e.target.value)}
                 >
-                  <option value="">Select Program</option>
+                  <option value="">Select Programme</option>
                   {openPrograms.map((program) => (
                     <option key={program.id} value={program.id}>
                       {program.name}
@@ -1543,9 +1507,9 @@ export default function JourneysClient({
                 </select>
               </div>
 
-              <div className="space-y-2 md:col-span-2">
-                <Label>Duty Officer(s) — DO Team</Label>
-                <p className="text-[11px] text-muted-foreground">Only officers working or available for the selected Program are eligible. They&apos;ll be notified and must accept before starting the journey.</p>
+              <div className="space-y-2 md:col-span-2" role="group" aria-labelledby="do-team-label">
+                <p id="do-team-label" className="text-sm font-medium leading-none">Duty Officer(s), DO Team</p>
+                <p className="text-xs text-muted-foreground">Only officers working or available for the selected Programme are eligible. They&apos;ll be notified and must accept before starting the journey.</p>
                 <DutyOfficerPicker
                   key={formData.program_id}
                   idPrefix="do"
@@ -1557,8 +1521,9 @@ export default function JourneysClient({
                   selected={selectedDOs}
                   leadId={teamLeadId}
                   onToggle={toggleDO}
-                  onSetLead={setTeamLeadId}
+                  onSetLead={chooseLead}
                 />
+                {officerNotes}
               </div>
             </div>
 
@@ -1569,15 +1534,12 @@ export default function JourneysClient({
                 <select
                   id="origin"
                   required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className={SELECT_CLASS}
                   value={formData.origin}
-                  onChange={(e) => setFormData({ ...formData, origin: e.target.value })}
+                  onChange={(e) => changeForm({ origin: e.target.value })}
                 >
                   <option value="">Select Origin...</option>
-                  <option value="Eagle Square">Eagle Square</option>
-                  <option value="Nest">Nest</option>
-                  <option value="Theatre">Theatre</option>
-                  <option value="Self-Driven">Self-Driven</option>
+                  {placeOptions(formData.origin)}
                 </select>
               </div>
 
@@ -1586,56 +1548,52 @@ export default function JourneysClient({
                 <select
                   id="destination"
                   required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  aria-invalid={formErrors.destination ? true : undefined}
+                  aria-describedby={formErrors.destination ? 'destination-error' : undefined}
+                  className={SELECT_CLASS}
                   value={formData.destination}
-                  onChange={(e) => setFormData({ ...formData, destination: e.target.value })}
+                  onChange={(e) => changeForm({ destination: e.target.value })}
                 >
                   <option value="">Select Destination...</option>
-                  <option value="Eagle Square">Eagle Square</option>
-                  <option value="Nest">Nest</option>
-                  <option value="Theatre">Theatre</option>
-                  <option value="Self-Driven">Self-Driven</option>
+                  {placeOptions(formData.destination)}
                 </select>
+                {errorNote('destination-error', formErrors.destination)}
               </div>
             </div>
 
             <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="papa_id">Papa (Guest) *</Label>
+                <Label htmlFor="papa_id">Papa *</Label>
                 <select
                   id="papa_id"
                   required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  className={SELECT_CLASS}
                   value={formData.papa_id}
-                  onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
+                  onChange={(e) => changeForm({ papa_id: e.target.value })}
                 >
                   <option value="">Select Papa</option>
-                  {papaOptions.map((papa) => (
-                    <option key={papa.id} value={papa.id}>
-                      {papa.label}
-                    </option>
-                  ))}
+                  {papaOptions()}
                 </select>
+                {clashNote('papa', formData.papa_id)}
               </div>
-            </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
               <div className="space-y-2">
-                <Label htmlFor="assigned_cheetah_id">Cheetah (Vehicle) *</Label>
+                <Label htmlFor="assigned_cheetah_id">{selfDriven ? 'Cheetah (optional, Papa has his own transport)' : 'Cheetah *'}</Label>
                 <select
                   id="assigned_cheetah_id"
-                  required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+                  required={!selfDriven}
+                  className={SELECT_CLASS}
                   value={formData.assigned_cheetah_id}
-                  onChange={(e) => setFormData({ ...formData, assigned_cheetah_id: e.target.value })}
+                  onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}
                 >
-                  <option value="">Select Cheetah</option>
+                  <option value="">{selfDriven ? 'No Cheetah' : 'Select Cheetah'}</option>
                   {cheetahs.map((cheetah) => (
                     <option key={cheetah.id} value={cheetah.id}>
-                      {cheetah.call_sign} - {cheetah.registration_number}
+                      {[cheetah.call_sign, cheetah.registration_number].filter(Boolean).join(' - ')}
                     </option>
                   ))}
                 </select>
+                {clashNote('cheetah', formData.assigned_cheetah_id)}
               </div>
             </div>
 
@@ -1643,30 +1601,27 @@ export default function JourneysClient({
               <div className="space-y-2">
                 <Label htmlFor="etd">ETD (Estimated Time of Departure)</Label>
                 <DateTimePicker
+                  id="etd"
+                  aria-describedby="etd-hint"
                   value={formData.etd}
-                  onChange={(value) => {
-                    setFormData(prev => {
-                      const newData = { ...prev, etd: value }
-                      if (newData.eta && value && new Date(value) > new Date(newData.eta)) {
-                        newData.eta = value
-                      }
-                      return newData
-                    })
-                  }}
+                  onChange={(value) => changeForm({ etd: value })}
                   placeholder="Select estimated departure"
                 />
-                <p className="text-xs text-muted-foreground">When DO should depart</p>
+                <p id="etd-hint" className="text-xs text-muted-foreground">When DO should depart</p>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="eta">ETA (Estimated Time of Arrival)</Label>
                 <DateTimePicker
+                  id="eta"
+                  aria-describedby={formErrors.eta ? 'eta-error' : 'eta-hint'}
+                  aria-invalid={formErrors.eta ? true : undefined}
                   value={formData.eta}
-                  onChange={(value) => setFormData({ ...formData, eta: value })}
+                  onChange={(value) => changeForm({ eta: value })}
                   minDate={formData.etd ? new Date(formData.etd) : undefined}
                   placeholder="Select estimated arrival"
                 />
-                <p className="text-xs text-muted-foreground">When DO should arrive</p>
+                {errorNote('eta-error', formErrors.eta) ?? <p id="eta-hint" className="text-xs text-muted-foreground">When DO should arrive</p>}
               </div>
             </div>
 
@@ -1676,16 +1631,14 @@ export default function JourneysClient({
                 id="notes"
                 placeholder="Additional journey details..."
                 value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                onChange={(e) => changeForm({ notes: e.target.value })}
               />
             </div>
 
-            <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setCreateDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={isCreatingJourney}>
-                {isCreatingJourney ? 'Creating Journey…' : 'Create Journey'}
+            <div className="flex justify-end gap-2">
+              <DialogClose>Cancel</DialogClose>
+              <Button type="submit" pending={isCreatingJourney}>
+                Create Journey
               </Button>
             </div>
           </form>
@@ -1693,99 +1646,107 @@ export default function JourneysClient({
       </Dialog>
 
       {/* Call-Sign Dialog */}
-      <Dialog open={callSignDialogOpen} onOpenChange={setCallSignDialogOpen}>
+      <Dialog open={callSignJourney !== null} onOpenChange={(open) => { if (!open) setCallSignFor(null) }}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Execute Call-Sign</DialogTitle>
+            <DialogTitle>Update status</DialogTitle>
             <DialogDescription>
-              Update journey status for {selectedJourney?.papas?.title} {selectedJourney?.papas?.full_name}
+              Send a call sign for {papaNameOf(callSignJourney)}
             </DialogDescription>
           </DialogHeader>
 
-          {selectedJourney && canUpdateSelectedJourney && (
+          {callSignJourney && canUpdateSelectedJourney && (
             <div className="space-y-4 mt-4">
               <div className="rounded-lg border p-4 space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Current Status:</span>
-                  <Badge variant="secondary">{getStatusLabel(selectedJourney.status)}</Badge>
+                  <span className="text-sm font-medium">Current status:</span>
+                  <Badge variant="secondary">{getStatusLabel(callSignJourney.status)}</Badge>
                 </div>
                 <div className="text-sm text-muted-foreground">
-                  <p>{selectedJourney.origin} → {selectedJourney.destination}</p>
-                  <p>{selectedJourney.cheetahs?.call_sign}</p>
+                  <p>{routeOf(callSignJourney)}</p>
+                  <p>{callSignJourney.cheetahs?.call_sign}</p>
                 </div>
               </div>
 
               <div className="space-y-2">
-                {selectedJourney.papa_id && <DutyJourneyActions journey={selectedJourney} onChanged={() => { setCallSignDialogOpen(false); setSelectedJourney(null); void loadJourneys(false) }} />}
-                <Label>Available Call-Signs:</Label>
-                <div className="grid gap-2">
-                  {getAvailableCallSigns(selectedJourney.status, selectedJourney.journey_type, selectedJourney.do_return_destination, selectedJourney.origin).filter(sign => !selectedJourney.papa_id || sign !== 'completed').map((callSign) => (
+                {callSignJourney.papa_id && <DutyJourneyActions journey={callSignJourney} onChanged={() => { setCallSignFor(null); void refreshJourneys() }} />}
+                <p id="call-signs-label" className="text-sm font-medium leading-none">Call signs you can send now:</p>
+                <div className="grid gap-2" role="group" aria-labelledby="call-signs-label">
+                  {availableCallSigns(callSignJourney).map((callSign) => (
                     <Button
                       key={callSign}
                       variant={callSign === 'broken_arrow' ? 'destructive' : 'outline'}
                       className="justify-start"
-                      onClick={() => { void executeCallSign(selectedJourney, callSign) }}
+                      pending={sendingSign === callSign}
+                      disabled={sendingSign !== null}
+                      onClick={() => { void executeCallSign(callSignJourney, callSign) }}
                     >
                       {callSign === 'first_course' && <Navigation className="mr-2 h-4 w-4" />}
                       {callSign === 'chapman' && <Flag className="mr-2 h-4 w-4" />}
                       {callSign === 'dessert' && <Clock className="mr-2 h-4 w-4" />}
                       {callSign === 'completed' && <CheckCircle className="mr-2 h-4 w-4" />}
                       {callSign === 'broken_arrow' && <AlertTriangle className="mr-2 h-4 w-4" />}
-                      {callSign === 'in_progress' && <Radio className="mr-2 h-4 w-4" />}
-                      {getStatusLabel(callSign)}
+                      {callSign === 'cancelled' ? 'Cancel journey' : getStatusLabel(callSign)}
                     </Button>
                   ))}
                 </div>
               </div>
             </div>
           )}
-          {selectedJourney && !canUpdateSelectedJourney && (
+          {callSignJourney && !canUpdateSelectedJourney && (
             <div className="mt-4 text-sm text-muted-foreground">
-              You do not have permission to execute call-signs for this journey.
+              You do not have permission to send call signs for this journey.
             </div>
           )}
         </DialogContent>
       </Dialog>
       {/* Edit Journey Dialog - Reusing the form structure */}
-      <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
+      <Dialog open={editDialogOpen} dirty={formDirty} onOpenChange={(open) => { if (!open) closeEditDialog() }}>
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Edit Journey</DialogTitle>
             <DialogDescription>
-              Update journey details, reassign Cheetahs or DOs.
+              {selectedJourney ? `${papaNameOf(selectedJourney)}, ${etdLine(selectedJourney)}. Times are changed on the Ops Monitor.` : ''}
             </DialogDescription>
           </DialogHeader>
 
           <form onSubmit={handleUpdateJourney} className="space-y-6 mt-4">
+            {plannerListNote}
             {/* Core Assignment */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
-                <Label htmlFor="edit_papa_id">Principal (Papa) *</Label>
+                <Label htmlFor="edit_papa_id">Papa *</Label>
                 <select
                   id="edit_papa_id"
                   required
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                  disabled={!canChangePapa}
+                  aria-describedby={canChangePapa ? undefined : 'edit_papa_note'}
+                  className={SELECT_CLASS}
                   value={formData.papa_id}
-                  onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
+                  onChange={(e) => changeForm({ papa_id: e.target.value })}
                 >
-                  <option value="">Select Principal</option>
-                  {papaOptions.map((papa) => (
-                    <option key={papa.id} value={papa.id}>
-                      {papa.label}
-                    </option>
-                  ))}
+                  <option value="">Select Papa</option>
+                  {/* His Papa shows at once, before the full list is here. */}
+                  {selectedJourney?.papa_id && !papas.some(papa => papa.id === selectedJourney.papa_id) && (
+                    <option value={selectedJourney.papa_id}>{papaNameOf(selectedJourney)}</option>
+                  )}
+                  {papaOptions()}
                 </select>
+                {!canChangePapa && (
+                  <p id="edit_papa_note" className="text-xs text-muted-foreground">Only an administrator or the Programme&apos;s HOP can change the Papa. For another Papa, create a new journey.</p>
+                )}
+                {formData.papa_id !== formBefore.papa_id && clashNote('papa', formData.papa_id)}
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="edit_program_id">Program (Optional)</Label>
+                <Label htmlFor="edit_program_id">Programme</Label>
                 <select
                   id="edit_program_id"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                  className={SELECT_CLASS}
                   value={formData.program_id}
-                  onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
+                  onChange={(e) => changeForm({ program_id: e.target.value })}
                 >
-                  <option value="">Select Program</option>
+                  <option value="">Select Programme</option>
                   {plannablePrograms.map((prog) => (
                     <option key={prog.id} value={prog.id}>
                       {prog.name}
@@ -1800,60 +1761,83 @@ export default function JourneysClient({
                 <Label htmlFor="edit_assigned_cheetah_id">Assigned Cheetah</Label>
                 <select
                   id="edit_assigned_cheetah_id"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
+                  className={SELECT_CLASS}
                   value={formData.assigned_cheetah_id}
-                  onChange={(e) => setFormData({ ...formData, assigned_cheetah_id: e.target.value })}
+                  onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}
                 >
-                  <option value="">Select Vehicle</option>
+                  <option value="">No Cheetah</option>
+                  {selectedJourney?.assigned_cheetah_id && !cheetahs.some(cheetah => cheetah.id === selectedJourney.assigned_cheetah_id) && (
+                    <option value={selectedJourney.assigned_cheetah_id}>
+                      {[selectedJourney.cheetahs?.call_sign, selectedJourney.cheetahs?.registration_number].filter(Boolean).join(' - ') || 'Assigned Cheetah'}
+                    </option>
+                  )}
                   {cheetahs.map((cheetah) => (
                     <option key={cheetah.id} value={cheetah.id}>
-                      {cheetah.call_sign} - {cheetah.registration_number}
+                      {[cheetah.call_sign, cheetah.registration_number].filter(Boolean).join(' - ')}
                     </option>
                   ))}
                 </select>
+                {formData.assigned_cheetah_id !== formBefore.assigned_cheetah_id && clashNote('cheetah', formData.assigned_cheetah_id)}
               </div>
 
-              <div className="space-y-2">
-                <Label>Duty Officer(s) — DO Team</Label>
-                <DutyOfficerPicker
-                  key={`${selectedJourney?.id ?? ''}:${formData.program_id}`}
-                  idPrefix="edit-do"
-                  programId={formData.program_id}
-                  loading={loadingOfficers}
-                  failed={officersLoadFailed}
-                  onRetry={() => setOfficersReload(count => count + 1)}
-                  officers={programOfficers}
-                  assigned={journeyOfficers}
-                  selected={selectedDOs}
-                  leadId={teamLeadId}
-                  onToggle={toggleDO}
-                  onSetLead={setTeamLeadId}
-                />
+              <div className="space-y-2" role="group" aria-labelledby="edit-do-team-label">
+                <p id="edit-do-team-label" className="text-sm font-medium leading-none">Duty Officer(s), DO Team</p>
+                {teamState === 'failed' && selectedJourney ? (
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
+                    <span>The duty team of this journey could not be loaded, so it cannot be changed. Saving keeps it as it is.</span>
+                    <Button type="button" variant="outline" size="sm" onClick={() => { void loadTeam(selectedJourney) }}>Try again</Button>
+                  </div>
+                ) : (
+                  <DutyOfficerPicker
+                    key={`${selectedJourney?.id ?? ''}:${formData.program_id}`}
+                    idPrefix="edit-do"
+                    programId={formData.program_id}
+                    loading={loadingOfficers || teamState === 'loading'}
+                    failed={officersLoadFailed}
+                    onRetry={() => setOfficersReload(count => count + 1)}
+                    officers={programOfficers}
+                    assigned={journeyOfficers}
+                    selected={selectedDOs}
+                    leadId={teamLeadId}
+                    onToggle={toggleDO}
+                    onSetLead={chooseLead}
+                  />
+                )}
+                {officerNotes}
               </div>
             </div>
 
             {/* Route Details */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
-                <Label htmlFor="edit_origin">Origin *</Label>
-                <Input
+                <Label htmlFor="edit_origin">From (Origin) *</Label>
+                <select
                   id="edit_origin"
-                  placeholder="e.g. Airport"
-                  value={formData.origin}
-                  onChange={(e) => setFormData({ ...formData, origin: e.target.value })}
                   required
-                />
+                  className={SELECT_CLASS}
+                  value={formData.origin}
+                  onChange={(e) => changeForm({ origin: e.target.value })}
+                >
+                  <option value="">Select Origin...</option>
+                  {placeOptions(formData.origin)}
+                </select>
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="edit_destination">Destination *</Label>
-                <Input
+                <Label htmlFor="edit_destination">To (Destination) *</Label>
+                <select
                   id="edit_destination"
-                  placeholder="e.g. Hotel"
-                  value={formData.destination}
-                  onChange={(e) => setFormData({ ...formData, destination: e.target.value })}
                   required
-                />
+                  aria-invalid={formErrors.destination ? true : undefined}
+                  aria-describedby={formErrors.destination ? 'edit_destination-error' : undefined}
+                  className={SELECT_CLASS}
+                  value={formData.destination}
+                  onChange={(e) => changeForm({ destination: e.target.value })}
+                >
+                  <option value="">Select Destination...</option>
+                  {placeOptions(formData.destination)}
+                </select>
+                {errorNote('edit_destination-error', formErrors.destination)}
               </div>
             </div>
 
@@ -1864,15 +1848,13 @@ export default function JourneysClient({
                 id="edit_notes"
                 placeholder="Any special requirements or instructions..."
                 value={formData.notes}
-                onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
+                onChange={(e) => changeForm({ notes: e.target.value })}
                 rows={3}
               />
             </div>
 
             <div className="flex justify-end gap-3 pt-4">
-              <Button type="button" variant="outline" onClick={() => setEditDialogOpen(false)}>
-                Cancel
-              </Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={isUpdatingJourney}>
                 Save Changes
               </Button>
@@ -1894,21 +1876,21 @@ export default function JourneysClient({
               Delete Journey
             </DialogTitle>
             <DialogDescription>
-              Are you sure you want to delete this journey? This action cannot be undone.
+              This removes the journey and its timeline for good. To keep the record, cancel it instead.
             </DialogDescription>
           </DialogHeader>
 
           {journeyToDelete && (
             <div className="rounded-md border p-3 bg-muted/30 space-y-2 text-sm">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Guest:</span>
+                <span className="text-muted-foreground">Papa:</span>
                 <span className="font-medium">
-                  {journeyToDelete.papas?.title} {journeyToDelete.papas?.full_name || 'Unknown Papa'}
+                  {papaNameOf(journeyToDelete)}
                 </span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Route:</span>
-                <span className="font-medium">{journeyToDelete.origin} → {journeyToDelete.destination}</span>
+                <span className="font-medium">{routeOf(journeyToDelete)}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Status:</span>
@@ -1935,9 +1917,9 @@ export default function JourneysClient({
               type="button"
               variant="destructive"
               onClick={handleConfirmDelete}
-              disabled={isDeleting}
+              pending={isDeleting}
             >
-              {isDeleting ? 'Deleting...' : 'Delete Journey'}
+              Delete Journey
             </Button>
           </div>
         </DialogContent>

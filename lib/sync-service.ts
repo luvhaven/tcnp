@@ -4,8 +4,22 @@
 import { createClient } from '@/lib/supabase/client'
 import { offlineQueue, type QueuedSubmission } from './offline-queue'
 import { stripPapaPrivateFields } from '@/lib/papa-privacy'
+import { databaseRefusal } from '@/lib/notify'
 import { toast } from 'sonner'
 import { replayJourneyReport, replaySitrep, type QueuedJourneyReport, type QueuedSitrep } from '@/lib/journey-report'
+
+/**
+ * The database answered and will give the same answer next time: a rule, a
+ * permission or a constraint said no. Anything else (no answer, a busy server,
+ * an unknown failure) is worth trying again.
+ */
+const REFUSED = /^(P0001|P0002|22...|23...|42501)$/
+function refusalReason(error: unknown): string | null {
+    const code = String((error as { code?: unknown } | null)?.code ?? '')
+    if (!REFUSED.test(code)) return null
+    return databaseRefusal(error)?.message
+        ?? (code === '42501' ? 'Your account is not allowed to send this any more.' : 'The server did not accept it.')
+}
 
 class SyncService {
     private isSyncing = false
@@ -34,13 +48,15 @@ class SyncService {
         }
     }
 
-    async syncAll(options: { quiet?: boolean } = {}): Promise<void> {
+    /** `refused`: also send again what the server has already refused (the officer asked). */
+    async syncAll(options: { quiet?: boolean; refused?: boolean } = {}): Promise<void> {
         if (this.isSyncing) return
         if (!navigator.onLine) return
 
         this.isSyncing = true
         let processed = 0
         let errors = 0
+        const refusals: string[] = []
 
         try {
             // Check queue availability first (safeguard for iOS private mode)
@@ -52,13 +68,17 @@ class SyncService {
                     return
                 }
                 pending = await offlineQueue.getAllPending()
+                // A refused entry waits for the officer: sent every 30 seconds
+                // for ever, it was a request and a failure each time.
+                if (!options.refused) pending = pending.filter(entry => !entry.refused)
+                if (pending.length === 0) return
             } catch (e) {
                 console.warn('Sync skipped - queue not available', e)
                 this.isSyncing = false
                 return
             }
 
-            console.log(`🔄 Syncing ${pending.length} queued submissions...`)
+            console.log(`Sending ${pending.length} saved submissions...`)
 
             const supabase = createClient()
             const { data: { user }, error: authError } = await supabase.auth.getUser()
@@ -86,21 +106,34 @@ class SyncService {
                     processed++
                 } catch (error) {
                     console.error(`Failed to sync ${submission.type}:`, error)
-                    await offlineQueue.incrementRetry(submission.id)
-                    errors++
-
-                    // Preserve failed submissions for retry; never discard data.
+                    // Preserve failed submissions; never discard data.
+                    const reason = refusalReason(error)
+                    if (reason) {
+                        await offlineQueue.markRefused(submission.id, reason)
+                        refusals.push(reason)
+                    } else {
+                        await offlineQueue.incrementRetry(submission.id)
+                        errors++
+                    }
                 } finally {
                     this.sendingId = null
                 }
             }
 
             if (processed > 0) {
-                toast.success(`✅ Synced ${processed} submission${processed > 1 ? 's' : ''}`)
+                toast.success(processed > 1 ? `${processed} saved reports sent` : 'Saved report sent')
             }
 
             if (errors > 0 && !options.quiet) {
-                toast.error(`❌ ${errors} submission${errors > 1 ? 's' : ''} failed to sync`)
+                toast.error(errors > 1 ? `${errors} saved reports are still waiting to be sent` : 'A saved report is still waiting to be sent')
+            }
+
+            // Said even in the background: it will not be tried again by itself.
+            if (refusals.length > 0) {
+                toast.error(refusals.length > 1 ? `${refusals.length} saved reports were not accepted` : 'A saved report was not accepted', {
+                    description: `${refusals[0]} It is kept in your Outbox.`,
+                    duration: 15000,
+                })
             }
 
             this.notifyListeners()
@@ -122,7 +155,8 @@ class SyncService {
                 break
 
             case 'incident':
-                await checked(supabase.from('incidents').upsert([submission.data], { onConflict: 'id', ignoreDuplicates: true }))
+                // An older version of the app saved some reports without their author.
+                await checked(supabase.from('incidents').upsert([submission.data.reported_by || submission.data.created_by ? submission.data : { ...submission.data, reported_by: submission.ownerId }], { onConflict: 'id', ignoreDuplicates: true }))
                 break
 
             case 'papa':
@@ -168,7 +202,13 @@ class SyncService {
 
             case 'journey_sitrep':
                 // An "All normal" check-in, recorded once under its own id.
-                await replaySitrep(submission.data as QueuedSitrep)
+                // An old check-in is no use to anyone later, so a refused one
+                // is dropped, but the officer is told it did not count.
+                if (!await replaySitrep(submission.data as QueuedSitrep)) {
+                    toast.error('An “All normal” check-in was not accepted', {
+                        description: 'You may no longer be on that journey, or it is closed. Check with Command.',
+                    })
+                }
                 break
 
             case 'journey_event':
@@ -212,7 +252,6 @@ export const syncService = new SyncService()
 // Auto-sync when coming online
 if (typeof window !== 'undefined') {
     window.addEventListener('online', () => {
-        console.log('📡 Network reconnected, syncing...')
         setTimeout(() => syncService.syncAll(), 1000)
     })
 

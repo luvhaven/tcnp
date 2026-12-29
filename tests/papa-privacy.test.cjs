@@ -210,10 +210,9 @@ test('programme export: admin/Command only, formula-safe CSV', () => {
     '@/lib/supabase/client': { createClient: () => ({}) },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: null }) },
     '@/lib/unit-access': unitAccessModule,
-    '@/components/ui/button': { Button: () => null },
+    '@/components/ui/dropdown-menu': { DropdownMenuItem: () => null },
     '@/lib/notify': { notifyError() {}, UserFacingError: Error },
     '@/lib/save-file': { saveFile: async () => {} },
-    '@/lib/native-shell': { isNativeShell: () => false },
     sonner: { toast: {} },
     'lucide-react': {},
   })
@@ -252,7 +251,7 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
   }
   const React = require('react'), { act } = React, { createRoot } = require('react-dom/client'), { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false, gcTime: Infinity }, mutations: { retry: false, gcTime: Infinity } } }) // Infinity: no gc timers keep node alive
-  const papa = { id: 'papa-1', full_name: 'Grace Okafor', title: 'Bishop', program_id: null, phone: '', created_at: '2026-11-01' }
+  const papa = { id: 'papa-1', full_name: 'Grace Okafor', title: 'Bishop', program_id: 'p1', phone: '', created_at: '2026-11-01' }
   const requests = []
   const writes = []
   const control = { failPrivate: false }
@@ -311,7 +310,7 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
     if (name === 'framer-motion') return { motion, AnimatePresence: ({ children }) => children }
     if (name === '@/hooks/useUnitAccess') return { useUnitAccess: () => ({ currentUser: { id: 'me', role, has_admin_access: hasAdminAccess }, ...unitAccess, loadFailed: false, isLoading: false }) }
     if (name === '@/lib/unit-access') return unitAccessModule
-    if (name.startsWith('@/')) return load(`${name.slice(2)}${name.startsWith('@/components/') || name.startsWith('@/app/') ? '.tsx' : '.ts'}`)
+    if (name.startsWith('@/')) return load([`${name.slice(2)}.ts`, `${name.slice(2)}.tsx`].find(fs.existsSync))
   } })
   function load(file) { if (!cache.has(file)) cache.set(file, compile(file, imports, globals)); return cache.get(file) }
   const Page = load('app/(dashboard)/papas/PapasClient.tsx').default
@@ -445,15 +444,15 @@ const openEmptyForm = async ui => {
 test('Papas page: Papas on record are found and put on a programme without filling in a form', { skip: !JSDOM }, async t => {
   const others = [
     { id: 'm1', full_name: 'Tolu Bello', title: 'Pastor', program_id: 'old', phone: '08031234567', created_at: '2026-01-01', is_music_minister: true, flight_number: 'BA75' },
-    { id: 'n1', full_name: 'Ned Obi', title: '', program_id: 'p1', phone: '', created_at: '2026-01-01' },
+    { id: 'n1', full_name: 'Ned Obi', title: '', program_id: 'p2', phone: '', created_at: '2026-01-01' },
     { id: 'n0', full_name: 'Ned Obi', title: '', program_id: 'old', phone: '', created_at: '2025-01-01' },
   ]
-  const programs = [{ id: 'old', name: 'Easter', status: 'completed' }, { id: 'p1', name: 'Retreat', status: 'planning' }]
+  const programs = [{ id: 'old', name: 'Easter', status: 'completed' }, { id: 'p2', name: 'Retreat', status: 'planning' }]
   const ui = await renderPapas(t, { role: 'command', memberships: [], programs, others })
   await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
   const programme = ui.doc.getElementById('known-papa-programme')
   assert.deepEqual([...programme.options].map(option => option.textContent), ['Select programme', 'Retreat'], 'a finished programme takes nobody new')
-  assert.equal(programme.value, 'p1', 'the only open programme is chosen already')
+  assert.equal(programme.value, 'p2', 'the only open programme is chosen already')
   const rows = () => [...ui.doc.querySelectorAll('ul[aria-label="Papas on record"] li')]
   assert.deepEqual(rows().map(row => row.querySelector('.font-medium').textContent), ['Bishop Grace Okafor', 'Ned Obi', 'Pastor Tolu Bello'], 'each person once')
   assert.equal(rows()[1].querySelector('input').disabled, true); assert.match(rows()[1].textContent, /Already added/)
@@ -465,7 +464,7 @@ test('Papas page: Papas on record are found and put on a programme without filli
   await send(ui)
   const inserts = ui.writes.filter(w => w.table === 'papas')
   assert.equal(inserts.length, 1, ui.messages.join(' | '))
-  assert.deepEqual(plain(inserts[0].rows.map(row => [row.full_name, row.program_id, row.is_music_minister])), [['Grace Okafor', 'p1', false], ['Tolu Bello', 'p1', true]])
+  assert.deepEqual(plain(inserts[0].rows.map(row => [row.full_name, row.program_id, row.is_music_minister])), [['Grace Okafor', 'p2', false], ['Tolu Bello', 'p2', true]])
   assert.ok(inserts[0].rows.every(row => !('flight_number' in row)), 'no flight from the last visit')
   assert.ok(ui.messages.some(m => /^2 Papas added to Retreat/.test(m)), ui.messages.join(' | '))
   assert.equal(ui.doc.getElementById('known-papa-search'), null, 'the picker closes')
@@ -490,6 +489,7 @@ test('Papas page: a music minister is added like any other Papa, with one box ti
   assert.equal(box.checked, false, 'a Papa is not one unless marked')
   assert.match(ui.doc.getElementById(box.getAttribute('aria-describedby')).textContent, /share one chat, named Music Ministers/)
   await enter(ui, ui.doc.getElementById('full_name'), 'Tolu Bello')
+  await enter(ui, ui.doc.getElementById('event_id'), 'p1')
   await ui.act(async () => box.click())
   await send(ui)
   const inserts = ui.writes.filter(w => w.table === 'papas')
@@ -511,6 +511,7 @@ test('Papas page: a music minister is labelled, found by it, and can be changed 
   const box = ui.doc.getElementById('is_music_minister')
   assert.equal(box.checked, true)
   await ui.act(async () => box.click())
+  await enter(ui, ui.doc.getElementById('title'), 'Pastor') // a speaker needs a title
   await send(ui)
   const { patch } = ui.writes.find(w => w.table === 'papas' && w.kind === 'update')
   assert.equal(patch.is_music_minister, false)
@@ -518,14 +519,16 @@ test('Papas page: a music minister is labelled, found by it, and can be changed 
 })
 
 test('Papas page: before the database update every Papa still saves, and a mark is refused in words', { skip: !JSDOM }, async t => {
-  const ui = await renderPapas(t, { role: 'command', memberships: [], markMissing: true })
+  const ui = await renderPapas(t, { role: 'command', memberships: [], markMissing: true, programs: [{ id: 'p1', name: 'Retreat' }] })
   await openEmptyForm(ui)
   await enter(ui, ui.doc.getElementById('full_name'), 'Tolu Bello')
+  await enter(ui, ui.doc.getElementById('event_id'), 'p1')
   await ui.act(async () => ui.doc.getElementById('is_music_minister').click())
   await send(ui)
   assert.equal(ui.writes.filter(w => w.table === 'papas').length, 0, 'never saved without the mark in silence')
   assert.ok(ui.doc.getElementById('full_name'), 'the form stays open')
   await ui.act(async () => ui.doc.getElementById('is_music_minister').click())
+  await enter(ui, ui.doc.getElementById('title'), 'Pastor')
   await send(ui)
   const [insert] = ui.writes.filter(w => w.table === 'papas')
   assert.equal(insert.rows[0].full_name, 'Tolu Bello'); assert.equal('is_music_minister' in insert.rows[0], false)

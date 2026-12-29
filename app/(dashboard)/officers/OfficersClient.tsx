@@ -1,7 +1,7 @@
 "use client"
 
 import { saveFile, saveFileError } from '@/lib/save-file'
-import { useState, useEffect, useRef, type KeyboardEvent } from "react"
+import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -11,20 +11,24 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { UserCircle, Plus, Edit, Trash2, UserCheck, UserX, Award, Search, LayoutGrid, List, Download, Filter, Eye } from "lucide-react"
+import { UserCircle, Plus, Edit, Trash2, UserCheck, UserX, Award, Search, LayoutGrid, List, Download, Eye } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { looksLikeImage, photoToBlob, uploadErrorForUser } from '@/lib/headshot-image'
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS } from '@/lib/photo-upload'
 import { uploadPhotoWithThumb } from '@/lib/photo-thumb-upload'
-import { motion, AnimatePresence } from "framer-motion"
+import { mustSave } from '@/lib/save-check'
+import { todayInLagos } from '@/lib/lagos-date'
+import { isOpenProgramme, useProgrammes } from '@/lib/use-programmes'
 import { OfficerProfileDialog } from "@/components/officers/OfficerProfileDialog"
+import { StatusBadge } from "@/components/officers/StatusBadge"
+import { DeclineSignupDialog, sendSignupDecision } from "@/components/officers/DeclineSignupDialog"
 import { cn, isExecutiveRole, isPlatformAdministrator, normalizeOscarLabel, oscarToRole, privilegedAccessLabel } from "@/lib/utils"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -45,6 +49,26 @@ class DeclinedSignupError extends UserFacingError {
   }
 }
 
+/** A refused delete with its HTTP status (429 = too many at once). */
+class DeleteOfficerError extends UserFacingError {
+  constructor(message: string, readonly status: number) {
+    super(message)
+  }
+}
+
+async function requestDelete(id: string) {
+  const response = await fetch(`/api/admin/delete-user?id=${id}`, { method: 'DELETE' })
+  const result = await response.json().catch(() => ({}))
+  if (!response.ok) throw new DeleteOfficerError(result.error || 'Failed to delete officer', response.status)
+  return result
+}
+
+/** The whole list is read again this often; who is online is a much smaller read, every minute. */
+const DIRECTORY_REFRESH_MS = 5 * 60_000
+
+/** The signed-in administrator, confirmed on the server before this page opens. */
+export type OfficersViewer = { id: string; email: string | null; role: string; has_admin_access: boolean }
+
 type Officer = {
   id: string
   email: string
@@ -62,14 +86,6 @@ type Officer = {
   team?: string | null
   is_team_head?: boolean | null
   created_at: string
-  date_of_birth?: string | null
-  gender?: string | null
-  address?: string | null
-  local_government_area?: string | null
-  state?: string | null
-  nearest_bus_stop_landmark?: string | null
-  city?: string | null
-  bio?: string | null
   profile_completed_at?: string | null
   last_seen?: string | null
   updated_at?: string | null
@@ -85,13 +101,19 @@ type OfficialTitle = {
   max_positions: number
 }
 
-type Program = {
-  id: string
-  name: string
-  status: string
+const EMPTY_OFFICER_FORM = {
+  email: '',
+  password: '',
+  full_name: '',
+  phone: '',
+  role: 'delta_oscar',
+  has_admin_access: false,
+  photo_url: '',
+  team: '',
+  is_team_head: false
 }
 
-export default function OfficersClient({ initialOfficers }: { initialOfficers?: Officer[] }) {
+export default function OfficersClient({ viewer: currentUser, initialOfficers }: { viewer: OfficersViewer; initialOfficers?: Officer[] }) {
   const supabase = createClient()
   const confirm = useConfirm()
   const queryClient = useQueryClient()
@@ -104,20 +126,15 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const [viewingOfficer, setViewingOfficer] = useState<Officer | null>(null)
   const [editing, setEditing] = useState<Officer | null>(null)
   const [assigningTitleFor, setAssigningTitleFor] = useState<Officer | null>(null)
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-    full_name: '',
-    phone: '',
-    role: '',
-    has_admin_access: false,
-    photo_url: '',
-    team: '',
-    is_team_head: false
-  })
+  const [formData, setFormData] = useState(EMPTY_OFFICER_FORM)
+  // What the form opened with, so leaving with changes asks first.
+  const [formStart, setFormStart] = useState(EMPTY_OFFICER_FORM)
+  const [declining, setDeclining] = useState<Officer | null>(null)
+  const [bulkDeleting, setBulkDeleting] = useState<{ done: number; total: number } | null>(null)
 
-  const [titleFormData, setTitleFormData] = useState({
-    title_id: '',
+  // title_id null means "not touched": the title held in that scope is shown.
+  const [titleFormData, setTitleFormData] = useState<{ title_id: string | null; program_id: string; role: string }>({
+    title_id: null,
     program_id: '',
     role: ''
   })
@@ -171,26 +188,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
     return (a.full_name || a.email).localeCompare(b.full_name || b.email);
   }
 
-  const { data: currentUser } = useQuery({
-    queryKey: ['currentUserProfile'],
-    queryFn: async () => {
-      try {
-        const { data: { user }, error } = await supabase.auth.getUser()
-        if (error) console.error('Auth check error:', error)
-        if (!user) return null
-        const { data } = await supabase.from('users').select('*').eq('id', user.id).single()
-        return data
-      } catch (err) {
-        // Suppress network-level "Failed to fetch" errors that crash the component boundary
-        console.warn('Network error while checking auth session, falling back gracefully.', err)
-        return null
-      }
-    },
-    retry: 1
-  })
-
-  const canManageOfficers = Boolean(currentUser && isPlatformAdministrator(currentUser.role, currentUser.has_admin_access))
-  const canAssignElevatedAccess = currentUser?.role === 'super_admin'
+  const canManageOfficers = isPlatformAdministrator(currentUser.role, currentUser.has_admin_access)
+  const canAssignElevatedAccess = currentUser.role === 'super_admin'
 
   const [activeTab, setActiveTab] = useState(['directory', 'manage', 'pending', 'resets', 'participation'].includes(searchParams.get('tab') || '') ? searchParams.get('tab')! : 'directory')
 
@@ -217,7 +216,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const pendingResetsCount = resetRequests.filter(r => r.status === 'pending').length
 
   const {
-    data: officers = [],
+    data: officerRows = [],
     isPending: officersPending,
     isError: officersError,
     isRefetching: officersRefetching,
@@ -231,15 +230,41 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       return (body.officers || []) as Officer[]
     },
     initialData: initialOfficers,
-    staleTime: 0,
-    refetchInterval: OFFICER_PRESENCE_REFRESH_MS,
+    staleTime: OFFICER_PRESENCE_REFRESH_MS,
+    refetchInterval: DIRECTORY_REFRESH_MS,
     refetchOnWindowFocus: true,
   })
+
+  // Only who is online changes by the minute, so only that is asked every minute.
+  const { data: onlineIds } = useQuery<string[]>({
+    queryKey: ['officers-online-ids'],
+    queryFn: async () => {
+      const response = await fetch('/api/officers/online', { cache: 'no-store' })
+      if (!response.ok) throw new Error('Could not load who is online')
+      const body = await response.json()
+      return ((body.officers ?? []) as { id: string }[]).map(officer => officer.id)
+    },
+    refetchInterval: OFFICER_PRESENCE_REFRESH_MS,
+    staleTime: OFFICER_PRESENCE_REFRESH_MS / 2,
+  })
+  const officers = useMemo(() => {
+    if (!onlineIds) return officerRows
+    const online = new Set(onlineIds)
+    return officerRows.map(officer => ({ ...officer, is_online: online.has(officer.id) }))
+  }, [officerRows, onlineIds])
+
+  const clearFilters = () => {
+    setFilterRole('all')
+    setFilterTeam('all')
+    setGlobalSearch('')
+  }
 
   // The open tab lives in the address bar so a refresh or a shared link lands
   // on it, without a navigation. A stale ?status=online is dropped once the
   // filter has moved on, or the URL effect above would put it back.
   const selectTab = (tab: string, nextStatus: string = filterStatus) => {
+    // A search left over from the directory would hide sign-ups that are waiting.
+    if (tab === 'pending' && activeTab !== 'pending') clearFilters()
     setActiveTab(tab)
     const url = new URL(window.location.href)
     if (tab === 'directory') url.searchParams.delete('tab')
@@ -272,9 +297,12 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const showOnlineOfficers = () => {
     selectTab('directory', 'online')
     setFilterStatus('online')
-    setFilterRole('all')
-    setFilterTeam('all')
-    setGlobalSearch('')
+    clearFilters()
+  }
+  const showByStatus = (status: 'all' | 'active') => {
+    selectTab('directory', status)
+    setFilterStatus(status)
+    clearFilters()
   }
 
   // Loading / failure / empty, checked in that order so a failed or
@@ -300,7 +328,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
     if (visibleCount === 0) {
       return officers.length === 0
         ? <EmptyState className={className} icon={UserCircle} title="No officers yet" />
-        : <EmptyState className={className} icon={UserCircle} title="No officers match filters" description="Try clearing the search or filters." />
+        : <EmptyState className={className} icon={UserCircle} title="No officers match your filters" action={<Button variant="outline" onClick={() => { setFilterStatus('all'); clearFilters() }}>Clear filters</Button>} />
     }
     return null
   }
@@ -308,6 +336,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const filteredOfficers = filterDirectoryOfficers(officers, { status: filterStatus, role: filterRole, team: filterTeam, search: globalSearch })
   // Manage keeps signups awaiting approval (badged Pending) so they can be bulk-selected and deleted.
   const manageOfficers = filteredOfficers
+  const pendingOfficers = officers.filter(officer => officer.activation_status === 'pending')
+  const visiblePending = filteredOfficers.filter(officer => officer.activation_status === 'pending')
   const visibleSelectedOfficers = selectedOfficers.filter(id => manageOfficers.some(officer => officer.id === id))
   const roleFilterOptions = Array.from(new Set([...roles.map(role => role.value), ...officers.map(officer => canonicalOfficerRole(officer.role))]))
     .map(value => ({ value, label: getRoleLabel(value) }))
@@ -321,7 +351,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
         ].map(officerCSVCell).join(','))
     ].join('\n')
 
-    saveFile(new Blob([csvContent], { type: 'text/csv;charset=utf-8;' }), `tcnp_directory_${new Date().toISOString().split('T')[0]}.csv`)
+    saveFile(new Blob(['\uFEFF', csvContent], { type: 'text/csv;charset=utf-8;' }), `tcnp_directory_${todayInLagos()}.csv`)
       .catch(error => toast.error(saveFileError(error)))
   }
 
@@ -335,18 +365,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
     enabled: !!canManageOfficers
   })
 
-  const { data: programs = [] } = useQuery({
-    // Distinct key — see ProgramsClient.tsx for why sharing the bare
-    // ['programs'] key across pages with different select() shapes caused
-    // flicker and missing fields.
-    queryKey: ['programs', 'lite-status'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('programs').select('id, name, status').order('created_at', { ascending: false })
-      if (error) throw error
-      return data as Program[]
-    },
-    enabled: !!canManageOfficers
-  })
+  const { programmes: programs } = useProgrammes()
 
   const createOfficerMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -355,7 +374,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
-      const result = await response.json()
+      const result = await response.json().catch(() => ({}))
       if (!response.ok) throw new UserFacingError(result.error || "Failed to create officer")
       return result
     },
@@ -375,7 +394,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       })
-      const result = await response.json()
+      const result = await response.json().catch(() => ({}))
       if (!response.ok) throw new UserFacingError(result.error || "Failed to update officer")
       return result
     },
@@ -390,12 +409,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   })
 
   const deleteOfficerMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const response = await fetch(`/api/admin/delete-user?id=${id}`, { method: 'DELETE' })
-      const result = await response.json()
-      if (!response.ok) throw new UserFacingError(result.error || 'Failed to delete officer')
-      return result
-    },
+    mutationFn: requestDelete,
     onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: ['officers'] })
       if (viewingOfficer?.id === id) setViewingOfficer(null)
@@ -505,12 +519,13 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
           .from('title_assignments')
           .update({ is_active: false })
           .eq('user_id', payload.rpcData.p_user_id)
-        const { error } = await (payload.rpcData.p_program_id
+          .eq('is_active', true)
+        await mustSave((payload.rpcData.p_program_id
           ? updateQuery.eq('program_id', payload.rpcData.p_program_id)
-          : updateQuery.is('program_id', null))
-        if (error) throw error
+          : updateQuery.is('program_id', null)).select('id'), 'There was no title to clear here.')
         const { data: remaining, error: remainingError } = await supabase.from('title_assignments')
           .select('title_id').eq('user_id', payload.rpcData.p_user_id).eq('is_active', true)
+          .is('program_id', null) // The directory title is never a programme title.
           .order('assigned_at', { ascending: false }).limit(1).maybeSingle()
         if (remainingError) throw remainingError
         const { error: pointerError } = await supabase.from('users')
@@ -548,8 +563,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['officers'] })
-      queryClient.invalidateQueries({ queryKey: ['currentUserProfile'] })
       queryClient.invalidateQueries({ queryKey: ['signup-approvals'] })
+      queryClient.invalidateQueries({ queryKey: ['officer-active-titles'] })
       if (variables?.rpcData?.p_user_id) {
         queryClient.invalidateQueries({ queryKey: ['officer-details', variables.rpcData.p_user_id] })
       }
@@ -562,15 +577,49 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       setTitleDialogOpen(false)
       setAssignFromDirectoryOpen(false)
       setAssigningTitleFor(null)
-      setTitleFormData({ title_id: '', program_id: '', role: '' })
+      setTitleFormData({ title_id: null, program_id: '', role: '' })
       setAssignForm({ officer_ids: [], program_id: '' })
     },
     onError: (error: any) => {
       queryClient.invalidateQueries({ queryKey: ['officers'] })
-      queryClient.invalidateQueries({ queryKey: ['currentUserProfile'] })
       if (assigningTitleFor) queryClient.invalidateQueries({ queryKey: ['officer-details', assigningTitleFor.id] })
       notifyError(error, 'Failed to update officer')
     }
+  })
+
+  // The titles this officer holds now, so the dialog opens on what is true.
+  const heldTitles = useQuery<{ title_id: string; program_id: string | null }[]>({
+    queryKey: ['officer-active-titles', assigningTitleFor?.id],
+    queryFn: async () => {
+      const { data, error } = await supabase.from('title_assignments')
+        .select('title_id, program_id').eq('user_id', assigningTitleFor!.id).eq('is_active', true)
+        .order('assigned_at', { ascending: false })
+      if (error) throw error
+      return data ?? []
+    },
+    enabled: titleDialogOpen && !!assigningTitleFor,
+    staleTime: 0,
+  })
+  const heldTitleId = heldTitles.data?.find(held => held.program_id === (titleFormData.program_id || null))?.title_id ?? ''
+  const chosenTitleId = titleFormData.title_id ?? heldTitleId
+  const closeTitleDialog = () => {
+    setTitleDialogOpen(false)
+    setAssigningTitleFor(null)
+    setTitleFormData({ title_id: null, program_id: '', role: '' })
+  }
+
+  const declineMutation = useMutation({
+    mutationFn: ({ officer, reason }: { officer: Officer; reason: string }) => sendSignupDecision(officer.id, 'decline', reason),
+    onSuccess: (_, { officer }) => {
+      queryClient.setQueryData(['officers', 'directory'], (current: Officer[] | undefined) =>
+        current?.map(item => item.id === officer.id ? { ...item, activation_status: 'declined', is_active: false } : item))
+      toast.success(`${officer.full_name || officer.email}'s signup was declined`)
+    },
+    // The dialog shows the message and keeps the typed reason.
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['officers'] })
+      queryClient.invalidateQueries({ queryKey: ['signup-approvals'] })
+    },
   })
 
   const getInitials = (name: string) => {
@@ -580,10 +629,10 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
 
   const getRoleBadgeColor = (role: string) => {
     switch (role) {
-      case 'dev_admin': return 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
-      case 'admin': return 'bg-blue-500 text-white'
-      case 'captain': return 'bg-green-500 text-white'
-      case 'vice_captain': return 'bg-green-500 text-white'
+      case 'dev_admin': return 'bg-foreground text-background'
+      case 'admin': return 'bg-info text-info-foreground'
+      case 'captain': return 'bg-success text-success-foreground'
+      case 'vice_captain': return 'bg-success text-success-foreground'
       default: return 'bg-secondary text-secondary-foreground'
     }
   }
@@ -591,17 +640,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const getTitleByUnit = (unit: string) => titles.filter(t => t.unit === unit)
 
   const resetForm = () => {
-    setFormData({
-      email: '',
-      password: '',
-      full_name: '',
-      phone: '',
-      role: 'delta_oscar',
-      has_admin_access: false,
-      photo_url: '',
-      team: '',
-      is_team_head: false
-    })
+    setFormData(EMPTY_OFFICER_FORM)
+    setFormStart(EMPTY_OFFICER_FORM)
     setEditing(null)
   }
 
@@ -659,7 +699,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
 
   const handleEdit = (officer: Officer) => {
     setEditing(officer)
-    setFormData({
+    const start = {
       email: officer.email,
       password: '',
       full_name: officer.full_name || '',
@@ -669,39 +709,51 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       photo_url: officer.photo_url || '',
       team: officer.team === 'executive' ? '' : officer.team || '',
       is_team_head: officer.is_team_head === true
-    })
+    }
+    setFormData(start)
+    setFormStart(start)
     setDialogOpen(true)
   }
 
   const handleAssignTitleClick = (officer: Officer) => {
     setAssigningTitleFor(officer)
     setTitleFormData({
-      title_id: officer.current_title_id || '',
+      title_id: null,
       program_id: '',
       role: officer.role
     })
     setTitleDialogOpen(true)
   }
 
-  const handleAssignTitle = (e: React.FormEvent) => {
+  const handleAssignTitle = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!assigningTitleFor || assignTitleMutation.isPending) return
-    const isUnassigning = !titleFormData.title_id || titleFormData.title_id === 'unassigned'
-    const selectedTitle = titles.find(t => t.id === titleFormData.title_id)
+    if (!assigningTitleFor || assignTitleMutation.isPending || chosenTitleId === heldTitleId) return
+    const isUnassigning = !chosenTitleId
+    const selectedTitle = titles.find(t => t.id === chosenTitleId)
 
     if (!isUnassigning && !selectedTitle) {
       toast.error('Please select a valid title')
       return
     }
 
+    if (isUnassigning) {
+      const programme = programs.find(p => p.id === titleFormData.program_id)?.name
+      const ok = await confirm({
+        title: 'Clear this title?',
+        message: `${assigningTitleFor.full_name || assigningTitleFor.email} will no longer be ${titles.find(t => t.id === heldTitleId)?.name ?? 'holding this title'}${programme ? ` for ${programme}` : ''}.`,
+        confirmText: 'Clear title',
+      })
+      if (!ok) return
+    }
+
     assignTitleMutation.mutate({
-      titleData: titleFormData,
+      titleData: { title_id: chosenTitleId, program_id: titleFormData.program_id },
       clearTitle: isUnassigning,
       rpcData: {
         p_user_id: assigningTitleFor.id,
         p_title_code: selectedTitle?.code,
         p_program_id: titleFormData.program_id || null,
-        p_assigned_by: currentUser?.id
+        p_assigned_by: currentUser.id
       }
     })
   }
@@ -723,7 +775,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       toast.error('Select at least one officer')
       return
     }
-    if (!assignForm.program_id) { toast.error('Select an open program'); return }
+    if (!assignForm.program_id) { toast.error('Select an open programme'); return }
 
     if (assigningFromDirectory) return
     setAssigningFromDirectory(true)
@@ -736,7 +788,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
           program_id: assignForm.program_id || null
         }),
       })
-      const result = await response.json()
+      const result = await response.json().catch(() => ({}))
       if (!response.ok) throw new UserFacingError(result.error || "Failed to batch assign officers")
 
       queryClient.invalidateQueries({ queryKey: ['officers'] })
@@ -763,7 +815,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   const handleDelete = async (officer: Officer) => {
     const isPermanentOwner = isPermanentOwnerEmail(officer.email) || officer.role === 'super_admin'
     if (isPermanentOwner) {
-      if (officer.id !== currentUser?.id || !isPermanentOwnerEmail(currentUser?.email)) {
+      if (officer.id !== currentUser.id || !isPermanentOwnerEmail(currentUser.email ?? undefined)) {
         return toast.error('Only the permanent owner can remove this officer profile')
       }
 
@@ -791,13 +843,13 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       }
       return
     }
-    if (officer.id === currentUser?.id) return toast.error('You cannot delete your own account')
+    if (officer.id === currentUser.id) return toast.error('You cannot delete your own account')
     const name = officer.full_name || officer.email
-    const oscar = officer.oscar ? ` (${officer.oscar})` : ''
+    const oscar = officer.oscar ? ` (${normalizeOscarLabel(officer.oscar)})` : ''
     const confirmed = await confirm({
-      title: '⚠️ Delete Officer',
-      message: `You are about to permanently delete ${name}${oscar}. This action cannot be undone — all assignments, roles and history for this officer will be removed.`,
-      confirmText: 'Yes, Delete Permanently',
+      title: 'Delete officer',
+      message: `This permanently deletes ${name}${oscar}, with their duty assignments, titles and chat messages. Journeys and incidents they recorded stay, without their name. It cannot be undone. To only stop them signing in, choose Deactivate instead.`,
+      confirmText: 'Delete permanently',
       cancelText: 'Cancel',
       variant: 'destructive',
       requireInput: 'DELETE'
@@ -807,26 +859,58 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
   }
 
   const handleBulkDelete = async () => {
+    if (bulkDeleting) return
     const officersToDelete = officers.filter((o: Officer) =>
       visibleSelectedOfficers.includes(o.id) && o.role !== 'dev_admin' && o.role !== 'super_admin' &&
-      !isPermanentOwnerEmail(o.email) && o.id !== currentUser?.id)
+      !isPermanentOwnerEmail(o.email) && o.id !== currentUser.id)
     if (officersToDelete.length === 0) { toast.error('Selected officers cannot be deleted (protected accounts or self)'); return }
     const confirmed = await confirm({
-      title: '⚠️ Bulk Delete Multi-Select',
-      message: `You are about to permanently delete ${officersToDelete.length} selected visible officers. Protected accounts are excluded. This action cannot be undone — all histories and assignments will be destroyed.`,
-      confirmText: 'Yes, Delete Selected',
+      title: `Delete ${officersToDelete.length} officer${officersToDelete.length === 1 ? '' : 's'}`,
+      message: `This permanently deletes the selected officers, with their duty assignments, titles and chat messages. Protected accounts are left out. It cannot be undone. To only stop them signing in, deactivate them instead.`,
+      confirmText: 'Delete selected',
       cancelText: 'Cancel',
       variant: 'destructive',
       requireInput: 'DELETE'
     })
     if (!confirmed) return
 
+    // One at a time: together they ran into the delete limit and into each
+    // other, and every officer brought its own message and list reload.
+    const deleted: string[] = []
+    const failed: { officer: Officer; why: string }[] = []
+    let stopped = false
+    setBulkDeleting({ done: 0, total: officersToDelete.length })
     try {
-      await Promise.all(officersToDelete.map((o: Officer) => deleteOfficerMutation.mutateAsync(o.id)))
-      setSelectedOfficers([])
-      toast.success(`Batch deletion of ${officersToDelete.length} officers complete.`)
-    } catch (e: any) {
-      notifyError(e, 'Bulk delete encountered an error')
+      for (const officer of officersToDelete) {
+        try {
+          await requestDelete(officer.id)
+          deleted.push(officer.id)
+        } catch (error) {
+          failed.push({ officer, why: error instanceof DeleteOfficerError ? error.message : 'No answer from the server.' })
+          if (error instanceof DeleteOfficerError && error.status === 429) {
+            stopped = true
+            break
+          }
+        }
+        setBulkDeleting({ done: deleted.length + failed.length, total: officersToDelete.length })
+      }
+    } finally {
+      setBulkDeleting(null)
+    }
+
+    // What is left stays selected, so trying again is one tap.
+    setSelectedOfficers(current => current.filter(id => !deleted.includes(id)))
+    if (viewingOfficer && deleted.includes(viewingOfficer.id)) setViewingOfficer(null)
+    queryClient.invalidateQueries({ queryKey: ['officers'] })
+    const people = (count: number) => `${count} officer${count === 1 ? '' : 's'}`
+    if (deleted.length > 0) toast.success(`${people(deleted.length)} deleted.`)
+    if (stopped) {
+      toast.warning(`${people(officersToDelete.length - deleted.length)} not deleted yet: too many at once. They are still selected. Wait a minute, then delete again.`)
+    } else if (failed.length > 0) {
+      // The reason decides what to do next: some refusals will never pass on a second try.
+      const names = failed.slice(0, 5).map(({ officer }) => officer.full_name || officer.email).join(', ')
+      const reasons = [...new Set(failed.map(({ why }) => why))].slice(0, 3).join(' ')
+      toast.error(`Not deleted: ${names}${failed.length > 5 ? ` and ${failed.length - 5} more` : ''}.`, { description: `${reasons} They are still selected.` })
     }
   }
 
@@ -866,11 +950,9 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               </div>
               {category.id === 'leadership' && <p className="text-sm text-muted-foreground">{leadershipSummary(categoryOfficers)}</p>}
               {category.id === ADMIN_WITHOUT_OSCAR && <p className="text-sm text-muted-foreground">Every admin must belong to an Oscar. Edit each of these officers and choose their Oscar so they appear in the right group.</p>}
-              <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <AnimatePresence>
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {categoryOfficers.map(renderCard)}
-                </AnimatePresence>
-              </motion.div>
+              </div>
             </div>
           )
         })}
@@ -891,11 +973,9 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                   {uncategorized.length}
                 </Badge>
               </div>
-              <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <AnimatePresence>
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                   {uncategorized.map(renderCard)}
-                </AnimatePresence>
-              </motion.div>
+              </div>
             </div>
           )
         })()}
@@ -908,7 +988,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       <PageHeader
         icon={UserCircle}
         title="Officers"
-        description="Directory and management of all Protocol Officers. Online status refreshes every 30 seconds."
+        description="Directory and management of all Protocol Officers. Online status refreshes every minute."
         actions={canManageOfficers && (
           <>
             <Button variant="outline" onClick={showOnlineOfficers} aria-pressed={activeTab === 'directory' && filterStatus === 'online'}>
@@ -924,46 +1004,48 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       />
 
       <StatGrid>
-        <StatCard label="Total Officers" value={officers.length} icon={UserCircle} />
-        <StatCard label="Active accounts" value={officers.filter((o: Officer) => officerAccountStatus(o) === 'Active').length} icon={UserCheck} tone="success" />
-        <StatCard label="Online Now" value={officers.filter((o: Officer) => o.is_online).length} icon={Eye} tone="info" />
+        <StatCard label="Total Officers" value={officers.length} icon={UserCircle} onClick={() => showByStatus('all')} />
+        <StatCard label="Active accounts" value={officers.filter((o: Officer) => officerAccountStatus(o) === 'Active').length} icon={UserCheck} tone="success" onClick={() => showByStatus('active')} selected={activeTab === 'directory' && filterStatus === 'active'} />
+        <StatCard label="Online Now" value={officers.filter((o: Officer) => o.is_online).length} icon={Eye} tone="info" onClick={showOnlineOfficers} selected={activeTab === 'directory' && filterStatus === 'online'} />
         <StatCard label="Officers with assigned titles" value={officers.filter((o: Officer) => o.current_title_id).length} icon={Award} tone="primary" />
       </StatGrid>
 
-      <p className="text-xs text-muted-foreground">Account status is independent of program assignments. The title count counts officers with a recorded current title, not distinct titles or leadership roles.</p>
+      <p className="text-xs text-muted-foreground">Account status is separate from programme assignments. The title count counts officers with a recorded current title, not distinct titles or leadership roles.</p>
       <Tabs value={activeTab} onValueChange={tab => {
         const nextStatus = tab === 'pending' || filterStatus === 'pending' ? 'all' : filterStatus
         if (nextStatus !== filterStatus) setFilterStatus(nextStatus)
         selectTab(tab, nextStatus)
       }} className="space-y-4">
-        <div className="flex min-w-0 flex-col lg:flex-row justify-between items-stretch lg:items-center gap-4">
+        {/* The filters sit under the tabs: beside them, the last tab was cut off. */}
+        <div className="flex min-w-0 flex-col items-stretch gap-4">
           {/* A phone gets one swipeable row instead of squeezed tabs. */}
           <TabsList
             ref={tabListRef}
             aria-label="Officer sections"
-            className="w-full max-w-full justify-start [scrollbar-width:none] lg:w-auto [&::-webkit-scrollbar]:hidden"
+            className="w-full max-w-full justify-start [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           >
             <TabsTrigger value="directory">Directory</TabsTrigger>
             {canManageOfficers && <TabsTrigger value="manage">Manage</TabsTrigger>}
             {canManageOfficers && <TabsTrigger value="pending">
               Pending
-              {officers.filter(o => o.activation_status === 'pending').length > 0 && (
+              {pendingOfficers.length > 0 && (
                 <Badge variant="destructive" className="ml-2 px-1 text-xs">
-                  {officers.filter(o => o.activation_status === 'pending').length}
+                  {pendingOfficers.length}
                 </Badge>
               )}
             </TabsTrigger>}
             {canManageOfficers && <TabsTrigger value="resets">
-              Password Resets
+              Password resets
               {pendingResetsCount > 0 && (
-                <Badge variant="destructive" className="ml-2 px-1 text-xs bg-amber-500 text-black">
+                <Badge variant="warning" className="ml-2 px-1 text-xs">
                   {pendingResetsCount}
                 </Badge>
               )}
             </TabsTrigger>}
             {canManageOfficers && <TabsTrigger value="participation">Participation</TabsTrigger>}
           </TabsList>
-          <div className="flex flex-wrap items-center gap-2 w-full lg:w-auto">
+          {/* These act on the officer lists only, so not on resets or participation. */}
+          {['directory', 'manage', 'pending'].includes(activeTab) && <div className="flex flex-wrap items-center gap-2 w-full">
             {canManageOfficers && (
               <Button variant="outline" size="sm" onClick={exportToCSV} title="Export to CSV" aria-label="Export officers to CSV" className="h-9 px-2">
                 <Download className="h-4 w-4" aria-hidden="true" />
@@ -978,13 +1060,13 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
-                    <SelectItem value="active">Active</SelectItem>
+                <SelectItem value="active">Active</SelectItem>
                 <SelectItem value="inactive">Inactive</SelectItem>
                 <SelectItem value="pending">Pending</SelectItem>
                 <SelectItem value="declined">Declined</SelectItem>
                 <SelectItem value="online">
                   <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-emerald-500 inline-block" />
+                    <span className="h-2 w-2 rounded-full bg-success inline-block" />
                     Online
                   </span>
                 </SelectItem>
@@ -1019,6 +1101,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 size="sm"
                 className="h-full px-2 shadow-none"
                 onClick={() => toggleViewMode('grid')}
+                aria-pressed={viewMode === 'grid'}
                 title="Grid view"
                 aria-label="Grid view"
               >
@@ -1030,6 +1113,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 size="sm"
                 className="h-full px-2 shadow-none"
                 onClick={() => toggleViewMode('table')}
+                aria-pressed={viewMode === 'table'}
                 title="List / Table view"
                 aria-label="List view"
               >
@@ -1037,8 +1121,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               </Button>
             </div>
             {canManageOfficers && (
-              <div className="relative w-full sm:w-64">
-                <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
+              <div className="relative order-first w-full sm:order-none sm:w-64">
+                <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
                   aria-label="Search officers"
                   placeholder="Search name, role, Oscar, email…"
@@ -1048,7 +1132,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 />
               </div>
             )}
-          </div>
+          </div>}
         </div>
 
         <TabsContent value="directory" className="space-y-4">
@@ -1102,7 +1186,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                                     )}
                                   </Avatar>
                                   <div className="flex flex-col min-w-0">
-                                    <span className={`font-medium group-hover:text-primary transition truncate ${officerAccountStatus(officer) !== 'Active' ? 'opacity-60 text-muted-foreground' : ''}`}>
+                                    <span className={`font-medium group-hover:text-primary transition truncate ${officerAccountStatus(officer) !== 'Active' ? 'text-muted-foreground' : ''}`}>
                                       {officer.full_name || 'No name'}
                                     </span>
                                     <span className="text-xs text-muted-foreground truncate">
@@ -1143,15 +1227,13 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                               <TableCell>
                                 <div className="flex items-center gap-1.5 flex-wrap">
                                   <div className="flex items-center space-x-1.5">
-                                    <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-green-500' : 'bg-zinc-300 dark:bg-zinc-700'}`} />
+                                    <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-success' : 'bg-muted-foreground/40'}`} />
                                     <span className="text-xs text-muted-foreground capitalize">
                                       {officer.is_online ? 'online' : 'offline'}
                                     </span>
                                   </div>
                                   {officerAccountStatus(officer) !== 'Active' && (
-                                    <Badge variant="outline" className="text-xs bg-destructive/10 text-destructive border-destructive/30">
-                                      {officerAccountStatus(officer)}
-                                    </Badge>
+                                    <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
                                   )}
                                 </div>
                               </TableCell>
@@ -1185,12 +1267,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 renderCategorizedOfficers(
                   filteredOfficers.filter((o: Officer) => o.activation_status !== 'pending'),
                   (officer: Officer) => (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
+                    <div
                       key={officer.id}
                       onClick={() => setViewingOfficer(officer)}
                       role="button"
@@ -1220,14 +1297,14 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                             )}
                           </div>
                           <div className="flex items-center space-x-1 shrink-0">
-                            <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-green-500' : 'bg-zinc-300 dark:bg-zinc-700'}`} />
-                            <span className="text-xs text-muted-foreground hidden sm:inline">
+                            <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-success' : 'bg-muted-foreground/40'}`} />
+                            <span className="sr-only text-xs text-muted-foreground sm:not-sr-only">
                               {officer.is_online ? 'online' : 'offline'}
                             </span>
                           </div>
                         </div>
                       </div>
-                    </motion.div>
+                    </div>
                   )
                 )
               ))}
@@ -1239,28 +1316,30 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
           <TabsContent value="manage" className="space-y-4">
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
               <p className="text-sm text-muted-foreground">
-                Edit officer details and assign titles and duties across programs
+                Edit officer details and assign titles and duties across programmes
               </p>
               {/* Wraps on a phone, with the long labels shortened there. */}
               <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
                 {visibleSelectedOfficers.length > 0 && (
                   <>
-                    <Button variant="ghost" onClick={() => setSelectedOfficers([])} className="text-muted-foreground h-9 px-3" aria-label="Cancel Selection">
+                    <Button variant="ghost" onClick={() => setSelectedOfficers([])} className="text-muted-foreground h-9 px-3" aria-label="Cancel Selection" disabled={!!bulkDeleting}>
                       <span className="sm:hidden">Clear</span>
                       <span className="hidden sm:inline">Cancel Selection</span>
                     </Button>
                     <Button variant="outline" onClick={() => {
                       setAssignForm({ officer_ids: visibleSelectedOfficers, program_id: '' })
                       setAssignFromDirectoryOpen(true)
-                    }} className="gap-2 text-blue-600 border-blue-200 hover:bg-blue-50 dark:text-blue-400 dark:border-blue-900 dark:hover:bg-blue-950" aria-label={`Assign Selected (${visibleSelectedOfficers.length}) to Program`}>
+                    }} className="gap-2" disabled={!!bulkDeleting} aria-label={`Assign Selected (${visibleSelectedOfficers.length}) to Programme`}>
                       <UserCheck className="h-4 w-4" aria-hidden="true" />
                       <span className="sm:hidden">Assign ({visibleSelectedOfficers.length})</span>
-                      <span className="hidden sm:inline">Assign Selected ({visibleSelectedOfficers.length}) to Program</span>
+                      <span className="hidden sm:inline">Assign Selected ({visibleSelectedOfficers.length}) to Programme</span>
                     </Button>
-                    <Button variant="destructive" onClick={handleBulkDelete} className="gap-2" aria-label={`Delete Selected (${visibleSelectedOfficers.length})`}>
-                      <Trash2 className="h-4 w-4" aria-hidden="true" />
-                      <span className="sm:hidden">Delete ({visibleSelectedOfficers.length})</span>
-                      <span className="hidden sm:inline">Delete Selected ({visibleSelectedOfficers.length})</span>
+                    <Button variant="destructive" onClick={handleBulkDelete} className="gap-2" pending={!!bulkDeleting} aria-label={bulkDeleting ? `Deleting ${bulkDeleting.done} of ${bulkDeleting.total}` : `Delete Selected (${visibleSelectedOfficers.length})`}>
+                      {bulkDeleting ? <span>Deleting {bulkDeleting.done} of {bulkDeleting.total}</span> : <>
+                        <Trash2 className="h-4 w-4" aria-hidden="true" />
+                        <span className="sm:hidden">Delete ({visibleSelectedOfficers.length})</span>
+                        <span className="hidden sm:inline">Delete Selected ({visibleSelectedOfficers.length})</span>
+                      </>}
                     </Button>
                   </>
                 )}
@@ -1297,7 +1376,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {manageOfficers.sort(sortOfficersByHierarchy).map((officer: Officer) => (
+                    {manageOfficers.slice().sort(sortOfficersByHierarchy).map((officer: Officer) => (
                       <TableRow key={officer.id} className="hover:bg-accent/50 transition-colors">
                         <TableCell className="text-center">
                           <input
@@ -1317,21 +1396,13 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                               {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback className={getRoleBadgeColor(officer.role)}>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
                             </Avatar>
                             <div className="flex flex-col">
-                              <span className={`font-medium group-hover:text-primary transition ${officerAccountStatus(officer) !== 'Active' ? 'opacity-60 text-muted-foreground' : ''}`}>{officer.full_name || 'No name'}</span>
+                              <span className={`font-medium group-hover:text-primary transition ${officerAccountStatus(officer) !== 'Active' ? 'text-muted-foreground' : ''}`}>{officer.full_name || 'No name'}</span>
                               <span className="text-xs text-muted-foreground">{officer.email}</span>
                             </div>
                           </div>
                         </TableCell>
                         <TableCell>
-                          {officerAccountStatus(officer) === 'Active' ? (
-                            <Badge variant="outline" className="bg-[hsl(var(--success)/0.1)] text-[hsl(var(--success))] border-[hsl(var(--success)/0.3)]">Active</Badge>
-                          ) : officerAccountStatus(officer) === 'Pending' ? (
-                            <Badge variant="outline" className="bg-[hsl(var(--warning)/0.1)] text-[hsl(var(--warning))] border-[hsl(var(--warning)/0.3)]">Pending</Badge>
-                          ) : officerAccountStatus(officer) === 'Declined' ? (
-                            <Badge variant="outline" className="bg-muted text-muted-foreground border-destructive/40" title="Sign-up declined">Declined</Badge>
-                          ) : (
-                            <Badge variant="outline" className="bg-destructive/10 text-destructive border-destructive/30">Inactive</Badge>
-                          )}
+                          <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
                         </TableCell>
                         <TableCell>
                           <Badge className={`text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
@@ -1353,7 +1424,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                             <Button
                               size="sm"
                               variant="ghost"
-                              className={`h-9 w-9 p-0 ${officerAccountStatus(officer) === 'Active' ? 'text-orange-500' : 'text-green-600'}`}
+                              className={`h-9 w-9 p-0 ${officerAccountStatus(officer) === 'Active' ? 'text-warning' : 'text-success'}`}
                               onClick={() => { void toggleActivation(officer) }}
                               pending={isToggling(officer)}
                               disabled={toggleActivationMutation.isPending}
@@ -1362,8 +1433,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                             >
                               {!isToggling(officer) && (officerAccountStatus(officer) === 'Active' ? <UserX className="h-4 w-4" aria-hidden="true" /> : <UserCheck className="h-4 w-4" aria-hidden="true" />)}
                             </Button>
-                            {officer.role !== 'dev_admin' && officer.id !== currentUser?.id && (
-                              <Button size="sm" variant="ghost" className="h-9 w-9 p-0 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
+                            {officer.role !== 'dev_admin' && officer.id !== currentUser.id && (
+                              <Button size="sm" variant="ghost" className="h-9 w-9 p-0 hover:text-destructive hover:bg-destructive/10" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
                                 <Trash2 className="h-4 w-4 shrink-0 transition" aria-hidden="true" />
                               </Button>
                             )}
@@ -1378,56 +1449,36 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               renderCategorizedOfficers(
                 manageOfficers,
                 (officer: Officer) => (
-                  <motion.div
-                    layout
-                    initial={{ opacity: 0, scale: 0.95 }}
-                    animate={{ opacity: 1, scale: 1 }}
-                    exit={{ opacity: 0, scale: 0.95 }}
-                    transition={{ duration: 0.2 }}
+                  <div
                     key={officer.id}
                   >
-                    <Card className={`${officerAccountStatus(officer) !== 'Active' ? 'opacity-60' : ''} transition-all hover:-translate-y-0.5 hover:shadow-md h-full flex flex-col`}>
+                    <Card className="transition-all hover:-translate-y-0.5 hover:shadow-md h-full flex flex-col">
                       <CardHeader className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                        <div className="flex items-start justify-between">
-                          <div className="flex items-center gap-3">
-                            <div className="pt-0.5" onClick={(e) => e.stopPropagation()}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-3">
+                            {/* The label is the tap area; the box alone is too small for a thumb. */}
+                            <label className="-m-3 flex cursor-pointer p-3" onClick={(e) => e.stopPropagation()}>
                               <input
                                 type="checkbox"
                                 aria-label={`Select ${officer.full_name || officer.email}`}
-                            checked={selectedOfficers.includes(officer.id)}
+                                checked={selectedOfficers.includes(officer.id)}
                                 onChange={(e) => {
                                   if (e.target.checked) setSelectedOfficers(prev => [...new Set([...prev, officer.id])])
                                   else setSelectedOfficers(prev => prev.filter(id => id !== officer.id))
                                 }}
                                 className="h-4 w-4 rounded border-input text-primary focus:ring-primary bg-background dark:bg-background/50 accent-primary/80"
                               />
-                            </div>
+                            </label>
                             <Avatar>
                               {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback className={getRoleBadgeColor(officer.role)}>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
                             </Avatar>
-                            <div>
+                            <div className="min-w-0">
                               <CardTitle className="text-base hover:text-primary transition-colors">{officer.full_name || 'No Name'}</CardTitle>
-                              <CardDescription className="text-xs">{officer.email}</CardDescription>
+                              <CardDescription className="break-all text-xs">{officer.email}</CardDescription>
                             </div>
                           </div>
                           <div className="flex gap-1 shrink-0">
-                            {officerAccountStatus(officer) === 'Active' ? (
-                              <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200">
-                                Active
-                              </Badge>
-                            ) : officerAccountStatus(officer) === 'Pending' ? (
-                              <Badge variant="outline" className="bg-amber-50 text-amber-700 border-amber-200">
-                                Pending
-                              </Badge>
-                            ) : officerAccountStatus(officer) === 'Declined' ? (
-                              <Badge variant="outline" className="bg-muted text-muted-foreground border-destructive/40" title="Sign-up declined">
-                                Declined
-                              </Badge>
-                            ) : (
-                              <Badge variant="outline" className="bg-red-50 text-red-700 border-red-200">
-                                Inactive
-                              </Badge>
-                            )}
+                            <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
                           </div>
                         </div>
                       </CardHeader>
@@ -1483,15 +1534,15 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                           >
                             {!isToggling(officer) && (officerAccountStatus(officer) === 'Active' ? <UserX className="h-3 w-3" aria-hidden="true" /> : <UserCheck className="h-3 w-3" aria-hidden="true" />)}
                           </Button>
-                          {officer.role !== 'dev_admin' && officer.id !== currentUser?.id && (
+                          {officer.role !== 'dev_admin' && officer.id !== currentUser.id && (
                             <Button size="sm" variant="outline" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
-                              <Trash2 className="h-3 w-3 text-red-600" aria-hidden="true" />
+                              <Trash2 className="h-3 w-3 text-destructive" aria-hidden="true" />
                             </Button>
                           )}
                         </div>
                       </CardContent>
                     </Card>
-                  </motion.div>
+                  </div>
                 )
               )
             ))}
@@ -1502,21 +1553,25 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
           <TabsContent value="pending" className="space-y-4">
             <div className="flex items-center justify-between mb-4">
               <p className="text-sm text-muted-foreground">
-                Review and approve outstanding self-registration requests
+                People who signed up and are waiting for access. Approve them, or decline with a reason.
               </p>
             </div>
-            {officersPending || (officersError && officers.length === 0) ? renderOfficersStatus(0) : filteredOfficers.filter(o => o.activation_status === 'pending').length === 0 ? (
-              <div className="flex flex-col items-center justify-center py-12 text-center bg-muted/40 rounded-xl border">
-                <UserCheck className="h-12 w-12 text-muted-foreground/50" aria-hidden="true" />
-                <p className="mt-4 text-sm font-medium">No pending approvals</p>
-              </div>
+            {officersPending || (officersError && officers.length === 0) ? renderOfficersStatus(0) : pendingOfficers.length === 0 ? (
+              <EmptyState icon={UserCheck} title="No sign-ups waiting" />
+            ) : visiblePending.length === 0 ? (
+              <EmptyState
+                icon={UserCheck}
+                title="No pending sign-ups match your filters"
+                description={`${pendingOfficers.length} waiting in total.`}
+                action={<Button variant="outline" onClick={() => { setFilterStatus('all'); clearFilters() }}>Clear filters</Button>}
+              />
             ) : viewMode === 'table' ? (
               <div className="rounded-md border table-scroll-wrapper">
                 <Table>
                   <TableHeader className="bg-muted/50">
                     <TableRow>
                       <TableHead>Officer</TableHead>
-                      <TableHead>Requested Role</TableHead>
+                      <TableHead>Requested role</TableHead>
                       <TableHead>Oscar</TableHead>
                       <TableHead>Phone</TableHead>
                       <TableHead>Status</TableHead>
@@ -1524,9 +1579,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {filteredOfficers
-                      .filter((o: Officer) => o.activation_status === 'pending')
-                      .map((officer: Officer) => (
+                    {visiblePending.map((officer: Officer) => (
                         <TableRow key={officer.id} className="hover:bg-accent/50 transition-colors">
                           <TableCell className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
                             <div className="flex items-center gap-3 group">
@@ -1534,7 +1587,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                                 {officer.photo_url ? (
                                   <AvatarImage src={officer.photo_url} />
                                 ) : (
-                                  <AvatarFallback className="bg-orange-500 text-white">
+                                  <AvatarFallback>
                                     {getInitials(officer.full_name || officer.email)}
                                   </AvatarFallback>
                                 )}
@@ -1557,24 +1610,20 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                             <span className="text-xs text-muted-foreground">{officer.phone || '—'}</span>
                           </TableCell>
                           <TableCell>
-                            <Badge variant="outline" className="bg-yellow-500/20 text-yellow-500 border-yellow-500/30">
-                              Awaiting
-                            </Badge>
+                            <StatusBadge status="pending" />
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex justify-end gap-1">
                               <Button size="sm" variant="ghost" className="h-9 w-9 p-0" onClick={() => setViewingOfficer(officer)} title="View Full Profile" aria-label={`View profile of ${officer.full_name || officer.email}`}>
                                 <Eye className="h-4 w-4" aria-hidden="true" />
                               </Button>
-                              <Button size="sm" className="bg-green-600 hover:bg-green-700 text-white h-9 px-2 text-xs" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
+                              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90 h-9 px-2 text-xs" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
                                 {!isToggling(officer) && <UserCheck className="h-3.5 w-3.5 mr-1" aria-hidden="true" />}
                                 Approve
                               </Button>
-                              {officer.role !== 'dev_admin' && officer.id !== currentUser?.id && (
-                                <Button size="sm" variant="ghost" className="h-9 w-9 p-0 hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
-                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                </Button>
-                              )}
+                              <Button size="sm" variant="outline" className="h-9 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeclining(officer)} aria-label={`Decline ${officer.full_name || officer.email}`}>
+                                Decline
+                              </Button>
                             </div>
                           </TableCell>
                         </TableRow>
@@ -1583,38 +1632,30 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 </Table>
               </div>
             ) : (
-              <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <AnimatePresence>
-                  {filteredOfficers.filter((o: Officer) => o.activation_status === 'pending').map((officer: Officer) => (
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0, scale: 0.95 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
+              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  {visiblePending.map((officer: Officer) => (
+                    <div
                       key={officer.id}
                     >
-                      <Card className="transition-all hover:-translate-y-0.5 hover:shadow-md h-full flex flex-col border-orange-500/30 bg-orange-500/5">
+                      <Card className="transition-all hover:-translate-y-0.5 hover:shadow-md h-full flex flex-col border-warning/40 bg-warning/5">
                         <CardHeader className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
                           <div className="flex items-start justify-between">
                             <div className="flex items-center gap-3">
                               <Avatar>
-                                {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback className="bg-orange-500 text-white">{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
+                                {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
                               </Avatar>
                               <div>
                                 <CardTitle className="text-base hover:text-primary transition-colors">{officer.full_name || 'No Name'}</CardTitle>
                                 <CardDescription className="text-xs">{officer.email}</CardDescription>
                               </div>
                             </div>
-                            <Badge variant="outline" className="bg-yellow-500/20 text-yellow-500 border-yellow-500/30">
-                              Awaiting
-                            </Badge>
+                            <StatusBadge status="pending" />
                           </div>
                         </CardHeader>
                         <CardContent className="space-y-3 flex-1 flex flex-col justify-between">
                           <div className="space-y-1 text-sm cursor-pointer" onClick={() => setViewingOfficer(officer)}>
                             <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Requested Role:</span>
+                              <span className="text-muted-foreground">Requested role:</span>
                               <Badge className={getRoleBadgeColor(officer.role)}>
                                 {getRoleLabel(officer.role)}
                               </Badge>
@@ -1644,22 +1685,19 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                               <Eye className="h-4 w-4 mr-1" />
                               Details
                             </Button>
-                            <Button size="sm" className="flex-1 bg-green-600 hover:bg-green-700 text-white" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
+                            <Button size="sm" className="flex-1 bg-success text-success-foreground hover:bg-success/90" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
                               {!isToggling(officer) && <UserCheck className="h-4 w-4 mr-2" aria-hidden="true" />}
                               Approve
                             </Button>
-                            {officer.role !== 'dev_admin' && officer.id !== currentUser?.id && (
-                              <Button size="sm" variant="outline" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
-                                <Trash2 className="h-4 w-4 text-red-600" aria-hidden="true" />
-                              </Button>
-                            )}
+                            <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeclining(officer)} aria-label={`Decline ${officer.full_name || officer.email}`}>
+                              Decline
+                            </Button>
                           </div>
                         </CardContent>
                       </Card>
-                    </motion.div>
+                    </div>
                   ))}
-                </AnimatePresence>
-              </motion.div>
+              </div>
             )}
           </TabsContent>
         )}
@@ -1675,7 +1713,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
         )}
       </Tabs>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={open => { setDialogOpen(open); if (!open) resetForm() }} dirty={JSON.stringify(formData) !== JSON.stringify(formStart)}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Officer' : 'Add Protocol Officer'}</DialogTitle>
@@ -1755,7 +1793,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                   <input
                     id="is_team_head"
                     type="checkbox"
-                    className="h-4 w-4 accent-orange-500"
+                    className="h-4 w-4 accent-primary"
                     disabled={!formData.team || isExecutiveRole(formData.role)}
                     checked={!isExecutiveRole(formData.role) && formData.is_team_head}
                     onChange={(e) => setFormData({ ...formData, is_team_head: e.target.checked })}
@@ -1765,7 +1803,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               </div>
             </div>
             <div className="space-y-2">
-              <Label htmlFor="photo">Officer Photo (Optional)</Label>
+              <Label htmlFor="photo">Officer photo (optional)</Label>
               <Input id="photo" type="file" accept="image/*" onChange={handlePhotoUpload} disabled={photoUploading} className="cursor-pointer" />
               {photoUploading && <p role="status" className="mt-2 text-sm text-muted-foreground">Uploading photo…</p>}
               {formData.photo_url && (
@@ -1779,7 +1817,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
               )}
             </div>
             <div className="flex gap-2 pt-4">
-              <Button type="button" variant="outline" onClick={() => { setDialogOpen(false); setEditing(null); resetForm() }} className="flex-1">Cancel</Button>
+              <DialogClose className="flex-1">Cancel</DialogClose>
               <Button type="submit" className="flex-1" pending={officerSavePending} disabled={photoUploading}>{editing ? 'Update Officer' : 'Create Officer'}</Button>
             </div>
           </form>
@@ -1787,11 +1825,11 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
       </Dialog>
 
       {canManageOfficers && (
-        <Dialog open={titleDialogOpen} onOpenChange={setTitleDialogOpen}>
+        <Dialog open={titleDialogOpen} onOpenChange={open => { if (!open) closeTitleDialog() }}>
           <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>Manage role and title</DialogTitle>
-              <DialogDescription>Modify assignments for {assigningTitleFor?.full_name}</DialogDescription>
+              <DialogDescription>For {assigningTitleFor?.full_name || assigningTitleFor?.email}</DialogDescription>
             </DialogHeader>
             <Tabs defaultValue="program_role" className="mt-4">
               <TabsList className="grid w-full grid-cols-2">
@@ -1804,14 +1842,15 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                   <div className="space-y-2">
                     <Label htmlFor="title">Title</Label>
                     <Select
-                      value={titleFormData.title_id || 'unassigned'}
+                      value={chosenTitleId || 'unassigned'}
+                      disabled={!heldTitles.data}
                       onValueChange={(value) => setTitleFormData({ ...titleFormData, title_id: value === 'unassigned' ? '' : value })}
                     >
                       <SelectTrigger id="title">
                         <SelectValue placeholder="Select a title..." />
                       </SelectTrigger>
                       <SelectContent className="max-h-[300px]">
-                        <SelectItem value="unassigned">None (Unassigned / Clear Title)</SelectItem>
+                        <SelectItem value="unassigned">No title</SelectItem>
                         {getTitleByUnit('leadership').length > 0 && (
                           <SelectGroup>
                             <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Leadership</SelectLabel>
@@ -1840,7 +1879,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                               .sort((a, b) => a.name.localeCompare(b.name))
                               .map((title) => (
                                 <SelectItem key={title.id} value={title.id}>
-                                  ⭐ {title.name}
+                                  {title.name}
                                 </SelectItem>
                               ))}
                           </SelectGroup>
@@ -1860,23 +1899,33 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                         )}
                       </SelectContent>
                     </Select>
+                    {heldTitles.isError ? (
+                      <p role="alert" className="text-sm text-destructive">
+                        We couldn&apos;t load the titles this officer holds.{' '}
+                        <button type="button" className="font-medium underline" onClick={() => { void heldTitles.refetch() }}>Try again</button>
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground" role="status">
+                        {!heldTitles.data ? 'Loading current title…' : `Now: ${titles.find(title => title.id === heldTitleId)?.name ?? (heldTitleId ? 'a title that is no longer listed' : 'no title')}${titleFormData.program_id ? ' for this programme' : ''}.`}
+                      </p>
+                    )}
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="program">Program</Label>
+                    <Label htmlFor="program">Programme</Label>
                     <Select value={titleFormData.program_id || 'unassigned'} onValueChange={(value) => setTitleFormData({ ...titleFormData, program_id: value === 'unassigned' ? '' : value })}>
                       <SelectTrigger id="program">
-                        <SelectValue placeholder="No specific program" />
+                        <SelectValue placeholder="No specific programme" />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="unassigned">No specific program</SelectItem>
-                        {programs.filter(p => p.status === 'active').map(p => <SelectItem key={p.id} value={p.id}>[Active] {p.name}</SelectItem>)}
-                        {programs.filter(p => p.status === 'planning').map(p => <SelectItem key={p.id} value={p.id}>[Planning] {p.name}</SelectItem>)}
+                        <SelectItem value="unassigned">No specific programme</SelectItem>
+                        {programs.filter(p => p.status === 'active').map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                        {programs.filter(p => p.status === 'planning').map(p => <SelectItem key={p.id} value={p.id}>{p.name} (in planning)</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="flex gap-2 pt-4">
-                    <Button type="button" variant="outline" onClick={() => { setTitleDialogOpen(false); setAssigningTitleFor(null); setTitleFormData({ title_id: '', program_id: '', role: '' }) }} className="flex-1">Cancel</Button>
-                    <Button type="submit" className="flex-1" pending={assignTitleMutation.isPending}>{titleFormData.title_id ? 'Save title assignment' : 'Clear title assignment'}</Button>
+                    <Button type="button" variant="outline" onClick={closeTitleDialog} className="flex-1">Cancel</Button>
+                    <Button type="submit" className="flex-1" pending={assignTitleMutation.isPending} disabled={!heldTitles.data || chosenTitleId === heldTitleId}>{chosenTitleId || !heldTitleId ? 'Save title assignment' : 'Clear title assignment'}</Button>
                   </div>
                 </form>
               </TabsContent>
@@ -1890,13 +1939,14 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                         <SelectValue placeholder="Select account role…" />
                       </SelectTrigger>
                       <SelectContent>
-                        {roles.map((role) => <SelectItem key={role.value} value={role.value}>{role.label}</SelectItem>)}
+                        {/* Same rule as the Edit form; the server refuses these too. */}
+                        {roles.map((role) => <SelectItem key={role.value} value={role.value} disabled={!canAssignElevatedAccess && isExecutiveRole(role.value) && role.value !== assigningTitleFor?.role}>{role.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   </div>
                   <div className="flex gap-2 pt-4">
-                    <Button type="button" variant="outline" onClick={() => { setTitleDialogOpen(false); setAssigningTitleFor(null); setTitleFormData({ title_id: '', program_id: '', role: '' }) }} className="flex-1">Cancel</Button>
-                    <Button type="submit" className="flex-1 text-white bg-amber-600 hover:bg-amber-700" pending={assignTitleMutation.isPending}>Save account role</Button>
+                    <Button type="button" variant="outline" onClick={closeTitleDialog} className="flex-1">Cancel</Button>
+                    <Button type="submit" className="flex-1" pending={assignTitleMutation.isPending} disabled={!titleFormData.role || titleFormData.role === assigningTitleFor?.role}>Save account role</Button>
                   </div>
                 </form>
               </TabsContent>
@@ -1909,7 +1959,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
         <Dialog open={assignFromDirectoryOpen} onOpenChange={setAssignFromDirectoryOpen}>
           <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
             <DialogHeader>
-              <DialogTitle>Assign Officer to Program</DialogTitle>
+              <DialogTitle>Assign officers to a programme</DialogTitle>
               <DialogDescription>Choose one or more existing Protocol Officers and add them to a programme that is in planning or active. This does not give them a title; use Assign Title for that.</DialogDescription>
             </DialogHeader>
             <form onSubmit={handleAssignFromDirectory} className="space-y-4 mt-4">
@@ -1918,7 +1968,7 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                   <Label>Protocol Officers *</Label>
                   <span className="text-xs text-muted-foreground">{assignForm.officer_ids.length} selected</span>
                 </div>
-                <Input id="officer_search" placeholder="Filter by name, email, Oscar or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="text-sm mb-2" />
+                <Input id="officer_search" aria-label="Search officers to assign" placeholder="Filter by name, email, Oscar or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="text-sm mb-2" />
                 <div className="max-h-[250px] overflow-y-auto space-y-1 border rounded-md p-2 bg-background/50">
                   {filteredOfficersForAssign.length === 0 ? (
                     <p className="text-xs text-center text-muted-foreground py-4">No officers found matching search.</p>
@@ -1938,8 +1988,8 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                           <span className="text-sm font-medium leading-none mb-1">{officer.full_name || officer.email}</span>
                           <span className="text-xs text-muted-foreground flex gap-1 items-center">
                             {getRoleLabel(officer.role)}
-                            {officer.oscar && <span className="opacity-50">• {officer.oscar}</span>}
-                            {officerAccountStatus(officer) !== 'Active' && <span className="text-orange-500 font-medium">• {officerAccountStatus(officer)}</span>}
+                            {officer.oscar && <span>• {normalizeOscarLabel(officer.oscar)}</span>}
+                            {officerAccountStatus(officer) !== 'Active' && <span className="font-medium text-warning">• {officerAccountStatus(officer)}</span>}
                           </span>
                         </div>
                       </label>
@@ -1948,25 +1998,32 @@ export default function OfficersClient({ initialOfficers }: { initialOfficers?: 
                 </div>
               </div>
               <div className="space-y-2">
-                <Label htmlFor="assign_program">Program</Label>
+                <Label htmlFor="assign_program">Programme</Label>
                 <Select value={assignForm.program_id || 'unassigned'} onValueChange={(value) => setAssignForm({ ...assignForm, program_id: value === 'unassigned' ? '' : value })}>
                   <SelectTrigger id="assign_program">
-                    <SelectValue placeholder="No specific program" />
+                    <SelectValue placeholder="No specific programme" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="unassigned" disabled>Select an open program</SelectItem>
-                    {programs.filter(program => ['active', 'planning'].includes(program.status)).map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
+                    <SelectItem value="unassigned" disabled>Select an open programme</SelectItem>
+                    {programs.filter(program => isOpenProgramme(program)).map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
               <div className="flex gap-2 pt-4">
                 <Button type="button" variant="outline" onClick={() => { setAssignFromDirectoryOpen(false); setAssignForm({ officer_ids: [], program_id: '' }) }} className="flex-1">Cancel</Button>
-                <Button type="submit" className="flex-1" pending={assigningFromDirectory}>Assign to Program</Button>
+                <Button type="submit" className="flex-1" pending={assigningFromDirectory}>Assign to Programme</Button>
               </div>
             </form>
           </DialogContent>
         </Dialog>
       )}
+
+      <DeclineSignupDialog
+        applicant={declining}
+        pending={declineMutation.isPending}
+        onClose={() => setDeclining(null)}
+        onDecline={async reason => { if (declining) await declineMutation.mutateAsync({ officer: declining, reason }) }}
+      />
 
       {/* Full Officer Profile Dialog */}
       <OfficerProfileDialog

@@ -3,6 +3,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { createClient } from "@/lib/supabase/client"
 import type { PickerOfficer } from "@/components/compliance/OfficerPicker"
+import type { InspectionRow } from "@/components/compliance/inspection-logic"
 
 const supabase = createClient()
 const NO_IDS: ReadonlySet<string> = new Set()
@@ -12,6 +13,27 @@ export const complianceKeys = {
   myInspections: (userId: string | null | undefined) => ["compliance-inspections", "mine", userId ?? null] as const,
   recognitions: ["compliance-recognitions"] as const,
   awards: ["compliance-awards"] as const,
+}
+
+export const INSPECTION_SELECT =
+  "*, officer:users!compliance_inspections_officer_id_fkey(full_name), inspector:users!compliance_inspections_inspector_id_fkey(full_name), programs(name)"
+
+/** The officer's own inspections: "My compliance", and the count on the Inspections tab. */
+export function useMyInspections(userId: string | null | undefined) {
+  return useQuery({
+    queryKey: complianceKeys.myInspections(userId),
+    enabled: Boolean(userId),
+    queryFn: async () => {
+      const { data, error } = await (supabase as any)
+        .from("compliance_inspections")
+        .select(INSPECTION_SELECT)
+        .eq("officer_id", userId)
+        .order("inspected_on", { ascending: false })
+        .limit(50)
+      if (error) throw error
+      return (data ?? []) as InspectionRow[]
+    },
+  })
 }
 
 /** Active officers for the inspection / recognition pickers (managers only). */

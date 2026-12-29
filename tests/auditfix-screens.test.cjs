@@ -202,18 +202,16 @@ test('Nest postings list Nest members by membership, not by role alone', () => {
   assert.doesNotMatch(nests, /\.in\('role', \['november_oscar'/)
 })
 
-test('editing a journey reports failed Papa and DO saves and can clear every DO', () => {
+test('editing a journey reports a failed DO save and can clear every DO', () => {
   const journeys = read('app/(dashboard)/journeys/JourneysClient.tsx')
   const update = journeys.slice(journeys.indexOf('const handleUpdateJourney'), journeys.indexOf('const handleCallSign'))
-  assert.match(update, /const \{ error: deleteError \} = await/)
-  assert.match(update, /if \(deleteError\) throw deleteError/)
-  assert.match(update, /if \(insertError\) throw insertError/)
-  assert.match(update, /if \(!response\.ok\) throw new Error/)
-  // An edited list is always sent (so every DO can be cleared). An untouched
-  // list is sent only when the team was actually read: after a failed read the
-  // form holds the lead alone, and saving that would drop everyone else.
-  assert.match(update, /if \(doListTouched \|\| \(selectedDOs\.length > 0 && !doTeamLoadFailed\.current\)\)/)
-  assert.match(journeys, /if \(!res\.ok\) doTeamLoadFailed\.current = true/)
+  // The form has no control for co-Papas, so it never writes them.
+  assert.doesNotMatch(journeys, /journey_papas/)
+  assert.match(journeys, /if \(!response\.ok\) throw new Error/)
+  // An edited list is always sent (so every DO can be cleared), an untouched
+  // one never is. Until the team has been read there is no list to edit.
+  assert.match(update, /if \(doListTouched\) \{\s+try \{\s+await saveTeam\(/)
+  assert.match(journeys, /teamState === 'failed' && selectedJourney \?/)
   // A saved edit closes its dialog, and Create always opens blank.
   assert.match(update, /setEditDialogOpen\(false\)\s+setSelectedJourney\(null\)\s+resetJourneyForm\(\)/)
   assert.doesNotMatch(journeys, /onClick=\{\(\) => setCreateDialogOpen\(true\)\}/)

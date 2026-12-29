@@ -78,7 +78,7 @@ async function sendTestRequest(db: any, input: {
 
         const { error: notifyError } = await db.from('notifications').insert(recipientIds.map(id => ({
             user_id: id,
-            title: `🎖️ ${input.title}`,
+            title: input.title,
             message: input.notificationMessage,
             type: 'alert',
             channel: 'push',
@@ -125,7 +125,7 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'Forbidden: Command or Admin access required' }, { status: 403 })
         }
         if (!program_id || !deadline) {
-            return NextResponse.json({ error: 'program_id and deadline are required' }, { status: 400 })
+            return NextResponse.json({ error: 'Choose a programme and a deadline' }, { status: 400 })
         }
         if (!isMissionAudience(audience)) {
             return NextResponse.json({ error: 'Select a valid audience' }, { status: 400 })
@@ -151,14 +151,14 @@ export async function POST(req: NextRequest) {
         const { data: program } = await db.from('programs').select('*').eq('id', program_id).maybeSingle()
         // A test programme does not exist for anyone outside the test.
         if (!program || (program.is_test === true && testScope === 'live')) {
-            return NextResponse.json({ error: 'Program not found' }, { status: 404 })
+            return NextResponse.json({ error: 'Programme not found' }, { status: 404 })
         }
         const testRequest = program.is_test === true
         if (testScope === 'test' && !testRequest) {
             return NextResponse.json({ error: 'In test mode a request can only be sent for a test programme.' }, { status: 400 })
         }
 
-        const requestTitle = title?.trim() || `Mission Request — ${program.name}`
+        const requestTitle = title?.trim() || `Mission request: ${program.name}`
         const notificationMessage = `${program.name}: please confirm your availability to serve before ${formatLagosDeadline(deadlineDate)}. Respond from your dashboard.`
 
         if (testRequest) {
@@ -204,6 +204,6 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true, request_id: request.request_id, recipients: request.recipients })
     } catch (err: any) {
         console.error('Error in missions/request-availability route:', err)
-        return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 })
+        return NextResponse.json({ error: 'The request could not be sent. Try again in a moment.' }, { status: 500 })
     }
 }

@@ -26,12 +26,12 @@ function Calendar({
   const defaultClassNames = getDefaultClassNames()
 
   return (
+    // Phones get 44px day cells (a little less on the narrowest), so each day is
+    // its own thumb-sized target.
     <DayPicker
       showOutsideDays={showOutsideDays}
       className={cn(
-        "bg-background group/calendar p-3 [--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent",
-        String.raw`rtl:**:[.rdp-button\_next>svg]:rotate-180`,
-        String.raw`rtl:**:[.rdp-button\_previous>svg]:rotate-180`,
+        "bg-background group/calendar p-3 [--cell-size:min(2.75rem,calc((100vw-2.5rem)/7))] sm:[--cell-size:2rem] [[data-slot=card-content]_&]:bg-transparent [[data-slot=popover-content]_&]:bg-transparent",
         className
       )}
       captionLayout={captionLayout}
@@ -74,7 +74,7 @@ function Calendar({
           defaultClassNames.dropdowns
         ),
         dropdown_root: cn(
-          "has-focus:border-ring border-input shadow-xs has-focus:ring-ring/50 has-focus:ring-[3px] relative rounded-md border",
+          "focus-within:border-ring border-input shadow-xs focus-within:ring-ring/50 focus-within:ring-[3px] relative rounded-md border",
           defaultClassNames.dropdown_root
         ),
         dropdown: cn(
@@ -193,7 +193,9 @@ function CalendarDayButton({
     <Button
       ref={ref}
       variant="ghost"
-      size="icon"
+      // No "icon" size: its invisible 44px hit area reached into the next day's
+      // cell, so a tap near the edge of the 1st chose the 2nd.
+      size={null}
       data-day={day.date.toLocaleDateString()}
       data-selected-single={
         modifiers.selected &&
