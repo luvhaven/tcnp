@@ -206,7 +206,7 @@ export default function DashboardLayout({
 
   return (
     <ErrorBoundary>
-      <div data-immersive={immersive ? "" : undefined} data-headerless={headerless ? "" : undefined} data-tab-page={tabPage ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden">
+      <div data-immersive={immersive ? "" : undefined} data-chat-page={/^\/chat(\/|$)/.test(pathname) ? "" : undefined} data-headerless={headerless ? "" : undefined} data-tab-page={tabPage ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden">
         <a
           href="#main-content"
           className="fixed left-4 top-3 z-[70] -translate-y-20 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background shadow-elevation-lg transition-transform focus:translate-y-0"

@@ -3,13 +3,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
-import { AlertCircle, ArrowDown, AtSign, Check, CornerUpLeft, Hash, ImagePlus, Loader2, LockKeyhole, MessageSquare, Paperclip, Pencil, Search, Send, Users, WifiOff, X } from 'lucide-react'
+import { AlertCircle, ArrowDown, Check, ChevronLeft, CornerUpLeft, Hash, ImagePlus, Loader2, LockKeyhole, MessageSquare, Paperclip, Pencil, Search, Send, Users, WifiOff, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { getChatRoomId, oscarSlugFromChatTeam } from '@/lib/chat-access'
-import { newestSaved, unreadLineFor, type ReadThrough, type UnreadLine } from '@/lib/chat-unread-rooms'
+import { newestSaved, unreadLabel, unreadLineFor, type ReadThrough, type UnreadLine } from '@/lib/chat-unread-rooms'
 import { announceChatRoomRead, clearChatRoomOnScreen, setChatRoomOnScreen } from '@/hooks/useChatUnreadRooms'
 import { canPostChatPhoto, chatPhotoOf, photoRoomKey, CHAT_PHOTO_PLACEHOLDER, type ChatPhoto } from '@/lib/chat-photos'
 import { stageChatPhoto, uploadChatPhoto, type StagedChatPhoto } from '@/hooks/useChatPhotoUrl'
@@ -48,8 +48,16 @@ type Props = {
   team?: string
   initialMessage?: string
   roomLabel?: string
+  /** Under the name, before how many members it has. */
+  roomDetail?: string
+  avatar?: React.ReactNode
   embedded?: boolean
+  /** Shows a back button: on a phone the list of chats is a screen of its own. */
+  onBack?: () => void
   onOpenMembers?: () => void
+  membersLabel?: string
+  /** Further room actions, at the end of the header. */
+  actions?: React.ReactNode
 }
 
 function initials(name: string | null) {
@@ -68,7 +76,7 @@ function dayLabel(value: string) {
   return format(date, 'EEE, d MMM yyyy')
 }
 
-export default function ChatSystem({ programId, papaId, team, initialMessage, roomLabel = 'Conversation', embedded = false, onOpenMembers }: Props) {
+export default function ChatSystem({ programId, papaId, team, initialMessage, roomLabel = 'Conversation', roomDetail, avatar, embedded = false, onBack, onOpenMembers, membersLabel = 'Members', actions }: Props) {
   const scope = { programId, papaId, team }
   const roomKey = conversationKey(scope)
   const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
@@ -121,6 +129,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const failedMessageRef = useRef<OutgoingChatMessage | null>(savedDraft?.failedMessage ?? null)
   const restoredDraftContext = useRef(draftContext)
   const [search, setSearch] = useState('')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchButtonRef = useRef<HTMLButtonElement>(null)
+  const closeSearch = () => { setSearch(''); setSearchOpen(false); searchButtonRef.current?.focus() }
   const [pickerId, setPickerId] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
   const [seenId, setSeenId] = useState<string | null>(null)
@@ -181,6 +192,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const viewing = useRef(false)
   const readThrough = useRef<ReadThrough | null>(null)
   const unreadLineIndex = unreadLine ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
+  const onlineCount = chat.members.filter(member => member.is_online).length
   const memberNames = useMemo(() => new Map(chat.members.filter(member => member.full_name).map(member => [member.id, member.full_name as string])), [chat.members])
   const messageMap = useMemo(() => new Map(chat.messages.map(message => [message.id, message])), [chat.messages])
   const activeMentions = mentions.filter(mention => mentionPattern(mention).test(draft))
@@ -471,19 +483,27 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDragging(false) }}
       onDrop={event => { if (!event.dataTransfer.types.includes('Files')) return; event.preventDefault(); setDragging(false); if (canDocument) addDocuments(Array.from(event.dataTransfer.files)) }}
       className={cn('relative flex min-h-0 min-w-0 flex-col overflow-hidden bg-card', embedded ? 'h-full' : 'h-[min(42rem,calc(100dvh-12rem))] min-h-72 rounded-2xl border')}>
-      {!embedded && (
-        <header className="flex min-h-16 items-center justify-between gap-3 border-b px-4">
-          <div className="flex min-w-0 items-center gap-3"><div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Hash className="h-5 w-5" /></div><div className="min-w-0"><h2 className="truncate text-sm font-semibold">{roomLabel}</h2><p className="text-xs text-muted-foreground">{chat.members.length} participants</p></div></div>
-          <Button variant="ghost" size="icon" className="h-11 w-11" aria-label="Conversation members" onClick={() => onOpenMembers ? onOpenMembers() : setMembersOpen(true)}><Users className="h-4 w-4" /></Button>
-        </header>
-      )}
+      <header className="flex min-h-[3.75rem] flex-none items-center gap-2.5 border-b px-2 sm:px-3">
+        {onBack && <button type="button" aria-label="Back to all chats" onClick={onBack} className="-mr-1.5 flex h-11 w-10 shrink-0 items-center justify-center rounded-full text-foreground active:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><ChevronLeft aria-hidden="true" className="h-6 w-6" /></button>}
+        {avatar ?? <span aria-hidden="true" className="ml-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Hash className="h-5 w-5" /></span>}
+        <div className="min-w-0 flex-1">
+          <h2 className="truncate text-[15px] font-semibold leading-5">{roomLabel}</h2>
+          <p role="status" className="truncate text-[13px] leading-[1.125rem] text-muted-foreground">
+            {chat.connection === 'offline' ? <><WifiOff aria-hidden="true" className="mr-1 inline h-3 w-3" />Offline</> : chat.connection !== 'connected' ? 'Connecting…'
+              : [roomDetail, chat.members.length > 0 && `${chat.members.length} ${chat.members.length === 1 ? 'member' : 'members'}`, onlineCount > 0 && `${onlineCount} online`].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center">
+          <Button ref={searchButtonRef} variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label="Search this conversation" title="Search this conversation" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Search aria-hidden="true" className="h-5 w-5" /></Button>
+          <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label={`${membersLabel} of ${roomLabel}`} title={membersLabel} onClick={() => onOpenMembers ? onOpenMembers() : setMembersOpen(true)}><Users aria-hidden="true" className="h-5 w-5" /></Button>
+          {actions}
+        </div>
+      </header>
 
-      <div className="flex min-h-11 flex-none items-center justify-between gap-3 border-b border-border/60 bg-muted/15 px-3 py-1 sm:min-h-12 sm:px-4 sm:py-2">
-        <div className="relative min-w-0 flex-1 sm:max-w-xs"><Search aria-hidden="true" className="absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" /><Input aria-label="Search this conversation" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search this conversation" className="h-9 border-0 bg-transparent pl-8 text-base shadow-none focus-visible:ring-2 focus-visible:ring-primary/50 sm:text-sm" /></div>
-        <span className="inline-flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground" role="status">
-          {chat.connection === 'offline' ? <><WifiOff className="h-3 w-3" />Offline</> : chat.connection === 'connected' ? <><span className="h-2 w-2 rounded-full bg-emerald-500 sm:h-1.5 sm:w-1.5" /><span className="sr-only sm:not-sr-only">Connected</span></> : <><Loader2 className="h-3 w-3 animate-spin" />Connecting</>}
-        </span>
-      </div>
+      {searchOpen && <div className="flex flex-none items-center gap-1 border-b px-2 py-2 sm:px-3">
+        <div className="relative min-w-0 flex-1"><Search aria-hidden="true" className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><Input autoFocus aria-label="Search messages" value={search} onChange={event => setSearch(event.target.value)} onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); closeSearch() } }} placeholder="Search messages" className="h-10 rounded-full border-0 bg-muted/70 pl-10 text-base shadow-none dark:bg-white/[0.07] focus-visible:ring-2 focus-visible:ring-primary/40 sm:text-sm" /></div>
+        <Button variant="ghost" className="h-10 rounded-full px-3" onClick={closeSearch}>Cancel</Button>
+      </div>}
 
       {chat.connection === 'offline' && <div role="status" className="border-b bg-amber-500/5 px-4 py-2 text-xs text-amber-800 dark:text-amber-300">You’re offline. Your draft stays here while you reconnect.</div>}
 
@@ -497,7 +517,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
         stickToBottom.current = bottom; setAtBottom(bottom)
         if (bottom) setUnreadCount(0)
-      }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/[0.16] px-3 py-4 sm:px-4">
+      }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/40 px-3 py-4 sm:px-6">
         {chat.loading ? (
           <div className="space-y-5 py-4" aria-label="Loading messages"><div className="skeleton h-14 w-3/5 rounded-2xl" /><div className="skeleton ml-auto h-20 w-2/3 rounded-2xl" /><div className="skeleton h-14 w-1/2 rounded-2xl" /></div>
         ) : chat.denied ? (
@@ -505,7 +525,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         ) : chat.error ? (
           <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 text-center"><AlertCircle className="h-7 w-7 text-muted-foreground" /><p className="max-w-xs text-sm text-muted-foreground">{chat.error}</p><Button variant="outline" onClick={chat.retry}>Retry connection</Button></div>
         ) : visibleMessages.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"><div className="flex h-14 w-14 items-center justify-center rounded-2xl border bg-card text-muted-foreground"><MessageSquare className="h-6 w-6" /></div><div><h3 className="text-sm font-semibold">{search ? 'No messages match your search' : 'Start the conversation'}</h3><p className="mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">{search ? (chat.hasMore ? 'Only the messages loaded so far were searched. Load earlier messages to search further back, or try another name or phrase.' : 'Try another name or phrase.') : 'Share an update, ask a question, or mention someone in this room.'}</p></div>{search && <div className="flex flex-wrap items-center justify-center gap-2">{chat.hasMore && <Button variant="outline" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier</Button>}<Button variant="ghost" onClick={() => setSearch('')}>Clear search</Button></div>}</div>
+          <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center"><MessageSquare aria-hidden="true" className="h-8 w-8 text-muted-foreground/60" /><div><h3 className="text-sm font-semibold">{search ? 'No messages match your search' : 'Start the conversation'}</h3><p className="mt-1 max-w-xs text-sm leading-relaxed text-muted-foreground">{search ? (chat.hasMore ? 'Only the messages loaded so far were searched. Load earlier messages to search further back, or try another name or phrase.' : 'Try another name or phrase.') : 'Share an update, ask a question, or mention someone in this room.'}</p></div>{search && <div className="flex flex-wrap items-center justify-center gap-2">{chat.hasMore && <Button variant="outline" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier</Button>}<Button variant="ghost" onClick={closeSearch}>Clear search</Button></div>}</div>
         ) : (
           <div className="w-full pb-1">
             {chat.hasMore && <div className="pb-4 text-center"><Button variant="ghost" size="sm" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier messages</Button></div>}
@@ -519,7 +539,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               return (
                 <div key={message.id}>
                   {unreadStart && unreadLine && <div role="separator" aria-label={`${unreadLine.count} unread ${unreadLine.count === 1 ? 'message' : 'messages'}`} className="my-4 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadLine.count} unread {unreadLine.count === 1 ? 'message' : 'messages'}</span><span className="h-px flex-1 bg-primary/40" /></div>}
-                  {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-md border border-border/60 bg-card px-2.5 py-1 text-xs font-medium text-muted-foreground">{dayLabel(message.created_at)}</span></div>}
+                  {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs">{dayLabel(message.created_at)}</span></div>}
                   <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || []} isHighlighted={message.id === flashId} isPickerOpen={pickerId === message.id} searchQuery={search} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
                     setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={message => { setReplyTo(message); setEditingMessage(null); textareaRef.current?.focus() }} handleEdit={message => { setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false); textareaRef.current?.focus() }} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
@@ -530,7 +550,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         )}
       </div>
 
-      {!atBottom && <button type="button" onClick={scrollLatest} aria-label={unreadCount ? `Jump to latest, ${unreadCount} new` : 'Jump to latest messages'} className="absolute bottom-3 right-5 z-20 inline-flex min-h-10 items-center gap-2 rounded-full border bg-card px-3 text-xs font-semibold shadow-elevation-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><ArrowDown className="h-4 w-4" />{unreadCount ? `${unreadCount} new` : 'Latest'}</button>}
+      {!atBottom && <button type="button" onClick={scrollLatest} aria-label={unreadCount ? `Jump to latest, ${unreadCount} new` : 'Jump to latest messages'} className="absolute bottom-3 right-4 z-20 flex h-11 w-11 items-center justify-center rounded-full border bg-card text-muted-foreground shadow-elevation-md hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><ArrowDown aria-hidden="true" className="h-5 w-5" />{unreadCount > 0 && <span aria-hidden="true" className="absolute -top-1.5 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-semibold tabular-nums text-primary-foreground">{unreadLabel(unreadCount)}</span>}</button>}
       </div>
 
       <div className="flex-none border-t bg-card px-2 py-2 sm:px-4 sm:py-3">
@@ -584,7 +604,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
             <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !((photo || uploads.ready.length > 0) && !editingMessage)) || (uploads.busy && !editingMessage) || sending || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-full p-0 shadow-sm transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" onClick={() => void send()}>{sending ? <Loader2 className="h-5 w-5 animate-spin" /> : editingMessage ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5 -translate-x-px translate-y-px" />}</Button>
             {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-accent' : 'hover:bg-muted/50')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Users aria-hidden="true" className="h-4 w-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">@all</span><span className="block text-xs text-muted-foreground">Mention everyone in this chat ({othersInRoom})</span></span></> : <><Avatar className="h-8 w-8"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
-          <div className="mt-1.5 flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground empty:hidden"><span aria-live="polite" className={cn('min-w-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3 w-3" />Everyone in this chat will be mentioned</> : <span className="hidden [@media(pointer:fine)]:inline"><AtSign className="mr-1 inline h-3 w-3" />Mention someone with @, or everyone with @all</span>}</span><span className="hidden shrink-0 [@media(pointer:fine)]:inline">Enter to send · Shift+Enter for a new line</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
+          <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground"><span aria-live="polite" className={cn('mt-1.5 min-w-0 empty:mt-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3 w-3" />Everyone in this chat will be mentioned</> : null}</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
         </div>
       </div>
 

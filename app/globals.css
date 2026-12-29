@@ -3,13 +3,14 @@
 @tailwind utilities;
 
 .chat-workspace {
-  height: calc(var(--chat-available-height, calc(100dvh - 11rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom) - 1rem);
+  height: calc(var(--chat-available-height, calc(100dvh - 4rem)) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
   min-height: 18rem;
-  max-height: 58rem;
 }
 
-:root.chat-keyboard-open { --bottom-nav-h: 0px; }
-.chat-keyboard-open .bottom-nav { display: none; }
+/* The tab bar makes way for the keyboard, and for an open conversation on a
+   phone, which has its own way back to the list of chats. */
+:root:is(.chat-keyboard-open, .chat-conversation-open) { --bottom-nav-h: 0px; }
+:is(.chat-keyboard-open, .chat-conversation-open) .bottom-nav { display: none; }
 .chat-keyboard-open .chat-workspace { min-height: 12rem; }
 
 @layer base {
@@ -818,6 +819,24 @@ html[data-tcnp-native] {
   --safe-bottom: var(--native-safe-bottom, 0px);
 }
 
+/* Chat fills the whole space beside the menu on every screen, like a
+   messaging app, instead of sitting in the page as a card. */
+[data-chat-page] #main-content {
+  padding: 0;
+  overflow: hidden;
+}
+[data-chat-page] #main-content > div {
+  max-width: none;
+}
+/* Notices stay clear of the message box and its send button, wherever there is
+   one: beside the list on a wide screen, or in an open conversation. */
+.chat-conversation-open .floating-stack {
+  bottom: calc(var(--safe-bottom) + 5rem);
+}
+@media (min-width: 1024px) {
+  [data-chat-page] .floating-stack { bottom: 5rem; }
+}
+
 /* ─── Full-screen screens on phones (chat, live map) ──────────────────────── */
 
 /* Set by app/(dashboard)/layout.tsx. Below the nav breakpoint these screens
@@ -852,9 +871,6 @@ html[data-tcnp-native] {
   }
   [data-immersive] .chat-workspace {
     height: calc(var(--chat-available-height, 100dvh) - var(--bottom-nav-h, 0px) - var(--safe-bottom));
-    max-height: none;
-    border: 0;
-    border-radius: 0;
   }
   [data-immersive] .live-tracking-frame {
     height: calc(100dvh - var(--safe-top) - var(--bottom-nav-h) - var(--safe-bottom));

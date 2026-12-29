@@ -582,6 +582,24 @@ test('the documents button is offered only to officers who may send documents', 
   assert.deepEqual(await shown({ documents: false }), [false, false, false])
 })
 
+test('the header says where you are, searches on request, and shows Back only where there is a list to go back to', async () => {
+  const runner = ui().mount()
+  await runner.flush()
+  const label = name => runner.find(node => node.props?.['aria-label'] === name)
+  assert.ok(!label('Back to all chats'))
+  assert.ok(!label('Search messages'), 'the search box waits until it is asked for')
+  label('Search this conversation').props.onClick()
+  await runner.flush()
+  label('Search messages').props.onChange({ target: { value: 'nothing says this' } })
+  await runner.flush()
+  assert.ok(!runner.find(node => node.type === 'MessageBubble'))
+  label('Search messages').props.onKeyDown({ key: 'Escape', stopPropagation() {} })
+  await runner.flush()
+  assert.ok(!label('Search messages'))
+  assert.ok(runner.find(node => node.type === 'MessageBubble'), 'closing the search shows every message again')
+  runner.unmount()
+})
+
 test('loading earlier history never inflates the new-message badge', async () => {
   const app = ui(), runner = app.mount()
   await runner.flush()
