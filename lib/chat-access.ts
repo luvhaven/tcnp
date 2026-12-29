@@ -24,7 +24,7 @@ export type ChatRoomMember = {
   photo_url: string | null
   is_online: boolean
   last_seen: string | null
-  accessType: 'executive' | 'admin' | 'member' | 'team' | 'oscar' | 'head' | 'program' | 'duty'
+  accessType: 'executive' | 'admin' | 'member' | 'team' | 'oscar' | 'head' | 'program' | 'duty' | 'lead'
   /** Said "available" to this program's mission request. */
   available?: boolean
   /** Removed from this room by an admin; adding them back restores access. */

@@ -29,6 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import {
   GraduationCap, Plus, Pencil, Trash2, MapPin, Clock, Users, BookOpen, ArrowRight, CalendarDays, FileText, Shield, X, ClipboardList, UsersRound
@@ -539,6 +540,7 @@ function TrainingContent() {
               <UnitTasks unitSlug="training" />
             </TabsContent>
             <TabsContent value="team" className="space-y-6">
+              <UnitTeam unitSlug="training" />
               <UnitProgrammeTeam unitSlug="training" />
             </TabsContent>
           </>

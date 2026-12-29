@@ -33,6 +33,7 @@ import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 
 export const VICTOR_TABS = ['venues', 'seating', 'vip-access', 'operations', 'routine-check', 'tasks', 'team'] as const
 export type VictorTab = (typeof VICTOR_TABS)[number]
@@ -537,7 +538,8 @@ export default function TheatresClient({
             <TabsContent value="tasks">
               <UnitTasks unitSlug="victor" />
             </TabsContent>
-            <TabsContent value="team">
+            <TabsContent value="team" className="space-y-6">
+              <UnitTeam unitSlug="victor" />
               <UnitProgrammeTeam unitSlug="victor" />
             </TabsContent>
           </>

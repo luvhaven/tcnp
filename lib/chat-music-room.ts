@@ -6,7 +6,7 @@ import { getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
  * can_access_chat_room() (migration 20261225180000); these mirror it to list the
  * room and its members:
  *   - it exists while the programme has a music minister;
- *   - the duty officers of any of them join automatically;
+ *   - the duty officers of any of them, and every Oscar lead, join automatically;
  *   - chat_music_room_members holds who an administrator added or removed, and
  *     overrides the automatic rule.
  */
@@ -42,8 +42,8 @@ export async function getMusicRoomChoices(db: any, userId: string): Promise<Map<
   return new Map(((data ?? []) as { program_id: string; allowed: boolean }[]).map(row => [row.program_id, row.allowed]))
 }
 
-/** Everyone in one programme's room, apart from administrators and executives. */
-export async function getMusicRoomMembers(db: any, programId: string) {
+/** Everyone in one programme's room, apart from administrators and executives. `leadIds`: see getOscarLeadIds. */
+export async function getMusicRoomMembers(db: any, programId: string, leadIds: ReadonlySet<string> = new Set()) {
   const [ministers, { data, error }] = await Promise.all([
     getMusicMinisters(db, [programId]),
     db.from('chat_music_room_members').select('user_id, allowed').eq('program_id', programId),
@@ -52,6 +52,6 @@ export async function getMusicRoomMembers(db: any, programId: string) {
   const rows = (data ?? []) as { user_id: string; allowed: boolean }[]
   const removedIds = new Set(rows.filter(row => !row.allowed).map(row => row.user_id))
   const dutyIds = ministers.length ? await getPapaDutyOfficerIds(db, ministers.map(papa => papa.id)) : new Set<string>()
-  const memberIds = new Set([...rows.filter(row => row.allowed).map(row => row.user_id), ...dutyIds].filter(id => !removedIds.has(id)))
+  const memberIds = new Set([...rows.filter(row => row.allowed).map(row => row.user_id), ...dutyIds, ...leadIds].filter(id => !removedIds.has(id)))
   return { dutyIds, removedIds, memberIds }
 }

@@ -1,4 +1,4 @@
-import { fetchActiveUnitMemberships, type UnitAccessLevel } from '@/lib/unit-access'
+import { fetchActiveUnitMemberships, type UnitAccessLevel, type UnitMembership } from '@/lib/unit-access'
 import { oscarChatTeam } from '@/lib/chat-access'
 
 /**
@@ -50,6 +50,37 @@ export async function getOscarMemberLevels(db: any, slug: string): Promise<{ lev
     .eq('status', 'active').eq('units.slug', slug).eq('units.is_active', true)
   if (error) return { levels: new Map(), error }
   return { levels: new Map(((data ?? []) as { user_id: string; access_level: UnitAccessLevel }[]).map(row => [row.user_id, row.access_level])), error: null }
+}
+
+// Oscar Team Leads and Sub-Team Leads are in every chat room, once migration
+// 20261229160000_oscar_sub_leads_everywhere is on the database. Until then the
+// database would refuse them, so nothing is listed. Asked as above.
+let leadsSupported = false
+let leadsCheckedAt = 0
+
+export async function oscarLeadsSupported(db: any): Promise<boolean> {
+  if (leadsSupported) return true
+  if (Date.now() - leadsCheckedAt < 5 * 60_000) return false
+  leadsCheckedAt = Date.now()
+  const { error } = await db.rpc('is_oscar_lead', { target_user: '00000000-0000-0000-0000-000000000000' })
+  leadsSupported = !error
+  return leadsSupported
+}
+
+/** Mirrors SQL is_oscar_lead() for an officer whose active memberships are already read. */
+export function leadsAnOscar(memberships: readonly UnitMembership[]): boolean {
+  return memberships.some(row => row.slug !== 'echo' && (row.access_level === 'head' || row.access_level === 'sub_lead'))
+}
+
+/** Everyone who leads an Oscar, or those of `among` who do. Empty before the migration. */
+export async function getOscarLeadIds(db: any, among?: string[]): Promise<Set<string>> {
+  if (!await oscarLeadsSupported(db)) return new Set()
+  let query = db.from('unit_memberships').select('user_id, units!inner(slug, is_active)')
+    .eq('status', 'active').in('access_level', ['head', 'sub_lead']).eq('units.is_active', true).neq('units.slug', 'echo')
+  if (among) query = query.in('user_id', among)
+  const { data, error } = await query
+  if (error) throw error
+  return new Set(((data ?? []) as { user_id: string }[]).map(row => row.user_id))
 }
 
 /** Slugs of the units this officer heads. Pass the caller's own session client. */

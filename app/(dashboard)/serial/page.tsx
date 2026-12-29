@@ -34,6 +34,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { uploadErrorForUser } from "@/lib/headshot-image"
 import { describeBatchUpload, UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
@@ -551,6 +552,7 @@ function SerialContent() {
               <UnitTasks unitSlug="serial" />
             </TabsContent>
             <TabsContent value="team" className="space-y-6">
+              <UnitTeam unitSlug="serial" />
               <UnitProgrammeTeam unitSlug="serial" />
             </TabsContent>
           </>
