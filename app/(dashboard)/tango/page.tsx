@@ -18,11 +18,10 @@ export default async function CheetahsPage() {
 
   const { data: initialCheetahs, error: cheetahsError } = await supabase
     .from('cheetahs')
-    .select(`
-      *,
-      current_location:vehicle_locations(latitude, longitude, heading, speed, timestamp)
-    `)
-    .order('registration_number')
+    // The same read as CheetahsClient, so the list does not reorder on its
+    // first refresh. It used to join vehicle_locations, which nothing here uses.
+    .select('*, programs(name)')
+    .order('call_sign')
     .limit(100)
 
   return (

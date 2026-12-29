@@ -135,7 +135,7 @@ export function PWAInstallModal({ platform, onClose }: PWAInstallModalProps) {
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={descriptionId}
-        className="dialog-content-in relative z-10 max-h-[calc(100dvh-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border bg-card text-card-foreground shadow-elevation-xl"
+        className="dialog-content-in relative z-10 max-h-[calc(var(--app-h)-2rem)] w-full max-w-sm overflow-y-auto rounded-2xl border bg-card text-card-foreground shadow-elevation-xl"
       >
         <div className="flex items-start gap-4 px-6 pb-4 pt-6">
           {/* The real app icon, on white so the crest reads on either theme */}

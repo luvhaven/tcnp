@@ -35,7 +35,8 @@ const CardTitle = React.forwardRef<
   <h3
     ref={ref}
     className={cn(
-      "min-w-0 break-words text-title-sm text-balance",
+      // font-semibold is part of text-title-sm; stated so a caller's own text size keeps it.
+      "min-w-0 break-words text-title-sm font-semibold text-balance",
       className
     )}
     {...props}

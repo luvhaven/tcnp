@@ -10,12 +10,13 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { readReportDraft, reportDraftKey, sameDraft, writeReportDraft } from "@/lib/den-report-draft"
 import { downloadReportPdf, loadPdfImage, type ReportPdfImage } from "@/lib/den-report-pdf"
 import {
   DEN_BUCKET,
@@ -32,7 +33,8 @@ import {
   type DenReportSectionKey,
   type DenReportType,
 } from "@/lib/den-repository"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
+import { mustSave } from "@/lib/save-check"
 import { createClient } from "@/lib/supabase/client"
 
 type Props = {
@@ -60,6 +62,11 @@ const toDraft = (report: DenReport): Draft => ({
   ...Object.fromEntries(DEN_REPORT_SECTIONS.map(section => [section.key, report[section.key] ?? ""])) as Record<DenReportSectionKey, string>,
 })
 
+/** This device's store; private browsing can refuse even to hand it over. */
+const deviceStore = () => {
+  try { return window.localStorage } catch { return null }
+}
+
 /**
  * Post-operation reporting. A report is written in sections, carries photos
  * and videos, and on submission is published to the Den and filed in the
@@ -75,6 +82,10 @@ export default function DenReports({ selectedProgram, programName, programs, can
 
   const [editor, setEditor] = useState<{ report: ReportRow | null; type: DenReportType; programId: string } | null>(null)
   const [draft, setDraft] = useState<Draft>(blankDraft())
+  // The text as last saved (or as a new report opened), to tell whether closing would lose anything.
+  const [savedDraft, setSavedDraft] = useState<Draft>(blankDraft())
+  // Unsaved writing found on this device when the report was opened.
+  const [restored, setRestored] = useState<"same" | "changed" | null>(null)
   const [exporting, setExporting] = useState(false)
 
   const refresh = () => {
@@ -125,9 +136,26 @@ export default function DenReports({ selectedProgram, programName, programs, can
   const submitted = report?.status === "submitted"
   const gaps = editor ? reportGaps(draft, editor.type) : []
 
+  const draftKey = editor
+    ? reportDraftKey(currentUserId ?? "unknown", { id: editor.report?.id, type: editor.type, programId: editor.programId })
+    : null
+  const dirty = Boolean(editor) && !readOnly && !sameDraft(draft, savedDraft)
+
+  const write = (next: Draft) => {
+    setDraft(next)
+    if (draftKey) writeReportDraft(deviceStore(), draftKey, sameDraft(next, savedDraft) ? null : { draft: next, basedOn: report?.updated_at ?? null })
+  }
+  const forgetWriting = () => { if (draftKey) writeReportDraft(deviceStore(), draftKey, null) }
+  // Reached only after "Leave without saving?" when there is unsaved text.
+  const closeEditor = () => {
+    if (!readOnly) forgetWriting()
+    setEditor(null)
+  }
+
   const save = useMutation({
     mutationFn: async (submit: boolean) => {
-      if (!editor) throw new Error("No report is open.")
+      if (!editor) throw new UserFacingError("No report is open.")
+      const written = draft
       const values = {
         title: draft.title.trim(),
         ...Object.fromEntries(DEN_REPORT_SECTIONS.map(section => [section.key, draft[section.key].trim() || null])),
@@ -136,20 +164,23 @@ export default function DenReports({ selectedProgram, programName, programs, can
       if (editor.report) {
         const { data, error } = await db.from("den_reports").update(values).eq("id", editor.report.id).select(COLUMNS)
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this report.")
-        return { saved: data[0] as ReportRow, submit }
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this report.")
+        return { saved: data[0] as ReportRow, submit, written }
       }
       const { data, error } = await db.from("den_reports")
         .insert([{ ...values, program_id: editor.programId, report_type: editor.type, created_by: currentUserId }])
         .select(COLUMNS).single()
       if (error) {
-        if (error.code === "23505") throw new Error("This programme already has a post-operation report. Open it from the list.")
+        if (error.code === "23505") throw new UserFacingError("This programme already has a post-operation report. Open it from the list.")
         throw error
       }
-      return { saved: data as ReportRow, submit }
+      return { saved: data as ReportRow, submit, written }
     },
-    onSuccess: ({ saved, submit }) => {
+    onSuccess: ({ saved, submit, written }) => {
       refresh()
+      forgetWriting()
+      setSavedDraft(written)
+      setRestored(null)
       if (submit) {
         setEditor(null)
         toast.success("Report submitted and filed in the repository")
@@ -164,10 +195,10 @@ export default function DenReports({ selectedProgram, programName, programs, can
 
   const upload = useMutation({
     mutationFn: async (files: File[]) => {
-      if (!reportId) throw new Error("Save the draft first.")
+      if (!reportId) throw new UserFacingError("Save the draft first.")
       for (const file of files) {
         const rejection = fileRejection(file, { mediaOnly: true })
-        if (rejection) throw new Error(rejection)
+        if (rejection) throw new UserFacingError(rejection)
       }
       for (const file of files) {
         const path = storagePathFor({ reportId }, file.name, crypto.randomUUID())
@@ -189,8 +220,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
 
   const setCaption = useMutation({
     mutationFn: async ({ id, caption }: { id: string; caption: string }) => {
-      const { error } = await db.from("den_report_media").update({ caption: caption.trim() || null }).eq("id", id)
-      if (error) throw error
+      await mustSave(db.from("den_report_media").update({ caption: caption.trim() || null }).eq("id", id).select("id"))
     },
     onError: (error) => notifyError(error, "Could not save this caption"),
   })
@@ -199,7 +229,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
     mutationFn: async (item: Media) => {
       const { data, error } = await db.from("den_report_media").delete().eq("id", item.id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("Only the Team Lead or the person who added this can remove it.")
+      if (!data?.length) throw new UserFacingError("Only the Team Lead or the person who added this can remove it.")
       await supabase.storage.from(DEN_BUCKET).remove([item.storage_path])
     },
     onSuccess: () => { queryClient.invalidateQueries({ queryKey: [...DEN_REPORTS_KEY, "media"] }); toast.success("Removed") },
@@ -211,22 +241,30 @@ export default function DenReports({ selectedProgram, programName, programs, can
       const { data: files } = await db.from("den_report_media").select("storage_path").eq("report_id", target.id)
       const { data, error } = await db.from("den_reports").delete().eq("id", target.id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to delete this report.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to delete this report.")
       const paths = (files ?? []).map((row: { storage_path: string }) => row.storage_path)
       if (paths.length) await supabase.storage.from(DEN_BUCKET).remove(paths)
     },
-    onSuccess: () => { refresh(); setEditor(null); toast.success("Report deleted") },
+    onSuccess: () => { refresh(); closeEditor(); toast.success("Report deleted") },
     onError: (error) => notifyError(error, "Could not delete this report"),
   })
 
+  const openEditor = (next: NonNullable<typeof editor>, saved: Draft) => {
+    const mayWrite = !next.report || canCoordinate || next.report.created_by === currentUserId
+    const kept = mayWrite
+      ? readReportDraft(deviceStore(), reportDraftKey(currentUserId ?? "unknown", { id: next.report?.id, type: next.type, programId: next.programId }), saved)
+      : null
+    setSavedDraft(saved)
+    setDraft(kept?.draft ?? saved)
+    setRestored(kept ? (kept.basedOn === (next.report?.updated_at ?? null) ? "same" : "changed") : null)
+    setEditor(next)
+  }
   const openNew = (type: DenReportType, programId: string) => {
     const label = nameOfProgram(programId)
-    setDraft(blankDraft(type === "post_operation" ? `Post-operation report${label ? ` — ${label}` : ""}` : ""))
-    setEditor({ report: null, type, programId })
+    openEditor({ report: null, type, programId }, blankDraft(type === "post_operation" ? `Post-operation report${label ? ` — ${label}` : ""}` : ""))
   }
   const openExisting = (target: ReportRow) => {
-    setDraft(toDraft(target))
-    setEditor({ report: target, type: target.report_type, programId: target.program_id })
+    openEditor({ report: target, type: target.report_type, programId: target.program_id }, toDraft(target))
   }
 
   const exportPdf = async () => {
@@ -260,9 +298,9 @@ export default function DenReports({ selectedProgram, programName, programs, can
   return (
     <div className="space-y-6">
       {owed.length > 0 && (
-        <div role="status" className="flex flex-col gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <div role="status" className="flex flex-col gap-3 rounded-xl border border-warning/40 bg-warning/10 p-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-start gap-3">
-            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden="true" />
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-warning" aria-hidden="true" />
             <div>
               <p className="text-sm font-medium">{owed.length === 1 ? "A post-operation report is outstanding" : `${owed.length} post-operation reports are outstanding`}</p>
               <p className="text-sm text-muted-foreground">{owed.map(row => row.program_name).join(", ")}</p>
@@ -302,18 +340,19 @@ export default function DenReports({ selectedProgram, programName, programs, can
           )}
         </CardHeader>
         <CardContent>
-          {reports.isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-16 rounded-xl" />)}</div>
-          ) : reports.isError ? (
-            <ErrorState title="Could not load reports" onRetry={() => reports.refetch()} />
-          ) : list.length === 0 ? (
-            <EmptyState
-              icon={FileText}
-              title={scoped ? "No reports for this programme yet" : "No reports yet"}
-              description={scoped ? "The post-operation report is written once the programme ends. Officers can add field reports at any time." : "Choose a programme above to write one."}
-              className="py-8"
-            />
-          ) : (
+          <ListState
+            query={reports}
+            isEmpty={list.length === 0}
+            errorTitle="Could not load reports"
+            empty={
+              <EmptyState
+                icon={FileText}
+                title={scoped ? "No reports for this programme yet" : "No reports yet"}
+                description={scoped ? "The post-operation report is written once the programme ends. Officers can add field reports at any time." : "Choose a programme above to write one."}
+                className="py-8"
+              />
+            }
+          >
             <ul className="divide-y rounded-xl border">
               {list.map(row => (
                 <li key={row.id}>
@@ -338,11 +377,11 @@ export default function DenReports({ selectedProgram, programName, programs, can
                 </li>
               ))}
             </ul>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
-      <Dialog open={Boolean(editor)} onOpenChange={(open) => { if (!open) setEditor(null) }}>
+      <Dialog open={Boolean(editor)} dirty={dirty} onOpenChange={(open) => { if (!open) closeEditor() }}>
         <DialogContent className="max-h-[92vh] max-w-3xl overflow-y-auto">
           {editor && (
             <>
@@ -359,9 +398,20 @@ export default function DenReports({ selectedProgram, programName, programs, can
               </DialogHeader>
 
               <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (!readOnly && draft.title.trim() && !save.isPending) save.mutate(false) }}>
+                {restored && (
+                  <div role="status" className="flex flex-col gap-2 rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+                    <p>
+                      Your unsaved writing on this device has been put back.
+                      {restored === "changed" && " The saved report has changed since then: saving yours will replace it."}
+                    </p>
+                    <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => { write(savedDraft); setRestored(null) }}>
+                      Use the saved version
+                    </Button>
+                  </div>
+                )}
                 <div className="space-y-2">
                   <Label htmlFor="den-report-title">Title *</Label>
-                  <Input id="den-report-title" required maxLength={200} readOnly={readOnly} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} />
+                  <Input id="den-report-title" required maxLength={200} readOnly={readOnly} value={draft.title} onChange={(event) => write({ ...draft, title: event.target.value })} />
                 </div>
                 {DEN_REPORT_SECTIONS.map(section => (
                   <div key={section.key} className="space-y-1.5">
@@ -375,7 +425,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                         maxLength={6000}
                         placeholder={section.hint}
                         value={draft[section.key]}
-                        onChange={(event) => setDraft({ ...draft, [section.key]: event.target.value })}
+                        onChange={(event) => write({ ...draft, [section.key]: event.target.value })}
                       />
                     )}
                   </div>
@@ -405,11 +455,14 @@ export default function DenReports({ selectedProgram, programName, programs, can
                   </div>
                   {!report ? (
                     <p className="text-sm text-muted-foreground">Save the draft first, then add photos and videos (up to 50 MB each).</p>
-                  ) : media.isLoading ? (
-                    <Skeleton className="h-24 rounded-lg" />
-                  ) : (media.data ?? []).length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No media attached.</p>
                   ) : (
+                    <ListState
+                      query={media}
+                      isEmpty={(media.data ?? []).length === 0}
+                      errorTitle="Could not load the photos and videos"
+                      skeleton={<Skeleton className="h-24 rounded-lg" />}
+                      empty={<p className="text-sm text-muted-foreground">No media attached.</p>}
+                    >
                     <ul className="grid gap-3 sm:grid-cols-2">
                       {(media.data ?? []).map(item => {
                         const kind = kindForMime(item.mime_type)
@@ -452,6 +505,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                         )
                       })}
                     </ul>
+                    </ListState>
                   )}
                 </section>
 
@@ -489,7 +543,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                           pending={save.isPending && save.variables === true}
                           disabled={gaps.length > 0 || save.isPending}
                           onClick={async () => {
-                            if (await confirm({ message: "Submit this report? It will be visible to the whole Den and leadership, and filed in the repository." })) save.mutate(true)
+                            if (await confirm({ title: "Submit this report?", message: "It will be visible to the whole Den and leadership, and filed in the repository.", confirmText: "Submit report" })) save.mutate(true)
                           }}
                         >
                           Submit report

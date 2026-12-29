@@ -15,7 +15,7 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value: name === 'window' ? dom.window : name === 'IS_REACT_ACT_ENVIRONMENT' ? true : dom.window[name] })
   }
   const React = require('react'), { act } = React, { createRoot } = require('react-dom/client'), h = React.createElement
-  const pass = ({ children }) => h(React.Fragment, null, children)
+  const pass = ({ children }) => h(React.Fragment, null, children), CloseContext = React.createContext(null)
   const passAll = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : pass })
   const nothing = new Proxy({}, { get: (_, name) => name === '__esModule' ? true : () => null })
   const tag = name => ({ children, pending, variant, size, asChild, ...rest }) => h(name, { ...rest, disabled: rest.disabled || pending || undefined }, children)
@@ -25,7 +25,7 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
     '@/components/ui/button': { Button: tag('button') }, '@/components/ui/input': { Input: tag('input') }, '@/components/ui/textarea': { Textarea: tag('textarea') }, '@/components/ui/label': { Label: tag('label') },
     '@/components/ui/page-header': { PageHeader: ({ actions }) => h('header', null, actions) },
     '@/components/ui/empty-state': nothing, '@/components/ui/error-state': nothing, '@/components/ui/skeleton': nothing, '@/components/ui/call-sign-chip': nothing, '@/components/ui/date-time-picker': nothing,
-    '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), Dialog: ({ open: shown, children }) => shown ? h('div', { role: 'dialog' }, children) : null },
+    '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), Dialog: ({ open: shown, onOpenChange, children }) => shown ? h(CloseContext.Provider, { value: () => onOpenChange(false) }, h('div', { role: 'dialog' }, children)) : null, DialogClose: ({ children }) => h('button', { type: 'button', onClick: React.useContext(CloseContext) }, children) },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     ...imports(h, nothing),
   }
@@ -77,7 +77,7 @@ async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, 
       return chain
     },
   }
-  const page = await open(t, 'app/(dashboard)/journeys/JourneysClient.tsx', { initialJourneys: journeys, initialPapas: papas, initialCheetahs: CHEETAHS, initialPrograms: programmes, initialOfficers: [], initialNests: [], initialEagleSquares: [] }, (h, nothing) => ({
+  const page = await open(t, 'app/(dashboard)/journeys/JourneysClient.tsx', { initialJourneys: journeys, initialPrograms: programmes }, (h, nothing) => ({
     'next/navigation': { useSearchParams: () => new URLSearchParams() }, 'next/link': { default: () => null },
     sonner: { toast: { success() {}, warning: message => errors.push(message), error: message => errors.push(message) } },
     '@/lib/supabase/client': { createClient: () => db }, '@/lib/notify': { notifyError: error => errors.push(error.message), UserFacingError: Error },

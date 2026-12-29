@@ -2,13 +2,13 @@
 
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { Suspense, useEffect, useState } from "react"
+import dynamic from "next/dynamic"
 import { useSearchParams } from "next/navigation"
 import { useQueryClient } from "@tanstack/react-query"
 import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import AOArrivalTimeline from "@/components/eagles/AOArrivalTimeline"
 import FlightSearch from "@/components/eagles/FlightSearch"
 import PapaFlightMonitor from "@/components/aviation/PapaFlightMonitor"
-import CommandFlightMap from "@/components/aviation/CommandFlightMap"
 import { createClient } from "@/lib/supabase/client"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
@@ -17,7 +17,7 @@ import { ErrorState } from "@/components/ui/error-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -25,19 +25,28 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Plane, Plus, Edit, Trash2, MapPin, ClipboardList, Users } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { mustSave } from "@/lib/save-check"
+import { useProgrammeRunning } from "@/components/units/useProgrammeRunning"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import { canSeeUnitWork, isUnitWorkTab } from "@/components/units/unit-work-tabs"
 
+// Leaflet needs a browser, and only the tracking tab has a map.
+const CommandFlightMap = dynamic(() => import("@/components/aviation/CommandFlightMap"), {
+    ssr: false,
+    loading: () => <Skeleton className="h-[420px] w-full rounded-xl" />,
+})
+
 type AlphaTab = 'squares' | 'tracking' | 'timeline' | 'tasks' | 'team'
 
 /** The tab named in the address bar, when this officer can open it. */
-function resolveAlphaTab(requested: string | null | undefined, canSeeTimeline: boolean, canSeeWork = false): AlphaTab {
+function resolveAlphaTab(requested: string | null | undefined, canSeeTimeline: boolean, canSeeWork = false, landing: AlphaTab = 'squares'): AlphaTab {
+    if (requested === 'squares') return 'squares'
     if (requested === 'tracking') return 'tracking'
     if (requested === 'timeline' && canSeeTimeline) return 'timeline'
     if (isUnitWorkTab(requested, canSeeWork)) return requested
-    return 'squares'
+    return landing
 }
 
 /**
@@ -103,10 +112,16 @@ function AlphaContent() {
         setSeenAddressTab(addressTab)
         setRequestedTab(addressTab)
     }
-    const tab = resolveAlphaTab(requestedTab, canSeeTimeline, canSeeWork)
+    // While a programme runs, Alpha members open on the arrivals and what is
+    // overdue on them. Everyone else, and quiet days, open on the airports.
+    const running = useProgrammeRunning()
+    const landing: AlphaTab = alpha.isMember && running ? 'timeline' : 'squares'
+    const choosingLanding = !requestedTab && (alpha.isLoading || (alpha.isMember && running === null))
+    const tab = resolveAlphaTab(requestedTab, canSeeTimeline, canSeeWork, landing)
     const selectTab = (next: string) => {
         setRequestedTab(next)
-        writeAddress({ tab: next === 'squares' ? null : next })
+        // The tab the page opens on needs no address, once it is known.
+        writeAddress({ tab: next === landing && !choosingLanding ? null : next })
     }
 
     return (
@@ -115,7 +130,7 @@ function AlphaContent() {
                 icon={Plane}
                 title="Alpha"
                 badge="Eagle Squares & Aviation"
-                description="Airport hubs, VIP tarmac reception, and live flight telemetry."
+                description="Airports, arrivals and live flight positions."
             />
 
             {(alpha.loadFailed || command.loadFailed) && (
@@ -135,7 +150,7 @@ function AlphaContent() {
                 </div>
             )}
 
-            <Tabs value={tab} onValueChange={selectTab} className="space-y-6">
+            <Tabs value={choosingLanding ? '' : tab} onValueChange={selectTab} className="space-y-6">
                 <TabsList className={canSeeWork
                     ? `grid h-auto w-full grid-cols-3 gap-1 p-1 ${canSeeTimeline ? 'sm:grid-cols-5 max-w-4xl' : 'sm:grid-cols-4 max-w-3xl'}`
                     : canSeeTimeline ? "grid w-full grid-cols-3 max-w-xl" : "grid w-full grid-cols-2 max-w-md"}>
@@ -151,6 +166,8 @@ function AlphaContent() {
                         </>
                     )}
                 </TabsList>
+
+                {choosingLanding && <Skeleton className="h-40 w-full rounded-xl" />}
 
                 <TabsContent value="squares" className="space-y-6">
                     <ManageSquares canManage={canManageSquares} />
@@ -197,6 +214,11 @@ function AlphaContent() {
     )
 }
 
+const BLANK_AIRPORT = { name: '', code: '', city: '', country: '', latitude: '', longitude: '', contact: '', notes: '' }
+
+/** The phone number in "Mr Bello 0803 123 4567", if the contact has one. */
+const phoneIn = (contact: string) => contact.match(/\+?\d[\d\s()-]{6,}\d/)?.[0].replace(/[^\d+]/g, '') ?? null
+
 function ManageSquares({ canManage }: { canManage: boolean }) {
     const supabase = createClient()
     const confirm = useConfirm()
@@ -207,16 +229,8 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
     const [dialogOpen, setDialogOpen] = useState(false)
     const [saving, setSaving] = useState(false)
     const [editing, setEditing] = useState<any>(null)
-    const [formData, setFormData] = useState({
-        name: '',
-        code: '',
-        city: '',
-        country: '',
-        latitude: '',
-        longitude: '',
-        contact: '',
-        notes: ''
-    })
+    const [formData, setFormData] = useState(BLANK_AIRPORT)
+    const [openedForm, setOpenedForm] = useState(BLANK_AIRPORT)
 
     useEffect(() => {
         loadAirports()
@@ -239,7 +253,7 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
             setLoadFailed(true)
             // The list keeps any airports already shown; only say so then,
             // since an empty list is replaced by the error panel below.
-            if (airports.length > 0) toast.error('Failed to load airports')
+            if (airports.length > 0) toast.error('The airports could not be refreshed')
         } finally {
             setLoading(false)
         }
@@ -264,20 +278,19 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
             }
 
             if (editing) {
-                const { error } = await supabase
+                await mustSave(supabase
                     .from('eagle_squares')
                     .update(data)
                     .eq('id', editing.id)
-
-                if (error) throw error
-                toast.success('Airport updated successfully')
+                    .select('id'))
+                toast.success('Airport updated')
             } else {
                 const { error } = await supabase
                     .from('eagle_squares')
                     .insert([data])
 
                 if (error) throw error
-                toast.success('Airport added successfully')
+                toast.success('Airport added')
             }
 
             setDialogOpen(false)
@@ -286,33 +299,32 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
             loadAirports()
         } catch (error: any) {
             console.error('Error saving airport:', error)
-            notifyError(error, 'Failed to save airport')
+            notifyError(error, 'The airport could not be saved')
         } finally {
             setSaving(false)
         }
     }
 
-    const handleDelete = async (id: string) => {
-        if (!await confirm({ message: 'Are you sure you want to delete this airport?', variant: 'destructive' })) return
+    const handleDelete = async (airport: any) => {
+        if (!await confirm({ title: `Delete ${airport.name || 'this airport'}?`, message: 'It is removed for everyone. This cannot be undone.', confirmText: 'Delete airport', variant: 'destructive' })) return
 
         try {
-            const { error } = await supabase
+            await mustSave(supabase
                 .from('eagle_squares')
                 .delete()
-                .eq('id', id)
-
-            if (error) throw error
-            toast.success('Airport deleted successfully')
+                .eq('id', airport.id)
+                .select('id'))
+            toast.success('Airport deleted')
             loadAirports()
         } catch (error: any) {
             console.error('Error deleting airport:', error)
-            notifyError(error, 'Failed to delete airport')
+            notifyError(error, 'The airport could not be deleted')
         }
     }
 
     const handleEdit = (airport: any) => {
         setEditing(airport)
-        setFormData({
+        const opened = {
             name: airport.name || '',
             code: airport.code || '',
             city: airport.city || '',
@@ -321,21 +333,15 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
             longitude: airport.longitude?.toString() || '',
             contact: airport.contact || '',
             notes: airport.notes || ''
-        })
+        }
+        setFormData(opened)
+        setOpenedForm(opened)
         setDialogOpen(true)
     }
 
     const resetForm = () => {
-        setFormData({
-            name: '',
-            code: '',
-            city: '',
-            country: '',
-            latitude: '',
-            longitude: '',
-            contact: '',
-            notes: ''
-        })
+        setFormData(BLANK_AIRPORT)
+        setOpenedForm(BLANK_AIRPORT)
     }
 
     if (loading) {
@@ -412,19 +418,26 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
                             </CardHeader>
                             <CardContent>
                                 <div className="space-y-2 text-sm">
-                                    {airport.latitude && airport.longitude && (
-                                        <div className="flex items-center gap-2 text-muted-foreground">
-                                            <MapPin className="h-4 w-4" />
-                                            <span className="font-mono text-xs">
-                                                {airport.latitude.toFixed(4)}, {airport.longitude.toFixed(4)}
-                                            </span>
-                                        </div>
+                                    {airport.latitude != null && airport.longitude != null && (
+                                        <a
+                                            href={`https://www.google.com/maps/search/?api=1&query=${airport.latitude},${airport.longitude}`}
+                                            target="_blank"
+                                            rel="noopener noreferrer"
+                                            className="inline-flex min-h-11 items-center gap-2 rounded-md underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+                                        >
+                                            <MapPin className="h-4 w-4 shrink-0" aria-hidden="true" />
+                                            Open in Maps<span className="sr-only">: {airport.name}</span>
+                                        </a>
                                     )}
                                     {airport.contact && (
-                                        <p className="text-muted-foreground">Contact: {airport.contact}</p>
+                                        <p className="text-muted-foreground">
+                                            Contact: {phoneIn(airport.contact)
+                                                ? <a href={`tel:${phoneIn(airport.contact)}`} className="inline-flex min-h-11 items-center underline underline-offset-4 sm:min-h-0">{airport.contact}</a>
+                                                : airport.contact}
+                                        </p>
                                     )}
                                     {airport.notes && (
-                                        <p className="text-muted-foreground text-xs italic">{airport.notes}</p>
+                                        <p className="text-muted-foreground text-xs">{airport.notes}</p>
                                     )}
                                 </div>
                                 {canManage && (
@@ -442,7 +455,7 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
                                         <Button
                                             variant="outline"
                                             size="sm"
-                                            onClick={() => handleDelete(airport.id)}
+                                            onClick={() => void handleDelete(airport)}
                                             aria-label={`Delete ${airport.name || 'airport'}`}
                                         >
                                             <Trash2 className="h-4 w-4 text-destructive" aria-hidden="true" />
@@ -455,7 +468,7 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
                 </div>
             )}
 
-            <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+            <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
                 <DialogContent className="max-w-2xl">
                     <DialogHeader>
                         <DialogTitle>{editing ? 'Edit Airport' : 'Add New Airport'}</DialogTitle>
@@ -552,18 +565,16 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
                             <Label htmlFor="notes">Notes</Label>
                             <Textarea
                                 id="notes"
-                                placeholder="Additional information..."
+                                placeholder="Parking, entrances, who to ask for"
                                 value={formData.notes}
                                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
                             />
                         </div>
 
                         <div className="flex justify-end space-x-2">
-                            <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                                Cancel
-                            </Button>
+                            <DialogClose>Cancel</DialogClose>
                             <Button type="submit" pending={saving}>
-                                {editing ? 'Update' : 'Add'} Airport
+                                {editing ? 'Save airport' : 'Add airport'}
                             </Button>
                         </div>
                     </form>

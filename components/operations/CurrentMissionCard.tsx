@@ -1,8 +1,8 @@
 "use client"
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { format, formatDistanceToNow } from 'date-fns'
-import { toast } from 'sonner'
+import Link from 'next/link'
+import { formatDistanceToNow } from 'date-fns'
 import {
   AlertTriangle, ArrowDownLeft, ArrowUpRight, Car, Check, CheckCircle, ChevronDown, CloudOff, Crown, Home, Loader2,
   MapPin, MapPinCheck, Minus, Navigation, Phone, Plane, PlaneLanding, Play, Shield,
@@ -15,7 +15,7 @@ import { Badge } from '@/components/ui/badge'
 import { CallSignChip } from '@/components/ui/call-sign-chip'
 import { useCelebrate } from '@/components/providers/CelebrateProvider'
 import DistressButton from '@/components/operations/DistressButton'
-import { useJourneyStatus, STATUS_CALL_SIGNS, EVENT_CALL_SIGNS, type LastReport } from '@/hooks/useJourneyStatus'
+import { sayWhenTold, useJourneyStatus, STATUS_CALL_SIGNS, EVENT_CALL_SIGNS, type LastReport } from '@/hooks/useJourneyStatus'
 import type { DutyOfficer, OpsJourney } from '@/hooks/useMyOperations'
 import {
   CALL_SIGNS, nextCallSignFor, firstCallSignFor, getCallSignLabel, getCallSignVisual,
@@ -25,13 +25,15 @@ import {
   arrivalPlace, arrivalPlaceName, isPositionCallSign, positionStands, vanguardOffered, type DOPosition,
 } from '@/lib/do-position'
 import { cn } from '@/lib/utils'
+import { formatLagosTime } from '@/lib/lagos-date'
+import { UserFacingError, notifyError } from '@/lib/notify'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
 import { TravelWithPapaDialog } from '@/components/operations/TravelWithPapaDialog'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
 import {
-  canStartTravel, dutyCompletionReasons, dutyStages, isSelfArrival, needsReturnEscort, travelStage,
+  canStartTravel, dutyCompletionReasons, dutyStages, isPreDeparture, isSelfArrival, needsReturnEscort, travelStage,
   type DOCompletionReason, type DOReturnDestination, type DOTravel, type DOTravelAction,
 } from '@/lib/duty-workflow'
 import { sitrepReturning } from '@/lib/sitrep'
@@ -81,7 +83,7 @@ function timeWithCountdown(iso: string | null, now: number) {
   const at = new Date(iso)
   if (Number.isNaN(at.getTime())) return null
   const rel = Math.abs(at.getTime() - now) < 60_000 ? 'now' : formatDistanceToNow(at, { addSuffix: true })
-  return { clock: format(at, 'HH:mm'), rel }
+  return { clock: formatLagosTime(at), rel }
 }
 
 /**
@@ -99,10 +101,14 @@ export default function CurrentMissionCard({
   const supabase = createClient()
   const celebrate = useCelebrate()
   const confirm = useConfirm()
+  // Kept with a report saved without signal, so the Outbox can say what it is.
+  const about = `${[journey.papas?.title, journey.papas?.full_name].filter(Boolean).join(' ') || 'Papa'}: ${journey.origin} → ${journey.destination}`
   const {
-    status: liveStatus, lastUpdated, rowUpdatedAt, sending, lastReport, updateStatus, completeJourney,
+    status: liveStatus, lastUpdated, rowUpdatedAt, sending, lastReport: ownReport, updateStatus, completeJourney,
     returnDestination: liveReturnDestination, startReturn, travel, recordTravel,
-  } = useJourneyStatus(journey.id, { onChanged })
+  } = useJourneyStatus(journey.id, { onChanged, about })
+  // A refused report never happened: it says nothing about where the officer is.
+  const lastReport = ownReport?.state === 'refused' ? null : ownReport
   const queryClient = useQueryClient()
   const [acknowledging, setAcknowledging] = useState(false)
   const [declining, setDeclining] = useState(false)
@@ -144,8 +150,8 @@ export default function CurrentMissionCard({
     fetchHealth: ids => ids.length === 1 && ids[0] === journey.id
       ? queryClient.fetchQuery({ queryKey: ['journeyReportHealth', journey.id], queryFn: () => fetchReportHealth(ids) })
       : fetchReportHealth(ids),
-    send: input => sendSitrep(input),
-  }), [journey.id, queryClient])
+    send: input => sendSitrep({ ...input, about }),
+  }), [about, journey.id, queryClient])
   const recorded = reportHealth?.[0]
   const recordedKey = recorded?.broadcastCode ? dbEnumToCallSignKey(recorded.broadcastCode) : null
   const serverPosition: DOPosition | null = recorded?.broadcastAt && isPositionCallSign(recordedKey)
@@ -213,16 +219,15 @@ export default function CurrentMissionCard({
         .select('journey_id')
       if (error) throw error
       // No row changed: the assignment was withdrawn or given to someone else.
-      if (!data?.length) throw new Error('This assignment is no longer yours to accept.')
-      broadcastJourneyUpdate(journey.id, 'acknowledged')
+      if (!data?.length) throw new UserFacingError('This assignment is no longer yours to accept.')
+      void broadcastJourneyUpdate(journey.id, 'acknowledged')
       onAcknowledged({ status: 'acknowledged', acknowledged_at })
       // Closes the assignment notice on other pages.
       void queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
-      celebrate('Assignment accepted — remain with Papa until duty is complete')
+      celebrate('Assignment accepted. Stay with Papa until the duty is complete.')
       onChanged()
     } catch (err) {
-      console.error('Acknowledgment error:', err)
-      toast.error('Failed to acknowledge assignment (Check network or permissions)')
+      notifyError(err, 'The assignment was not accepted. Try again.')
     } finally {
       ackInFlight.current = false
       setAcknowledging(false)
@@ -248,14 +253,12 @@ export default function CurrentMissionCard({
         .eq('status', 'pending')
         .select('journey_id')
       if (error) throw error
-      if (!data?.length) throw new Error('This assignment has already changed.')
-      broadcastJourneyUpdate(journey.id, 'declined')
-      toast.success('Assignment declined. Command has been told.')
+      if (!data?.length) throw new UserFacingError('This assignment has already changed.')
+      sayWhenTold(broadcastJourneyUpdate(journey.id, 'declined'), 'Assignment declined')
       void queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
       onChanged()
-    } catch (err: any) {
-      console.error('Decline error:', err)
-      toast.error('Assignment not declined', { description: err?.message ? String(err.message).slice(0, 160) : 'Check your connection and try again.' })
+    } catch (err) {
+      notifyError(err, 'The assignment was not declined. Try again.')
     } finally {
       ackInFlight.current = false
       setDeclining(false)
@@ -269,7 +272,7 @@ export default function CurrentMissionCard({
       status={status}
       updatedAt={updatedAt}
       sending={sending}
-      lastReport={lastReport}
+      lastReport={ownReport}
       emergencyStatus={emergencyStatus}
       returnDestination={returnDestination}
       travel={travel}
@@ -319,13 +322,19 @@ export interface MissionCardViewProps {
  * one next step. Everything else is one tap further away.
  */
 export function MissionCardView({
-  journey, currentUserId, status, updatedAt, sending, lastReport, emergencyStatus, returnDestination, travel,
+  journey, currentUserId, status, updatedAt, sending, lastReport: ownReport, emergencyStatus, returnDestination, travel,
   location, acknowledging, declining, onAcknowledge, onDecline, onSend, onEscort, onTravel, onComplete, position = null, sitrepTransport,
 }: MissionCardViewProps) {
   const now = useNow(30_000)
   const [completionOpen, setCompletionOpen] = useState(false)
   const [travelOpen, setTravelOpen] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+
+  // Refused reports are shown apart: they changed nothing.
+  const lastReport = ownReport?.state === 'refused' ? null : ownReport
+  const refused = ownReport?.state === 'refused' ? ownReport : null
+  // A Broken Arrow that Command cannot have seen: refused, or still on this phone.
+  const unsentDistress = ownReport?.callSign === 'broken_arrow' && ownReport.state !== 'received' ? ownReport : null
 
   // The call sign marked Current is the last one this officer sent. A traffic
   // report (Blue Cocktail, Red Cocktail, Re-order) leaves the journey status
@@ -345,7 +354,7 @@ export function MissionCardView({
   const myDORecord = journey.duty_officers?.find(d => d.user_id === currentUserId)
   const isLead = !!(myDORecord?.is_lead || journey.assigned_duty_officer_id === currentUserId)
   const isPendingAcknowledge = myDORecord?.status === 'pending'
-  const isPlanned = status === 'planned' || status === 'scheduled'
+  const isPlanned = isPreDeparture(status)
   const isTerminal = TERMINAL.includes(status)
   const isBrokenArrow = status === 'broken_arrow'
 
@@ -449,7 +458,7 @@ export function MissionCardView({
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div className="min-w-0">
               <p className="text-sm font-medium text-muted-foreground">Current mission</p>
-              <h2 className="truncate text-xl font-bold tracking-tight">{papaName}</h2>
+              <h2 className="line-clamp-2 break-words text-xl font-bold tracking-tight">{papaName}</h2>
               <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
                 {cheetahName && (
                   <span className="inline-flex items-center gap-1"><Car className="h-4 w-4" aria-hidden />{cheetahName}</span>
@@ -598,11 +607,37 @@ export function MissionCardView({
             </div>
           )}
 
-          {isBrokenArrow && (
+          {unsentDistress && (
+            <div role="alert" className="space-y-3 rounded-xl border-2 border-destructive bg-destructive/10 p-4">
+              <p className="flex items-start gap-3 text-destructive">
+                <AlertTriangle className="mt-0.5 h-6 w-6 shrink-0" aria-hidden />
+                <span>
+                  <strong className="block text-lg leading-tight">{unsentDistress.state === 'refused' ? 'Broken Arrow NOT SENT.' : 'Broken Arrow NOT SENT YET.'} Command does not know.</strong>
+                  <span className="mt-1 block text-sm">
+                    {unsentDistress.state === 'refused'
+                      ? `${unsentDistress.reason ?? 'The server did not accept it.'} Tell Command by radio or phone now, then try again.`
+                      : `Saved on this phone at ${receiptTime(unsentDistress.at)}. It goes as soon as there is a connection. Until then, use the radio or call Command.`}
+                  </span>
+                </span>
+              </p>
+              {unsentDistress.state === 'refused' && (
+                <button
+                  type="button"
+                  disabled={sending}
+                  onClick={() => onSend('broken_arrow')}
+                  className="min-h-12 w-full rounded-xl bg-destructive px-4 text-base font-bold text-destructive-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60"
+                >
+                  {sending ? 'Sending…' : 'Send Broken Arrow again'}
+                </button>
+              )}
+            </div>
+          )}
+
+          {isBrokenArrow && !unsentDistress && (
             <div role="alert" className="flex items-start gap-3 rounded-xl border border-destructive/50 bg-destructive/10 p-3">
               <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-destructive" aria-hidden />
               <p className="text-sm text-destructive">
-                <strong>Incident active — Broken Arrow.</strong> When the Cheetah is moving again, send Cocktail to resume.
+                <strong>Broken Arrow: incident active.</strong> When the Cheetah is moving again, send Cocktail to resume.
                 {emergencyStatus && (
                   <span className="mt-1 block font-medium" role="status">
                     {emergencyStatus.acknowledgedAt
@@ -638,8 +673,15 @@ export function MissionCardView({
             </div>
           )}
 
+          {refused && !unsentDistress && !isTerminal && (
+            <p role="status" className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-foreground">
+              <strong>{getCallSignLabel(refused.callSign)} was not accepted.</strong> {refused.reason}{' '}
+              <Link href="/outbox" className="font-medium text-primary underline underline-offset-4">See the Outbox</Link>
+            </p>
+          )}
+
           {/* Where the officer's last report stands: on this phone, received by the server, acknowledged by Command. */}
-          {lastReport && !isTerminal && (() => {
+          {lastReport && !unsentDistress && !isTerminal && (() => {
             const received = lastReport.state === 'received'
             const isEmergency = lastReport.callSign === 'broken_arrow'
             const steps: Array<{ key: string; label: string; done: boolean }> = [

@@ -2,6 +2,8 @@
 
 import { useState } from "react"
 import Link from "next/link"
+import { useQuery } from "@tanstack/react-query"
+import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -13,7 +15,7 @@ import {
  * Operational Readiness — the architecture rule made visible.
  *
  * TCNP registries are owned by their units and created ONLY in their own pages:
- *   Programs → Command/Admin (Programs)      Papas → Command/Admin (Papas)
+ *   Programmes → Command/Admin (Programs)      Papas → Command/Admin (Papas)
  *   Cheetahs → Tango Oscar (Tango)           Theatres → Victor Oscar (Victor)
  *   Eagle Squares → Alpha Oscar (Alpha)      Nests → November Oscar (NOscar)
  *
@@ -24,24 +26,31 @@ import {
 
 type ReadinessItem = {
   label: string
-  count: number
+  /** null when it could not be counted, which is not the same as empty. */
+  count: number | null
   required: boolean
   href: string
   owner: string
   icon: React.ComponentType<{ className?: string }>
 }
 
-type Props = {
-  programs: number
-  papas: number
-  cheetahs: number
-  nests: number
-  eagleSquares: number
-}
+const REGISTRIES = ["programs", "papas_basic", "cheetahs", "nests", "eagle_squares"] as const
 
-export default function OperationalReadiness({ programs, papas, cheetahs, nests, eagleSquares }: Props) {
+export default function OperationalReadiness() {
+  // Counts only: this panel used to need every Nest and Eagle Square row. The
+  // key is under "programs" so it refreshes with them.
+  const { data: counts } = useQuery({
+    queryKey: ["programs", "registry-counts"],
+    queryFn: async () => {
+      const supabase = createClient() as any
+      const answers = await Promise.all(REGISTRIES.map(table => supabase.from(table).select("id", { count: "exact", head: true })))
+      return answers.map(({ count, error }): number | null => error ? null : count ?? null)
+    },
+    staleTime: 5 * 60_000,
+  })
+  const [programs, papas, cheetahs, nests, eagleSquares] = counts ?? REGISTRIES.map(() => null)
   const items: ReadinessItem[] = [
-    { label: "Programs", count: programs, required: true, href: "/programs", owner: "Command / Admin", icon: Calendar },
+    { label: "Programmes", count: programs, required: true, href: "/programs", owner: "Command / Admin", icon: Calendar },
     { label: "Papas", count: papas, required: true, href: "/papas", owner: "Command / Admin", icon: Users },
     { label: "Cheetahs", count: cheetahs, required: true, href: "/tango", owner: "Tango Oscar", icon: Car },
     { label: "Eagle Squares", count: eagleSquares, required: false, href: "/alpha", owner: "Alpha Oscar", icon: Plane },
@@ -50,11 +59,12 @@ export default function OperationalReadiness({ programs, papas, cheetahs, nests,
 
   const missingRequired = items.filter(i => i.required && i.count === 0)
   const missingOptional = items.filter(i => !i.required && i.count === 0)
-  const allReady = missingRequired.length === 0 && missingOptional.length === 0
+  const nothingMissing = missingRequired.length === 0 && missingOptional.length === 0
 
   // Fully ready → stay out of the way entirely
-  const [expanded, setExpanded] = useState(missingRequired.length > 0)
-  if (allReady) return null
+  const [toggled, setExpanded] = useState<boolean | null>(null)
+  const expanded = toggled ?? missingRequired.length > 0
+  if (nothingMissing) return null
 
   return (
     <div
@@ -67,7 +77,8 @@ export default function OperationalReadiness({ programs, papas, cheetahs, nests,
     >
       <button
         type="button"
-        onClick={() => setExpanded(v => !v)}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
         className="flex w-full items-center justify-between gap-3 p-4 text-left"
       >
         <div className="flex items-center gap-3">
@@ -80,11 +91,11 @@ export default function OperationalReadiness({ programs, papas, cheetahs, nests,
           <div>
             <p className="text-sm font-semibold">
               {missingRequired.length > 0
-                ? "Operational readiness — journeys need these registries first"
-                : "Operational readiness — optional registries still empty"}
+                ? "Journeys need these registries first"
+                : "Some optional registries are still empty"}
             </p>
             <p className="text-xs text-muted-foreground">
-              Registries are owned by their units; journeys compose them, they never create them.
+              Each registry is filled in by its own unit.
             </p>
           </div>
         </div>
@@ -93,8 +104,8 @@ export default function OperationalReadiness({ programs, papas, cheetahs, nests,
 
       {expanded && (
         <div className="grid gap-2 border-t p-4 sm:grid-cols-2 lg:grid-cols-3">
-          {[...missingRequired, ...missingOptional, ...items.filter(i => i.count > 0)].map(item => {
-            const ready = item.count > 0
+          {[...missingRequired, ...missingOptional, ...items.filter(i => (i.count ?? 0) > 0)].map(item => {
+            const ready = (item.count ?? 0) > 0
             return (
               <Link
                 key={item.label}

@@ -129,7 +129,8 @@ export function firstUnreadIndex(messages: readonly { sender_id: string; deleted
   return -1
 }
 
-export type UnreadLine = { id: string; count: number }
+/** `more`: some of the unread messages are older than what is loaded, so the line sits at the top of it. */
+export type UnreadLine = { id: string; count: number; more?: boolean }
 export type ReadThrough = { created_at: string; id: string }
 type LineMessage = { id: string; sender_id: string; created_at: string; deleted_at?: string | null; pending?: boolean }
 
@@ -157,14 +158,29 @@ export function newestSaved<T extends LineMessage>(messages: readonly T[]): Read
  */
 export function unreadLineFor(
   messages: readonly LineMessage[], userId: string | undefined,
-  seen: { readThrough: ReadThrough | null; unreadAtOpen: number },
+  seen: { readThrough: ReadThrough | null; unreadAtOpen: number; hasMore?: boolean },
 ): UnreadLine | null {
   if (!userId) return null
   if (!seen.readThrough) {
     const at = firstUnreadIndex(messages, seen.unreadAtOpen, userId)
-    return at >= 0 ? { id: messages[at].id, count: seen.unreadAtOpen } : null
+    if (at >= 0) return { id: messages[at].id, count: seen.unreadAtOpen }
+    // More unread than are loaded: say so at the top instead of saying nothing.
+    return seen.unreadAtOpen > 0 && seen.hasMore && messages.length ? { id: messages[0].id, count: seen.unreadAtOpen, more: true } : null
   }
   const mark = seen.readThrough
   const unread = messages.filter(message => message.sender_id !== userId && !message.deleted_at && !message.pending && comesAfter(message, mark))
   return unread.length ? { id: unread[0].id, count: unread.length } : null
+}
+
+/**
+ * A line that said "more above" once an earlier page is loaded: it moves up to
+ * the first unread message, or to the new top. Counted over the messages that
+ * were there when the room opened (`openedThrough`), not those that came since.
+ */
+export function movedUpLine(
+  line: UnreadLine, messages: readonly LineMessage[], userId: string | undefined, openedThrough: ReadThrough, hasMore: boolean,
+): UnreadLine | null {
+  const then = messages.filter(message => !message.pending && !comesAfter(message, openedThrough))
+  if (!then.length) return null
+  return unreadLineFor(then, userId, { readThrough: null, unreadAtOpen: line.count, hasMore }) ?? { id: then[0].id, count: line.count }
 }

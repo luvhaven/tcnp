@@ -10,10 +10,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
-import { Edit2, Save, X, CheckCircle, User, Loader2, Music } from 'lucide-react'
-import { format } from 'date-fns'
+import { Edit2, Save, X, CheckCircle, User, Music } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { briefingConfigFor, withoutSpeakerDetails, type RoleBriefingConfig, type PapaField } from '@/lib/constants/papaBriefingFields'
+import { AssistantEditor, PapaAssistantList, SpeakingSlotEditor, SpeakingSlotList } from '@/components/papas/PapaLists'
+import { entourageOf, filledRows, isBlank, papaAssistants, speakingSlots, withOneEntourage } from '@/components/papas/briefing-values'
+import { fromLocalInputValue, toLocalInputValue } from '@/lib/den-work'
+import { formatLagosDateTime } from '@/lib/lagos-date'
 import { PapaPassportPanel, type PapaPassportState } from '@/components/papas/PapaDetailsView'
 import type { PapaPrivateDetails } from '@/lib/papa-privacy'
 
@@ -41,62 +44,60 @@ interface PapaBriefingCardProps {
   passport?: PapaPassportState
   canEditPassport?: boolean
   onPassportSaved?: (details: PapaPrivateDetails) => void
+  /** A briefing was saved, so the list it came from is out of date. */
+  onSaved?: () => void
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function renderValue(field: PapaField, value: any): React.ReactNode {
-  if (value === null || value === undefined || value === '') {
-    return <span className="text-muted-foreground/50 italic text-xs">Not specified</span>
-  }
-
   switch (field.type) {
     case 'boolean':
       return value ? (
-        <span className="inline-flex items-center gap-1 text-emerald-600 font-medium text-sm">
-          <CheckCircle className="h-3.5 w-3.5" /> Yes
+        <span className="inline-flex items-center gap-1 text-sm font-medium text-success">
+          <CheckCircle className="h-3.5 w-3.5" aria-hidden="true" /> Yes
         </span>
       ) : (
-        <span className="text-muted-foreground text-sm">No</span>
+        <span className="text-sm text-muted-foreground">No</span>
       )
     case 'datetime':
-      try {
-        return <span className="text-sm font-medium">{format(new Date(value), 'dd MMM yyyy, HH:mm')}</span>
-      } catch {
-        return <span className="text-sm">{value}</span>
-      }
+      return <span className="text-sm font-medium">{formatLagosDateTime(value, String(value))}</span>
     case 'jsonb':
-      if (Array.isArray(value)) {
-        return (
-          <div className="space-y-1">
-            {value.map((item: any, i: number) => (
-              <div key={i} className="text-xs bg-muted rounded px-2 py-1">
-                {typeof item === 'object' ? JSON.stringify(item) : String(item)}
-              </div>
-            ))}
-          </div>
-        )
-      }
-      if (typeof value === 'object') {
-        return (
-          <pre className="text-xs bg-muted rounded px-2 py-1 whitespace-pre-wrap break-words">
-            {JSON.stringify(value, null, 2)}
-          </pre>
-        )
-      }
-      return <span className="text-sm">{String(value)}</span>
+      return field.key === 'personal_assistants' ? <PapaAssistantList value={value} /> : <SpeakingSlotList value={value} />
     default:
-      return <span className="text-sm font-medium">{String(value)}</span>
+      return <span className="whitespace-pre-wrap break-words text-sm font-medium">{String(value)}</span>
   }
 }
+
+/** What an edit starts from, in the form its field works with. */
+function draftValue(field: PapaField, papa: PapaBriefingPapa): any {
+  const value = field.key === 'entourage_count' ? entourageOf(papa) : papa[field.key]
+  if (field.type === 'datetime') return toLocalInputValue(value)
+  if (field.type === 'jsonb') return field.key === 'personal_assistants' ? papaAssistants(value) : speakingSlots(value)
+  return value ?? null
+}
+
+/** The same value as the database holds it. */
+function savedValue(field: PapaField, value: any): any {
+  if (field.type === 'datetime') return fromLocalInputValue(value || '')
+  if (field.type === 'jsonb') return filledRows(value)
+  return value === '' ? null : value
+}
+
+/** The Papa form does not ask for these, so they are shown when known and never called missing. */
+const NEVER_ASKED = ['arrival_date', 'departure_date']
 
 // ── Editable field renderer ───────────────────────────────────────────────────
 
 function EditableField({
+  id,
+  isMusicMinister,
   field,
   value,
   onChange,
 }: {
+  id: string
+  isMusicMinister: boolean
   field: PapaField
   value: any
   onChange: (key: string, val: any) => void
@@ -107,7 +108,7 @@ function EditableField({
         value={value === true ? 'yes' : value === false ? 'no' : ''}
         onValueChange={(v) => onChange(field.key, v === 'yes')}
       >
-        <SelectTrigger className="h-8 text-sm">
+        <SelectTrigger id={id}>
           <SelectValue placeholder="Select..." />
         </SelectTrigger>
         <SelectContent>
@@ -119,13 +120,17 @@ function EditableField({
   }
 
   if (field.type === 'select' && field.options) {
+    // The Papa form and the units wrote some choices differently ("Room Temperature"),
+    // and a saved value that is not in the list left the box empty.
+    const current = value ? field.options.find((opt) => opt.toLowerCase() === String(value).toLowerCase()) ?? value : ''
+    const options = !current || field.options.includes(current) ? field.options : [...field.options, current]
     return (
-      <Select value={value ?? ''} onValueChange={(v) => onChange(field.key, v)}>
-        <SelectTrigger className="h-8 text-sm">
+      <Select value={current} onValueChange={(v) => onChange(field.key, v)}>
+        <SelectTrigger id={id}>
           <SelectValue placeholder="Select..." />
         </SelectTrigger>
         <SelectContent>
-          {field.options.map((opt) => (
+          {options.map((opt) => (
             <SelectItem key={opt} value={opt}>{opt}</SelectItem>
           ))}
         </SelectContent>
@@ -136,6 +141,7 @@ function EditableField({
   if (field.type === 'textarea') {
     return (
       <Textarea
+        id={id}
         value={value ?? ''}
         onChange={(e) => onChange(field.key, e.target.value)}
         rows={2}
@@ -147,20 +153,31 @@ function EditableField({
   if (field.type === 'number') {
     return (
       <Input
+        id={id}
         type="number"
+        inputMode="numeric"
+        min={0}
         value={value ?? ''}
-        onChange={(e) => onChange(field.key, e.target.value ? Number(e.target.value) : null)}
-        className="h-8 text-base sm:text-sm"
+        onChange={(e) => onChange(field.key, e.target.value ? Math.max(0, Math.trunc(Number(e.target.value))) : null)}
       />
     )
   }
 
-  // text / datetime default
+  if (field.type === 'datetime') {
+    return <Input id={id} type="datetime-local" value={value ?? ''} onChange={(e) => onChange(field.key, e.target.value)} />
+  }
+
+  if (field.type === 'jsonb') {
+    return field.key === 'personal_assistants'
+      ? <AssistantEditor assistants={value} isMusicMinister={isMusicMinister} onChange={(rows) => onChange(field.key, rows)} />
+      : <SpeakingSlotEditor slots={value} isMusicMinister={isMusicMinister} onChange={(rows) => onChange(field.key, rows)} />
+  }
+
   return (
     <Input
+      id={id}
       value={value ?? ''}
       onChange={(e) => onChange(field.key, e.target.value)}
-      className="h-8 text-base sm:text-sm"
       placeholder={field.hint}
     />
   )
@@ -168,24 +185,26 @@ function EditableField({
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
-export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, canEdit, passport, canEditPassport = false, onPassportSaved }: PapaBriefingCardProps) {
-  // Saved edits overlay the row we were given (props are never mutated).
-  const [savedValues, setSavedValues] = useState<Record<string, any>>({})
-  const papa: PapaBriefingPapa = { ...papaProp, ...savedValues }
-  const config = briefingConfigFor(unitConfig, papa)
+export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, canEdit, passport, canEditPassport = false, onPassportSaved, onSaved }: PapaBriefingCardProps) {
+  // Saved edits overlay the row they were made on (props are never mutated).
+  // A newer row from the server replaces them: it may hold somebody else's change.
+  const [saved, setSaved] = useState<{ row: PapaBriefingPapa; values: Record<string, any> } | null>(null)
+  const papa: PapaBriefingPapa = saved?.row === papaProp ? { ...papaProp, ...saved.values } : papaProp
+  const config = withOneEntourage(briefingConfigFor(unitConfig, papa))
   const shown = withoutSpeakerDetails(papa) // for reading; edits start from papa itself
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState<Record<string, any>>({})
+  // What the edit started from, so only what the officer changed is sent.
+  const [started, setStarted] = useState<Record<string, any>>({})
 
   const editableSet = new Set(config.editableFields)
 
   const startEdit = () => {
-    // Pre-fill draft with current values of editable fields
-    const initial: Record<string, any> = {}
-    for (const key of config.editableFields) {
-      initial[key] = papa[key] ?? null
-    }
+    const initial = Object.fromEntries(config.viewFields
+      .filter((field) => editableSet.has(field.key))
+      .map((field) => [field.key, draftValue(field, papa)]))
+    setStarted(initial)
     setDraft(initial)
     setEditing(true)
   }
@@ -199,35 +218,52 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
     setDraft((prev) => ({ ...prev, [key]: value }))
   }
 
-  const handleSave = async () => {
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault()
+    if (saving) return
+    // Sending every field put back an old flight time that Command had corrected
+    // while this card was open.
+    const changes = Object.fromEntries(config.viewFields
+      .filter((field) => field.key in draft && JSON.stringify(draft[field.key]) !== JSON.stringify(started[field.key]))
+      .map((field) => [field.key, savedValue(field, draft[field.key])]))
+    if (Object.keys(changes).length === 0) {
+      cancelEdit()
+      return
+    }
     setSaving(true)
     try {
       const res = await fetch(`/api/papas/${papa.id}/role-update`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(draft),
+        body: JSON.stringify(changes),
       })
-      const json = await res.json()
-      if (!res.ok) throw new UserFacingError(json.error || 'Save failed')
+      const json = await res.json().catch(() => ({}))
+      if (!res.ok) throw new UserFacingError(json.error || 'We could not save this briefing. Try again.')
 
-      toast.success(`Briefing updated — ${json.updated?.length ?? 0} field(s) saved`)
-      // Update local view without full reload
-      setSavedValues((prev) => ({ ...prev, ...draft }))
+      toast.success(`Briefing for ${papa.full_name} saved`)
+      // Shown at once; the list is read again behind it.
+      // The route writes the entourage figure to both columns, so this does too.
+      const both = 'entourage_count' in changes ? { entourage_size: changes.entourage_count } : {}
+      setSaved({ row: papaProp, values: { ...(saved?.row === papaProp ? saved.values : {}), ...changes, ...both } })
+      onSaved?.()
       setEditing(false)
       setDraft({})
-    } catch (err: any) {
-      notifyError(err, 'Failed to save briefing')
+    } catch (err) {
+      notifyError(err, 'We could not save this briefing')
     } finally {
       setSaving(false)
     }
   }
 
-  // Check if there's any meaningful data for this role
-  const hasData = config.viewFields.some((f) => {
-    const val = papa[f.key]
-    return val !== null && val !== undefined && val !== '' &&
-      !(Array.isArray(val) && val.length === 0)
-  })
+  const valueOf = (field: PapaField) => field.key === 'entourage_count' ? entourageOf(shown) : shown[field.key]
+  const isEditable = (field: PapaField) => editing && editableSet.has(field.key)
+  // One line for everything still missing, so the facts are not lost between
+  // rows of "Not specified".
+  const missing = config.viewFields.filter((field) => isBlank(valueOf(field)))
+  const fieldsShown = config.viewFields.filter((field) => isEditable(field) || !missing.includes(field))
+  const notYetGiven = missing.filter((field) => !isEditable(field) && !NEVER_ASKED.includes(field.key))
+  const hasData = missing.length < config.viewFields.length
+  const formId = `briefing-${papa.id}`
 
   return (
     <Card className={cn(
@@ -236,20 +272,20 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
     )}>
       <CardHeader className="pb-3">
         <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
+          <div className="flex min-w-0 items-center gap-3">
             {papa.profile_photo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={papa.profile_photo_url}
-                alt={papa.full_name}
-                className="h-10 w-10 rounded-full object-cover object-top border"
+                alt=""
+                className="h-10 w-10 shrink-0 rounded-full object-cover object-top border"
               />
             ) : (
               <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
-                <User className="h-5 w-5 text-primary" />
+                <User className="h-5 w-5 text-primary" aria-hidden="true" />
               </div>
             )}
-            <div>
+            <div className="min-w-0 break-words">
               <CardTitle className="text-base">
                 {papa.title ? `${papa.title} ` : ''}{papa.full_name}
               </CardTitle>
@@ -271,17 +307,17 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
               </Badge>
             )}
             {canEdit && !editing && (
-              <Button size="sm" variant="outline" onClick={startEdit} className="min-h-11 gap-1 text-xs sm:min-h-8" aria-label={`Edit briefing for ${papa.full_name}`}>
+              <Button type="button" size="sm" variant="outline" onClick={startEdit} className="min-h-11 gap-1 text-xs sm:min-h-8" aria-label={`Edit briefing for ${papa.full_name}`}>
                 <Edit2 className="h-3 w-3" aria-hidden="true" /> Edit
               </Button>
             )}
             {editing && (
               <>
-                <Button size="sm" variant="outline" onClick={cancelEdit} className="min-h-11 gap-1 text-xs sm:min-h-8" disabled={saving}>
+                <Button type="button" size="sm" variant="outline" onClick={cancelEdit} className="min-h-11 gap-1 text-xs sm:min-h-8" disabled={saving}>
                   <X className="h-3 w-3" aria-hidden="true" /> Cancel
                 </Button>
-                <Button size="sm" onClick={handleSave} className="min-h-11 gap-1 text-xs sm:min-h-8" disabled={saving}>
-                  {saving ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                <Button type="submit" form={formId} size="sm" className="min-h-11 gap-1 text-xs sm:min-h-8" pending={saving}>
+                  <Save className="h-3 w-3" aria-hidden="true" />
                   Save
                 </Button>
               </>
@@ -291,34 +327,29 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
       </CardHeader>
 
       <CardContent className="space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3">
-          {config.viewFields.map((field) => {
-            const isEditable = editing && editableSet.has(field.key)
-            const value = editing && editableSet.has(field.key) ? draft[field.key] : shown[field.key]
-
+        <form id={formId} onSubmit={handleSave} className="grid grid-cols-1 gap-x-6 gap-y-3 sm:grid-cols-2">
+          {fieldsShown.map((field) => {
+            const fieldId = `${formId}-${field.key}`
+            const wide = field.type === 'textarea' || field.type === 'jsonb'
             return (
-              <div
-                key={field.key}
-                className={cn(
-                  'space-y-1',
-                  field.type === 'textarea' || field.type === 'jsonb' ? 'sm:col-span-2' : ''
-                )}
-              >
-                <Label className={cn('text-xs font-medium', isEditable ? 'text-primary' : 'text-muted-foreground')}>
-                  {field.label}
-                  {isEditable && <span className="ml-1 text-primary">*</span>}
-                </Label>
-                {isEditable ? (
-                  <EditableField field={field} value={value} onChange={handleChange} />
+              <div key={field.key} className={cn('min-w-0 space-y-1', wide && 'sm:col-span-2')}>
+                {isEditable(field) && field.type !== 'jsonb' ? (
+                  <Label htmlFor={fieldId} className="text-xs font-medium text-primary">{field.label}</Label>
                 ) : (
-                  <div className="min-h-[1.5rem]">
-                    {renderValue(field, value)}
-                  </div>
+                  <p className={cn('text-xs font-medium', isEditable(field) ? 'text-primary' : 'text-muted-foreground')}>{field.label}</p>
+                )}
+                {isEditable(field) ? (
+                  <EditableField id={fieldId} isMusicMinister={Boolean(papa.is_music_minister)} field={field} value={draft[field.key]} onChange={handleChange} />
+                ) : (
+                  <div className="min-h-[1.5rem]">{renderValue(field, valueOf(field))}</div>
                 )}
               </div>
             )
           })}
-        </div>
+        </form>
+        {notYetGiven.length > 0 && (
+          <p className="text-xs text-muted-foreground">Not yet given: {notYetGiven.map((field) => field.label).join(', ')}.</p>
+        )}
         {passport && (
           <PapaPassportPanel
             papaId={papa.id}
@@ -326,7 +357,7 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
             state={passport}
             canEdit={canEditPassport}
             onSaved={onPassportSaved}
-            className="rounded-lg border border-amber-500/30 bg-amber-500/[0.03] p-3"
+            className="rounded-lg border border-warning/30 bg-warning/5 p-3"
           />
         )}
       </CardContent>

@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DEN_PLAN_KEY } from "@/lib/den-plan"
@@ -83,9 +84,13 @@ export default function DenCopySetup({ targetProgram, targetName }: Props) {
               Anything already here stays.
             </DialogDescription>
           </DialogHeader>
-          {sources.isLoading ? <Skeleton className="h-24 rounded-xl" /> : (sources.data ?? []).length === 0 ? (
-            <EmptyState icon={Copy} title="Nothing to copy yet" description="Once a programme has tasks, checklists or shifts, it can be copied into the next one." className="py-6" />
-          ) : (
+          <ListState
+            query={sources}
+            isEmpty={(sources.data ?? []).length === 0}
+            errorTitle="We couldn't load earlier programmes"
+            skeleton={<Skeleton className="h-24 rounded-xl" />}
+            empty={<EmptyState icon={Copy} title="Nothing to copy yet" description="Once a programme has tasks, checklists or shifts, it can be copied into the next one." className="py-6" />}
+          >
             <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (source && !copy.isPending) copy.mutate() }}>
               <div className="space-y-2">
                 <Label htmlFor="den-copy-source">Copy from</Label>
@@ -123,7 +128,7 @@ export default function DenCopySetup({ targetProgram, targetName }: Props) {
                 <Button type="submit" pending={copy.isPending} disabled={!source}>Copy set-up</Button>
               </div>
             </form>
-          )}
+          </ListState>
         </DialogContent>
       </Dialog>
     </>

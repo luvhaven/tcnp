@@ -121,7 +121,8 @@ test('journey powers stay with leadership and the duty officers who accepted the
   assert.match(client, /row\.user_id === userId && row\.status === 'acknowledged'/)
   assert.match(client, /function journeyAuthorityRole\(/)
   const monitor = read('components/operations/JourneyStatusTable.tsx')
-  assert.match(monitor, /userRole === 'delta_oscar'/)
+  assert.doesNotMatch(monitor, /canUpdateCallSigns/) // a role check nothing read; canReport decides
+  assert.match(monitor, /const canReport = /)
   assert.match(monitor, /const isLeadership = Boolean\(currentUser && isAdmin\(currentUser\.role, currentUser\.has_admin_access\)\)/)
 })
 

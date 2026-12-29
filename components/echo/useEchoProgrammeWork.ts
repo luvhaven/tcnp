@@ -74,6 +74,8 @@ export function useEchoProgrammeWork({
         workable,
         /** True when the officer is active on at least one programme (so the hint can be specific). */
         activeOnAnyProgramme: programmeIds.length > 0,
+        /** Whether the officer is active on this programme, granted or not. */
+        isActiveOn: (programId: string) => programmeIds.includes(programId),
         canWork: (programId: string | null | undefined) => canCoordinate || Boolean(programId && workable.has(programId)),
         loadFailed,
         isLoading,

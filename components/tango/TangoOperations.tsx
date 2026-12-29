@@ -1,6 +1,6 @@
 "use client"
 
-import { FormEvent, useEffect, useMemo, useState } from "react"
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import {
@@ -16,6 +16,7 @@ import {
   Info,
   Loader2,
   MessageSquareText,
+  Phone,
   Plane,
   Plus,
   Radio,
@@ -37,6 +38,13 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
+import { formatLagosTime } from "@/lib/lagos-date"
+import { getCallSignLabel } from "@/lib/constants/call-signs"
+import { CallSignChip } from "@/components/ui/call-sign-chip"
+import { EmptyState } from "@/components/ui/empty-state"
+import { ListState } from "@/components/ui/list-state"
+import StarInput from "@/components/recognition/StarInput"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import DriversPanel, {
   driverOptionLabel,
@@ -100,11 +108,107 @@ const formatDateTime = (value?: string | null) => {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return value
   return new Intl.DateTimeFormat("en-NG", {
+    timeZone: "Africa/Lagos",
     day: "2-digit",
     month: "short",
     hour: "2-digit",
     minute: "2-digit",
   }).format(date)
+}
+
+/** Journeys that are over: nothing on them can be allocated, changed or removed. */
+const CLOSED_JOURNEY_STATUSES = ["completed", "cancelled"]
+const NOT_STARTED_STATUSES = ["planned", "scheduled", "planning"]
+
+export function isClosedJourney(journey: { status?: string | null } | null | undefined): boolean {
+  return CLOSED_JOURNEY_STATUSES.includes(journey?.status ?? "")
+}
+
+/** On the road now: started and not over. */
+export function isMovingJourney(journey: { status?: string | null; current_status?: string | null }): boolean {
+  const status = journey.status || journey.current_status || "planned"
+  return !NOT_STARTED_STATUSES.includes(status) && !CLOSED_JOURNEY_STATUSES.includes(status)
+}
+
+type BoardJourney = { status?: string | null; current_status?: string | null; etd?: string | null; scheduled_departure?: string | null }
+
+/** The call-sign board: trips on the road first, then the soonest to leave; no time set goes last. */
+export function sortBoardJourneys<T extends BoardJourney>(journeys: T[]): T[] {
+  const leaves = (journey: T) => {
+    const time = new Date(journey.etd || journey.scheduled_departure || "").getTime()
+    return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time
+  }
+  return [...journeys].sort((a, b) => {
+    const moving = Number(isMovingJourney(b)) - Number(isMovingJourney(a))
+    if (moving) return moving
+    const [first, second] = [leaves(a), leaves(b)]
+    return first === second ? 0 : first - second
+  })
+}
+
+const LIFECYCLE_LABELS: Record<string, string> = {
+  planned: "Planned",
+  scheduled: "Planned",
+  planning: "Planned",
+  in_progress: "In progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
+}
+
+/** A journey status in words: "First Course", never "first_course". */
+export function journeyStatusLabel(status: string | null | undefined): string {
+  return statusWords(LIFECYCLE_LABELS[status || "planned"] ?? getCallSignLabel(status as string))
+}
+
+/** Any stored status as words: "en_route" becomes "En route". */
+export function statusWords(status: string): string {
+  const spaced = status.replace(/_/g, " ")
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1)
+}
+
+const BOARD_MOVING_REFRESH_MS = 30_000
+const BOARD_IDLE_REFRESH_MS = 60_000
+
+/**
+ * How often the open call-sign board re-reads its journeys: sooner while a trip
+ * is on the road. React Query pauses this while the page is hidden, and it is
+ * off on every other tab.
+ */
+export function boardRefreshInterval(boardOpen: boolean, journeys: BoardJourney[] | undefined, failed = false): number | false {
+  if (!boardOpen) return false
+  return !failed && journeys?.some(isMovingJourney) ? BOARD_MOVING_REFRESH_MS : BOARD_IDLE_REFRESH_MS
+}
+
+/** Papas with a flight still to come, soonest first; past flights never lead the list. */
+export function nextPapaMovement(papa: { arrival_date?: string | null; departure_date?: string | null }, today: string): string | null {
+  const upcoming = [papa.arrival_date, papa.departure_date]
+    .filter((value): value is string => Boolean(value))
+    .map((value) => value.slice(0, 10))
+    .filter((day) => day >= today)
+  return upcoming.sort()[0] ?? null
+}
+
+export type FeedbackForm = {
+  journey_id: string
+  cheetah_id: string
+  /** 0 = not rated yet. */
+  rating: number
+  safety_rating: number
+  punctuality_rating: number
+  cleanliness_rating: number
+  notes: string
+}
+
+export const emptyFeedback: FeedbackForm = { journey_id: "", cheetah_id: "", rating: 0, safety_rating: 0, punctuality_rating: 0, cleanliness_rating: 0, notes: "" }
+
+/** The scores to store: a detail nobody tapped is left empty, not sent as a mark. */
+export function feedbackScores(form: FeedbackForm) {
+  return {
+    rating: form.rating,
+    safety_rating: form.safety_rating || null,
+    punctuality_rating: form.punctuality_rating || null,
+    cleanliness_rating: form.cleanliness_rating || null,
+  }
 }
 
 /** Cheetah `status` values that cannot take a new journey (see the vehicle form in CheetahsClient). */
@@ -174,7 +278,7 @@ const statusVariant = (status?: string | null): "success" | "warning" | "seconda
 
 function QueryNotice({ title, onRetry }: { title: string; onRetry: () => void }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-xl border border-amber-500/25 bg-amber-500/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col items-start gap-3 rounded-xl border border-warning/25 bg-warning/5 p-4 text-sm sm:flex-row sm:items-center sm:justify-between">
       <div>
         <p className="font-medium">{title}</p>
         <p className="text-xs text-muted-foreground">The rest of Tango remains available while this data reconnects.</p>
@@ -222,18 +326,25 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     /** driver_id came from the vehicle's default, not from the officer. */
     driver_auto: false,
   })
-  const [feedbackForm, setFeedbackForm] = useState({
-    journey_id: "",
-    cheetah_id: "",
-    rating: 5,
-    safety_rating: 5,
-    punctuality_rating: 5,
-    cleanliness_rating: 5,
-    notes: "",
-  })
+  const [feedbackForm, setFeedbackForm] = useState<FeedbackForm>(emptyFeedback)
+  const [showPastAllocations, setShowPastAllocations] = useState(false)
+
+  // Each tab reads only what it shows, when it is opened.
+  const boardOpen = activeTab === "board"
+  const needsJourneys = boardOpen || activeTab === "allocations" || activeTab === "feedback"
+
+  // The tab strip scrolls sideways on a phone, so a tab opened by a link can
+  // start out of sight. Scrolls the strip only, never the page.
+  const tabStrip = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const strip = tabStrip.current
+    const active = strip?.querySelector<HTMLElement>('[data-state="active"]')
+    if (strip && active) strip.scrollLeft = active.offsetLeft - (strip.clientWidth - active.clientWidth) / 2
+  }, [activeTab, canSeeWork])
 
   const partnersQuery = useQuery({
     queryKey: ["fleet-partners"],
+    enabled: activeTab === "partners" || activeTab === "drivers",
     queryFn: async () => {
       const { data, error } = await (supabase as any).from("fleet_partners").select("*").order("name")
       if (error) throw error
@@ -243,10 +354,12 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const journeysQuery = useQuery({
     queryKey: ["tango-journeys-board"],
-    queryFn: async () => {
+    enabled: needsJourneys,
+    refetchInterval: (query): number | false => boardRefreshInterval(boardOpen, query.state.data as any[] | undefined, query.state.status === "error"),
+    queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journeys")
-        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,is_deleted")
+        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,is_deleted,assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
         .or("is_deleted.is.null,is_deleted.eq.false")
         .or("status.is.null,status.not.in.(completed,cancelled)")
         .order("scheduled_departure", { ascending: false, nullsFirst: false })
@@ -256,14 +369,36 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     },
   })
 
+  // Allocations and duty officers of open journeys only. They used to be "the
+  // newest 250" and "any 500" rows of all time, so a live trip could lose its
+  // Cheetah or Duty Officer, and finished trips had no name.
   const allocationsQuery = useQuery({
-    queryKey: ["journey-cheetahs"],
-    queryFn: async () => {
+    queryKey: ["journey-cheetahs", "open"],
+    enabled: needsJourneys,
+    refetchInterval: boardOpen ? BOARD_IDLE_REFRESH_MS : false,
+    queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journey_cheetahs")
-        .select("*")
+        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted)")
+        .eq("journeys.is_deleted", false)
+        .or("status.is.null,status.not.in.(completed,cancelled)", { referencedTable: "journeys" })
         .order("created_at", { ascending: false })
-        .limit(250)
+        .limit(500)
+      if (error) throw error
+      return data || []
+    },
+  })
+
+  const pastAllocationsQuery = useQuery({
+    queryKey: ["journey-cheetahs", "past"],
+    enabled: activeTab === "allocations" && showPastAllocations,
+    queryFn: async (): Promise<any[]> => {
+      const { data, error } = await (supabase as any)
+        .from("journey_cheetahs")
+        .select("*,journeys!inner(id,name,origin,destination,status,program_id)")
+        .in("journeys.status", CLOSED_JOURNEY_STATUSES)
+        .order("created_at", { ascending: false })
+        .limit(100)
       if (error) throw error
       return data || []
     },
@@ -271,25 +406,16 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const dutyOfficersQuery = useQuery({
     queryKey: ["tango-duty-officers"],
-    queryFn: async () => {
+    enabled: boardOpen || activeTab === "feedback",
+    refetchInterval: boardOpen ? BOARD_IDLE_REFRESH_MS : false,
+    queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journey_duty_officers")
-        .select("journey_id,user_id,is_lead,status")
-        .limit(500)
-      if (error) throw error
-      return data || []
-    },
-  })
-
-  const peopleQuery = useQuery({
-    queryKey: ["tango-people-lite"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("users")
-        .select("id,full_name")
-        .eq("is_active", true)
-        .order("full_name")
-        .limit(500)
+        .select("journey_id,user_id,is_lead,status,users(full_name),journeys!inner(status,is_deleted)")
+        .eq("journeys.is_deleted", false)
+        .or("status.is.null,status.not.in.(completed,cancelled)", { referencedTable: "journeys" })
+        .order("created_at", { ascending: true })
+        .limit(1000)
       if (error) throw error
       return data || []
     },
@@ -297,10 +423,13 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const feedbackQuery = useQuery({
     queryKey: ["driver-feedback"],
-    queryFn: async () => {
+    enabled: activeTab === "feedback",
+    // Its live updates run only while the tab is open, so read again on opening.
+    staleTime: 0,
+    queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("driver_feedback")
-        .select("*")
+        .select("*,journeys(name,origin,destination),reviewer:users!driver_feedback_reviewer_id_fkey(full_name)")
         .order("created_at", { ascending: false })
         .limit(80)
       if (error) throw error
@@ -310,29 +439,28 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const flightsQuery = useQuery({
     queryKey: ["tango-papa-itineraries"],
-    queryFn: async () => {
-      const { data: papas, error } = await (supabase as any)
+    enabled: activeTab === "flights",
+    queryFn: async (): Promise<any[]> => {
+      const today = lagosDate(new Date()) as string
+      // Papas on open programmes with a flight today or later (or no date yet).
+      // The legs come with them, so legs that could not be read are an error
+      // with a retry, not a Papa who seems to have no flight.
+      const { data, error } = await (supabase as any)
         .from("papas")
-        .select("id,program_id,title,full_name,airline,flight_provider,flight_number,arrival_date,departure_date,flight_arrival_time,flight_departure_time,arrival_city,arrival_country")
+        .select("id,program_id,title,full_name,airline,flight_provider,flight_number,arrival_date,departure_date,flight_arrival_time,flight_departure_time,arrival_city,arrival_country,programs!inner(status),flight_itineraries(id,status,flight_legs(*))")
         .or("is_deleted.is.null,is_deleted.eq.false")
+        .in("programs.status", ["planning", "active"])
+        .or(`arrival_date.gte.${today},departure_date.gte.${today},arrival_date.is.null`)
         .order("arrival_date", { ascending: true, nullsFirst: false })
-        .limit(150)
+        .limit(200)
       if (error) throw error
-
-      const optional = async (table: string) => {
-        const result = await (supabase as any).from(table).select("*").limit(400)
-        return result.error ? [] : result.data || []
-      }
-      const [itineraries, normalizedLegs, directLegs] = await Promise.all([
-        optional("flight_itineraries"),
-        optional("flight_legs"),
-        optional("papa_flight_legs"),
-      ])
-      return { papas: papas || [], itineraries, legs: directLegs.length ? directLegs : normalizedLegs }
+      return data || []
     },
   })
 
+  const feedbackOpen = activeTab === "feedback"
   useEffect(() => {
+    if (!feedbackOpen) return
     const channel = supabase
       .channel("tango-driver-feedback-live")
       .on("postgres_changes", { event: "*", schema: "public", table: "driver_feedback" }, () => {
@@ -340,25 +468,26 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
       })
       .subscribe()
     return () => { void supabase.removeChannel(channel) }
-  }, [queryClient, supabase])
+  }, [feedbackOpen, queryClient, supabase])
 
   const userId = tango.currentUser?.id ?? null
   // fleet_partners writes: Tango head (can_manage_unit). cheetahs writes: head or Command.
   const canManagePartners = tango.canManage
   const canManageFleet = tango.canManage || tango.isCommand
   const canViewDrivers = tango.isMember || tango.isCommand
-  const rosterQuery = useTangoDriverRoster(canViewDrivers)
+  const rosterQuery = useTangoDriverRoster(canViewDrivers && (activeTab === "allocations" || activeTab === "drivers" || feedbackOpen))
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data])
   const driverById = useMemo(() => new Map(roster.map((driver) => [driver.id, driver] as [string, any])), [roster])
   const today = lagosDate(new Date()) as string
   const journeys = useMemo<any[]>(() => journeysQuery.data || [], [journeysQuery.data])
-  const allocations = allocationsQuery.data || []
+  const allocations = useMemo<any[]>(() => allocationsQuery.data || [], [allocationsQuery.data])
   const dutyOfficers = useMemo<any[]>(() => dutyOfficersQuery.data || [], [dutyOfficersQuery.data])
-  const people = useMemo<any[]>(() => peopleQuery.data || [], [peopleQuery.data])
-  const peopleById = useMemo(() => new Map<string, any>(people.map((person: any) => [person.id, person] as [string, any])), [people])
   const cheetahById = useMemo(() => new Map<string, any>(cheetahs.map((cheetah: any) => [cheetah.id, cheetah] as [string, any])), [cheetahs])
   const journeyById = useMemo(() => new Map<string, any>(journeys.map((journey: any) => [journey.id, journey] as [string, any])), [journeys])
-  const activeJourneys = journeys.filter((journey: any) => !["completed", "cancelled"].includes(journey.status || journey.current_status))
+  const activeJourneys = useMemo(
+    () => sortBoardJourneys(journeys.filter((journey: any) => !CLOSED_JOURNEY_STATUSES.includes(journey.status || journey.current_status))),
+    [journeys],
+  )
 
   // Programmes this member may allocate on (can_work_unit_programme). Command
   // and Tango head / sub-leads need no lookup.
@@ -413,9 +542,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
       }
       if (!payload.name) throw new UserFacingError("Partner name is required")
       const query = (supabase as any).from("fleet_partners")
-      const { error } = editingPartnerId
-        ? await query.update(payload).eq("id", editingPartnerId)
-        : await query.insert({ ...payload, created_by: userId })
+      if (editingPartnerId) {
+        await mustSave(query.update(payload).eq("id", editingPartnerId).select("id"))
+        return
+      }
+      const { error } = await query.insert({ ...payload, created_by: userId })
       if (error) throw error
     },
     onSuccess: () => {
@@ -429,8 +560,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const deletePartner = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("fleet_partners").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("fleet_partners").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Partner removed")
@@ -441,11 +571,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const linkVehicle = useMutation({
     mutationFn: async ({ cheetahId, partnerId, ownershipType }: { cheetahId: string; partnerId: string | null; ownershipType: string }) => {
-      const { error } = await (supabase as any)
+      await mustSave((supabase as any)
         .from("cheetahs")
         .update({ partner_id: partnerId, ownership_type: ownershipType })
         .eq("id", cheetahId)
-      if (error) throw error
+        .select("id"))
     },
     // The ownership selects are controlled by the cached vehicle, so show the
     // choice straight away and put it back if the save fails.
@@ -499,8 +629,9 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
   const setAllocationDriver = useMutation({
     mutationFn: async ({ id, driverId }: { id: string; driverId: string | null }) => {
       const payload = driverId ? { driver_id: driverId } : { driver_id: null, driver_name: null, driver_phone: null }
-      const { error } = await (supabase as any).from("journey_cheetahs").update(payload).eq("id", id)
+      const { data, error } = await (supabase as any).from("journey_cheetahs").update(payload).eq("id", id).select("id")
       if (error) rethrowDriverError(error)
+      if (!data?.length) throw new UserFacingError(NOTHING_SAVED)
     },
     onSuccess: (_data, { driverId }) => {
       toast.success(driverId ? "Driver updated" : "Driver removed from the allocation")
@@ -511,8 +642,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const removeAllocation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("journey_cheetahs").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("journey_cheetahs").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Vehicle allocation removed")
@@ -527,9 +657,12 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
       if (!userId) throw new UserFacingError("Sign in again before sending feedback")
       if (!feedbackForm.journey_id || !feedbackForm.cheetah_id) throw new UserFacingError("Choose the journey and Cheetah")
       if (!myJourneyIds.has(feedbackForm.journey_id)) throw new UserFacingError("Only an assigned Duty Officer can review this journey")
+      if (!feedbackForm.rating) throw new UserFacingError("Tap the stars to give an overall rating")
       const journey = journeyById.get(feedbackForm.journey_id)
       const { error } = await (supabase as any).from("driver_feedback").insert({
-        ...feedbackForm,
+        journey_id: feedbackForm.journey_id,
+        cheetah_id: feedbackForm.cheetah_id,
+        ...feedbackScores(feedbackForm),
         papa_id: journey?.papa_id || null,
         reviewer_id: userId,
         notes: feedbackForm.notes.trim() || null,
@@ -539,7 +672,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     },
     onSuccess: () => {
       toast.success("Driver feedback sent")
-      setFeedbackForm({ journey_id: "", cheetah_id: "", rating: 5, safety_rating: 5, punctuality_rating: 5, cleanliness_rating: 5, notes: "" })
+      setFeedbackForm(emptyFeedback)
       void queryClient.invalidateQueries({ queryKey: ["driver-feedback"] })
     },
     onError: (error: any) => notifyError(error, "Feedback could not be sent"),
@@ -547,17 +680,17 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
   const handlePartnerSubmit = (event: FormEvent) => {
     event.preventDefault()
-    savePartner.mutate()
+    if (!savePartner.isPending) savePartner.mutate()
   }
 
   const handleAllocationSubmit = (event: FormEvent) => {
     event.preventDefault()
-    addAllocation.mutate()
+    if (!addAllocation.isPending) addAllocation.mutate()
   }
 
   const handleFeedbackSubmit = (event: FormEvent) => {
     event.preventDefault()
-    submitFeedback.mutate()
+    if (!submitFeedback.isPending) submitFeedback.mutate()
   }
 
   const allocationsForJourney = (journey: any) => {
@@ -568,15 +701,14 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     return rows
   }
 
-  const dutyNamesForJourney = (journey: any) => {
-    const names = dutyOfficers
+  const dutyNamesForJourney = (journey: any): string[] => {
+    const names: string[] = dutyOfficers
       .filter((assignment: any) => assignment.journey_id === journey.id && !["removed", "rejected"].includes(assignment.status))
       .sort((a: any, b: any) => Number(b.is_lead) - Number(a.is_lead))
-      .map((assignment: any) => peopleById.get(assignment.user_id)?.full_name)
+      .map((assignment: any) => assignment.users?.full_name)
       .filter(Boolean)
     if (!names.length) {
-      const fallbackId = journey.assigned_do_id || journey.assigned_duty_officer_id
-      const fallback = fallbackId ? peopleById.get(fallbackId)?.full_name : null
+      const fallback = journey.assigned_do?.full_name || journey.assigned_duty_officer?.full_name
       if (fallback) names.push(fallback)
     }
     return names
@@ -599,34 +731,38 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
       )
     : []
 
-  const flightRows = useMemo(() => {
-    const context = flightsQuery.data
-    if (!context) return []
-    const itineraryById = new Map<string, any>((context.itineraries || []).map((itinerary: any) => [itinerary.id, itinerary] as [string, any]))
-    return (context.papas || []).map((papa: any) => {
-      const legs = (context.legs || [])
-        .filter((leg: any) => {
-          const itinerary: any = itineraryById.get(leg.itinerary_id)
-          return leg.papa_id === papa.id || itinerary?.papa_id === papa.id
-        })
-        .sort((a: any, b: any) => Number(a.leg_order || a.sequence || 0) - Number(b.leg_order || b.sequence || 0))
-      if (!legs.length && papa.flight_number) {
-        legs.push({
-          id: `legacy-${papa.id}`,
-          flight_number: papa.flight_number,
-          airline: papa.airline || papa.flight_provider,
-          origin: null,
-          destination: [papa.arrival_city, papa.arrival_country].filter(Boolean).join(", "),
-          scheduled_departure: papa.flight_departure_time || papa.departure_date,
-          scheduled_arrival: papa.flight_arrival_time || papa.arrival_date,
-          status: "scheduled",
-        })
-      }
-      return { papa, legs }
-    }).filter((row: any) => row.legs.length)
-  }, [flightsQuery.data])
+  const flightRows = useMemo(() => (flightsQuery.data ?? []).map((papa: any) => {
+    const legs = (papa.flight_itineraries ?? [])
+      .filter((itinerary: any) => itinerary.status !== "cancelled")
+      .flatMap((itinerary: any) => itinerary.flight_legs ?? [])
+      .sort((a: any, b: any) => Number(a.leg_order || 0) - Number(b.leg_order || 0))
+    if (!legs.length && papa.flight_number) {
+      legs.push({
+        id: `legacy-${papa.id}`,
+        flight_number: papa.flight_number,
+        airline: papa.airline || papa.flight_provider,
+        origin: null,
+        destination: [papa.arrival_city, papa.arrival_country].filter(Boolean).join(", "),
+        scheduled_departure: papa.flight_departure_time || papa.departure_date,
+        scheduled_arrival: papa.flight_arrival_time || papa.arrival_date,
+        status: "scheduled",
+      })
+    }
+    return { papa, legs, next: nextPapaMovement(papa, today) }
+  }).filter((row: any) => row.legs.length)
+    // No date still to come (not entered yet) goes last.
+    .sort((a: any, b: any) => (a.next ?? "9999").localeCompare(b.next ?? "9999")), [flightsQuery.data, today])
 
-  const isLoading = journeysQuery.isLoading || tango.isLoading
+  // The board names Cheetahs and Duty Officers from two reads beside the
+  // journeys. While either has no answer, a gap is "not known", not "none".
+  const allocationsKnown = allocationsQuery.data !== undefined
+  const dutyKnown = dutyOfficersQuery.data !== undefined
+  const boardGapFailed = (allocationsQuery.isError && !allocationsKnown) || (dutyOfficersQuery.isError && !dutyKnown)
+  const refreshBoard = () => { void journeysQuery.refetch(); void allocationsQuery.refetch(); void dutyOfficersQuery.refetch() }
+  const shownAllocationsQuery = showPastAllocations ? pastAllocationsQuery : allocationsQuery
+  const shownAllocations = showPastAllocations ? pastAllocationsQuery.data ?? [] : allocations
+  const boardRefreshing = journeysQuery.isFetching || allocationsQuery.isFetching || dutyOfficersQuery.isFetching
+
   const allocationJourney = journeyById.get(allocationForm.journey_id)
   const allocationNeeded = journeyNeededDate(allocationJourney)
   const chooseAllocationCheetah = (cheetahId: string) => {
@@ -642,24 +778,23 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
       <div className="flex flex-col gap-3 rounded-2xl border bg-card/70 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div className="max-w-2xl">
           <div className="flex items-center gap-2">
-            <Radio className="h-4 w-4 text-emerald-600" />
-            <p className="text-xs font-semibold tracking-[0.16em] text-emerald-700 dark:text-emerald-400">LIVE TRANSPORT DESK</p>
+            <Radio className="h-4 w-4 text-success" aria-hidden="true" />
+            <p className="text-xs font-semibold tracking-[0.16em] text-success">TRANSPORT DESK</p>
           </div>
           <h2 id="tango-operations-title" className="mt-2 text-xl font-semibold tracking-tight">Journeys, drivers and partner fleet</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
             Allocate more than one Cheetah, monitor operational call signs, review driver service and read Papa flight movements.
           </p>
         </div>
-        <div className="flex items-center gap-2 text-xs text-muted-foreground">
-          <span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_0_4px_rgba(16,185,129,0.12)]" />
+        <p className="text-xs text-muted-foreground">
           {tango.canCoordinate ? "Coordinator controls enabled" : tango.isCommand ? "Command controls enabled" : "Operational view"}
-        </div>
+        </p>
       </div>
 
       {/* A failed membership read is reported once, by CheetahsClient above. */}
 
       <Tabs value={activeTab} onValueChange={changeTab} className="w-full">
-        <TabsList className="h-auto w-full justify-start overflow-x-auto p-1">
+        <TabsList ref={tabStrip} className="relative h-auto w-full justify-start overflow-x-auto p-1">
           <TabsTrigger value="board" className="gap-2"><Route className="h-3.5 w-3.5" />Call-sign board</TabsTrigger>
           <TabsTrigger value="allocations" className="gap-2"><Car className="h-3.5 w-3.5" />Allocations</TabsTrigger>
           <TabsTrigger value="drivers" className="gap-2"><IdCard className="h-3.5 w-3.5" />Drivers</TabsTrigger>
@@ -675,70 +810,91 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
         </TabsList>
 
         <TabsContent value="board" className="space-y-3">
-          {journeysQuery.isError ? (
-            <QueryNotice title="The journey board could not be loaded" onRetry={() => void journeysQuery.refetch()} />
-          ) : isLoading ? (
-            <div className="flex justify-center rounded-xl border py-14"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div>
-          ) : activeJourneys.length === 0 ? (
-            <div className="rounded-xl border border-dashed py-14 text-center">
-              <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-500/60" />
-              <p className="mt-3 text-sm font-medium">No active transport movements</p>
-              <p className="mt-1 text-xs text-muted-foreground">Planned journeys will appear here with their DOs and Cheetahs.</p>
-            </div>
-          ) : (
+          <div className="flex items-center justify-between gap-3">
+            <p className="text-xs text-muted-foreground">
+              {journeysQuery.dataUpdatedAt ? `Updated ${formatLagosTime(journeysQuery.dataUpdatedAt)}. Refreshes by itself while open.` : "Not loaded yet"}
+            </p>
+            <Button type="button" variant="outline" size="sm" pending={boardRefreshing} onClick={refreshBoard}>
+              {!boardRefreshing && <RefreshCw aria-hidden="true" />}Refresh
+            </Button>
+          </div>
+          {boardGapFailed && <QueryNotice title="Some Cheetahs and Duty Officers could not be loaded" onRetry={refreshBoard} />}
+          <ListState
+            query={journeysQuery}
+            isEmpty={activeJourneys.length === 0}
+            errorTitle="The journey board could not be loaded"
+            empty={<EmptyState icon={CheckCircle2} title="No active transport movements" description="Planned journeys will appear here with their Duty Officers and Cheetahs." className="rounded-xl border border-dashed" />}
+          >
             <div className="grid gap-3 xl:grid-cols-2">
               {activeJourneys.map((journey: any) => {
                 const journeyAllocations = allocationsForJourney(journey)
                 const dutyNames = dutyNamesForJourney(journey)
                 const program = programs.find((item: any) => item.id === journey.program_id)
+                const status = journey.status || journey.current_status || "planned"
+                const statusLabel = journeyStatusLabel(status)
                 return (
-                  <article key={journey.id} className="rounded-xl border bg-card p-4 transition-colors hover:border-emerald-500/35">
+                  <article key={journey.id} className="rounded-xl border bg-card p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <Badge variant={statusVariant(journey.status || journey.current_status)}>{journey.status || journey.current_status || "planned"}</Badge>
-                          {journey.current_call_sign && <span className="font-mono text-xs font-semibold text-emerald-700 dark:text-emerald-400">{journey.current_call_sign}</span>}
+                          <CallSignChip callSign={status} label={statusLabel} size="sm" />
+                          {journey.current_call_sign && journey.current_call_sign !== statusLabel && <span className="font-mono text-xs font-semibold text-success">{journey.current_call_sign}</span>}
                         </div>
-                        <h3 className="mt-2 truncate font-semibold">{journeyLabel(journey)}</h3>
+                        <h3 className="mt-2 line-clamp-2 break-words font-semibold">{journeyLabel(journey)}</h3>
                         {program?.name && <p className="mt-0.5 truncate text-xs text-muted-foreground">{program.name}</p>}
                       </div>
                       <div className="shrink-0 text-right">
-                        <p className="text-2xl font-semibold tabular-nums">{journeyAllocations.length}</p>
-                        <p className="text-xs text-muted-foreground">Cheetah{journeyAllocations.length === 1 ? "" : "s"}</p>
+                        {allocationsKnown || journeyAllocations.length > 0 ? (
+                          <>
+                            <p className="text-2xl font-semibold tabular-nums">{journeyAllocations.length}{allocationsKnown ? "" : "+"}</p>
+                            <p className="text-xs text-muted-foreground">Cheetah{journeyAllocations.length === 1 ? "" : "s"}</p>
+                          </>
+                        ) : (
+                          <p className="text-xs text-muted-foreground">Cheetahs not known</p>
+                        )}
                       </div>
                     </div>
-                    <div className="mt-4 flex flex-wrap gap-2">
+                    <ul className="mt-4 space-y-2">
                       {journeyAllocations.map((allocation: any) => {
                         const vehicle = cheetahById.get(allocation.cheetah_id)
+                        // Free text or the vehicle's own driver until the allocation names one.
+                        const driverName = allocation.driver_name || (allocation.legacy ? vehicle?.driver_name : null)
+                        const driverPhone = allocation.driver_phone || (allocation.legacy ? vehicle?.driver_phone : null)
                         return (
-                          <span key={allocation.id} className="inline-flex items-center gap-2 rounded-md bg-emerald-500/8 px-2.5 py-1.5 text-xs">
-                            <Car className="h-3.5 w-3.5 text-emerald-600" />
-                            <strong>{vehicle?.call_sign || vehicle?.registration_number || "Vehicle"}</strong>
+                          <li key={allocation.id} className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md bg-muted/40 px-2.5 py-1.5 text-xs">
+                            <Car className="h-3.5 w-3.5 shrink-0 text-success" aria-hidden="true" />
+                            <strong>{vehicle?.call_sign || vehicle?.registration_number || "Cheetah"}</strong>
                             <span className="text-muted-foreground">{allocation.assignment_role || "support"}</span>
-                          </span>
+                            <span className="min-w-0 break-words">{driverName || "No driver yet"}</span>
+                            {driverPhone && (
+                              <a href={`tel:${driverPhone}`} aria-label={`Call ${driverName || "the driver"}`} className="ml-auto inline-flex min-h-11 items-center gap-1.5 px-1 font-medium text-success underline-offset-2 hover:underline sm:min-h-0">
+                                <Phone className="h-3.5 w-3.5" aria-hidden="true" />{driverPhone}
+                              </a>
+                            )}
+                          </li>
                         )
                       })}
-                    </div>
+                    </ul>
                     <div className="mt-4 grid gap-2 border-t pt-3 text-xs text-muted-foreground sm:grid-cols-2">
-                      <span className="flex items-center gap-2"><UsersRound className="h-3.5 w-3.5" />{dutyNames.length ? dutyNames.join(", ") : "DO not assigned"}</span>
-                      <span className="flex items-center gap-2"><Clock3 className="h-3.5 w-3.5" />{formatDateTime(journey.etd || journey.scheduled_departure)}</span>
+                      <span className="flex items-center gap-2"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{dutyNames.length ? dutyNames.join(", ") : dutyKnown ? "Duty Officer not assigned" : "Duty Officer not known"}</span>
+                      <span className="flex items-center gap-2"><Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />{formatDateTime(journey.etd || journey.scheduled_departure)}</span>
                     </div>
                   </article>
                 )
               })}
             </div>
-          )}
+          </ListState>
         </TabsContent>
 
         <TabsContent value="allocations" className="space-y-4">
-          {allocationsQuery.isError && <QueryNotice title="Multi-vehicle allocations are not available yet" onRetry={() => void allocationsQuery.refetch()} />}
           {workQuery.isError && <QueryNotice title="Your programme work could not be checked" onRetry={() => void workQuery.refetch()} />}
-          {!showAllocationForm && tango.isMember && !workQuery.isLoading && (
+          {!showAllocationForm && tango.isMember && journeysQuery.data !== undefined && !workQuery.isLoading && !workQuery.isError && (
             <p role="status" className="flex items-start gap-2 rounded-xl border bg-muted/30 p-3 text-sm text-muted-foreground">
               <Info className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
               <span>You are not active on a programme with Tango work yet. The Tango head and sub-leads allocate Cheetahs; you can follow every allocation below.</span>
             </p>
           )}
+          {showAllocationForm && journeysQuery.isError && journeysQuery.data === undefined && <QueryNotice title="The journeys could not be loaded" onRetry={() => void journeysQuery.refetch()} />}
           {showAllocationForm && (
             <form onSubmit={handleAllocationSubmit} className="grid gap-4 rounded-xl border bg-muted/20 p-4 sm:grid-cols-2 lg:grid-cols-[1.35fr_1fr_.7fr_1.2fr_auto] lg:items-end">
               <div className="space-y-2">
@@ -784,7 +940,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               </div>
               <Button type="submit" disabled={addAllocation.isPending} className="gap-2">{addAllocation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}Assign</Button>
               {conflictingJourneys.length > 0 && (
-                <p role="status" className="flex min-w-0 items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 text-xs text-amber-800 dark:text-amber-300 lg:col-span-full">
+                <p role="status" className="flex min-w-0 items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 p-2.5 text-xs text-warning lg:col-span-full">
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   <span className="min-w-0 break-words">
                     This Cheetah is already allocated to {conflictingJourneys.map((journey: any) => journeyLabel(journey)).join(", ")}. You can still assign it.
@@ -793,19 +949,38 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               )}
             </form>
           )}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="font-semibold">{showPastAllocations ? "Finished journeys" : "Current and planned journeys"}</h3>
+            <Button type="button" variant="outline" size="sm" onClick={() => setShowPastAllocations((shown) => !shown)}>
+              {showPastAllocations ? "Show current journeys" : "Show finished journeys"}
+            </Button>
+          </div>
+          {showPastAllocations && <p className="text-xs text-muted-foreground">The latest 100. These are part of each driver&apos;s history and cannot be changed.</p>}
+          <ListState
+            query={shownAllocationsQuery}
+            isEmpty={shownAllocations.length === 0}
+            errorTitle="The allocations could not be loaded"
+            empty={<p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">{showPastAllocations ? "No finished journey had a Cheetah allocated." : "No Cheetah has been allocated to a current journey."}</p>}
+          >
           <div className="space-y-3">
-            {allocations.length === 0 ? <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No additional Cheetahs have been allocated.</p> : allocations.map((allocation: any) => {
-              const journey = journeyById.get(allocation.journey_id)
+            {shownAllocations.map((allocation: any) => {
+              const journey = journeyById.get(allocation.journey_id) ?? allocation.journeys
+              const closed = isClosedJourney(journey)
               const vehicle = cheetahById.get(allocation.cheetah_id)
-              const canChangeDriver = canViewDrivers && rosterQuery.isSuccess
+              const vehicleName = vehicle?.call_sign || vehicle?.registration_number || "Unknown Cheetah"
+              const mayChange = !closed && (canAllocate(journey) || tango.canManage)
+              const canChangeDriver = canViewDrivers && rosterQuery.isSuccess && mayChange
                 && !RELEASED_ALLOCATION_STATUSES.includes(allocation.status)
-                && (canAllocate(journey) || tango.canManage)
               const rowNeeded = journeyNeededDate(journey)
               return (
                 <div key={allocation.id} className="flex flex-col gap-3 rounded-xl border p-4 sm:flex-row sm:items-center sm:justify-between">
                   <div className="flex min-w-0 items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600"><Car className="h-5 w-5" /></div>
-                    <div className="min-w-0"><p className="truncate font-medium">{vehicle?.call_sign || vehicle?.registration_number || "Unknown Cheetah"} · {allocation.assignment_role}</p><p className="truncate text-xs text-muted-foreground">{journeyLabel(journey)}{allocation.driver_name ? ` · ${allocation.driver_name}` : " · No driver yet"}</p>{allocation.driver_phone && <a href={`tel:${allocation.driver_phone}`} className="text-xs text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400">{allocation.driver_phone}</a>}</div>
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-success/10 text-success"><Car className="h-5 w-5" aria-hidden="true" /></div>
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{vehicleName} · {allocation.assignment_role}</p>
+                      <p className="line-clamp-2 break-words text-xs text-muted-foreground">{journeyLabel(journey)} · {allocation.driver_name || (closed ? "No driver recorded" : "No driver yet")}</p>
+                      {allocation.driver_phone && <a href={`tel:${allocation.driver_phone}`} aria-label={`Call ${allocation.driver_name || "the driver"}`} className="inline-flex min-h-11 items-center gap-1.5 text-sm text-success underline-offset-2 hover:underline sm:min-h-0"><Phone className="h-3.5 w-3.5" aria-hidden="true" />{allocation.driver_phone}</a>}
+                    </div>
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     {canChangeDriver && (
@@ -817,7 +992,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                         }}
                         disabled={setAllocationDriver.isPending}
                       >
-                        <SelectTrigger aria-label={`Driver for ${vehicle?.call_sign || vehicle?.registration_number || "this Cheetah"}`} className="h-11 w-full min-w-0 sm:h-9 sm:w-48"><SelectValue placeholder="Choose driver" /></SelectTrigger>
+                        <SelectTrigger aria-label={`Driver for ${vehicleName}`} className="h-11 w-full min-w-0 sm:h-9 sm:w-48"><SelectValue placeholder="Choose driver" /></SelectTrigger>
                         <SelectContent>
                           {allocation.driver_name && !allocation.driver_id && <SelectItem value={LEGACY_DRIVER}>{`${allocation.driver_name} (not on the list)`}</SelectItem>}
                           <SelectItem value={NO_DRIVER}>No driver</SelectItem>
@@ -828,11 +1003,18 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                         </SelectContent>
                       </Select>
                     )}
-                    <Badge variant={statusVariant(allocation.status)}>{allocation.status || "assigned"}</Badge>{(canAllocate(journey) || tango.canManage) && <Button type="button" variant="ghost" size="icon" aria-label="Remove allocation" onClick={async () => { if (await confirm({ message: "Remove this Cheetah from the journey?", variant: "destructive" })) removeAllocation.mutate(allocation.id) }}><Trash2 className="h-4 w-4 text-destructive" /></Button>}</div>
+                    <Badge variant={closed ? "outline" : statusVariant(allocation.status)}>{closed ? `Journey ${journeyStatusLabel(journey?.status).toLowerCase()}` : statusWords(allocation.status || "assigned")}</Badge>
+                    {mayChange && (
+                      <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${vehicleName} from ${journeyLabel(journey)}`} disabled={removeAllocation.isPending} onClick={async () => {
+                        if (await confirm({ title: "Remove this Cheetah?", message: `${vehicleName} will no longer be allocated to ${journeyLabel(journey)}.`, confirmText: "Remove", variant: "destructive" })) removeAllocation.mutate(allocation.id)
+                      }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
+                    )}
+                  </div>
                 </div>
               )
             })}
           </div>
+          </ListState>
         </TabsContent>
 
         <TabsContent value="drivers" className="space-y-4">
@@ -852,12 +1034,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
         </TabsContent>
 
         <TabsContent value="partners" className="space-y-4">
-          {partnersQuery.isError && <QueryNotice title="Fleet partner records are not available yet" onRetry={() => void partnersQuery.refetch()} />}
           <div className="grid gap-4 xl:grid-cols-[.85fr_1.15fr]">
             {canManagePartners && (
               <form onSubmit={handlePartnerSubmit} className="space-y-4 rounded-xl border bg-muted/20 p-4">
                 <div><h3 className="font-semibold">{editingPartnerId ? "Edit fleet partner" : "Add fleet partner"}</h3><p className="mt-1 text-xs text-muted-foreground">Record internal teams and external vehicle suppliers.</p></div>
-                <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="partner-name">Partner name</Label><Input id="partner-name" required value={partnerForm.name} onChange={(event) => setPartnerForm((current) => ({ ...current, name: event.target.value }))} /></div><div className="space-y-2"><Label>Partner type</Label><Select value={partnerForm.partner_type} onValueChange={(value: "internal" | "external") => setPartnerForm((current) => ({ ...current, partner_type: value }))}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem><SelectItem value="external">External</SelectItem></SelectContent></Select></div></div>
+                <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="partner-name">Partner name</Label><Input id="partner-name" required value={partnerForm.name} onChange={(event) => setPartnerForm((current) => ({ ...current, name: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="partner-type">Partner type</Label><Select value={partnerForm.partner_type} onValueChange={(value: "internal" | "external") => setPartnerForm((current) => ({ ...current, partner_type: value }))}><SelectTrigger id="partner-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem><SelectItem value="external">External</SelectItem></SelectContent></Select></div></div>
                 <div className="grid gap-3 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="partner-contact">Contact person</Label><Input id="partner-contact" value={partnerForm.contact_name} onChange={(event) => setPartnerForm((current) => ({ ...current, contact_name: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="partner-phone">Phone</Label><Input id="partner-phone" type="tel" value={partnerForm.phone} onChange={(event) => setPartnerForm((current) => ({ ...current, phone: event.target.value }))} /></div></div>
                 <div className="space-y-2"><Label htmlFor="partner-email">Email</Label><Input id="partner-email" type="email" value={partnerForm.email} onChange={(event) => setPartnerForm((current) => ({ ...current, email: event.target.value }))} /></div>
                 <div className="space-y-2"><Label htmlFor="partner-notes">Notes</Label><Textarea id="partner-notes" value={partnerForm.notes} onChange={(event) => setPartnerForm((current) => ({ ...current, notes: event.target.value }))} /></div>
@@ -865,12 +1046,14 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               </form>
             )}
             <div className="space-y-3">
-              {(partnersQuery.data || []).length === 0 ? <div className="rounded-xl border border-dashed py-12 text-center"><Building2 className="mx-auto h-8 w-8 text-muted-foreground/40" /><p className="mt-3 text-sm font-medium">No fleet partners recorded</p></div> : (partnersQuery.data || []).map((partner: any) => (
+              <ListState query={partnersQuery} isEmpty={(partnersQuery.data || []).length === 0} errorTitle="The fleet partners could not be loaded" empty={<EmptyState icon={Building2} title="No fleet partners recorded" className="rounded-xl border border-dashed" />}>
+              {(partnersQuery.data || []).map((partner: any) => (
                 <article key={partner.id} className="rounded-xl border p-4">
-                  <div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{partner.name}</h3><Badge variant="outline">{partner.partner_type}</Badge>{partner.is_active === false && <Badge variant="secondary">Inactive</Badge>}</div><p className="mt-1 text-xs text-muted-foreground">{[partner.contact_name, partner.phone, partner.email].filter(Boolean).join(" · ") || "Contact details pending"}</p></div>{canManagePartners && <div className="flex gap-1"><Button type="button" variant="ghost" size="icon" aria-label="Edit partner" onClick={() => { setEditingPartnerId(partner.id); setPartnerForm({ name: partner.name || "", partner_type: partner.partner_type || "internal", contact_name: partner.contact_name || "", phone: partner.phone || "", email: partner.email || "", notes: partner.notes || "" }) }}><Edit3 className="h-4 w-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label="Delete partner" onClick={async () => { if (await confirm({ message: "Delete this fleet partner? Linked vehicles must be reassigned first.", variant: "destructive" })) deletePartner.mutate(partner.id) }}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}</div>
+                  <div className="flex items-start justify-between gap-3"><div><div className="flex flex-wrap items-center gap-2"><h3 className="font-semibold">{partner.name}</h3><Badge variant="outline">{partner.partner_type}</Badge>{partner.is_active === false && <Badge variant="secondary">Inactive</Badge>}</div><p className="mt-1 text-xs text-muted-foreground">{[partner.contact_name, partner.phone, partner.email].filter(Boolean).join(" · ") || "Contact details pending"}</p></div>{canManagePartners && <div className="flex gap-1"><Button type="button" variant="ghost" size="icon" aria-label={`Edit ${partner.name}`} onClick={() => { setEditingPartnerId(partner.id); setPartnerForm({ name: partner.name || "", partner_type: partner.partner_type || "internal", contact_name: partner.contact_name || "", phone: partner.phone || "", email: partner.email || "", notes: partner.notes || "" }) }}><Edit3 className="h-4 w-4" /></Button><Button type="button" variant="ghost" size="icon" aria-label={`Delete ${partner.name}`} onClick={async () => { if (await confirm({ title: "Delete this fleet partner?", message: `${partner.name} will be deleted. Cheetahs linked to it must be moved to another partner first.`, confirmText: "Delete", variant: "destructive" })) deletePartner.mutate(partner.id) }}><Trash2 className="h-4 w-4 text-destructive" /></Button></div>}</div>
                   {partner.notes && <p className="mt-3 text-sm text-muted-foreground">{partner.notes}</p>}
                 </article>
               ))}
+              </ListState>
             </div>
           </div>
           {canManageFleet && cheetahs.length > 0 && (
@@ -880,8 +1063,8 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                 {cheetahs.map((cheetah: any) => (
                   <div key={cheetah.id} className="grid gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_.7fr_1fr] sm:items-center">
                     <div className="min-w-0"><p className="truncate text-sm font-medium">{cheetah.call_sign || cheetah.registration_number}</p><p className="truncate text-xs text-muted-foreground">{cheetah.make} {cheetah.model}</p></div>
-                    <Select value={cheetah.ownership_type || "internal"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: cheetah.partner_id || null, ownershipType: value })}><SelectTrigger className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem><SelectItem value="partner">Partner</SelectItem></SelectContent></Select>
-                    <Select value={cheetah.partner_id || "none"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: value === "none" ? null : value, ownershipType: value === "none" ? "internal" : "partner" })}><SelectTrigger className="h-9"><SelectValue placeholder="Partner" /></SelectTrigger><SelectContent><SelectItem value="none">No partner</SelectItem>{(partnersQuery.data || []).filter((partner: any) => partner.is_active !== false || partner.id === cheetah.partner_id).map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent></Select>
+                    <Select value={cheetah.ownership_type || "internal"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: cheetah.partner_id || null, ownershipType: value })}><SelectTrigger aria-label={`Ownership of ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem>{/* The database needs a partner before a Cheetah can be partner-owned. */}<SelectItem value="partner" disabled={!cheetah.partner_id}>{cheetah.partner_id ? "Partner" : "Partner (choose which first)"}</SelectItem></SelectContent></Select>
+                    <Select value={cheetah.partner_id || "none"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: value === "none" ? null : value, ownershipType: value === "none" ? "internal" : "partner" })}><SelectTrigger aria-label={`Partner for ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue placeholder="Partner" /></SelectTrigger><SelectContent><SelectItem value="none">No partner</SelectItem>{(partnersQuery.data || []).filter((partner: any) => partner.is_active !== false || partner.id === cheetah.partner_id).map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent></Select>
                   </div>
                 ))}
               </CardContent>
@@ -890,46 +1073,78 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
         </TabsContent>
 
         <TabsContent value="feedback" className="space-y-4">
-          {feedbackQuery.isError && <QueryNotice title="Driver feedback is not available yet" onRetry={() => void feedbackQuery.refetch()} />}
           <div className="grid gap-4 xl:grid-cols-[.85fr_1.15fr]">
-            {feedbackJourneyOptions.length > 0 ? (
+            {feedbackJourneyOptions.length === 0 && (journeysQuery.data === undefined || !dutyKnown) ? (
+              // Still finding out which journeys are this officer's: say so,
+              // rather than "no assigned journey".
+              <ListState query={journeysQuery.data === undefined ? journeysQuery : dutyOfficersQuery} isEmpty={false} empty={null} errorTitle="Your journeys could not be loaded">{null}</ListState>
+            ) : feedbackJourneyOptions.length > 0 ? (
               <form onSubmit={handleFeedbackSubmit} className="space-y-4 rounded-xl border bg-muted/20 p-4">
-                <div><h3 className="font-semibold">Record driver feedback</h3><p className="mt-1 text-xs text-muted-foreground">Assigned DOs can send observations while an operation is underway.</p></div>
-                <div className="space-y-2"><Label>Journey</Label><Select value={feedbackForm.journey_id || "none"} onValueChange={(value) => setFeedbackForm((current) => ({ ...current, journey_id: value === "none" ? "" : value, cheetah_id: "" }))}><SelectTrigger><SelectValue placeholder="Choose assigned journey" /></SelectTrigger><SelectContent><SelectItem value="none">Choose journey</SelectItem>{feedbackJourneyOptions.map((journey: any) => <SelectItem key={journey.id} value={journey.id}>{journeyLabel(journey)}</SelectItem>)}</SelectContent></Select></div>
-                <div className="space-y-2"><Label>Cheetah / driver</Label><Select value={feedbackForm.cheetah_id || "none"} onValueChange={(value) => setFeedbackForm((current) => ({ ...current, cheetah_id: value === "none" ? "" : value }))}><SelectTrigger><SelectValue placeholder="Choose Cheetah" /></SelectTrigger><SelectContent><SelectItem value="none">Choose Cheetah</SelectItem>{(feedbackForm.journey_id ? allocationsForJourney(journeyById.get(feedbackForm.journey_id)) : []).map((allocation: any) => { const vehicle = cheetahById.get(allocation.cheetah_id); return <SelectItem key={allocation.cheetah_id} value={allocation.cheetah_id}>{vehicle?.call_sign || vehicle?.registration_number || "Cheetah"}{allocation.driver_name ? ` · ${allocation.driver_name}` : ""}</SelectItem> })}</SelectContent></Select></div>
-                <div className="grid grid-cols-2 gap-3">{(["rating", "safety_rating", "punctuality_rating", "cleanliness_rating"] as const).map((field) => <div key={field} className="space-y-2"><Label htmlFor={`feedback-${field}`}>{field === "rating" ? "Overall" : field.replace("_rating", "").replace(/^./, (letter) => letter.toUpperCase())}</Label><Input id={`feedback-${field}`} type="number" min={1} max={5} value={feedbackForm[field]} onChange={(event) => setFeedbackForm((current) => ({ ...current, [field]: Math.min(5, Math.max(1, Number(event.target.value))) }))} /></div>)}</div>
+                <div><h3 className="font-semibold">Record driver feedback</h3><p className="mt-1 text-xs text-muted-foreground">The assigned Duty Officer can send observations while an operation is underway.</p></div>
+                <div className="space-y-2"><Label htmlFor="feedback-journey">Journey</Label><Select value={feedbackForm.journey_id || "none"} onValueChange={(value) => setFeedbackForm((current) => ({ ...current, journey_id: value === "none" ? "" : value, cheetah_id: "" }))}><SelectTrigger id="feedback-journey"><SelectValue placeholder="Choose assigned journey" /></SelectTrigger><SelectContent><SelectItem value="none">Choose journey</SelectItem>{feedbackJourneyOptions.map((journey: any) => <SelectItem key={journey.id} value={journey.id}>{journeyLabel(journey)}</SelectItem>)}</SelectContent></Select></div>
+                <div className="space-y-2"><Label htmlFor="feedback-cheetah">Cheetah / driver</Label><Select value={feedbackForm.cheetah_id || "none"} onValueChange={(value) => setFeedbackForm((current) => ({ ...current, cheetah_id: value === "none" ? "" : value }))}><SelectTrigger id="feedback-cheetah"><SelectValue placeholder="Choose Cheetah" /></SelectTrigger><SelectContent><SelectItem value="none">Choose Cheetah</SelectItem>{(feedbackForm.journey_id ? allocationsForJourney(journeyById.get(feedbackForm.journey_id)) : []).map((allocation: any) => { const vehicle = cheetahById.get(allocation.cheetah_id); return <SelectItem key={allocation.cheetah_id} value={allocation.cheetah_id}>{vehicle?.call_sign || vehicle?.registration_number || "Cheetah"}{allocation.driver_name ? ` · ${allocation.driver_name}` : ""}</SelectItem> })}</SelectContent></Select></div>
+                {allocationsQuery.isError && !allocationsKnown && <QueryNotice title="The Cheetahs on this journey could not be loaded" onRetry={() => void allocationsQuery.refetch()} />}
+                <div className="space-y-1">
+                  <Label>Overall</Label>
+                  <StarInput value={feedbackForm.rating} onChange={(value) => setFeedbackForm((current) => ({ ...current, rating: value }))} label="Overall rating" />
+                </div>
+                <div className="grid gap-2 sm:grid-cols-3 xl:grid-cols-1">
+                  {([["safety_rating", "Safety"], ["punctuality_rating", "Punctuality"], ["cleanliness_rating", "Cleanliness"]] as const).map(([field, label]) => (
+                    <div key={field} className="space-y-1">
+                      <Label className="text-xs">{label} (optional)</Label>
+                      <StarInput size="sm" value={feedbackForm[field]} onChange={(value) => setFeedbackForm((current) => ({ ...current, [field]: value }))} label={label} />
+                    </div>
+                  ))}
+                </div>
                 <div className="space-y-2"><Label htmlFor="feedback-notes">What should Tango know?</Label><Textarea id="feedback-notes" required value={feedbackForm.notes} onChange={(event) => setFeedbackForm((current) => ({ ...current, notes: event.target.value }))} placeholder="Describe the driver's conduct, vehicle condition or action needed." /></div>
-                <Button type="submit" disabled={submitFeedback.isPending} className="w-full">{submitFeedback.isPending ? "Sending…" : "Send feedback"}</Button>
+                <Button type="submit" disabled={feedbackForm.rating === 0} pending={submitFeedback.isPending} className="w-full">{submitFeedback.isPending ? "Sending…" : "Send feedback"}</Button>
               </form>
             ) : (
-              <div className="rounded-xl border border-dashed p-8 text-center"><UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" /><p className="mt-3 text-sm font-medium">No assigned journey to review</p><p className="mt-1 text-xs text-muted-foreground">The feedback form opens for the assigned DO.</p></div>
+              <div className="rounded-xl border border-dashed p-8 text-center"><UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" /><p className="mt-3 text-sm font-medium">No assigned journey to review</p><p className="mt-1 text-xs text-muted-foreground">The feedback form opens for the assigned Duty Officer.</p></div>
             )}
             <div className="space-y-3">
-              <div className="flex items-center justify-between"><div><h3 className="font-semibold">Live feedback feed</h3><p className="text-xs text-muted-foreground">Newest observations appear first.</p></div><span className="flex items-center gap-2 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-emerald-500" />Live</span></div>
-              {(feedbackQuery.data || []).length === 0 ? <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No driver feedback submitted.</p> : (feedbackQuery.data || []).map((feedback: any) => { const journey = journeyById.get(feedback.journey_id); const vehicle = cheetahById.get(feedback.cheetah_id); const reviewer = peopleById.get(feedback.reviewer_id); return (
-                <article key={feedback.id} className="rounded-xl border p-4">
-                  <div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{vehicle?.call_sign || vehicle?.registration_number || "Driver review"}{feedback.driver_id && driverById.get(feedback.driver_id) ? ` · ${driverById.get(feedback.driver_id).full_name}` : ""}</p><p className="truncate text-xs text-muted-foreground">{journeyLabel(journey)} · {reviewer?.full_name || "Duty Officer"}</p></div><div className="text-right"><p className="text-lg font-semibold tabular-nums">{feedback.rating}/5</p><p className="text-xs text-muted-foreground">overall</p></div></div>
-                  {feedback.notes && <p className="mt-3 text-sm leading-relaxed">{feedback.notes}</p>}
-                  <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground"><span>Safety {feedback.safety_rating}/5</span><span>·</span><span>Punctuality {feedback.punctuality_rating}/5</span><span>·</span><span>Cleanliness {feedback.cleanliness_rating}/5</span><span className="ml-auto">{formatDateTime(feedback.created_at)}</span></div>
-                </article>
-              )})}
+              <div className="flex items-center justify-between"><div><h3 className="font-semibold">Live feedback feed</h3><p className="text-xs text-muted-foreground">Newest observations appear first.</p></div><span className="flex items-center gap-2 text-xs text-muted-foreground"><span className="h-2 w-2 rounded-full bg-success" aria-hidden="true" />Live</span></div>
+              <ListState query={feedbackQuery} isEmpty={(feedbackQuery.data || []).length === 0} errorTitle="The driver feedback could not be loaded" empty={<p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No driver feedback submitted.</p>}>
+                {(feedbackQuery.data || []).map((feedback: any) => {
+                  const vehicle = cheetahById.get(feedback.cheetah_id)
+                  const details = ([["Safety", feedback.safety_rating], ["Punctuality", feedback.punctuality_rating], ["Cleanliness", feedback.cleanliness_rating]] as const).filter(([, value]) => value != null)
+                  return (
+                    <article key={feedback.id} className="rounded-xl border p-4">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="truncate font-medium">{vehicle?.call_sign || vehicle?.registration_number || "Driver review"}{feedback.driver_id && driverById.get(feedback.driver_id) ? ` · ${driverById.get(feedback.driver_id).full_name}` : ""}</p>
+                          <p className="line-clamp-2 break-words text-xs text-muted-foreground">{journeyLabel(feedback.journeys)} · {feedback.reviewer?.full_name || "Duty Officer"}</p>
+                        </div>
+                        <div className="text-right"><p className="text-lg font-semibold tabular-nums">{feedback.rating}/5</p><p className="text-xs text-muted-foreground">overall</p></div>
+                      </div>
+                      {feedback.notes && <p className="mt-3 break-words text-sm leading-relaxed">{feedback.notes}</p>}
+                      <div className="mt-3 flex flex-wrap gap-2 text-xs text-muted-foreground">
+                        {details.length > 0 && <span>{details.map(([label, value]) => `${label} ${value}/5`).join(" · ")}</span>}
+                        <span className="ml-auto">{formatDateTime(feedback.created_at)}</span>
+                      </div>
+                    </article>
+                  )
+                })}
+              </ListState>
             </div>
           </div>
         </TabsContent>
 
         <TabsContent value="flights" className="space-y-3">
-          {flightsQuery.isError ? <QueryNotice title="Papa itineraries could not be loaded" onRetry={() => void flightsQuery.refetch()} /> : flightsQuery.isLoading ? <div className="flex justify-center rounded-xl border py-14"><Loader2 className="h-5 w-5 animate-spin" /></div> : flightRows.length === 0 ? <div className="rounded-xl border border-dashed py-14 text-center"><Plane className="mx-auto h-8 w-8 text-muted-foreground/40" /><p className="mt-3 text-sm font-medium">No flight itineraries recorded</p><p className="mt-1 text-xs text-muted-foreground">Flight legs from Papa forms will appear here.</p></div> : flightRows.map(({ papa, legs }: any) => (
+          <ListState query={flightsQuery} isEmpty={flightRows.length === 0} errorTitle="The Papa flights could not be loaded" empty={<EmptyState icon={Plane} title="No flights still to come" description="Flights of Papas on open programmes appear here once they are on the Papa form." className="rounded-xl border border-dashed" />}>
+          {flightRows.map(({ papa, legs }: any) => (
             <article key={papa.id} className="rounded-xl border p-4">
               <div className="flex flex-col gap-1 border-b pb-3 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs text-muted-foreground">Papa itinerary</p><h3 className="font-semibold">{[papa.title, papa.full_name].filter(Boolean).join(" ")}</h3></div><Badge variant="outline">{legs.length} leg{legs.length === 1 ? "" : "s"}</Badge></div>
               <div className="mt-3 grid gap-3 lg:grid-cols-2">{legs.map((leg: any, index: number) => (
                 <div key={leg.id || index} className="rounded-lg bg-muted/35 p-3">
-                  <div className="flex items-center justify-between gap-3"><p className="font-mono text-sm font-semibold">{leg.flight_number || leg.adsb_callsign || leg.callsign || "Flight pending"}</p><Badge variant={statusVariant(leg.status)}>{leg.status || "scheduled"}</Badge></div>
+                  <div className="flex items-center justify-between gap-3"><p className="font-mono text-sm font-semibold">{leg.flight_number || leg.adsb_callsign || leg.callsign || "Flight pending"}</p><Badge variant={statusVariant(leg.status)}>{statusWords(leg.status || "scheduled")}</Badge></div>
                   <div className="mt-3 flex items-center gap-2 text-sm"><span className="font-medium">{leg.origin || leg.departure_airport || "Origin pending"}</span><ArrowRight className="h-3.5 w-3.5 text-muted-foreground" /><span className="font-medium">{leg.destination || leg.arrival_airport || "Destination pending"}</span></div>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>{leg.airline || papa.airline || papa.flight_provider || "Airline pending"}</span><span>Departs {formatDateTime(leg.estimated_departure || leg.scheduled_departure || leg.departure_at)}</span><span>Arrives {formatDateTime(leg.estimated_arrival || leg.scheduled_arrival || leg.arrival_at)}</span></div>
+                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground"><span>{leg.airline || papa.airline || papa.flight_provider || "Airline pending"}</span><span>Departs {formatDateTime(leg.actual_departure || leg.scheduled_departure)}</span><span>Arrives {formatDateTime(leg.actual_arrival || leg.scheduled_arrival)}</span></div>
                 </div>
               ))}</div>
             </article>
           ))}
+          </ListState>
         </TabsContent>
 
         {canSeeWork && (

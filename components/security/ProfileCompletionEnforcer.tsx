@@ -1,89 +1,61 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { useRouter } from "next/navigation"
+import { useState } from "react"
+import { createPortal } from "react-dom"
+import { usePathname, useRouter } from "next/navigation"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { computeProfileCompletion } from "@/lib/profile-completion"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { todayInLagos } from "@/lib/lagos-date"
+import { FLOATING_STACK_ID } from "@/components/layout/FloatingStack"
 import { Button } from "@/components/ui/button"
-import { CompletionRing } from "@/components/profile/CompletionRing"
-import { UserCog, ArrowRight } from "lucide-react"
+import { UserCog } from "lucide-react"
 
-const SNOOZE_KEY = "profile-completion-snoozed"
+const SNOOZE_KEY = "profile-prompt-answered"
+
+const readAnswered = () => {
+  try { return localStorage.getItem(SNOOZE_KEY) } catch { return null }
+}
 
 /**
- * Nudges users (especially earlier signups) to complete their profile.
- * Non-blocking by design — operational continuity beats a hard wall — but the
- * prompt returns every session until the required fields are filled.
+ * Asks the officer for the profile details only they can fill in. A card on the
+ * Dashboard, once a day: it used to be a sheet that opened three seconds after
+ * every launch, on any page, just as the officer reached for a call sign.
+ *
+ * It sits in the shared column of floating notices, which shows one request at
+ * a time (components/layout/FloatingStack).
  */
 export function ProfileCompletionEnforcer() {
-  const { data: currentUser, isLoading } = useCurrentUser()
+  const { data: currentUser } = useCurrentUser()
   const router = useRouter()
-  const [open, setOpen] = useState(false)
+  const pathname = usePathname()
+  const [answered, setAnswered] = useState(readAnswered)
 
-  useEffect(() => {
-    if (isLoading || !currentUser) return
-    if (currentUser.profile_completed_at) return
+  if (!currentUser || currentUser.profile_completed_at || pathname !== "/dashboard") return null
+  const today = `${currentUser.id}:${todayInLagos()}`
+  if (answered === today) return null
+  // A unit or team still to be assigned is not theirs to add.
+  const missing = computeProfileCompletion(currentUser).toFill.filter(field => field.required)
+  const column = document.getElementById(FLOATING_STACK_ID)
+  if (missing.length === 0 || !column) return null
 
-    const result = computeProfileCompletion(currentUser)
-    if (result.isComplete) return
-
-    // Snooze lasts for the browser session only, so it re-nudges next login
-    let snoozed = false
-    try { snoozed = sessionStorage.getItem(SNOOZE_KEY) === "1" } catch { /* private mode */ }
-    if (!snoozed) {
-      const t = setTimeout(() => setOpen(true), 1200)
-      return () => clearTimeout(t)
-    }
-  }, [currentUser, isLoading])
-
-  if (!currentUser) return null
-  const result = computeProfileCompletion(currentUser)
-
-  const snooze = () => {
-    try { sessionStorage.setItem(SNOOZE_KEY, "1") } catch { /* ignore */ }
-    setOpen(false)
+  const answer = () => {
+    try { localStorage.setItem(SNOOZE_KEY, today) } catch { /* It asks again on the next launch. */ }
+    setAnswered(today)
   }
 
-  const goComplete = () => {
-    setOpen(false)
-    router.push("/profile")
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={(v) => { if (!v) snooze() }}>
-      <DialogContent className="sm:max-w-md">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <UserCog className="h-5 w-5 text-primary" /> Complete your profile
-          </DialogTitle>
-          <DialogDescription>
-            Your profile is missing a few required details. Command uses these to coordinate
-            operations and reach you in an emergency.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="flex items-center gap-5 py-2">
-          <CompletionRing percent={result.percent} size={96} strokeWidth={9} />
-          <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium">Still needed:</p>
-            <ul className="mt-1 space-y-0.5 text-sm text-muted-foreground">
-              {result.missingRequired.slice(0, 5).map(s => (
-                <li key={s.key} className="flex items-center gap-1.5">
-                  <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> {s.label}
-                </li>
-              ))}
-            </ul>
-          </div>
-        </div>
-
-        <div className="flex gap-2">
-          <Button variant="outline" className="flex-1" onClick={snooze}>Later</Button>
-          <Button className="flex-1 gap-2" onClick={goComplete}>
-            Complete now <ArrowRight className="h-4 w-4" />
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+  return createPortal(
+    <section aria-label="Complete your profile" className="profile-prompt pointer-events-auto w-full rounded-xl border bg-card p-4 text-card-foreground shadow-elevation-lg">
+      <h2 className="flex items-center gap-2 text-sm font-semibold">
+        <UserCog className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /> Complete your profile
+      </h2>
+      <p className="mt-1 text-sm text-muted-foreground">
+        Still needed: {missing.map(field => field.label.toLowerCase()).join(", ")}. Command uses this to reach you.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button size="sm" onClick={() => { answer(); router.push("/profile") }}>Complete now</Button>
+        <Button size="sm" variant="ghost" onClick={answer}>Ask me tomorrow</Button>
+      </div>
+    </section>,
+    column
   )
 }

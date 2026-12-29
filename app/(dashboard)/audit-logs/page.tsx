@@ -1,469 +1,238 @@
 "use client"
 
 import { useEffect, useMemo, useState } from "react"
+import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { formatDistanceToNow } from "date-fns"
+import { ChevronDown, FileText, Lock, Pencil, Plus, ScrollText, Trash2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
-import { Card, CardContent } from "@/components/ui/card"
+import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { canReadAuditLogs } from "@/components/layout/nav-config"
+import { formatLagosDateTime, todayInLagos } from "@/lib/lagos-date"
+import { officerRoleLabel } from "@/lib/officer-directory"
+import { cn, normalizeOscarLabel } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
-import { FileText } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
+import { PageHeader } from "@/components/ui/page-header"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
+import {
+  ACTION_FILTERS, AUDIT_PAGE_SIZE, NO_AUDIT_FILTERS, TARGET_FILTERS,
+  actionKind, actionLabel, auditPageQuery, changedFields, describeRow, matchingUserIds, targetLabel, technicalJson,
+  type AuditCursor, type AuditFilters, type AuditRow,
+} from "./audit-log-list"
 
-const PAGE = 200
-import { formatDistanceToNow } from "date-fns"
-import { toast } from "sonner"
-import { canReadAuditLogs } from "@/components/layout/nav-config"
+const ICONS = { create: Plus, update: Pencil, delete: Trash2, other: ScrollText }
+const ICON_TONE = { create: "bg-success/10 text-success", update: "bg-info/10 text-info", delete: "bg-destructive/10 text-destructive", other: "bg-muted text-muted-foreground" }
+/** Long enough that a name is typed in full before the database is asked. */
+const FILTER_PAUSE_MS = 500
+
+/** The before and after of one event, read only when it is opened. */
+function EventDetails({ row }: { row: AuditRow }) {
+  const { data, isPending, isError, isFetching, refetch } = useQuery({
+    queryKey: ["audit-log-changes", row.id],
+    queryFn: async () => {
+      const { data: found, error } = await (createClient() as any)
+        .from("audit_logs_readable").select("changes").eq("id", row.id).maybeSingle()
+      if (error) throw error
+      return { changes: found?.changes ?? null }
+    },
+    staleTime: Infinity, // An event is never edited.
+  })
+  if (isPending) return <div role="status"><span className="sr-only">Loading details</span><Skeleton className="h-16 w-full" /></div>
+  if (isError) return <ErrorState className="py-4" title="We couldn't load what changed" onRetry={() => { void refetch() }} retrying={isFetching} />
+  const lines = changedFields(data.changes)
+  return (
+    <div className="space-y-3 text-sm">
+      {lines.length > 0 ? (
+        <ul className="space-y-1">{lines.map(line => <li key={line} className="break-words">{line}</li>)}</ul>
+      ) : (
+        <p className="text-muted-foreground">No field changes were recorded for this event.</p>
+      )}
+      <details className="text-xs text-muted-foreground">
+        <summary className="flex min-h-11 cursor-pointer select-none items-center font-medium hover:text-foreground sm:min-h-0">Technical details</summary>
+        <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1">
+          <dt>Table</dt><dd className="break-all font-mono">{row.target_type}</dd>
+          {row.target_id && <><dt>Record</dt><dd className="break-all font-mono">{row.target_id}</dd></>}
+          <dt>Event</dt><dd className="break-all font-mono">{row.id}</dd>
+        </dl>
+        {data.changes && (
+          <pre className="mt-2 max-h-56 overflow-auto rounded border bg-muted p-3 text-xs leading-relaxed">{technicalJson(data.changes)}</pre>
+        )}
+      </details>
+    </div>
+  )
+}
+
+function EventRow({ row }: { row: AuditRow }) {
+  const [open, setOpen] = useState(false)
+  const kind = actionKind(row.action)
+  const Icon = ICONS[kind]
+  const panelId = `audit-${row.id}`
+  return (
+    <li className="rounded-lg border bg-card/40">
+      <button
+        type="button"
+        onClick={() => setOpen(current => !current)}
+        aria-expanded={open}
+        aria-controls={panelId}
+        className="flex w-full items-start gap-3 rounded-lg p-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <span className={cn("grid size-8 shrink-0 place-items-center rounded-full", ICON_TONE[kind])} aria-hidden="true">
+          <Icon className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 flex-1 space-y-1">
+          <span className="block break-words text-sm font-medium">{describeRow(row)}</span>
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+            <Badge variant="outline">{actionLabel(row.action)}</Badge>
+            <span>{targetLabel(row.target_type)}</span>
+            {row.user_role && <span>{normalizeOscarLabel(row.user_oscar) || officerRoleLabel(row.user_role)}</span>}
+            <span title={formatLagosDateTime(row.created_at)}>
+              {formatLagosDateTime(row.created_at)} ({formatDistanceToNow(new Date(row.created_at), { addSuffix: true })})
+            </span>
+          </span>
+        </span>
+        <ChevronDown className={cn("mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")} aria-hidden="true" />
+      </button>
+      {open && <div id={panelId} className="border-t px-3 py-3 sm:pl-14"><EventDetails row={row} /></div>}
+    </li>
+  )
+}
 
 export default function AuditLogsPage() {
-  const supabase = createClient()
-  const [logs, setLogs] = useState<any[]>([])
-  const [loading, setLoading] = useState(true)
-  const [userFilter, setUserFilter] = useState("")
-  const [actionFilter, setActionFilter] = useState("all")
-  const [entityFilter, setEntityFilter] = useState("all")
-  const [authorized, setAuthorized] = useState(false)
-  const [loadFailed, setLoadFailed] = useState(false)
-  const [hasMore, setHasMore] = useState(false)
-  const [loadingMore, setLoadingMore] = useState(false)
+  const { data: userData, isPending: userPending, isFetching: userFetching, refetch: refetchUser } = useCurrentUser()
+  const [filters, setFilters] = useState<AuditFilters>(NO_AUDIT_FILTERS)
+  const [applied, setApplied] = useState<AuditFilters>(NO_AUDIT_FILTERS)
+  const set = (patch: Partial<AuditFilters>) => setFilters(current => ({ ...current, ...patch }))
 
   useEffect(() => {
-    loadLogs()
-  }, [])
+    const timer = setTimeout(() => setApplied(filters), FILTER_PAUSE_MS)
+    return () => clearTimeout(timer)
+  }, [filters])
 
-  const loadLogs = async (append = false) => {
-    if (append) setLoadingMore(true)
-    try {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) {
-        setAuthorized(false)
-        return
-      }
+  // Leadership comes from the role (or the admin grant) only; the Oscar is a label.
+  // Platform admins and Command (SQL is_admin()), matching who the
+  // audit_logs SELECT policy is aligned to admit. The client-only hod/hop
+  // ranks are not admitted: the database returns them nothing.
+  const authorized = Boolean(userData && canReadAuditLogs(userData.role, userData.has_admin_access))
 
-      const { data: userData } = await supabase
-        .from('users')
-        .select('role, has_admin_access')
-        .eq('id', user.id)
-        .single()
+  const logs = useInfiniteQuery({
+    queryKey: ["audit-logs", applied],
+    initialPageParam: null as AuditCursor | null,
+    queryFn: async ({ pageParam, signal }) => {
+      const db = createClient() as any
+      const userIds = await matchingUserIds(db, applied.person)
+      if (userIds?.length === 0) return [] as AuditRow[]
+      const { data, error } = await auditPageQuery(db, applied, userIds, pageParam).abortSignal(signal)
+      if (error) throw error
+      return (data ?? []) as AuditRow[]
+    },
+    getNextPageParam: (page): AuditCursor | undefined => {
+      const last = page.at(-1)
+      return last && page.length === AUDIT_PAGE_SIZE ? { created_at: last.created_at, id: last.id } : undefined
+    },
+    enabled: authorized,
+    // Every page already loaded would be read again; the officer pulls new events when they want them.
+    refetchOnWindowFocus: false,
+  })
 
-      // Leadership comes from the role (or the admin grant) only; the Oscar is a label.
-      // Platform admins and Command (SQL is_admin()), matching who the
-      // audit_logs SELECT policy is aligned to admit. The client-only hod/hop
-      // ranks are not admitted: the database returns them nothing.
-      if (!userData || !canReadAuditLogs(userData.role, userData.has_admin_access)) {
-        setAuthorized(false)
-        toast.error('Access denied. Leadership privileges required to view audit logs.')
-        return
-      }
+  const rows = useMemo(() => {
+    const seen = new Set<string>()
+    return (logs.data?.pages.flat() ?? []).filter(row => !seen.has(row.id) && Boolean(seen.add(row.id)))
+  }, [logs.data])
 
-      setAuthorized(true)
+  const filtersActive = JSON.stringify(applied) !== JSON.stringify(NO_AUDIT_FILTERS)
+  const rangeInvalid = Boolean(filters.from && filters.to && filters.from > filters.to)
+  const clearFilters = () => { setFilters(NO_AUDIT_FILTERS); setApplied(NO_AUDIT_FILTERS) }
 
-      const { data, error } = await supabase
-        .from('audit_logs_readable')
-        .select('*')
-        .order('created_at', { ascending: false })
-        .range(append ? logs.length : 0, (append ? logs.length : 0) + PAGE - 1)
+  const header = <PageHeader icon={FileText} title="Audit log" description="Who changed what, and when, newest first. Times are Lagos time." />
 
-      if (error) {
-        console.error('Supabase error:', JSON.stringify(error))
-        throw error
-      }
-
-      setLogs(prev => append ? [...prev, ...(data || [])] : (data || []))
-      setHasMore((data || []).length === PAGE)
-      setLoadFailed(false)
-    } catch (error: any) {
-      console.error('Error loading logs:', JSON.stringify(error))
-      if (append) toast.error('Older events could not load. Try again.')
-      else setLoadFailed(true)
-      // Show user-friendly message
-      if (error?.code === 'PGRST116') {
-        console.log('No audit logs table or no data yet')
-      }
-    } finally {
-      setLoading(false)
-      setLoadingMore(false)
-    }
-  }
-
-  const getActionColor = (action: string) => {
-    const colors: Record<string, string> = {
-      create: 'default',
-      update: 'secondary',
-      delete: 'destructive',
-      login: 'default',
-      logout: 'secondary'
-    }
-    return colors[action.toLowerCase()] || 'secondary'
-  }
-
-  const getActionIcon = (action: string) => {
-    switch (action.toLowerCase()) {
-      case 'create':
-        return '➕'
-      case 'update':
-        return '✏️'
-      case 'delete':
-        return '🗑️'
-      case 'login':
-        return '🔐'
-      case 'logout':
-        return '👋'
-      default:
-        return '📝'
-    }
-  }
-
-  const formatTargetType = (targetType: string) => {
-    const formatted: Record<string, string> = {
-      users: 'User',
-      papas: 'Papa (Guest)',
-      programs: 'Program',
-      journeys: 'Journey',
-      cheetahs: 'Cheetah (Vehicle)',
-      theatres: 'Theatre (Venue)',
-      nests: 'Nest (Hotel)',
-      eagle_squares: 'Eagle Square (Airport)',
-      incidents: 'Incident',
-      flight_tracking: 'Flight',
-      vehicle_locations: 'Vehicle Location',
-      title_assignments: 'Title Assignment'
-    }
-    return formatted[targetType] || targetType
-  }
-
-  const getDetailedDescription = (log: any) => {
-    const action = log.action?.toLowerCase()
-    const targetType = formatTargetType(log.target_type)
-    const userName = log.user_full_name || log.user_email || 'System'
-    const userRole = log.user_role || ''
-
-    let description = ''
-
-    switch (action) {
-      case 'create':
-        description = `${userName} created a new ${targetType}`
-        break
-      case 'update':
-        description = `${userName} updated ${targetType}`
-        break
-      case 'delete':
-        description = `${userName} deleted ${targetType}`
-        break
-      default:
-        description = log.description || `${userName} performed ${action} on ${targetType}`
-    }
-
-    return description
-  }
-
-  const getChangeSummary = (changes: any): string | null => {
-    if (!changes || typeof changes !== 'object') return null
-
-    const before = (changes as any).before
-    const after = (changes as any).after
-
-    // Simple cases: only "after" (create) or only "before" (delete)
-    if (before && !after && typeof before === 'object') {
-      return 'Record removed'
-    }
-
-    if (!before && after && typeof after === 'object') {
-      const keys = Object.keys(after)
-      if (keys.length === 0) return 'Record created'
-      return `Record created with fields: ${keys.slice(0, 6).join(', ')}${keys.length > 6 ? '…' : ''}`
-    }
-
-    if (!before || !after || typeof before !== 'object' || typeof after !== 'object') {
-      return null
-    }
-
-    const changedKeys = new Set<string>()
-    for (const key of Object.keys(before)) {
-      if ((before as any)[key] !== (after as any)[key]) {
-        changedKeys.add(key)
-      }
-    }
-    for (const key of Object.keys(after)) {
-      if ((before as any)[key] !== (after as any)[key]) {
-        changedKeys.add(key)
-      }
-    }
-
-    if (changedKeys.size === 0) return null
-
-    const list = Array.from(changedKeys)
-    return `Fields changed: ${list.slice(0, 6).join(', ')}${list.length > 6 ? '…' : ''}`
-  }
-
-  const filteredLogs = useMemo(() => {
-    return logs.filter((log) => {
-      if (actionFilter !== "all" && log.action !== actionFilter) return false
-
-      if (entityFilter !== "all" && log.target_type !== entityFilter) return false
-
-      if (userFilter.trim().length > 0) {
-        const needle = userFilter.trim().toLowerCase()
-        const haystack = [
-          log.user_full_name,
-          log.user_email,
-          log.user_oscar,
-          log.user_id
-        ]
-          .filter(Boolean)
-          .join(" ")
-          .toLowerCase()
-
-        if (!haystack.includes(needle)) return false
-      }
-
-      return true
-    })
-  }, [logs, actionFilter, entityFilter, userFilter])
-
-  const actionOptions = Array.from(new Set(logs.map((l) => l.action).filter(Boolean))) as string[]
-  const entityOptions = (Array.from(new Set(logs.map((l) => l.target_type).filter(Boolean))) as string[])
-    .sort((a, b) => formatTargetType(a).localeCompare(formatTargetType(b)))
-  const filtersActive = userFilter.trim() !== "" || actionFilter !== "all" || entityFilter !== "all"
-  const clearFilters = () => {
-    setUserFilter("")
-    setActionFilter("all")
-    setEntityFilter("all")
-  }
-
-  // Loading is checked first: `authorized` is only known once the check has run,
-  // so testing it first showed "no permission" to everyone for a moment.
-  if (loading) {
+  if (!userData) {
     return (
-      <div className="space-y-6 animate-in fade-in duration-300">
-        <div className="space-y-2">
-          <div className="h-8 w-36 rounded-md bg-muted animate-pulse" />
-          <div className="h-4 w-72 rounded-md bg-muted animate-pulse" />
-        </div>
-        <div className="border rounded-xl overflow-hidden">
-          <div className="bg-muted/50 px-5 py-4">
-            <div className="h-5 w-32 rounded-md bg-muted animate-pulse" />
-          </div>
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="px-5 py-4 border-t flex items-start gap-4">
-              <div className="h-8 w-8 rounded-full bg-muted animate-pulse flex-shrink-0" />
-              <div className="flex-1 space-y-2">
-                <div className="flex gap-2">
-                  <div className="h-5 w-14 rounded-full bg-muted animate-pulse" />
-                  <div className="h-5 w-20 rounded-md bg-muted animate-pulse" />
-                </div>
-                <div className="h-4 w-2/3 rounded-md bg-muted animate-pulse" />
-                <div className="h-3 w-1/2 rounded-md bg-muted animate-pulse" />
-              </div>
-              <div className="h-4 w-20 rounded-md bg-muted animate-pulse flex-shrink-0" />
-            </div>
-          ))}
-        </div>
+      <div className="space-y-6">
+        {header}
+        {userPending ? (
+          <div className="space-y-3" role="status"><span className="sr-only">Loading</span>{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}</div>
+        ) : (
+          // The officer is signed in to be here, so no profile means it did not load, not "no permission".
+          <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+        )}
       </div>
     )
   }
 
   if (!authorized) {
     return (
-      <div className="flex h-full items-center justify-center">
-        <p className="text-sm text-muted-foreground">You do not have permission to view audit logs.</p>
+      <div className="space-y-6">
+        {header}
+        <EmptyState icon={Lock} title="Only Command and administrators can read the audit log" />
       </div>
     )
   }
 
   return (
-    <div className="space-y-6">
-      <PageHeader icon={FileText} title="Audit Log" description="View who did what, when, and where across the system, newest first." />
+    <div className="space-y-4">
+      {header}
 
-      <Card>
-        <CardContent className="pt-6">
-          {loadFailed ? (
-            <ErrorState title="Audit logs couldn't load" onRetry={() => { setLoading(true); void loadLogs() }} />
-          ) : logs.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <FileText className="h-12 w-12 text-muted-foreground/50" />
-              <p className="mt-4 text-sm font-medium">No audit logs yet</p>
-              <p className="text-xs text-muted-foreground">System activities will appear here</p>
-            </div>
-          ) : (
-            <div className="space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-end sm:justify-between">
-                <div className="grid grid-cols-1 gap-3 sm:flex sm:flex-wrap">
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label htmlFor="audit-user-filter" className="text-sm">Filter by user</Label>
-                    <Input
-                      id="audit-user-filter"
-                      type="search"
-                      className="sm:w-56"
-                      placeholder="Name, email, or ID"
-                      value={userFilter}
-                      onChange={(e) => setUserFilter(e.target.value)}
-                    />
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label htmlFor="audit-action-filter" className="text-sm">Action</Label>
-                    <Select value={actionFilter} onValueChange={setActionFilter}>
-                      <SelectTrigger id="audit-action-filter" className="sm:w-40">
-                        <SelectValue placeholder="All" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All actions</SelectItem>
-                        {actionOptions.map((action) => (
-                          <SelectItem key={action} value={action}>
-                            {action.toUpperCase()}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <Label htmlFor="audit-entity-filter" className="text-sm">Entity</Label>
-                    <Select value={entityFilter} onValueChange={setEntityFilter}>
-                      <SelectTrigger id="audit-entity-filter" className="sm:w-56">
-                        <SelectValue placeholder="All" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">All entities</SelectItem>
-                        {entityOptions.map((entity) => (
-                          <SelectItem key={entity} value={entity}>
-                            {formatTargetType(entity)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-                <p className="text-sm text-muted-foreground sm:text-right" role="status">
-                  Showing {filteredLogs.length} of {logs.length} events
-                </p>
-              </div>
-              {filteredLogs.length === 0 && filtersActive && (
-                <EmptyState
-                  icon={FileText}
-                  title="No events match these filters"
-                  description={hasMore ? "Only the loaded events are searched. Load older events to look further back." : undefined}
-                  action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
-                  className="rounded-lg border py-10"
-                />
-              )}
-              <div className="space-y-2">
-                {filteredLogs.map((log) => (
-                  <div
-                    key={log.id}
-                    className="flex flex-col gap-2 rounded-lg border p-3 text-xs sm:flex-row sm:items-start sm:justify-between sm:text-sm bg-card/40"
-                  >
-                    <div className="min-w-0 flex-1 sm:pr-4">
-                      <div className="flex items-center gap-3 mb-1">
-                        <span className="text-base sm:text-lg">
-                          {getActionIcon(log.action)}
-                        </span>
-                        <div className="flex flex-col gap-1">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <Badge
-                              variant={getActionColor(log.action) as any}
-                              className="text-[11px] px-2 py-0.5"
-                            >
-                              {log.action?.toUpperCase()}
-                            </Badge>
-                            <span className="text-[11px] font-medium text-muted-foreground">
-                              {formatTargetType(log.target_type)}
-                            </span>
-                            {log.target_id && (
-                              <span className="font-mono text-[11px] text-muted-foreground">
-                                #{String(log.target_id).slice(0, 8)}
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs sm:text-sm font-medium text-foreground">
-                            {getDetailedDescription(log)}
-                          </p>
-                        </div>
-                      </div>
+      <div className="grid gap-3 rounded-xl border bg-card p-3 sm:grid-cols-2 sm:p-4 nav:grid-cols-5">
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="audit-person">Person</Label>
+          <Input id="audit-person" type="search" placeholder="Name or email" value={filters.person} onChange={event => set({ person: event.target.value })} />
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="audit-action">Action</Label>
+          <Select value={filters.action} onValueChange={action => set({ action })}>
+            <SelectTrigger id="audit-action"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All actions</SelectItem>
+              {ACTION_FILTERS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="audit-target">Record</Label>
+          <Select value={filters.target} onValueChange={target => set({ target })}>
+            <SelectTrigger id="audit-target"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All records</SelectItem>
+              {TARGET_FILTERS.map(({ value, label }) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="audit-from">From</Label>
+          <Input id="audit-from" type="date" value={filters.from} max={filters.to || todayInLagos()} onChange={event => set({ from: event.target.value })} />
+        </div>
+        <div className="min-w-0 space-y-1.5">
+          <Label htmlFor="audit-to">To</Label>
+          <Input id="audit-to" type="date" value={filters.to} min={filters.from || undefined} max={todayInLagos()} onChange={event => set({ to: event.target.value })} />
+        </div>
+        {rangeInvalid && <p role="alert" className="text-sm text-destructive sm:col-span-2 nav:col-span-5">The end date is before the start date.</p>}
+      </div>
 
-                      <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
-                        <span>
-                          <span className="font-semibold">User:</span>{" "}
-                          {log.user_full_name || log.user_email || "System"}
-                          {log.user_oscar && ` (${log.user_oscar})`}
-                        </span>
-                        {log.user_role && (
-                          <span>
-                            <span className="font-semibold">Role:</span>{" "}
-                            {String(log.user_role).replace(/_/g, " ").toUpperCase()}
-                          </span>
-                        )}
-                        {log.target_type && (
-                          <span>
-                            <span className="font-semibold">Table:</span>{" "}
-                            <span className="font-mono text-[11px]">{log.target_type}</span>
-                          </span>
-                        )}
-                        {log.target_id && (
-                          <span>
-                            <span className="font-semibold">Record ID:</span>{" "}
-                            <span className="font-mono text-[11px] break-all">
-                              {log.target_id}
-                            </span>
-                          </span>
-                        )}
-                      </div>
-
-                      {log.changes && (
-                        (() => {
-                          const summary = getChangeSummary(log.changes)
-                          if (!summary) return null
-                          return (
-                            <div className="mt-1 text-[11px] text-muted-foreground">
-                              <span className="font-semibold">Details:</span>{" "}
-                              <span>{summary}</span>
-                            </div>
-                          )
-                        })()
-                      )}
-
-                      {log.changes && (
-                        <details className="mt-2 text-[11px] text-muted-foreground">
-                          <summary className="cursor-pointer select-none hover:text-foreground font-medium flex items-center gap-2">
-                            <span>View changes</span>
-                            <span className="text-xs font-mono bg-muted px-1.5 py-0.5 rounded">
-                              {"JSON"}
-                            </span>
-                          </summary>
-                          <pre className="mt-2 max-h-56 overflow-auto rounded border bg-muted p-3 text-[11px] leading-relaxed">
-                            {JSON.stringify(log.changes, null, 2)}
-                          </pre>
-                        </details>
-                      )}
-                    </div>
-
-                    {/* Under the text on a phone, in its own right-hand column from tablet width up. */}
-                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground sm:flex-col sm:items-end sm:gap-1 sm:whitespace-nowrap">
-                      {log.created_at && (
-                        <>
-                          <span>{formatDistanceToNow(new Date(log.created_at), { addSuffix: true })}</span>
-                          <span className="text-xs opacity-80">
-                            {new Date(log.created_at).toLocaleString()}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {hasMore && (
-                <div className="flex justify-center pt-4">
-                  <Button variant="outline" size="sm" onClick={() => { void loadLogs(true) }} pending={loadingMore}>
-                    Load older events
-                  </Button>
-                </div>
-              )}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <ListState
+        // A failed older page says so under the list, not as "out of date".
+        query={{ data: logs.data, isError: logs.isError && !logs.isFetchNextPageError, fetchStatus: logs.fetchStatus, refetch: logs.refetch }}
+        errorTitle="We couldn't load the audit log"
+        isEmpty={rows.length === 0}
+        empty={filtersActive
+          ? <EmptyState icon={FileText} title="No events match these filters" action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>} />
+          : <EmptyState icon={FileText} title="No events yet" description="Changes made in TCNP will appear here." />}
+      >
+        <ul className="space-y-2" aria-label="Audit events">
+          {rows.map(row => <EventRow key={row.id} row={row} />)}
+        </ul>
+        {logs.hasNextPage && (
+          <div className="flex flex-col items-center gap-2 pt-4">
+            {logs.isFetchNextPageError && <p role="alert" className="text-sm text-destructive">Older events could not load. Try again.</p>}
+            <Button variant="outline" onClick={() => { void logs.fetchNextPage() }} pending={logs.isFetchingNextPage}>Load older events</Button>
+          </div>
+        )}
+      </ListState>
     </div>
   )
 }

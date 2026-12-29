@@ -32,10 +32,10 @@ async function open(t, user) {
     sonner: { toast: { success() {}, error: message => errors.push(message) } },
     '@tanstack/react-query': query,
     '@/lib/supabase/client': { createClient: () => db },
-    '@/lib/notify': { notifyError: error => errors.push(error.message), UserFacingError: Error },
+    '@/lib/notify': { notifyError: error => errors.push(error.message), databaseRefusal: () => null, UserFacingError: Error },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user }) },
-    '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), Dialog: ({ open: shown, children }) => shown ? h('div', { role: 'dialog' }, children) : null },
+    '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), DialogClose: plain('button'), Dialog: ({ open: shown, children }) => shown ? h('div', { role: 'dialog' }, children) : null },
     '@/components/ui/select': passAll,
     '@/components/ui/card': passAll,
     '@/components/ui/stat-card': { StatGrid: pass, StatCard: () => null },
@@ -47,7 +47,7 @@ async function open(t, user) {
     '@/components/ui/textarea': { Textarea: plain('textarea') },
     '@/components/ui/label': { Label: plain('label') },
     '@/components/ui/dropdown-menu': { ...Object.fromEntries(['DropdownMenu', 'DropdownMenuContent', 'DropdownMenuTrigger'].map(name => [name, pass])), DropdownMenuSeparator: () => null, DropdownMenuItem: plain('button') },
-    '@/components/programs/ProgramExport': () => null,
+    '@/components/programs/ProgramExport': { __esModule: true, default: () => null, canExportProgram: () => false },
     '@/components/programs/ProgramSchedule': () => null,
     '@/components/programs/AddProgramOfficersDialog': { AddProgramOfficersDialog: () => null },
     '@/components/missions/MissionAvailability': { RequestAvailabilityButton: () => null, AvailabilityRosterButton: () => null },
@@ -86,7 +86,7 @@ async function open(t, user) {
 test('an administrator chooses the HOP when creating a programme, and changes or removes them when editing', { skip: !JSDOM }, async t => {
   const page = await open(t, { id: 'boss', role: 'admin', has_admin_access: false })
   assert.match(page.text(), /HOP: Hope Ade/, 'shown on the programme row')
-  await page.click('Add Program')
+  await page.click('Add Programme')
   assert.match(page.text(), /No HOP chosen/)
   await page.click('Choose HOP'); await page.pick('Tolu Bello')
   await page.submit()
@@ -99,7 +99,7 @@ test('an administrator chooses the HOP when creating a programme, and changes or
   assert.equal(page.writes.at(-1)[1].hop_user_id, 'tolu')
   await page.click('Edit Retreat'); await page.click('Remove HOP'); await page.submit()
   assert.equal(page.writes.at(-1)[1].hop_user_id, null)
-  await page.click('Add Program')
+  await page.click('Add Programme')
   assert.match(page.text(), /No HOP chosen/, 'the last choice is not carried over')
   assert.deepEqual(page.errors, [])
 })
@@ -108,7 +108,7 @@ test('the HOP can edit their own open programme, and is not offered the HOP choi
   const page = await open(t, { id: 'hope', role: 'viewer', has_admin_access: false })
   assert.match(page.text(), /Hope Ade \(you\)/)
   assert.equal(page.buttons('Edit Retreat').length, 1)
-  for (const label of ['Edit Crusade', 'Edit Closed', 'Delete Retreat', 'Delete program', 'Add Program']) assert.equal(page.buttons(label).length, 0, label)
+  for (const label of ['Edit Crusade', 'Edit Closed', 'Delete Retreat', 'Delete Programme', 'Add Programme']) assert.equal(page.buttons(label).length, 0, label)
   assert.ok(page.buttons('Add officers').length > 0)
   await page.click('Edit Retreat')
   assert.doesNotMatch(page.text(), /Head of Operations \(HOP\)|Archived/)
@@ -119,12 +119,12 @@ test('the HOP can edit their own open programme, and is not offered the HOP choi
 test('Command creates programmes without choosing the HOP; other officers only read', { skip: !JSDOM }, async t => {
   await t.test('Head of Command', async s => {
     const page = await open(s, { id: 'hoc', role: 'head_of_command', has_admin_access: false })
-    await page.click('Add Program')
+    await page.click('Add Programme')
     assert.equal(page.buttons('Choose HOP').length, 0)
   })
   await t.test('ordinary officer', async s => {
     const page = await open(s, { id: 'someone', role: 'viewer', has_admin_access: false })
-    for (const label of ['Edit Retreat', 'Add officers', 'Add Program']) assert.equal(page.buttons(label).length, 0, label)
+    for (const label of ['Edit Retreat', 'Add officers', 'Add Programme']) assert.equal(page.buttons(label).length, 0, label)
   })
 })
 

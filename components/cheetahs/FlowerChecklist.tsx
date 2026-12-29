@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -8,6 +9,8 @@ import { Badge } from '@/components/ui/badge'
 import { CheckCircle2, Circle, ClipboardCheck, AlertTriangle, RotateCcw } from 'lucide-react'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { useUnitAccess } from '@/hooks/useUnitAccess'
+import { formatLagosDateTime, formatLagosTime, todayInLagos } from '@/lib/lagos-date'
 import { cn } from '@/lib/utils'
 
 const FLOWER_ITEMS = [
@@ -23,30 +26,72 @@ interface ChecklistState {
     F: boolean; L: boolean; O: boolean; W: boolean; E: boolean; R: boolean
 }
 
+export type FlowerLog = { cheetah_id: string; performed_at: string; performed_by_name: string | null; all_passed: boolean | null }
+
+const BLANK: ChecklistState = { F: false, L: false, O: false, W: false, E: false, R: false }
+
+/** Prefix of every FLOWER read; a saved check refreshes them all. */
+export const FLOWER_LOGS_KEY = ['cheetah-flower-logs'] as const
+
+/** True when the check was logged on today's date in Lagos. */
+export function checkedToday(performedAt: string | null | undefined, now: Date = new Date()): boolean {
+    if (!performedAt) return false
+    const date = new Date(performedAt)
+    return !Number.isNaN(date.getTime()) && todayInLagos(date) === todayInLagos(now)
+}
+
+/** Today's checks for the whole fleet, newest first per Cheetah, so a list can say which cars are still to do. */
+export function useTodaysFlowerLogs(enabled: boolean) {
+    const supabase = createClient()
+    const today = todayInLagos()
+    return useQuery({
+        queryKey: [...FLOWER_LOGS_KEY, 'today', today],
+        enabled,
+        queryFn: async () => {
+            const { data, error } = await (supabase as any)
+                .from('cheetah_flower_logs')
+                .select('cheetah_id, performed_at, performed_by_name, all_passed')
+                .gte('performed_at', new Date(`${today}T00:00:00+01:00`).toISOString())
+                .order('performed_at', { ascending: false })
+                .limit(500)
+            if (error) throw error
+            const latest: Record<string, FlowerLog> = {}
+            for (const log of (data ?? []) as FlowerLog[]) latest[log.cheetah_id] ??= log
+            return latest
+        },
+    })
+}
+
 export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheetahId: string; cheetahCallSign: string }) {
     const supabase = createClient()
-    const [checks, setChecks] = useState<ChecklistState>({ F: false, L: false, O: false, W: false, E: false, R: false })
+    const queryClient = useQueryClient()
+    const tango = useUnitAccess('tango')
+    // Always blank. These used to be copied from the last check, however old,
+    // so a car nobody had looked at opened as "All Clear".
+    const [checks, setChecks] = useState<ChecklistState>(BLANK)
     const [saving, setSaving] = useState(false)
-    const [lastLog, setLastLog] = useState<{ performed_at: string; officer_name: string } | null>(null)
 
-    useEffect(() => {
-        // Load last FLOWER log for this cheetah
-        const load = async () => {
-            const { data } = await (supabase as any)
+    const lastQuery = useQuery({
+        queryKey: [...FLOWER_LOGS_KEY, 'last', cheetahId],
+        queryFn: async (): Promise<FlowerLog | null> => {
+            const { data, error } = await (supabase as any)
                 .from('cheetah_flower_logs')
-                .select('performed_at, performed_by_name, checks')
+                .select('cheetah_id, performed_at, performed_by_name, all_passed')
                 .eq('cheetah_id', cheetahId)
                 .order('performed_at', { ascending: false })
                 .limit(1)
                 .maybeSingle()
+            if (error) throw error
+            return data ?? null
+        },
+    })
+    const lastLog = lastQuery.data ?? null
+    const doneToday = checkedToday(lastLog?.performed_at)
 
-            if (data) {
-                setLastLog({ performed_at: data.performed_at, officer_name: data.performed_by_name })
-                if (data.checks) setChecks(data.checks as ChecklistState)
-            }
-        }
-        void load()
-    }, [cheetahId, supabase])
+    // The database takes this check from Tango members and Command only
+    // (flower_logs_tango_insert). A Duty Officer used to fill it in and then be
+    // refused. While access is loading or unknown the form stays.
+    const readOnly = !tango.isLoading && !tango.loadFailed && !tango.isMember && !tango.isCommand
 
     const allChecked = Object.values(checks).every(Boolean)
     const checkedCount = Object.values(checks).filter(Boolean).length
@@ -56,128 +101,131 @@ export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheeta
     }
 
     const handleSubmit = async () => {
+        if (saving) return
         setSaving(true)
         try {
-            const { data: { user } } = await supabase.auth.getUser()
-            if (!user) throw new UserFacingError('Not authenticated')
-
-            const { data: userData } = await supabase
-                .from('users')
-                .select('full_name')
-                .eq('id', user.id)
-                .single()
+            const user = tango.currentUser
+            if (!user) throw new UserFacingError('Your profile has not loaded yet. Check your connection and try again.')
 
             const { error: insertError } = await (supabase as any).from('cheetah_flower_logs').insert([{
                 cheetah_id: cheetahId,
                 checks,
                 all_passed: allChecked,
                 performed_by: user.id,
-                performed_by_name: userData?.full_name || user.email,
+                performed_by_name: user.full_name || user.email,
                 performed_at: new Date().toISOString(),
             }])
             // Supabase reports a failed write in `error` rather than throwing,
             // so without this check a rejected insert still showed success.
             if (insertError) throw insertError
 
-            setLastLog({ performed_at: new Date().toISOString(), officer_name: userData?.full_name || 'You' })
-            toast.success(`FLOWER checklist logged for ${cheetahCallSign}`, { description: allChecked ? 'All checks passed ✓' : `${checkedCount}/6 items checked` })
+            toast.success(`FLOWER check logged for ${cheetahCallSign}`, { description: allChecked ? 'All six checks passed.' : `${checkedCount} of 6 items ticked` })
+            setChecks(BLANK)
+            void queryClient.invalidateQueries({ queryKey: FLOWER_LOGS_KEY })
         } catch (err: any) {
-            notifyError(err, 'Failed to save checklist')
+            notifyError(err, 'The FLOWER check could not be saved')
         } finally {
             setSaving(false)
         }
     }
 
-    const handleReset = () => {
-        setChecks({ F: false, L: false, O: false, W: false, E: false, R: false })
-    }
-
     return (
         <Card className="border-border/50 overflow-hidden">
-            <CardHeader className="pb-3 bg-gradient-to-r from-teal-500/5 to-transparent">
-                <div className="flex items-center justify-between">
+            <CardHeader className="pb-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                     <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                        <ClipboardCheck className="h-4 w-4 text-teal-500" />
+                        <ClipboardCheck className="h-4 w-4 text-success" aria-hidden="true" />
                         FLOWER Pre-Op Checklist
                         <Badge variant="secondary" className="text-[11px] font-mono">TCNP.01.05</Badge>
                     </CardTitle>
-                    <div className="flex items-center gap-2">
-                        <span className="text-xs text-muted-foreground font-mono">{checkedCount}/6</span>
-                        {allChecked ? (
-                            <Badge className="bg-green-500/20 text-green-600 border-green-500/30 text-xs">
-                                <CheckCircle2 className="h-3 w-3 mr-1" />All Clear
-                            </Badge>
-                        ) : (
-                            <Badge variant="outline" className="text-xs text-amber-600 border-amber-500/40">
-                                <AlertTriangle className="h-3 w-3 mr-1" />Pending
-                            </Badge>
-                        )}
-                    </div>
+                    {lastQuery.isSuccess && (
+                        doneToday
+                            ? <Badge variant="success" className="text-xs">Checked today</Badge>
+                            : <Badge variant="outline" className="gap-1 text-xs text-warning"><AlertTriangle className="h-3 w-3" aria-hidden="true" />Not checked today</Badge>
+                    )}
                 </div>
                 {lastLog && (
                     <p className="text-xs text-muted-foreground mt-1">
-                        Last logged by <span className="font-medium text-foreground">{lastLog.officer_name}</span> · {new Date(lastLog.performed_at).toLocaleString()}
+                        Last check: {lastLog.all_passed ? 'all clear' : 'not all clear'}, by <span className="font-medium text-foreground">{lastLog.performed_by_name || 'an officer'}</span>,{' '}
+                        {doneToday ? `today at ${formatLagosTime(lastLog.performed_at)}` : formatLagosDateTime(lastLog.performed_at)}
                     </p>
+                )}
+                {lastQuery.isSuccess && !lastLog && <p className="text-xs text-muted-foreground mt-1">No check has been logged for this Cheetah.</p>}
+                {lastQuery.isError && !lastLog && (
+                    <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-destructive">
+                        <span>The last check could not be loaded.</span>
+                        <Button type="button" size="sm" variant="outline" pending={lastQuery.isFetching} onClick={() => void lastQuery.refetch()}>Try again</Button>
+                    </div>
                 )}
             </CardHeader>
             <CardContent className="p-4 space-y-2">
-                {FLOWER_ITEMS.map((item) => {
-                    const checked = checks[item.key as keyof ChecklistState]
-                    return (
-                        <button
-                            key={item.key}
-                            type="button"
-                            onClick={() => handleToggle(item.key as keyof ChecklistState)}
-                            className={cn(
-                                'w-full flex items-start gap-3 rounded-lg border p-3 text-left transition-all',
-                                checked
-                                    ? 'bg-green-500/5 border-green-500/30 text-foreground'
-                                    : 'bg-muted/30 border-border/40 hover:bg-muted/60'
-                            )}
-                        >
-                            <div className={cn(
-                                'flex-shrink-0 w-7 h-7 rounded-md flex items-center justify-center font-bold text-sm transition-colors',
-                                checked ? 'bg-green-500 text-white' : 'bg-muted text-muted-foreground'
-                            )}>
-                                {item.letter}
-                            </div>
-                            <div className="flex-1 min-w-0">
-                                <div className="flex items-center gap-2">
-                                    <span className={cn('text-sm font-semibold', checked ? 'text-green-700 dark:text-green-400' : 'text-foreground')}>
-                                        {item.label}
+                {readOnly ? (
+                    <p className="text-sm text-muted-foreground">
+                        Tango logs this check. If it has not been done today, ask your Tango officer before you depart.
+                    </p>
+                ) : (
+                    <>
+                        {FLOWER_ITEMS.map((item) => {
+                            const checked = checks[item.key as keyof ChecklistState]
+                            return (
+                                <button
+                                    key={item.key}
+                                    type="button"
+                                    aria-pressed={checked}
+                                    onClick={() => handleToggle(item.key as keyof ChecklistState)}
+                                    className={cn(
+                                        'w-full flex items-start gap-3 rounded-lg border p-3 text-left transition-all',
+                                        checked
+                                            ? 'bg-success/5 border-success/30 text-foreground'
+                                            : 'bg-muted/30 border-border/40 hover:bg-muted/60'
+                                    )}
+                                >
+                                    <span aria-hidden="true" className={cn(
+                                        'flex-shrink-0 w-7 h-7 rounded-md flex items-center justify-center font-bold text-sm transition-colors',
+                                        checked ? 'bg-success text-success-foreground' : 'bg-muted text-muted-foreground'
+                                    )}>
+                                        {item.letter}
                                     </span>
-                                    {checked
-                                        ? <CheckCircle2 className="h-3.5 w-3.5 text-green-500 flex-shrink-0" />
-                                        : <Circle className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" />
-                                    }
-                                </div>
-                                <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">{item.description}</p>
-                            </div>
-                        </button>
-                    )
-                })}
+                                    <span className="flex-1 min-w-0">
+                                        <span className="flex items-center gap-2">
+                                            <span className={cn('text-sm font-semibold', checked ? 'text-success' : 'text-foreground')}>
+                                                {item.label}
+                                            </span>
+                                            {checked
+                                                ? <CheckCircle2 className="h-3.5 w-3.5 text-success flex-shrink-0" aria-hidden="true" />
+                                                : <Circle className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0" aria-hidden="true" />
+                                            }
+                                        </span>
+                                        <span className="block text-xs text-muted-foreground leading-snug mt-0.5">{item.description}</span>
+                                    </span>
+                                </button>
+                            )
+                        })}
 
-                <div className="flex gap-2 pt-2">
-                    <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={handleReset}
-                        className="gap-1 text-xs"
-                        disabled={saving}
-                    >
-                        <RotateCcw className="h-3 w-3" />
-                        Reset
-                    </Button>
-                    <Button
-                        size="sm"
-                        onClick={handleSubmit}
-                        disabled={saving || checkedCount === 0}
-                        className={cn('flex-1 gap-1 text-xs', allChecked ? 'bg-green-600 hover:bg-green-700' : '')}
-                    >
-                        <ClipboardCheck className="h-3 w-3" />
-                        {saving ? 'Logging...' : `Log Check (${checkedCount}/6)`}
-                    </Button>
-                </div>
+                        <div className="flex gap-2 pt-2">
+                            <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => setChecks(BLANK)}
+                                className="gap-1 text-xs"
+                                disabled={saving || checkedCount === 0}
+                            >
+                                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                Reset
+                            </Button>
+                            <Button
+                                size="sm"
+                                onClick={handleSubmit}
+                                pending={saving}
+                                disabled={checkedCount === 0}
+                                className="flex-1 gap-1 text-xs"
+                            >
+                                {!saving && <ClipboardCheck className="h-3 w-3" aria-hidden="true" />}
+                                {saving ? 'Logging…' : `Log Check (${checkedCount}/6)`}
+                            </Button>
+                        </div>
+                    </>
+                )}
             </CardContent>
         </Card>
     )

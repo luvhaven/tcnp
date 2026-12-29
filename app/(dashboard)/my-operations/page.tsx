@@ -4,11 +4,11 @@ import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
 import MyDenWork from '@/components/den/MyDenWork'
 import MyUnitTasksCard from '@/components/units/MyUnitTasksCard'
 import Link from 'next/link'
-import { format, formatDistanceToNow } from 'date-fns'
+import { formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
 import {
   Radio, Car, Clock, Crown, Shield, MessageSquare, Navigation, Sparkles,
-  ChevronDown, ClipboardCheck, Images, CheckCircle2,
+  ChevronDown, ClipboardCheck, Images, CheckCircle2, BookOpen,
 } from 'lucide-react'
 import DOHelpPanel from '@/components/operations/DOHelpPanel'
 import DOFeedbackForm from '@/components/operations/DOFeedbackForm'
@@ -33,15 +33,28 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { markMyOpsWorkRead } from '@/hooks/useUnreadAssignments'
 import { createClient } from '@/lib/supabase/client'
 import { canViewLiveTracking, cn } from '@/lib/utils'
-import { postOpReports } from '@/lib/duty-workflow'
+import { byDeparture, isPreDeparture, orderMissions, postOpReports } from '@/lib/duty-workflow'
+import { formatLagosDate, formatLagosDateTime, formatLagosTime, todayInLagos } from '@/lib/lagos-date'
 
 const TERMINAL = ['completed', 'cancelled']
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-// Every status before the convoy leaves, not only 'planned'.
-const PRE_DEPARTURE = new Set(['planned', 'planning', 'scheduled'])
-const isPreDeparture = (status?: string | null) => !!status && PRE_DEPARTURE.has(status)
+/**
+ * Reminders already shown on this device, kept for as long as the app is open.
+ * Held in the page alone, every return to it inside the last 15 minutes
+ * announced the same departure again.
+ */
+const REMINDERS_SHOWN_KEY = 'tcnp:journey-reminders-shown'
+function remindersShown(): Set<string> {
+  try {
+    const stored = JSON.parse(window.sessionStorage.getItem(REMINDERS_SHOWN_KEY) ?? '[]')
+    return new Set(Array.isArray(stored) ? stored : [])
+  } catch { return new Set() }
+}
+function rememberReminders(keys: Set<string>) {
+  try { window.sessionStorage.setItem(REMINDERS_SHOWN_KEY, JSON.stringify([...keys].slice(-100))) } catch { /* private mode: this page still remembers */ }
+}
 
 export default function MyOperationsPage() {
   const {
@@ -56,12 +69,15 @@ export default function MyOperationsPage() {
   const [selectedJourneyId, setSelectedJourneyId] = useState<string | null>(null)
   const [activeTab, setActiveTab] = useState<string | null>(null)
   const [retrying, setRetrying] = useState(false)
+  const [openReportId, setOpenReportId] = useState<string | null>(null)
 
-  const myAssigned = useMemo(() => journeys.filter(j => isOwnAssignment(j, userId)), [journeys, userId])
+  // Most pressing first, so the first one is always the mission to show.
+  const myAssigned = useMemo(() => {
+    const own = journeys.filter(j => isOwnAssignment(j, userId))
+    return orderMissions(own, j => j.duty_officers?.find(d => d.user_id === userId)?.status === 'pending')
+  }, [journeys, userId])
   const programFeed = useMemo(() => journeys.filter(j => !myAssigned.some(a => a.id === j.id)), [journeys, myAssigned])
-  const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort((a, b) =>
-    new Date(a.etd ?? a.scheduled_departure ?? 0).getTime() - new Date(b.etd ?? b.scheduled_departure ?? 0).getTime()
-  ), [journeys])
+  const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort(byDeparture), [journeys])
   // A Papa has a journey per trip. The driver is rated after every one; the
   // post-op report is one per Papa, due only once his whole operation is over:
   // his sessions have ended and he has boarded his flight (or, for a Papa who
@@ -72,10 +88,11 @@ export default function MyOperationsPage() {
   )
 
   // Selection always resolves to one of the officer's OWN active journeys —
-  // a stale id (completed, reassigned, or a Program Feed row) falls back to the
-  // first assignment instead of rendering an empty panel.
+  // a stale id (completed, reassigned, or a Programme Feed row) falls back to the
+  // first assignment instead of rendering an empty panel. A new assignment never
+  // takes the place of a mission under way: it is announced above it instead.
   const awaitingAnswer = myAssigned.find(j => j.duty_officers?.find(d => d.user_id === userId)?.status === 'pending')
-  const selected = myAssigned.find(j => j.id === selectedJourneyId) ?? awaitingAnswer ?? myAssigned[0] ?? null
+  const selected = myAssigned.find(j => j.id === selectedJourneyId) ?? myAssigned[0] ?? null
 
   // Opening My Operations is seeing your work: clear the My Ops badge once
   // per visit. A failure only leaves the badge up, so it is not surfaced.
@@ -92,9 +109,10 @@ export default function MyOperationsPage() {
   // Fires once per journey per threshold, on the first check at or below it.
   // An exact one-minute window (the old approach) was skipped whenever the
   // phone slept or the tab was throttled through that minute.
-  const firedReminders = useRef<Set<string>>(new Set())
+  const firedReminders = useRef<Set<string> | null>(null)
   useEffect(() => {
     if (!userId || myAssigned.length === 0) return
+    const fired = firedReminders.current ??= remindersShown()
     const check = () => {
       const now = Date.now()
       for (const j of myAssigned) {
@@ -102,8 +120,9 @@ export default function MyOperationsPage() {
         const papa = j.papas ? `${j.papas.title} ${j.papas.full_name}` : 'Papa'
         const route = `${j.origin} → ${j.destination}`
         const fire = (key: string, title: string) => {
-          if (firedReminders.current.has(key)) return
-          firedReminders.current.add(key)
+          if (fired.has(key)) return
+          fired.add(key)
+          rememberReminders(fired)
           toast.warning(title, { description: `${papa}: ${route}`, duration: 15000 })
           void notificationService.showNotification({ title, body: `${papa}: ${route}`, tag: key, requireInteraction: true })
           void fetch('/api/notifications/journey-reminder', {
@@ -118,10 +137,10 @@ export default function MyOperationsPage() {
           // Don't announce a departure that is long past (page opened late)
           if (Number.isNaN(mins) || mins < -10) return
           if (mins <= 5) {
-            firedReminders.current.add(`${j.id}:${kind}:15`) // superseded
-            fire(`${j.id}:${kind}:5`, `🚨 ${verb} in ${Math.max(0, Math.round(mins))} min!`)
+            fired.add(`${j.id}:${kind}:15`) // superseded
+            fire(`${j.id}:${kind}:5`, mins < 1 ? `${verb} now` : `${verb} in ${Math.round(mins)} min`)
           } else if (mins <= 15) {
-            fire(`${j.id}:${kind}:15`, `⏰ ${verb} in ${Math.round(mins)} minutes`)
+            fire(`${j.id}:${kind}:15`, `${verb} in ${Math.round(mins)} minutes`)
           }
         }
         if (isPreDeparture(j.status)) check(j.etd ?? j.scheduled_departure, 'dep', 'Departing')
@@ -173,6 +192,7 @@ export default function MyOperationsPage() {
   // Pending post-op reports are the officer's outstanding duty — open there first
   const defaultTab = pendingReports.length > 0 && myAssigned.length === 0 ? 'postop' : tabs[0]
   const currentTab = activeTab && tabs.includes(activeTab) ? activeTab : defaultTab
+  const openReport = pendingReports.find(j => j.id === openReportId) ?? pendingReports[0]
   const selectedIsLive = !!selected && !TERMINAL.includes(selected.status)
   const canUpdateSelected = !!selected // only own assignments are ever selected
   // A trip that has just ended is rated before the next one starts, so its form
@@ -195,7 +215,7 @@ export default function MyOperationsPage() {
       <PageHeader
         icon={Navigation}
         title="My Operations"
-        description={isAdminUser ? 'Full operational view — leadership override enabled' : 'Your assignments, updates and journey reminders'}
+        description={isAdminUser ? 'Every active journey, with leadership access' : 'Your assignments, updates and journey reminders'}
         actions={
           <>
             <ConnectionStatusPill state={liveState} />
@@ -215,6 +235,18 @@ export default function MyOperationsPage() {
         <MissionStrip journeys={myAssigned} selectedId={selected?.id ?? null} onSelect={setSelectedJourneyId} currentUserId={userId} />
       )}
 
+      {/* A new assignment is announced here, above the mission, never instead of it. */}
+      {awaitingAnswer && selected && awaitingAnswer.id !== selected.id && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-warning/10 p-3" role="status">
+          <p className="min-w-0 flex-1 text-sm font-medium text-foreground">
+            New assignment{awaitingAnswer.papas?.full_name ? ` with ${awaitingAnswer.papas.full_name}` : ''}: {awaitingAnswer.origin} → {awaitingAnswer.destination}. It needs your answer.
+          </p>
+          <Button variant="outline" className="min-h-11" onClick={() => setSelectedJourneyId(awaitingAnswer.id)}>
+            See assignment
+          </Button>
+        </div>
+      )}
+
       {/* Keyed, so a half-written rating survives when the mission starts and the two swap places. */}
       {(ratingsFirst ? ['ratings', 'mission'] : ['mission', 'ratings']).map(block => <Fragment key={block}>{block === 'ratings' ? (
         // Rate the driver after every trip, straight away, not only with the post-op report.
@@ -231,10 +263,12 @@ export default function MyOperationsPage() {
       ) : (
         <Card className="bg-muted/20">
           <CardContent className="flex flex-col items-center justify-center px-4 py-10 text-center">
-            <Radio className="mb-3 h-10 w-10 text-muted-foreground/40" aria-hidden />
+            <Radio className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
             <h2 className="mb-1 text-lg font-semibold">No active mission</h2>
             <p className="max-w-md text-sm text-muted-foreground">
-              {activePrograms.length > 0
+              {activePrograms.length > 0 && !activePrograms[0].assigned_at && isAdminUser
+                ? <>The current programme is <strong>{activePrograms[0].name}</strong>. A journey assigned to you will appear here.</>
+                : activePrograms.length > 0
                 ? <>You are deployed to <strong>{activePrograms[0].name}</strong> as <strong>{activePrograms[0].assigned_title || 'Protocol Officer'}</strong>. Journey assignments will appear here once scheduled.</>
                 : 'You have no active journey assignments. Contact your Tango Oscar or Captain to receive an assignment.'}
             </p>
@@ -296,7 +330,9 @@ export default function MyOperationsPage() {
         </Section>
       )}
 
-      {(userRole === 'delta_oscar' || myAssigned.length > 0) && <DOHelpPanel />}
+      {(userRole === 'delta_oscar' || myAssigned.length > 0) && (
+        <Section title="DO Quick Reference" icon={BookOpen}><DOHelpPanel /></Section>
+      )}
 
       {activePrograms.length > 0 && (
         <div className="space-y-2">
@@ -310,7 +346,7 @@ export default function MyOperationsPage() {
           <TabsList className="h-auto flex-wrap">
             {tabs.includes('program') && (
               <TabsTrigger value="program" className="min-h-10 text-sm">
-                Program Feed
+                Programme Feed
                 {programFeed.length > 0 && <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-xs">{programFeed.length}</Badge>}
               </TabsTrigger>
             )}
@@ -324,14 +360,14 @@ export default function MyOperationsPage() {
               <TabsTrigger value="postop" className="min-h-10 text-sm">
                 Post-Op Report
                 {pendingReports.length > 0 && (
-                  <Badge variant="outline" className="ml-1 h-5 border-amber-500/40 px-1.5 text-xs text-amber-600">{pendingReports.length}</Badge>
+                  <Badge variant="outline" className="ml-1 h-5 border-warning/40 px-1.5 text-xs text-warning">{pendingReports.length}</Badge>
                 )}
               </TabsTrigger>
             )}
           </TabsList>
 
           <TabsContent value="program" className="space-y-3">
-            <p className="text-sm text-muted-foreground">View-only feed of all journeys in your programs.</p>
+            <p className="text-sm text-muted-foreground">Every active journey in your programmes. You can look, not change.</p>
             {(isAdminUser ? journeys : programFeed).map(j => <JourneyFeedCard key={j.id} journey={j} />)}
             {(isAdminUser ? journeys : programFeed).length === 0 && (
               <p className="py-6 text-center text-sm text-muted-foreground">No active journeys.</p>
@@ -344,7 +380,12 @@ export default function MyOperationsPage() {
 
           <TabsContent value="postop" className="space-y-4">
             <p className="text-sm text-muted-foreground">One report for each Papa, when his whole operation is over: his sessions have ended and he has boarded his flight. The plane does not have to take off first. For a Papa who does not fly, it opens when the programme ends. You rate the driver after every journey, separately. Required per SOP TCNP.01.08.</p>
-            {pendingReports.map(j => (
+            {/* One long form at a time; what was typed in the others is kept on the phone. */}
+            {pendingReports.map(j => j.id !== openReport?.id ? (
+              <Button key={j.id} variant="outline" className="min-h-11 w-full justify-start" onClick={() => setOpenReportId(j.id)}>
+                <span className="truncate">Write the report for {j.papas?.full_name ?? 'this Papa'}</span>
+              </Button>
+            ) : (
               <DOFeedbackForm
                 key={j.id}
                 journeyId={j.id}
@@ -421,15 +462,15 @@ function ProgramSummary({ program, canOpenLiveMap }: { program: ActiveProgram; c
         )}
         {program.start_date && (
           <p>
-            <span className="text-muted-foreground">Dates:</span> {format(new Date(program.start_date), 'PPP')}
-            {program.end_date && program.end_date !== program.start_date && ` – ${format(new Date(program.end_date), 'PPP')}`}
+            <span className="text-muted-foreground">Dates:</span> {formatLagosDate(program.start_date)}
+            {program.end_date && program.end_date !== program.start_date && ` to ${formatLagosDate(program.end_date)}`}
           </p>
         )}
         {program.assigned_unit && <p><span className="text-muted-foreground">Unit:</span> {program.assigned_unit}</p>}
         <div className="flex flex-wrap gap-2">
           <Button asChild className="min-h-11 gap-1.5">
             <Link href={`/chat?programId=${program.id}`}>
-              <MessageSquare className="h-4 w-4" aria-hidden />Program Chat
+              <MessageSquare className="h-4 w-4" aria-hidden />Programme Chat
             </Link>
           </Button>
           {canOpenLiveMap && (
@@ -504,7 +545,7 @@ function JourneyFeedCard({ journey, showCountdown = false }: { journey: OpsJourn
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
           {lead && (
             <span className="flex items-center gap-1">
-              <Crown className="h-3.5 w-3.5 text-yellow-500" aria-hidden />{lead.users?.full_name ?? 'DO'}
+              <Crown className="h-3.5 w-3.5 text-warning" aria-hidden />{lead.users?.full_name ?? 'DO'}
             </span>
           )}
           {journey.cheetahs?.call_sign && (
@@ -515,7 +556,7 @@ function JourneyFeedCard({ journey, showCountdown = false }: { journey: OpsJourn
               <Clock className="h-3.5 w-3.5" aria-hidden />
               {showCountdown
                 ? `Departs ${formatDistanceToNow(depTime, { addSuffix: true })}`
-                : format(depTime, 'HH:mm')}
+                : todayInLagos(depTime) === todayInLagos() ? formatLagosTime(depTime) : formatLagosDateTime(depTime)}
             </span>
           )}
         </div>

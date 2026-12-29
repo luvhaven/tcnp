@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { Download, X } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { usePWAInstall } from '@/hooks/usePWAInstall'
 import { PWAInstallModal } from './PWAInstallModal'
 
@@ -41,10 +42,10 @@ export function PWAInstallPrompt() {
     <>
       {/* Phones only: from the `nav` breakpoint up the header carries a labelled
           "Install App" button on every page, so a floating card repeats it.
-          `.install-prompt` also yields to the notification reminder
-          (globals.css) so only one notice asks for attention at a time. */}
+          `.install-prompt` also yields to every other request in the column
+          (components/layout/FloatingStack). */}
       <div className="install-prompt pointer-events-auto w-full animate-in slide-in-from-bottom-4 duration-300 nav:hidden">
-        <div className="rounded-xl border bg-card shadow-xl shadow-black/20 p-4 flex items-center gap-3">
+        <div className="rounded-xl border bg-card shadow-xl shadow-black/20 py-2 pl-4 pr-1 flex items-center gap-3">
           <div className="flex-shrink-0 w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center">
             <Download className="h-5 w-5 text-primary" aria-hidden="true" />
           </div>
@@ -58,22 +59,14 @@ export function PWAInstallPrompt() {
             </p>
           </div>
 
-          <button
-            type="button"
-            onClick={handleClick}
-            className="flex-shrink-0 rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 active:scale-95 transition-all"
-          >
-            Install
-          </button>
-
-          <button
-            type="button"
-            onClick={handleDismiss}
-            className="flex-shrink-0 text-muted-foreground hover:text-foreground transition-colors"
-            aria-label="Dismiss install prompt"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
+          {/* Full-size targets side by side: a bare 16px X beside a small Install
+              opened the install dialog for officers who meant to dismiss it. */}
+          <div className="flex shrink-0 items-center gap-1">
+            <Button type="button" onClick={handleClick}>Install</Button>
+            <Button type="button" variant="ghost" size="icon" onClick={handleDismiss} aria-label="Dismiss install prompt">
+              <X aria-hidden="true" />
+            </Button>
+          </div>
         </div>
       </div>
 

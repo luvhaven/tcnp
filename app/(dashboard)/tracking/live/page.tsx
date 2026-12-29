@@ -5,6 +5,11 @@ import LiveTrackingMap from '@/components/tracking/LiveTrackingMap'
 import { canViewLiveTracking } from '@/lib/utils'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { ErrorState } from '@/components/ui/error-state'
+import { EmptyState } from '@/components/ui/empty-state'
+import { Button } from '@/components/ui/button'
+import Link from 'next/link'
+import { MapPin } from 'lucide-react'
+import LiveTrackingLoading from './loading'
 
 export default function LiveTrackingPage() {
   const { data: currentUser, isLoading: loading, isError: clearanceUnknown, refetch, isFetching } = useCurrentUser()
@@ -12,24 +17,12 @@ export default function LiveTrackingPage() {
   // display label (null here so a "Command" Oscar never opens the map).
   const hasAccess = Boolean(currentUser && canViewLiveTracking(currentUser.role, null, currentUser.has_admin_access))
 
-  // Loading skeleton
-  if (loading) {
-    return (
-      <div className="space-y-4 animate-in fade-in duration-300">
-        <div className="flex items-center justify-between">
-          <div className="space-y-2">
-            <div className="h-8 w-40 rounded-md bg-muted animate-pulse" />
-            <div className="h-4 w-64 rounded-md bg-muted animate-pulse" />
-          </div>
-        </div>
-        <div className="h-[60dvh] rounded-xl border bg-muted animate-pulse" />
-      </div>
-    )
-  }
+  if (loading) return <LiveTrackingLoading />
 
   // The profile read failed, so this officer's clearance was never checked.
   // Accusing them of not having it would be a guess dressed as a verdict.
-  if (clearanceUnknown) {
+  // A failed refresh keeps the profile already held, and the map with it.
+  if (clearanceUnknown && !currentUser) {
     return (
       <ErrorState
         title="We couldn't confirm your clearance"
@@ -40,23 +33,19 @@ export default function LiveTrackingPage() {
     )
   }
 
-  // No access — show access denied instead of blank
   if (!hasAccess) {
     return (
-      <div className="flex h-full flex-col items-center justify-center p-8 text-center animate-in fade-in zoom-in-95 duration-500">
-        <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-red-500/10 text-red-500">
-          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="lucide lucide-shield-alert"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" /><path d="M12 8v4" /><path d="M12 16h.01" /></svg>
-        </div>
-        <h2 className="text-xl font-bold tracking-tight">Access Restricted</h2>
-        <p className="mt-2 max-w-md text-muted-foreground">
-          Live tracking is available to Command and leadership.
-        </p>
-      </div>
+      <EmptyState
+        icon={MapPin}
+        title="The live map is for Command and leadership"
+        description="Ask Command if you need to know where an officer is."
+        action={<Button asChild variant="outline"><Link href="/dashboard">Back to the dashboard</Link></Button>}
+      />
     )
   }
 
   return (
-    <div className="live-tracking-frame flex flex-col h-[calc(100dvh-4rem-var(--bottom-nav-h)-var(--safe-bottom)-1.5rem)] -mx-3 -mb-4 sm:-mx-4 sm:-mb-6 overflow-hidden bg-background">
+    <div className="live-tracking-frame flex flex-col h-[calc(var(--app-h)-4rem-var(--safe-top)-var(--bottom-nav-h)-var(--safe-bottom)-1.5rem)] -mx-3 -mb-4 p-2 sm:-mx-4 sm:-mb-6 sm:px-3 overflow-hidden bg-background">
       <LiveTrackingMap />
     </div>
   )

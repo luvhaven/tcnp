@@ -68,7 +68,7 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
   }, [currentUser?.role, currentUser?.has_admin_access, unitSlugs, navMemberships, headsProgramme])
 
   const badgeFor = (href: string) => {
-    if (href === "/chat" && unreadChat > 0) return `${mentioned ? "@ " : ""}${unreadChat > 99 ? "99+" : unreadChat}`
+    if (href === "/chat" && unreadChat > 0) return `${mentioned ? "@" : ""}${unreadChat > 99 ? "99+" : unreadChat}`
     if (href === "/my-operations" && unreadAssignments > 0) return unreadAssignments > 9 ? "9+" : String(unreadAssignments)
     return null
   }
@@ -87,7 +87,7 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
               <Link
                 href={href}
                 aria-current={active ? "page" : undefined}
-                aria-label={badge ? `${name}, ${badge.replace("@ ", "")} unread${badge.startsWith("@") ? ", you were mentioned" : ""}` : undefined}
+                aria-label={badge ? `${name}, ${badge.replace("@", "")} unread${badge.startsWith("@") ? ", you were mentioned" : ""}` : undefined}
                 className={cn(
                   "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition-[color,background-color,transform] duration-150 active:scale-95 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                   active ? "text-primary" : "text-muted-foreground hover:text-foreground"
@@ -98,7 +98,9 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
                   {badge && (
                     <span
                       aria-hidden="true"
-                      className="absolute -right-2.5 -top-1.5 min-w-[1.125rem] rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-[1.125rem] text-destructive-foreground"
+                      // Starts at the icon's edge and grows outwards on one line,
+                      // so "@15" never wraps onto the label below.
+                      className="absolute -top-1.5 left-3 min-w-[1.125rem] whitespace-nowrap rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-[1.125rem] text-destructive-foreground"
                     >
                       {badge}
                     </span>

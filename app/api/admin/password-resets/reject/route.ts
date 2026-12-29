@@ -110,21 +110,20 @@ export async function POST(request: Request) {
     }
 
     // Insert audit log
-    try {
-      await db.from('audit_logs').insert({
-        user_id: caller.id,
-        user_email: caller.email,
-        user_role: caller.role,
-        action: 'password_reset_rejected',
-        entity_type: 'password_reset_request',
-        entity_id: requestId,
-        target_id: resetReq.user_id,
-        status: 'success',
-        description: `Admin rejected password reset for ${resetReq.email}${reason ? `: ${reason}` : ''}`,
-      })
-    } catch (auditErr) {
-      console.warn('[admin/password-resets/reject] Audit log error:', auditErr)
-    }
+    const { error: auditError } = await db.from('audit_logs').insert({
+      user_id: caller.id,
+      user_email: caller.email,
+      user_role: caller.role,
+      action: 'password_reset_rejected',
+      // Required by the table: without it the entry was refused and never kept.
+      target_type: 'users',
+      entity_type: 'password_reset_request',
+      entity_id: requestId,
+      target_id: resetReq.user_id,
+      status: 'success',
+      description: `Admin rejected password reset for ${resetReq.email}${reason ? `: ${reason}` : ''}`,
+    })
+    if (auditError) console.error('[admin/password-resets/reject] Audit log not written:', auditError.message)
 
     return NextResponse.json({
       success: true,

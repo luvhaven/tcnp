@@ -2,7 +2,9 @@
 
 import { saveFile, saveFileError } from '@/lib/save-file'
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
-import { Suspense, useEffect, useRef, useState, useCallback } from 'react'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import Link from 'next/link'
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -10,12 +12,12 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Badge } from '@/components/ui/badge'
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Label } from '@/components/ui/label'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Field } from '@/components/ui/field'
 import { Textarea } from '@/components/ui/textarea'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { EmptyState } from '@/components/ui/empty-state'
-import { ErrorState } from '@/components/ui/error-state'
+import { ListState } from '@/components/ui/list-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   AlertTriangle,
@@ -24,18 +26,34 @@ import {
   CheckCircle2,
   Clock,
   MapPin,
+  Pencil,
+  Trash2,
   User,
   Download
 } from 'lucide-react'
 import { isAdmin, cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
 import { offlineQueue } from '@/lib/offline-queue'
+import { sessionCookieUserId } from '@/lib/remembered-user'
+import { formatLagosDateTime, formatLagosTime } from '@/lib/lagos-date'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { isNetworkFailure } from '@/hooks/useJourneyStatus'
-import { format } from 'date-fns'
+import {
+  BROKEN_ARROW,
+  RESOLVED_PAGE,
+  byUrgency,
+  isClosedStatus,
+  readStatusFilter,
+  severityFor,
+  typeChoices,
+  typeLabel,
+  type IncidentStatus,
+  type Severity,
+  type StatusFilter,
+} from './incident-list'
 
-type Severity = 'low' | 'medium' | 'high' | 'critical'
-type IncidentStatus = 'open' | 'in_progress' | 'resolved' | 'closed'
 type IncidentForm = {
   journey_id: string
   type: string
@@ -50,13 +68,12 @@ type Incident = {
   journey_id: string | null
   type: string
   severity: Severity
-  description: string
+  description: string | null
   status: IncidentStatus
-  latitude: number | null
-  longitude: number | null
-  reported_by: string
   created_at: string
   resolved_at: string | null
+  acknowledged_at: string | null
+  acknowledger?: { full_name: string | null } | null
   journeys?: {
     origin: string | null
     destination: string | null
@@ -73,42 +90,64 @@ type Incident = {
   } | null
 }
 
-const SEVERITY_CONFIG = {
-  low: { label: 'LOW', color: 'bg-gray-500', textColor: 'text-gray-700', bgLight: 'bg-gray-50' },
-  medium: { label: 'MEDIUM', color: 'bg-orange-500', textColor: 'text-orange-700', bgLight: 'bg-orange-50' },
-  high: { label: 'HIGH', color: 'bg-red-500', textColor: 'text-red-700', bgLight: 'bg-red-50' },
-  critical: { label: 'CRITICAL', color: 'bg-red-600', textColor: 'text-red-800', bgLight: 'bg-red-100' }
+type JourneyChoice = {
+  id: string
+  origin: string | null
+  destination: string | null
+  papas: { full_name: string | null } | null
+  cheetahs: { call_sign: string | null } | null
 }
 
-const STATUS_CONFIG = {
-  open: { label: 'Open', className: 'bg-amber-500/15 text-amber-600 border border-amber-500/30', icon: Clock },
-  in_progress: { label: 'In Progress', className: 'bg-blue-500/15 text-blue-600 border border-blue-500/30', icon: Radio },
-  resolved: { label: 'Resolved', className: 'bg-gray-500/15 text-gray-500 border border-gray-500/30', icon: CheckCircle2 },
-  closed: { label: 'Closed', className: 'bg-emerald-500/15 text-emerald-600 border border-emerald-500/30', icon: CheckCircle2 }
+const INCIDENT_COLUMNS = `
+  id, journey_id, type, severity, description, status, created_at, resolved_at, acknowledged_at,
+  journeys:journey_id (
+    origin, destination,
+    papas:papa_id (full_name, title),
+    cheetahs:assigned_cheetah_id (call_sign, driver_name, registration_number)
+  ),
+  reporter:reported_by (full_name, oscar),
+  acknowledger:acknowledged_by (full_name)
+`
+// The same list for a database that does not record who acknowledged yet
+// (20261206150000_emergency_acknowledgement.sql): the incidents still show.
+const INCIDENT_COLUMNS_BEFORE_ACKNOWLEDGEMENT = INCIDENT_COLUMNS
+  .replace(' acknowledged_at,', '')
+  .replace(/,\s*acknowledger:acknowledged_by \(full_name\)/, '')
+const isUnknownColumn = (error: { code?: string } | null) => error?.code === '42703' || error?.code === 'PGRST200'
+
+const SEVERITY_CONFIG: Record<Severity, { label: string; className: string }> = {
+  low: { label: 'Low', className: 'border-border bg-muted text-muted-foreground' },
+  medium: { label: 'Medium', className: 'border-warning/40 bg-warning/10 text-warning' },
+  high: { label: 'High', className: 'border-destructive/40 bg-destructive/10 text-destructive' },
+  critical: { label: 'Critical', className: 'border-transparent bg-destructive text-destructive-foreground' }
 }
 
-const INCIDENT_TYPES = [
-  'BROKEN ARROW',
-  'TRAFFIC DELAY',
-  'VEHICLE ISSUE',
-  'MEDICAL EMERGENCY',
-  'SECURITY BREACH',
-  'WEATHER DELAY',
-  'ROUTE CHANGE',
-  'COMMUNICATION FAILURE',
-  'OTHER'
-]
+const STATUS_CONFIG: Record<IncidentStatus, { label: string; className: string; icon: typeof Clock }> = {
+  open: { label: 'Open', className: 'bg-warning/10 text-warning border border-warning/40', icon: Clock },
+  in_progress: { label: 'In progress', className: 'bg-info/10 text-info border border-info/30', icon: Radio },
+  resolved: { label: 'Resolved', className: 'bg-muted text-muted-foreground border border-border', icon: CheckCircle2 },
+  closed: { label: 'Closed', className: 'bg-success/10 text-success border border-success/30', icon: CheckCircle2 }
+}
 
 // ─── URL filters ──────────────────────────────────────────────────────────────
 
-type StatusFilter = 'all' | 'open' | 'resolved'
 const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: 'open', label: 'Open' },
   { value: 'resolved', label: 'Resolved' },
   { value: 'all', label: 'All' },
 ]
-const isClosedStatus = (status: string) => status === 'resolved' || status === 'closed'
 const isSeverity = (value: string | null): value is Severity => !!value && Object.prototype.hasOwnProperty.call(SEVERITY_CONFIG, value)
+
+const sameForm = (a: IncidentForm, b: IncidentForm) =>
+  a.journey_id === b.journey_id && a.type === b.type && a.severity === b.severity && a.description === b.description && a.status === b.status
+
+const formOf = (incident: Incident): IncidentForm => ({
+  journey_id: incident.journey_id || '',
+  type: incident.type,
+  severity: incident.severity,
+  description: incident.description ?? '',
+  status: incident.status,
+})
 
 export default function IncidentsPage() {
   // useSearchParams needs a Suspense boundary so the page can still prerender.
@@ -158,242 +197,265 @@ function IncidentsContent() {
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
-  const [incidents, setIncidents] = useState<Incident[]>([])
-  const [journeys, setJourneys] = useState<any[]>([])
-  const [currentUser, setCurrentUser] = useState<any>(null)
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState(false)
-  const [retrying, setRetrying] = useState(false)
+  const queryClient = useQueryClient()
+  // Remembered on the device, so a report made with no signal still has a name.
+  const { data: currentUser } = useCurrentUser()
+  // Leadership comes from the role (or the admin grant) only; the Oscar is a label.
+  const canManage = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<Incident | null>(null)
-  const [canManage, setCanManage] = useState(false)
+  const [viewing, setViewing] = useState<Incident | null>(null)
+  const [resolvingId, setResolvingId] = useState<string | null>(null)
   const [typeError, setTypeError] = useState(false)
+  // Until the officer picks a severity, it follows the type.
+  const [severityChosen, setSeverityChosen] = useState(false)
   const typeTriggerRef = useRef<HTMLButtonElement>(null)
-  const loadSeq = useRef(0)
   const [formData, setFormData] = useState<IncidentForm>(EMPTY_INCIDENT_FORM)
   // The unsent new report: its id is fixed when the form first opens, so a
   // retry after a lost response cannot insert a second incident, and its text
   // survives closing the dialog (a tap outside) or editing another incident.
   const newReport = useRef<{ id: string; form: IncidentForm | null }>({ id: '', form: null })
 
-  const statusParam = searchParams.get('status')
-  const statusFilter: StatusFilter = statusParam === 'open' || statusParam === 'resolved' ? statusParam : 'all'
+  const statusFilter = readStatusFilter(searchParams.get('status'))
   const severityParam = searchParams.get('severity')
   const severityFilter: Severity | 'all' = isSeverity(severityParam) ? severityParam : 'all'
 
   const setFilter = (key: 'status' | 'severity', value: string) => {
     const params = new URLSearchParams(searchParams.toString())
-    if (value === 'all') params.delete(key)
+    // Left out of the address when it is what the page shows anyway.
+    if (value === (key === 'status' ? 'open' : 'all')) params.delete(key)
     else params.set(key, value)
     const qs = params.toString()
     router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false })
   }
 
-  /**
-   * `background` reloads (realtime, after a save, rollbacks) keep the list on
-   * screen. Only the first load shows the skeleton — re-showing it on every
-   * realtime event made the page flash whenever anyone touched an incident.
-   */
-  const loadData = useCallback(async ({ background = false }: { background?: boolean } = {}) => {
-    const seq = ++loadSeq.current
-    try {
-      if (!background) setLoading(true)
-
-      const { data: { user } } = await supabase.auth.getUser()
-      const { data: userData } = await (supabase as any)
-        .from('users')
-        .select('*')
-        .eq('id', user?.id ?? '')
-        .single()
-
-      const { data: incidentsData, error } = await supabase
+  // Every open incident, whatever its age: none may be hidden behind a page.
+  const openQuery = useQuery({
+    queryKey: ['incidents', 'open'],
+    queryFn: async () => {
+      const read = (columns: string) => supabase
         .from('incidents')
-        .select(`
-          *,
-          journeys:journey_id (
-            origin, destination,
-            papas:papa_id (full_name, title),
-            cheetahs:assigned_cheetah_id (call_sign, driver_name, registration_number)
-          ),
-          reporter:reported_by (full_name, oscar)
-        `)
+        .select(columns)
+        .not('status', 'in', '(resolved,closed)')
         .order('created_at', { ascending: false })
-
+      let { data, error } = await read(INCIDENT_COLUMNS)
+      if (isUnknownColumn(error)) ({ data, error } = await read(INCIDENT_COLUMNS_BEFORE_ACKNOWLEDGEMENT))
       if (error) throw error
+      return byUrgency((data ?? []) as unknown as Incident[])
+    },
+    // Realtime is not heard while the phone sleeps; coming back reads again.
+    staleTime: 15_000,
+  })
 
-      const { data: journeysData } = await supabase
-        .from('journeys')
-        .select(`
-          id,
-          papas:papa_id (full_name, title),
-          cheetahs:assigned_cheetah_id (call_sign)
-        `)
+  const readResolved = async (from: number, to: number) => {
+    const read = (columns: string) => {
+      let request = supabase
+        .from('incidents')
+        .select(columns)
+        .in('status', ['resolved', 'closed'])
+      if (severityFilter !== 'all') request = request.eq('severity', severityFilter)
+      return request
         .order('created_at', { ascending: false })
-        .limit(50)
-
-      if (seq !== loadSeq.current) return // a newer load is in flight
-
-      setCurrentUser(userData)
-      // Leadership comes from the role (or the admin grant) only; the Oscar is a label.
-      setCanManage(Boolean(userData && isAdmin(userData.role, userData.has_admin_access)))
-      setIncidents((incidentsData || []) as unknown as Incident[])
-      setJourneys(journeysData || [])
-      setLoadError(false)
-    } catch (error) {
-      console.error('❌ Error loading incidents:', error)
-      if (seq !== loadSeq.current) return
-      setLoadError(true)
-      // The first load shows an ErrorState; a failed background refresh keeps
-      // the last list and says so once.
-      if (background) toast.error('Could not refresh incidents. Showing the last loaded list.', { id: 'incidents-refresh-failed' })
-    } finally {
-      // The newest load ends the skeleton, background or not: a background
-      // refresh that supersedes the first load must not leave it spinning.
-      if (seq === loadSeq.current) setLoading(false)
+        .order('id')
+        .range(from, to)
     }
-  }, [supabase])
+    let { data, error } = await read(INCIDENT_COLUMNS)
+    if (isUnknownColumn(error)) ({ data, error } = await read(INCIDENT_COLUMNS_BEFORE_ACKNOWLEDGEMENT))
+    if (error) throw error
+    return (data ?? []) as unknown as Incident[]
+  }
+  const resolvedQuery = useInfiniteQuery({
+    queryKey: ['incidents', 'resolved', severityFilter],
+    enabled: statusFilter !== 'open',
+    queryFn: ({ pageParam }) => readResolved(pageParam, pageParam + RESOLVED_PAGE - 1),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) => last.length === RESOLVED_PAGE ? pages.length * RESOLVED_PAGE : undefined,
+  })
 
-  const reloadInBackground = useCallback(() => { void loadData({ background: true }) }, [loadData])
+  const openIncidents = useMemo(() => openQuery.data ?? [], [openQuery.data])
+  const resolvedIncidents = useMemo(() => {
+    // A row can move between pages when another incident is resolved.
+    const seen = new Set<string>()
+    return (resolvedQuery.data?.pages.flat() ?? []).filter(incident => !seen.has(incident.id) && seen.add(incident.id))
+  }, [resolvedQuery.data])
+
+  // The list on screen, as one answer for ListState.
+  const shown = statusFilter === 'open' ? [openQuery] : statusFilter === 'resolved' ? [resolvedQuery] : [openQuery, resolvedQuery]
+  const listQuery = {
+    data: shown.every(query => query.data !== undefined) ? shown : undefined,
+    isError: shown.some(query => query.isError),
+    fetchStatus: shown.some(query => query.fetchStatus === 'fetching') ? 'fetching' as const
+      : shown.some(query => query.fetchStatus === 'paused') ? 'paused' as const : 'idle' as const,
+    refetch: () => Promise.all(shown.map(query => query.refetch())),
+  }
+  const updatedAt = Math.min(...shown.map(query => query.dataUpdatedAt))
+
+  const reload = useCallback(() => queryClient.invalidateQueries({ queryKey: ['incidents'] }), [queryClient])
 
   useEffect(() => {
-    void loadData()
+    let timer: ReturnType<typeof setTimeout> | null = null
     const channel = supabase
       // Unique channel per tab to avoid multi-tab conflicts
       .channel(`incidents-realtime-${Math.random().toString(36).slice(2)}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'incidents' },
-        reloadInBackground
+        () => {
+          // Several changes together are one reload.
+          if (timer) clearTimeout(timer)
+          timer = setTimeout(() => { void reload() }, 400)
+        }
       )
       .subscribe()
 
     return () => {
+      if (timer) clearTimeout(timer)
       void supabase.removeChannel(channel)
     }
-  }, [loadData, reloadInBackground, supabase])
+  }, [reload, supabase])
 
-  useReloadOnDeletion(['incidents', 'journeys', 'papas', 'cheetahs', 'users'], reloadInBackground)
+  useReloadOnDeletion(['incidents', 'journeys', 'papas', 'cheetahs', 'users'], () => { void reload() })
 
-  const createAuditLog = useCallback(
-    async (action: string, targetType: string, targetId: string | null, changes: Record<string, unknown>) => {
-      try {
-        await (supabase as any)
-          .from('audit_logs')
-          .insert([{ user_id: currentUser?.id ?? null, action, target_type: targetType, target_id: targetId, changes }])
-      } catch (error) {
-        console.error('❌ Error creating audit log entry:', error)
-      }
+  // Only the form needs journeys, so they are read when it opens.
+  const { data: journeys = [] } = useQuery({
+    queryKey: ['incidents', 'journey-choices'],
+    enabled: dialogOpen,
+    queryFn: async () => {
+      const { data, error } = await supabase
+        .from('journeys')
+        .select(`
+          id, origin, destination,
+          papas:papa_id (full_name),
+          cheetahs:assigned_cheetah_id (call_sign)
+        `)
+        .or('is_deleted.is.null,is_deleted.eq.false')
+        .order('created_at', { ascending: false })
+        .limit(50)
+      if (error) throw error
+      return (data ?? []) as unknown as JourneyChoice[]
     },
-    [supabase, currentUser?.id]
-  )
+  })
+  // The journey an incident already has may be older than the 50 above.
+  const journeyChoices: JourneyChoice[] = editing?.journey_id && editing.journeys && !journeys.some(journey => journey.id === editing.journey_id)
+    ? [{ id: editing.journey_id, ...editing.journeys }, ...journeys]
+    : journeys
 
-  const handleDelete = useCallback(
-    async (incident: Incident) => {
-      if (!canManage) {
-        toast.error('You do not have permission to delete incidents')
-        return
-      }
+  const createAuditLog = async (action: string, targetType: string, targetId: string | null, changes: Record<string, unknown>) => {
+    try {
+      await (supabase as any)
+        .from('audit_logs')
+        .insert([{ user_id: currentUser?.id ?? null, action, target_type: targetType, target_id: targetId, changes }])
+    } catch (error) {
+      console.error('Error creating audit log entry:', error)
+    }
+  }
 
-      if (!await confirm({ message: `Delete incident "${incident.type}"?`, variant: 'destructive' })) {
-        return
-      }
+  const handleDelete = async (incident: Incident) => {
+    if (!canManage) {
+      toast.error('You do not have permission to delete incidents')
+      return
+    }
 
-      // Optimistic removal — item disappears immediately
-      setIncidents(prev => prev.filter(i => i.id !== incident.id))
-      if (editing?.id === incident.id) {
-        setDialogOpen(false)
-        setEditing(null)
-      }
+    if (!await confirm({
+      title: 'Delete this incident?',
+      message: `"${typeLabel(incident.type)}", reported ${formatLagosDateTime(incident.created_at)}, is removed for everyone. To close an incident and keep the record, resolve it instead.`,
+      confirmText: 'Delete incident',
+      variant: 'destructive',
+    })) {
+      return
+    }
 
-      try {
-        const { error, count } = await supabase
-          .from('incidents')
-          .delete({ count: 'exact' })
-          .eq('id', incident.id)
+    try {
+      await mustSave<{ id: string }>(
+        supabase.from('incidents').delete().eq('id', incident.id).select('id'),
+        'This incident was not deleted. It may already have been removed, or you may not have permission.')
+      setViewing(null)
 
-        if (error) throw error
-        if (count === 0) {
-          throw new UserFacingError('Deletion failed: You may lack permissions or the incident was already removed.')
-        }
+      await createAuditLog('delete_incident', 'incident', incident.id, {
+        type: incident.type,
+        severity: incident.severity,
+        journey_id: incident.journey_id
+      })
 
-        await createAuditLog('delete_incident', 'incident', incident.id, {
-          type: incident.type,
-          severity: incident.severity,
-          journey_id: incident.journey_id
-        })
+      toast.success('Incident deleted')
+    } catch (error) {
+      notifyError(error, 'The incident could not be deleted')
+    } finally {
+      await reload()
+    }
+  }
 
-        toast.success('Incident deleted successfully')
-      } catch (error: any) {
-        console.error('Error deleting incident:', error)
-        notifyError(error, 'Failed to delete incident')
-        // Rollback — reload to restore if delete failed
-        await loadData({ background: true })
-      }
-    },
-    [canManage, confirm, supabase, createAuditLog, editing?.id, loadData]
-  )
-
-
-  const handleQuickResolve = useCallback(async (incident: Incident) => {
+  const handleQuickResolve = async (incident: Incident) => {
     if (isClosedStatus(incident.status)) return
     const confirmed = await confirm({
       title: 'Resolve this incident?',
-      message: `Mark "${incident.type}"${incident.journeys?.papas?.full_name ? ` for ${incident.journeys.papas.full_name}` : ''} as resolved? It moves out of the open list for everyone.`,
+      message: `Mark "${typeLabel(incident.type)}"${incident.journeys?.papas?.full_name ? ` for ${incident.journeys.papas.full_name}` : ''} as resolved? It moves out of the open list for everyone.`,
       confirmText: 'Resolve',
     })
     if (!confirmed) return
-    const resolvedAt = new Date().toISOString()
-    // Optimistic update
-    setIncidents(prev => prev.map(i => i.id === incident.id
-      ? { ...i, status: 'resolved', resolved_at: resolvedAt }
-      : i
-    ))
+    setResolvingId(incident.id)
     try {
-      const { data: updated, error } = await (supabase as any)
-        .from('incidents')
-        .update({ status: 'resolved', resolved_at: resolvedAt })
-        .eq('id', incident.id)
-        .select('id')
-      if (error) throw error
       // Row-level security refuses an update silently (no error, no rows).
-      if (!updated || updated.length === 0) {
-        throw new UserFacingError('This incident was not resolved. You may not have permission to change it.')
-      }
+      await mustSave<{ id: string }>(
+        (supabase as any).from('incidents').update({ status: 'resolved', resolved_at: new Date().toISOString() }).eq('id', incident.id).select('id'),
+        'This incident was not resolved. You may not have permission to change it.')
       toast.success('Incident marked as resolved')
+      setViewing(null)
       await createAuditLog('resolve_incident', 'incident', incident.id, { previous_status: incident.status })
-    } catch (err: any) {
-      notifyError(err, 'Failed to resolve incident')
-      await loadData({ background: true }) // rollback
+    } catch (error) {
+      notifyError(error, 'The incident could not be resolved')
+    } finally {
+      await reload()
+      setResolvingId(null)
     }
-  }, [confirm, supabase, createAuditLog, loadData])
+  }
 
-  const visibleIncidents = incidents.filter(incident =>
-    (statusFilter === 'all' || (statusFilter === 'resolved') === isClosedStatus(incident.status)) &&
-    (severityFilter === 'all' || incident.severity === severityFilter)
-  )
-  const filtersActive = statusFilter !== 'all' || severityFilter !== 'all'
+  const matchesSeverity = (incident: Incident) => severityFilter === 'all' || incident.severity === severityFilter
+  const visibleIncidents = [
+    ...(statusFilter === 'resolved' ? [] : openIncidents.filter(matchesSeverity)),
+    ...(statusFilter === 'open' ? [] : resolvedIncidents),
+  ]
+  const moreResolved = statusFilter !== 'open' && resolvedQuery.hasNextPage
+  // What the open details show, kept in step with the list.
+  const details = viewing && ([...openIncidents, ...resolvedIncidents].find(incident => incident.id === viewing.id) ?? viewing)
 
-  const handleExportCSV = useCallback(() => {
-    const headers = ['Type', 'Severity', 'Status', 'Papa', 'Cheetah', 'Reporter', 'Created', 'Resolved']
-    const rows = visibleIncidents.map(i => [
-      i.type,
-      i.severity,
-      i.status,
-      i.journeys?.papas?.full_name ?? '',
-      i.journeys?.cheetahs?.call_sign ?? '',
-      i.reporter?.full_name ?? '',
-      format(new Date(i.created_at), 'dd/MM/yyyy HH:mm'),
-      i.resolved_at ? format(new Date(i.resolved_at), 'dd/MM/yyyy HH:mm') : '',
-    ])
-    const csv = [headers, ...rows]
-      .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
-      .join('\n')
-    const count = visibleIncidents.length
-    saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `incidents-${new Date().toISOString().slice(0, 10)}.csv`)
-      .then(() => toast.success(`Exported ${count} incident${count !== 1 ? 's' : ''}`))
-      .catch(error => toast.error(saveFileError(error)))
-  }, [visibleIncidents])
+  const [exporting, setExporting] = useState(false)
+  const handleExportCSV = async () => {
+    setExporting(true)
+    try {
+      // The file holds every matching incident, not just the pages on screen.
+      const rest: Incident[] = []
+      for (let from = resolvedIncidents.length, more = moreResolved; more; from += 1000) {
+        const page = await readResolved(from, from + 999)
+        rest.push(...page)
+        more = page.length === 1000
+      }
+      const known = new Set(visibleIncidents.map(incident => incident.id))
+      const list = [...visibleIncidents, ...rest.filter(incident => !known.has(incident.id))]
+      const headers = ['Type', 'Severity', 'Status', 'Description', 'Papa', 'Cheetah', 'Reporter', 'Created', 'Resolved']
+      const rows = list.map(i => [
+        i.type,
+        i.severity,
+        i.status,
+        i.description ?? '',
+        i.journeys?.papas?.full_name ?? '',
+        i.journeys?.cheetahs?.call_sign ?? '',
+        i.reporter?.full_name ?? '',
+        formatLagosDateTime(i.created_at),
+        formatLagosDateTime(i.resolved_at),
+      ])
+      const csv = [headers, ...rows]
+        .map(row => row.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(','))
+        .join('\n')
+      await saveFile(new Blob([csv], { type: 'text/csv;charset=utf-8;' }), `incidents-${new Date().toISOString().slice(0, 10)}.csv`)
+      toast.success(`Exported ${list.length} incident${list.length !== 1 ? 's' : ''}`)
+    } catch (error) {
+      toast.error(saveFileError(error))
+    } finally {
+      setExporting(false)
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -415,7 +477,7 @@ function IncidentsContent() {
         const resolvedAt = nowClosed
           ? (isClosedStatus(editing.status) && editing.resolved_at ? editing.resolved_at : new Date().toISOString())
           : null
-        const { data: updated, error } = await (supabase as any)
+        await mustSave<{ id: string }>((supabase as any)
           .from('incidents')
           .update({
             journey_id: formData.journey_id || null,
@@ -426,15 +488,12 @@ function IncidentsContent() {
             resolved_at: resolvedAt
           })
           .eq('id', editing.id)
-          .select('id')
-
-        if (error) throw error
-        if (!updated || updated.length === 0) {
-          throw new UserFacingError('This incident was not updated. You may not have permission to change it.')
-        }
-        toast.success('Incident updated successfully!')
+          .select('id'), 'This incident was not updated. You may not have permission to change it.')
+        toast.success('Incident updated')
       } else {
         if (!newReport.current.id) newReport.current.id = crypto.randomUUID()
+        // Never "nobody": with no signal the session on this phone still says who.
+        const reporterId = currentUser?.id ?? sessionCookieUserId(document.cookie) ?? undefined
         const record = {
           id: newReport.current.id,
           journey_id: formData.journey_id || null,
@@ -442,8 +501,8 @@ function IncidentsContent() {
           severity: formData.severity,
           description: formData.description,
           status: 'open',
-          reported_by: currentUser?.id,
-          created_by: currentUser?.id
+          reported_by: reporterId,
+          created_by: reporterId
         }
         let queued = false
         try {
@@ -456,8 +515,14 @@ function IncidentsContent() {
           await offlineQueue.addToQueue('incident', record)
           queued = true
         }
-        if (queued) toast.success('Saved on this device. The report will send when you are back online.')
-        else toast.success('Incident reported successfully!')
+        // No alert is sent for a report, so the officer is told that plainly.
+        const urgent = record.severity === 'critical' || record.severity === 'high'
+        if (queued) toast.warning('Saved on this phone, not sent yet', {
+          description: `It will send when you are back online.${urgent ? ' If someone needs help now, call Command.' : ''}`,
+        })
+        else toast.success('Incident reported', {
+          description: `Command can see it on this page.${urgent ? ' No alarm was sent: if someone needs help now, call Command.' : ''}`,
+        })
         newReport.current = { id: '', form: null }
       }
 
@@ -466,9 +531,10 @@ function IncidentsContent() {
       // After an edit, bring back any unsent new report rather than wiping it.
       setTypeError(false)
       setFormData(newReport.current.form ?? EMPTY_INCIDENT_FORM)
-      void loadData({ background: true })
-    } catch (error: any) {
-      notifyError(error, 'Failed to save incident')
+      if (!newReport.current.form) setSeverityChosen(false)
+      void reload()
+    } catch (error) {
+      notifyError(error, 'The incident could not be saved')
     } finally {
       setSaving(false)
     }
@@ -476,17 +542,12 @@ function IncidentsContent() {
 
   const openDialog = (incident?: Incident) => {
     setTypeError(false)
+    setViewing(null)
     if (incident) {
       // Keep an unsent new report while another incident is edited.
       if (!editing) newReport.current.form = formData
       setEditing(incident)
-      setFormData({
-        journey_id: incident.journey_id || '',
-        type: incident.type,
-        severity: incident.severity,
-        description: incident.description,
-        status: incident.status
-      })
+      setFormData(formOf(incident))
     } else {
       // formData already holds the unsent report unless an edit replaced it.
       if (editing) setFormData(newReport.current.form ?? EMPTY_INCIDENT_FORM)
@@ -496,34 +557,18 @@ function IncidentsContent() {
     setDialogOpen(true)
   }
 
-  if (loading) return <IncidentsSkeleton />
-
   const renderList = () => {
-    if (incidents.length === 0 && loadError) {
-      return (
-        <ErrorState
-          title="We couldn't load incidents"
-          retrying={retrying}
-          onRetry={() => {
-            setRetrying(true)
-            void loadData({ background: true }).finally(() => setRetrying(false))
-          }}
-        />
-      )
-    }
-    if (incidents.length === 0) {
-      return <EmptyState icon={AlertTriangle} title="No incidents reported" />
-    }
     if (visibleIncidents.length === 0) {
-      return (
+      return severityFilter !== 'all' ? (
         <EmptyState
           icon={AlertTriangle}
           title="No incidents match these filters"
-          action={
-            <Button variant="outline" className="h-9" onClick={() => router.replace(pathname, { scroll: false })}>
-              Show all incidents
-            </Button>
-          }
+          action={<Button variant="outline" onClick={() => setFilter('severity', 'all')}>Show every severity</Button>}
+        />
+      ) : (
+        <EmptyState
+          icon={statusFilter === 'open' ? CheckCircle2 : AlertTriangle}
+          title={statusFilter === 'open' ? 'No open incidents' : statusFilter === 'resolved' ? 'No resolved incidents' : 'No incidents reported'}
         />
       )
     }
@@ -536,14 +581,14 @@ function IncidentsContent() {
           const severityConfig = SEVERITY_CONFIG[incident.severity] ?? SEVERITY_CONFIG.medium
           const statusConfig = STATUS_CONFIG[incident.status] ?? STATUS_CONFIG.open
           const StatusIcon = statusConfig.icon
-          const isBrokenArrow = incident.type === 'BROKEN ARROW'
+          const isBrokenArrow = incident.type === BROKEN_ARROW
           const route = [incident.journeys?.origin, incident.journeys?.destination].filter(Boolean).join(' → ')
           return (
             <li key={incident.id} className={isBrokenArrow ? 'bg-destructive/5' : undefined}>
-              <button type="button" onClick={() => openDialog(incident)} className="block w-full px-4 pb-2 pt-4 text-left active:bg-muted/60">
+              <button type="button" onClick={() => setViewing(incident)} className="block w-full px-4 pb-4 pt-4 text-left active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
                 <span className="flex items-start justify-between gap-3">
                   <span className={`min-w-0 break-words text-base font-semibold ${isBrokenArrow ? 'text-destructive' : ''}`}>
-                    {isBrokenArrow && '🚨 '}{incident.type}
+                    {typeLabel(incident.type)}
                   </span>
                   <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2 py-1 text-xs font-medium ${statusConfig.className}`}>
                     <StatusIcon className="h-3 w-3" aria-hidden="true" />
@@ -551,10 +596,11 @@ function IncidentsContent() {
                   </span>
                 </span>
                 <span className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-                  <Badge className={`${severityConfig.color} text-xs text-white`}>{severityConfig.label}</Badge>
-                  <span>{format(new Date(incident.created_at), 'dd/MM/yy, HH:mm')}</span>
+                  <Badge variant="outline" className={severityConfig.className}>{severityConfig.label}</Badge>
+                  <span>{formatLagosDateTime(incident.created_at)}</span>
                 </span>
-                <span className="mt-2 block text-sm">
+                {incident.description && <span className="mt-2 line-clamp-2 break-words text-sm">{incident.description}</span>}
+                <span className="mt-1 block text-sm">
                   <span className="font-medium">{incident.journeys?.papas?.full_name ?? 'No Papa linked'}</span>
                   {incident.reporter?.full_name && <span className="text-muted-foreground"> · reported by {incident.reporter.full_name}</span>}
                 </span>
@@ -567,24 +613,18 @@ function IncidentsContent() {
               </button>
               {/* Only leadership can change an incident (the database refuses
                   everyone else), so only leadership is offered Resolve. */}
-              {canManage && (
-                <div className="flex gap-2 px-4 pb-4">
-                  {!isClosedStatus(incident.status) && (
-                    <Button
-                      variant="outline"
-                      className="h-11 flex-1 border-emerald-400/50 text-emerald-600"
-                      aria-label={`Resolve incident ${incident.type}`}
-                      onClick={() => { void handleQuickResolve(incident) }}
-                    >
-                      <CheckCircle2 className="mr-1 h-4 w-4" aria-hidden="true" />
-                      Resolve
-                    </Button>
-                  )}
-                  {canManage && (
-                    <Button variant="outline" className="h-11" aria-label={`Delete incident ${incident.type}`} onClick={() => { void handleDelete(incident) }}>
-                      Delete
-                    </Button>
-                  )}
+              {canManage && !isClosedStatus(incident.status) && (
+                <div className="px-4 pb-4">
+                  <Button
+                    variant="outline"
+                    className="h-11 w-full"
+                    aria-label={`Resolve incident ${typeLabel(incident.type)}`}
+                    pending={resolvingId === incident.id}
+                    onClick={() => { void handleQuickResolve(incident) }}
+                  >
+                    {resolvingId !== incident.id && <CheckCircle2 aria-hidden="true" />}
+                    Resolve
+                  </Button>
                 </div>
               )}
             </li>
@@ -610,7 +650,7 @@ function IncidentsContent() {
               const severityConfig = SEVERITY_CONFIG[incident.severity] ?? SEVERITY_CONFIG.medium
               const statusConfig = STATUS_CONFIG[incident.status] ?? STATUS_CONFIG.open
               const StatusIcon = statusConfig.icon
-              const isBrokenArrow = incident.type === 'BROKEN ARROW'
+              const isBrokenArrow = incident.type === BROKEN_ARROW
 
               return (
                 <tr
@@ -619,7 +659,7 @@ function IncidentsContent() {
                     ? 'bg-destructive/5 hover:bg-destructive/10'
                     : 'hover:bg-muted/50'
                     }`}
-                  onClick={() => openDialog(incident)}
+                  onClick={() => setViewing(incident)}
                 >
                   {/* Papa */}
                   <td className="py-4 px-4">
@@ -692,14 +732,17 @@ function IncidentsContent() {
 
                   {/* Type / Severity */}
                   <td className="py-4 px-4">
-                    <div className="flex flex-col gap-1">
-                      <span className={`font-semibold text-sm ${isBrokenArrow ? 'text-destructive' : ''
-                        }`}>
-                        {isBrokenArrow && '🚨 '}{incident.type}
-                      </span>
-                      <Badge className={`${severityConfig.color} text-white text-xs w-fit`}>
-                        {severityConfig.label}
-                      </Badge>
+                    <div className="flex flex-col items-start gap-1">
+                      {/* A button, so the row also opens from the keyboard. */}
+                      <button
+                        type="button"
+                        onClick={(e) => { e.stopPropagation(); setViewing(incident) }}
+                        className={cn('rounded text-left text-sm font-semibold hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring', isBrokenArrow && 'text-destructive')}
+                      >
+                        {typeLabel(incident.type)}
+                      </button>
+                      <Badge variant="outline" className={severityConfig.className}>{severityConfig.label}</Badge>
+                      {incident.description && <p className="line-clamp-2 max-w-xs break-words text-xs text-muted-foreground">{incident.description}</p>}
                     </div>
                   </td>
 
@@ -711,14 +754,14 @@ function IncidentsContent() {
                     </span>
                     {incident.resolved_at && (
                       <div className="text-xs text-muted-foreground mt-1">
-                        {format(new Date(incident.resolved_at), 'dd/MM HH:mm')}
+                        {formatLagosDateTime(incident.resolved_at)}
                       </div>
                     )}
                   </td>
 
                   {/* Time */}
                   <td className="py-4 px-4 text-sm text-muted-foreground whitespace-nowrap">
-                    {format(new Date(incident.created_at), 'dd/MM/yy, HH:mm')}
+                    {formatLagosDateTime(incident.created_at)}
                   </td>
 
                   {/* Actions */}
@@ -728,11 +771,12 @@ function IncidentsContent() {
                         <Button
                           variant="outline"
                           size="sm"
-                          className="h-9 text-xs text-emerald-600 border-emerald-400/50 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-                          aria-label={`Resolve incident ${incident.type}`}
+                          className="h-9 text-xs"
+                          aria-label={`Resolve incident ${typeLabel(incident.type)}`}
+                          pending={resolvingId === incident.id}
                           onClick={(e) => { e.stopPropagation(); void handleQuickResolve(incident) }}
                         >
-                          <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />
+                          {resolvingId !== incident.id && <CheckCircle2 aria-hidden="true" />}
                           Resolve
                         </Button>
                       )}
@@ -741,7 +785,7 @@ function IncidentsContent() {
                           variant="outline"
                           size="sm"
                           className="h-9 text-xs"
-                          aria-label={`Delete incident ${incident.type}`}
+                          aria-label={`Delete incident ${typeLabel(incident.type)}`}
                           onClick={(e) => { e.stopPropagation(); void handleDelete(incident) }}
                         >
                           Delete
@@ -755,6 +799,13 @@ function IncidentsContent() {
           </tbody>
         </table>
       </div>
+      {moreResolved && (
+        <div className="flex justify-center px-4 py-4">
+          <Button variant="outline" pending={resolvedQuery.isFetchingNextPage} onClick={() => { void resolvedQuery.fetchNextPage() }}>
+            Show older incidents
+          </Button>
+        </div>
+      )}
       </>
     )
   }
@@ -767,16 +818,16 @@ function IncidentsContent() {
         tone="destructive"
         title="Incident Management"
         badge="Safety & Distress"
-        description="Real-time distress signals, vehicle delays, route alerts, and resolution audit tracking."
+        description="What has gone wrong on the road, and what has been done about it."
         actions={
           <>
-            <Button variant="outline" onClick={handleExportCSV} disabled={visibleIncidents.length === 0}>
-              <Download aria-hidden="true" />
+            <Button variant="outline" onClick={() => { void handleExportCSV() }} disabled={visibleIncidents.length === 0} pending={exporting}>
+              {!exporting && <Download aria-hidden="true" />}
               Export CSV
             </Button>
             <Button variant="destructive" onClick={() => openDialog()}>
               <Plus aria-hidden="true" />
-              Report Incident
+              Report incident
             </Button>
           </>
         }
@@ -786,7 +837,7 @@ function IncidentsContent() {
       <Card>
         <CardHeader className="gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
           <CardTitle>
-            {statusFilter === 'open' ? 'Open Incidents' : statusFilter === 'resolved' ? 'Resolved Incidents' : 'All Incidents'}
+            {statusFilter === 'open' ? 'Open incidents' : statusFilter === 'resolved' ? 'Resolved incidents' : 'All incidents'}
           </CardTitle>
           <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <div role="group" aria-label="Filter by status" className="inline-flex w-full rounded-md border p-0.5 sm:w-auto">
@@ -797,11 +848,11 @@ function IncidentsContent() {
                   aria-pressed={statusFilter === option.value}
                   onClick={() => setFilter('status', option.value)}
                   className={cn(
-                    'h-9 flex-1 rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none',
+                    'h-9 flex-1 whitespace-nowrap rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none',
                     statusFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
                   )}
                 >
-                  {option.label}
+                  {option.label}{option.value === 'open' && openQuery.data ? ` (${openQuery.data.length})` : ''}
                 </button>
               ))}
             </div>
@@ -821,147 +872,195 @@ function IncidentsContent() {
           </div>
         </CardHeader>
         <CardContent>
-          {renderList()}
-          {filtersActive && incidents.length > 0 && visibleIncidents.length > 0 && (
-            <p className="mt-3 text-xs text-muted-foreground">
-              Showing {visibleIncidents.length} of {incidents.length} incidents
-            </p>
-          )}
+          <ListState query={listQuery} isEmpty={false} empty={null} errorTitle="We couldn't load incidents">
+            {renderList()}
+          </ListState>
+          {updatedAt > 0 && <p className="mt-3 text-xs text-muted-foreground">Updated {formatLagosTime(updatedAt)}</p>}
         </CardContent>
       </Card>
 
-      {/* Dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      {/* Read first: anyone can open an incident, only leadership can change it. */}
+      <Dialog open={!!details} onOpenChange={(open) => { if (!open) setViewing(null) }}>
+        <DialogContent className="max-w-xl">
+          {details && (
+            <>
+              <DialogHeader>
+                <DialogTitle className={cn(details.type === BROKEN_ARROW && 'text-destructive')}>{typeLabel(details.type)}</DialogTitle>
+                <DialogDescription>
+                  Reported {formatLagosDateTime(details.created_at)}{details.reporter?.full_name ? ` by ${details.reporter.full_name}` : ''}
+                </DialogDescription>
+              </DialogHeader>
+              <div className="space-y-4">
+                <div className="flex flex-wrap gap-2">
+                  <Badge variant="outline" className={(SEVERITY_CONFIG[details.severity] ?? SEVERITY_CONFIG.medium).className}>
+                    {(SEVERITY_CONFIG[details.severity] ?? SEVERITY_CONFIG.medium).label}
+                  </Badge>
+                  <Badge variant="outline" className={(STATUS_CONFIG[details.status] ?? STATUS_CONFIG.open).className}>
+                    {(STATUS_CONFIG[details.status] ?? STATUS_CONFIG.open).label}
+                  </Badge>
+                </div>
+                <p className="whitespace-pre-line break-words">{details.description || 'No description was given.'}</p>
+                <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
+                  {([
+                    ['Papa', details.journeys?.papas?.full_name],
+                    ['Route', [details.journeys?.origin, details.journeys?.destination].filter(Boolean).join(' → ')],
+                    ['Cheetah', [details.journeys?.cheetahs?.call_sign, details.journeys?.cheetahs?.registration_number].filter(Boolean).join(' · ')],
+                    ['Driver', details.journeys?.cheetahs?.driver_name],
+                    ['Acknowledged', details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
+                    ['Resolved', formatLagosDateTime(details.resolved_at)],
+                  ] as const).filter(([, value]) => value).map(([label, value]) => (
+                    <div key={label} className="contents">
+                      <dt className="text-muted-foreground">{label}</dt>
+                      <dd className="min-w-0 break-words font-medium">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </div>
+              {canManage && (
+                <DialogFooter>
+                  <Button variant="ghost" className="text-destructive sm:mr-auto" onClick={() => { void handleDelete(details) }}>
+                    <Trash2 aria-hidden="true" />
+                    Delete
+                  </Button>
+                  <Button variant="outline" onClick={() => openDialog(details)}>
+                    <Pencil aria-hidden="true" />
+                    Edit
+                  </Button>
+                  {!isClosedStatus(details.status) && (
+                    <Button pending={resolvingId === details.id} onClick={() => { void handleQuickResolve(details) }}>
+                      Resolve
+                    </Button>
+                  )}
+                </DialogFooter>
+              )}
+            </>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      {/* A new report keeps its text when closed, so only an edit asks first. */}
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={Boolean(editing) && !sameForm(formData, formOf(editing!))}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Update Incident' : 'Report New Incident'}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit incident' : 'Report an incident'}</DialogTitle>
           </DialogHeader>
           <form onSubmit={handleSubmit} className="space-y-4">
+            {!editing && (
+              <p className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm">
+                This form does not sound an alarm. If someone is in danger, use the Broken Arrow button on your journey in{' '}
+                <Link href="/my-operations" className="font-medium underline underline-offset-2">My Operations</Link>, or call Command.
+              </p>
+            )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="incident-journey">Journey (Optional)</Label>
-                <Select
-                  value={formData.journey_id || 'none'}
-                  onValueChange={(value) => setFormData({ ...formData, journey_id: value === 'none' ? '' : value })}
-                >
-                  <SelectTrigger id="incident-journey">
-                    <SelectValue placeholder="Select journey" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    {journeys.map((journey) => (
-                      <SelectItem key={journey.id} value={journey.id}>
-                        {journey.papas?.full_name || 'Unknown'} - {journey.cheetahs?.call_sign || 'No call sign'}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="incident-type">Type *</Label>
-                <Select
-                  value={formData.type}
-                  onValueChange={(value) => {
-                    setTypeError(false)
-                    setFormData({ ...formData, type: value })
-                  }}
-                >
-                  <SelectTrigger
-                    id="incident-type"
-                    ref={typeTriggerRef}
-                    aria-required="true"
-                    aria-invalid={typeError || undefined}
-                    aria-describedby={typeError ? 'incident-type-error' : undefined}
-                    className={cn(typeError && 'border-destructive')}
-                  >
-                    <SelectValue placeholder="Select type" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {INCIDENT_TYPES.map((type) => (
-                      <SelectItem key={type} value={type}>
-                        {type}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {typeError && (
-                  <p id="incident-type-error" className="text-xs text-destructive">Choose an incident type.</p>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="incident-severity">Severity *</Label>
-                <Select
-                  value={formData.severity}
-                  onValueChange={(value) => setFormData({ ...formData, severity: value as Severity })}
-                >
-                  <SelectTrigger id="incident-severity">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {Object.entries(SEVERITY_CONFIG).map(([key, config]) => (
-                      <SelectItem key={key} value={key}>
-                        {config.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-
-              {editing && (
-                <div className="space-y-2">
-                  <Label htmlFor="incident-status">Status</Label>
+              <Field label="Journey (optional)">
+                {(control) => (
                   <Select
-                    value={formData.status}
-                    onValueChange={(value) => setFormData({ ...formData, status: value as IncidentStatus })}
+                    value={formData.journey_id || 'none'}
+                    onValueChange={(value) => setFormData({ ...formData, journey_id: value === 'none' ? '' : value })}
                   >
-                    <SelectTrigger id="incident-status">
-                      <SelectValue />
+                    <SelectTrigger {...control}>
+                      <SelectValue placeholder="Select journey" />
                     </SelectTrigger>
                     <SelectContent>
-                      {Object.entries(STATUS_CONFIG).map(([key, config]) => (
-                        <SelectItem key={key} value={key}>
-                          {config.label}
+                      <SelectItem value="none">None</SelectItem>
+                      {journeyChoices.map((journey) => (
+                        <SelectItem key={journey.id} value={journey.id}>
+                          {[
+                            journey.papas?.full_name || 'Unknown Papa',
+                            [journey.origin, journey.destination].filter(Boolean).join(' → '),
+                            journey.cheetahs?.call_sign,
+                          ].filter(Boolean).join(' · ')}
                         </SelectItem>
                       ))}
                     </SelectContent>
                   </Select>
-                </div>
+                )}
+              </Field>
+
+              <Field label="Type" required error={typeError ? 'Choose an incident type.' : undefined}>
+                {(control) => (
+                  <Select
+                    value={formData.type}
+                    onValueChange={(value) => {
+                      setTypeError(false)
+                      setFormData({ ...formData, type: value, severity: editing || severityChosen ? formData.severity : severityFor(value) })
+                    }}
+                  >
+                    <SelectTrigger {...control} ref={typeTriggerRef} aria-required="true" className={cn(typeError && 'border-destructive')}>
+                      <SelectValue placeholder="Select type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {typeChoices(formData.type).map((type) => (
+                        <SelectItem key={type} value={type}>{typeLabel(type)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Severity" required>
+                {(control) => (
+                  <Select
+                    value={formData.severity}
+                    onValueChange={(value) => {
+                      if (!editing) setSeverityChosen(true)
+                      setFormData({ ...formData, severity: value as Severity })
+                    }}
+                  >
+                    <SelectTrigger {...control}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(SEVERITY_CONFIG).map(([key, config]) => (
+                        <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+
+              {editing && (
+                <Field label="Status">
+                  {(control) => (
+                    <Select
+                      value={formData.status}
+                      onValueChange={(value) => setFormData({ ...formData, status: value as IncidentStatus })}
+                    >
+                      <SelectTrigger {...control}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {Object.entries(STATUS_CONFIG).map(([key, config]) => (
+                          <SelectItem key={key} value={key}>{config.label}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                </Field>
               )}
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="incident-description">Description *</Label>
-              <Textarea
-                id="incident-description"
-                value={formData.description}
-                onChange={(e) => setFormData({ ...formData, description: e.target.value })}
-                placeholder="Describe the incident in detail..."
-                rows={4}
-                required
-              />
-            </div>
-
-            <div className="flex flex-wrap justify-end gap-2 pt-4">
-              {editing && canManage && (
-                <Button
-                  type="button"
-                  variant="destructive"
-                  onClick={() => editing && handleDelete(editing)}
-                >
-                  Delete Incident
-                </Button>
+            <Field label="Description" required>
+              {(control) => (
+                <Textarea
+                  {...control}
+                  value={formData.description}
+                  onChange={(e) => setFormData({ ...formData, description: e.target.value })}
+                  placeholder="What happened, where, and what is needed"
+                  rows={4}
+                  required
+                />
               )}
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
+            </Field>
+
+            <DialogFooter>
+              <DialogClose>Cancel</DialogClose>
+              <Button type="submit" pending={saving}>
+                {editing ? 'Save changes' : 'Report incident'}
               </Button>
-              <Button type="submit" className="bg-primary hover:bg-primary/90" pending={saving}>
-                {editing ? 'Update Incident' : 'Report Incident'}
-              </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

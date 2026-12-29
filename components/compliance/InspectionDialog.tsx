@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState, type FormEvent } from "react"
+import { useMemo, useRef, useState, type FormEvent } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { CheckCheck, Loader2 } from "lucide-react"
@@ -123,6 +123,9 @@ function InspectionForm({
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
+  const formRef = useRef<HTMLFormElement>(null)
+  /** Counts officers recorded without closing: a fresh picker (and an empty search) for each. */
+  const [round, setRound] = useState(0)
   const [draft, setDraft] = useState<Draft>(() => draftFrom(editing, defaultProgramme))
 
   const officersQuery = useActiveOfficers(true)
@@ -147,7 +150,8 @@ function InspectionForm({
     setDraft((current) => ({ ...current, checklist: { ...current.checklist, [key]: value } }))
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
+    // `next`: keep the form open for the next officer in the line.
+    mutationFn: async (_next: boolean) => {
       if (!draft.officer_id) throw new UserFacingError("Choose the officer you inspected")
       if (problem) throw new UserFacingError(problem)
       if (draft.follow_up_due && draft.follow_up_due < draft.inspected_on) {
@@ -166,23 +170,26 @@ function InspectionForm({
         : await table.insert({ ...payload, officer_id: draft.officer_id })
       if (error) throw new UserFacingError(complianceWriteMessage(error, editing ? "Could not save the inspection" : "Could not record the inspection"))
     },
-    onSuccess: () => {
-      toast.success(editing ? "Inspection updated" : "Inspection recorded")
+    onSuccess: (_data, next) => {
+      toast.success(editing ? "Inspection updated" : next ? `${officerName || "Officer"} recorded. Choose the next officer.` : "Inspection recorded")
       queryClient.invalidateQueries({ queryKey: complianceKeys.inspections })
-      onDone()
+      if (!next) { onDone(); return }
+      setDraft((current) => ({ ...draftFrom(null, current.program_id), inspected_on: current.inspected_on }))
+      setRound((current) => current + 1)
+      formRef.current?.scrollIntoView({ block: "start" })
     },
     onError: (error: Error) => notifyError(error, "Could not save the inspection"),
   })
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    saveMutation.mutate()
+    saveMutation.mutate(false)
   }
 
   const groups = ["Grooming", "Dress code"] as const
 
   return (
-        <form onSubmit={submit} className="space-y-5">
+        <form ref={formRef} onSubmit={submit} className="space-y-5">
           <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
             <div className="space-y-2">
               <Label htmlFor="inspection-programme">Programme</Label>
@@ -232,6 +239,7 @@ function InspectionForm({
                   </label>
                 )}
                 <OfficerPicker
+                  key={round}
                   id="inspection-officer"
                   officers={pickable}
                   value={draft.officer_id}
@@ -332,6 +340,11 @@ function InspectionForm({
                 {editing ? "Save" : "Record"}
               </Button>
             </div>
+            {!editing && (
+              <Button type="button" variant="secondary" className="w-full" disabled={saveMutation.isPending || Boolean(problem) || !draft.officer_id} onClick={() => saveMutation.mutate(true)}>
+                Record and next officer
+              </Button>
+            )}
             {(problem || !draft.officer_id) && (
               <p className="text-center text-xs text-muted-foreground">{!draft.officer_id ? "Choose the officer" : problem}</p>
             )}

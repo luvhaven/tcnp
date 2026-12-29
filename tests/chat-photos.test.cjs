@@ -11,7 +11,7 @@ function load(file, mocks = {}) {
   vm.runInNewContext(outputText, { module: loaded, exports: loaded.exports, require: id => { if (id in mocks) return mocks[id]; throw new Error(`Unexpected import ${id}`) }, Object, Array, Number, Math, String, RegExp, Boolean })
   return loaded.exports
 }
-const utils = load('lib/utils.ts', { clsx: { clsx: () => '' }, 'tailwind-merge': { twMerge: value => value } })
+const utils = load('lib/utils.ts', { clsx: { clsx: () => '' }, 'tailwind-merge': { extendTailwindMerge: () => value => value } })
 const photos = load('lib/chat-photos.ts', { '@/lib/utils': utils })
 const plain = value => JSON.parse(JSON.stringify(value))
 

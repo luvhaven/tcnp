@@ -1,11 +1,9 @@
 'use client'
 
-import { saveFile } from '@/lib/save-file'
-import { isNativeShell } from '@/lib/native-shell'
-import { useState } from 'react'
+import { saveFile, saveFileError } from '@/lib/save-file'
 import { createClient } from '@/lib/supabase/client'
-import { Button } from '@/components/ui/button'
-import { Download, Loader2 } from 'lucide-react'
+import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import { Download } from 'lucide-react'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
@@ -14,7 +12,6 @@ import { isCommandAuthority } from '@/lib/unit-access'
 type ProgramExportProps = {
   programId: string
   programName: string
-  status: string
 }
 
 /**
@@ -45,134 +42,74 @@ export function csvCell(value: unknown): string {
   return `"${text.replace(/"/g, '""')}"`
 }
 
-export default function ProgramExport({ programId, programName }: ProgramExportProps) {
-  const supabase = createClient()
-  const { data: currentUser } = useCurrentUser()
-  const [exporting, setExporting] = useState(false)
+const CSV_TABLES = {
+  papas: 'Papas', journeys: 'Journeys', incidents: 'Incidents', chat_messages: 'Chat', cheetahs: 'Cheetahs',
+  theatres: 'Theatres', nests: 'Nests', eagle_squares: 'Eagle_Squares', flight_tracking: 'Flight_Tracking',
+  equipment: 'Equipment', equipment_logs: 'Equipment_Logs', staff_assignments: 'Staff_Assignments',
+} as const
 
-  const canExport = canExportProgram(currentUser)
-  if (!canExport) return null
+/** The files of one export: everything as JSON, and a CSV for each table that has rows. */
+export function programExportFiles(data: Record<string, any>): Record<string, string> {
+  const files: Record<string, string> = { 'Programme.json': JSON.stringify(data, null, 2) }
+  for (const [key, name] of Object.entries(CSV_TABLES)) {
+    const rows = data[key]
+    if (!Array.isArray(rows) || rows.length === 0) continue
+    const headers = Object.keys(rows[0])
+    files[`${name}.csv`] = [headers.join(','), ...rows.map(row => headers.map(header => csvCell(row[header])).join(','))].join('\n')
+  }
+  return files
+}
+
+/** Exports under way. The menu item is gone once the menu closes, so it cannot remember. */
+const running = new Set<string>()
+
+/** The export, as one entry of a programme's menu. */
+export default function ProgramExport({ programId, programName }: ProgramExportProps) {
+  const { data: currentUser } = useCurrentUser()
+  if (!canExportProgram(currentUser)) return null
 
   const handleExport = async () => {
-    if (exporting) return
-    setExporting(true)
-    
+    if (running.has(programId)) return
+    running.add(programId)
+    const progress = toast.loading(`Exporting ${programName}…`)
     try {
-      // Get current user
-      const { data: { user } } = await supabase.auth.getUser()
-      if (!user) throw new UserFacingError('Not authenticated')
+      const supabase = createClient()
+      const { data, error } = await supabase.rpc('export_program_data', { program_uuid: programId })
+      if (error) throw error
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new UserFacingError('The export came back empty. Try again.')
 
-      // Call the export function
-      const { data: exportData, error: exportError } = await supabase
-        .rpc('export_program_data', { program_uuid: programId })
+      // One file. A dozen downloads in a row were blocked by browsers, and the
+      // ones that failed were still reported as exported.
+      const files = programExportFiles(data as Record<string, any>)
+      const { strToU8, zipSync } = await import('fflate')
+      const zip = zipSync(Object.fromEntries(Object.entries(files).map(([name, content]) => [name, strToU8(content)])))
+      const day = new Date().toISOString().split('T')[0]
+      await saveFile(new Blob([zip as BlobPart], { type: 'application/zip' }), `${programName.trim().replace(/[^\p{L}\p{N}]+/gu, '_')}_export_${day}.zip`)
+        .catch(error => { throw new UserFacingError(saveFileError(error)) })
 
-      if (exportError) throw exportError
-
-      // Save export record
-      const { error: saveError } = await supabase
+      // Recorded once the officer has the file, with the row counts only: the
+      // whole export used to be sent back up first, and on a weak connection
+      // that alone stopped the download.
+      const rows = Object.fromEntries(Object.entries(data).filter(([, value]) => Array.isArray(value)).map(([key, value]) => [key, (value as unknown[]).length]))
+      const { error: recordError } = await supabase
         .from('program_exports')
-        .insert([{
-          program_id: programId,
-          exported_by: user.id,
-          export_data: exportData,
-          status: 'completed'
-        }])
-
-      if (saveError) throw saveError
-
-      // Create downloadable file
-      await saveFile(
-        new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' }),
-        `${programName.replace(/\s+/g, '_')}_export_${new Date().toISOString().split('T')[0]}.json`,
-      )
-
-      // Also one CSV per table for easier viewing. In the phone app each file
-      // would raise its own share sheet, a dozen in a row, so the app shares
-      // the complete JSON only.
-      if (!isNativeShell()) await exportToCSV(exportData, programName)
-
-      toast.success('Program exported successfully!')
-    } catch (error: any) {
-      console.error('Error exporting program:', error)
-      notifyError(error, 'Failed to export program')
-    } finally {
-      setExporting(false)
-    }
-  }
-
-  const exportToCSV = async (data: any, programName: string) => {
-    try {
-      const exportList = [
-        { key: 'papas', suffix: '_Papas.csv' },
-        { key: 'journeys', suffix: '_Journeys.csv' },
-        { key: 'incidents', suffix: '_Incidents.csv' },
-        { key: 'chat_messages', suffix: '_Chat.csv' },
-        { key: 'cheetahs', suffix: '_Cheetahs.csv' },
-        { key: 'theatres', suffix: '_Theatres.csv' },
-        { key: 'nests', suffix: '_Nests.csv' },
-        { key: 'eagle_squares', suffix: '_Eagle_Squares.csv' },
-        { key: 'flight_tracking', suffix: '_Flight_Tracking.csv' },
-        { key: 'equipment', suffix: '_Equipment.csv' },
-        { key: 'equipment_logs', suffix: '_Equipment_Logs.csv' },
-        { key: 'staff_assignments', suffix: '_Staff_Assignments.csv' }
-      ]
-
-      for (const item of exportList) {
-        if (data[item.key] && data[item.key].length > 0) {
-          const csv = convertToCSV(data[item.key])
-          downloadCSV(csv, `${programName}${item.suffix}`)
-          // Optional delay to prevent browser from blocking multiple downloads
-          await new Promise(resolve => setTimeout(resolve, 100))
-        }
-      }
+        .insert([{ program_id: programId, exported_by: currentUser!.id, export_data: { rows }, status: 'completed' }])
+      if (recordError) {
+        console.error('Programme export could not be recorded:', recordError)
+        toast.warning(`${programName} was exported, but the export could not be recorded.`)
+      } else toast.success(`${programName} exported`)
     } catch (error) {
-      console.error('Error creating CSV:', error)
+      notifyError(error, 'We could not export this Programme')
+    } finally {
+      toast.dismiss(progress)
+      running.delete(programId)
     }
-  }
-
-  const convertToCSV = (data: any[]) => {
-    if (!data || data.length === 0) return ''
-
-    const headers = Object.keys(data[0])
-    const csvRows = []
-
-    // Add headers
-    csvRows.push(headers.join(','))
-
-    // Add data rows
-    for (const row of data) {
-      csvRows.push(headers.map(header => csvCell(row[header])).join(','))
-    }
-
-    return csvRows.join('\n')
-  }
-
-  const downloadCSV = (csv: string, filename: string) => {
-    void saveFile(new Blob([csv], { type: 'text/csv' }), filename).catch(() => undefined)
   }
 
   return (
-    <Button
-      onClick={handleExport}
-      disabled={exporting}
-      variant="default"
-      size="sm"
-      className="min-h-11 shrink-0 sm:min-h-9"
-      aria-label={`Export ${programName}`}
-    >
-      {exporting ? (
-        <>
-          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-          <span className="hidden sm:inline">Exporting...</span>
-          <span className="sm:hidden">...</span>
-        </>
-      ) : (
-        <>
-          <Download className="h-4 w-4 sm:mr-2" />
-          <span className="hidden sm:inline">Export Program</span>
-          <span className="sm:hidden">Export</span>
-        </>
-      )}
-    </Button>
+    <DropdownMenuItem onSelect={() => { void handleExport() }}>
+      <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+      Export Programme
+    </DropdownMenuItem>
   )
 }

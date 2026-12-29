@@ -1,6 +1,6 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useMemo, useState, type FormEvent } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
@@ -14,22 +14,26 @@ import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
-import { ErrorState } from "@/components/ui/error-state"
+import { EmptyState } from "@/components/ui/empty-state"
+import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Armchair, Plus, Pencil, Trash2, CalendarDays, Landmark, ListOrdered, UserPlus, X, TriangleAlert } from "lucide-react"
-import { todayInLagos } from "@/lib/lagos-date"
+import { formatLagosDate, todayInLagos } from "@/lib/lagos-date"
+import { mustSave } from "@/lib/save-check"
+import { useProgrammes } from "@/lib/use-programmes"
+import {
+  duplicateRow, guestsOffPlan, readSeatPlan, rowsToText, saveSeatPlan, withoutSeatText, type SeatRow, type SeatedGuest,
+} from "@/components/theatre/seat-plan"
 
 // ─── Singleton client ───
 const supabase = createClient()
-
-type SeatRow = { label: string; seats: string[] }
 
 /**
  * A seat occupant held in `seat_assignments` — the relational counterpart to the
@@ -51,10 +55,44 @@ type SeatAssignment = {
   papa_id: string | null
   occupant_name: string | null
   notes: string | null
+  /** Read with the seat, so a name never depends on a second list having loaded. */
+  senior_ministers?: { title: string | null; full_name: string } | null
+  papas?: { title: string | null; full_name: string } | null
 }
 
-/** Seats are identified within a row by their 1-based position. */
-const seatKey = (rowLabel: string, index: number) => `${rowLabel}::${index + 1}`
+const personName = (person: { title?: string | null; full_name: string }) => [person.title, person.full_name].filter(Boolean).join(" ")
+
+function displayName(assignment: SeatAssignment): string {
+  if (assignment.senior_minister_id) return assignment.senior_ministers ? personName(assignment.senior_ministers) : "Senior minister"
+  if (assignment.papa_id) return assignment.papas ? personName(assignment.papas) : "Papa"
+  return assignment.occupant_name || "Reserved"
+}
+
+const seatedGuest = (assignment: SeatAssignment): SeatedGuest =>
+  ({ id: assignment.id, name: displayName(assignment), row_label: assignment.row_label, seat_label: assignment.seat_label })
+
+/** Who sits where, to notice when someone else changed it while a form was open. */
+const seatingStamp = (rows: Pick<SeatAssignment, "id" | "row_label" | "seat_label" | "senior_minister_id" | "papa_id" | "occupant_name">[]) =>
+  rows.map((row) => [row.id, row.row_label, row.seat_label, row.senior_minister_id, row.papa_id, row.occupant_name].join("|")).sort().join("\n")
+
+const SEAT_COLUMNS = "id, arrangement_id, row_label, seat_label, senior_minister_id, papa_id, occupant_name, notes"
+const PAGE = 1000
+
+/** Every seated guest of these arrangements, a page at a time: one answer stops at 1,000 rows. */
+async function readSeating(ids: string[]): Promise<SeatAssignment[]> {
+  const rows: SeatAssignment[] = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await (supabase as any)
+      .from("seat_assignments")
+      .select(`${SEAT_COLUMNS}, senior_ministers(title, full_name), papas(title, full_name)`)
+      .in("arrangement_id", ids)
+      .order("id")
+      .range(from, from + PAGE - 1)
+    if (error) throw error
+    rows.push(...((data ?? []) as SeatAssignment[]))
+    if ((data ?? []).length < PAGE) return rows
+  }
+}
 
 type SeatArrangement = {
   id: string
@@ -74,46 +112,20 @@ type Props = {
   currentUserId?: string | null
 }
 
-/**
- * Text format for the rows editor — one row per line:
- *   "Row A: Prof, Duchess, , Papa Smith"
- * Label before the colon, seats comma-separated ("" = empty seat).
- */
-function rowsToText(rows: SeatRow[]): string {
-  return rows.map(r => `${r.label}: ${r.seats.join(", ")}`).join("\n")
-}
-
-function textToRows(text: string): SeatRow[] {
-  return text
-    .split("\n")
-    .map(line => line.trim())
-    .filter(Boolean)
-    .map((line, i) => {
-      const colon = line.indexOf(":")
-      if (colon === -1) return { label: `Row ${i + 1}`, seats: line.split(",").map(s => s.trim()) }
-      return {
-        label: line.slice(0, colon).trim() || `Row ${i + 1}`,
-        seats: line.slice(colon + 1).split(",").map(s => s.trim()),
-      }
-    })
-}
+const blankSeatForm = () => ({ kind: "minister" as "minister" | "papa" | "other", ministerId: "", papaId: "", occupantName: "", notes: "" })
 
 export default function SeatArrangements({ canEdit, currentUserId }: Props) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<SeatArrangement | null>(null)
-  const [filterProgram, setFilterProgram] = useState("all")
+  /** Null until the officer picks: the running programme's plans, when it has any. */
+  const [pickedProgram, setPickedProgram] = useState<string | null>(null)
   const [seatTarget, setSeatTarget] = useState<
     { arrangementId: string; rowLabel: string; seatLabel: string; fallbackName: string } | null
   >(null)
-  const [seatForm, setSeatForm] = useState({
-    kind: "minister" as "minister" | "papa" | "other",
-    ministerId: "",
-    papaId: "",
-    occupantName: "",
-    notes: "",
-  })
+  const [seatForm, setSeatForm] = useState(blankSeatForm)
+  const [openedSeatForm, setOpenedSeatForm] = useState(blankSeatForm)
   const [filterDate, setFilterDate] = useState("")
   const [form, setForm] = useState({
     program_id: "",
@@ -124,51 +136,48 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     rowsText: "",
     notes: "",
   })
+  const [openedForm, setOpenedForm] = useState(form)
+  /** The guests as they were seated when the rows were opened for editing. */
+  const [openedSeating, setOpenedSeating] = useState<SeatAssignment[]>([])
 
-  const { data: programs = [] } = useQuery({
-    queryKey: ["programs-lite"],
-    queryFn: async () => {
-      const { data } = await supabase.from("programs").select("id, name, status").order("created_at", { ascending: false })
-      return data ?? []
-    },
-  })
+  const { programmes: programs } = useProgrammes()
+  // A finished programme is offered only while editing an arrangement already on it.
+  const { programmes: formProgrammes } = useProgrammes({ openOnly: true, keep: editing?.program_id })
 
-  const { data: theatres = [] } = useQuery({
+  const { data: theatres = [], isError: theatresFailed } = useQuery({
     queryKey: ["theatres-lite"],
+    enabled: dialogOpen,
     queryFn: async () => {
-      const { data } = await supabase.from("theatres").select("id, name").order("name")
-      return data ?? []
-    },
-  })
-
-  const { data: assignments = [] } = useQuery({
-    queryKey: ["seat-assignments"],
-    queryFn: async () => {
-      const { data, error } = await (supabase as any)
-        .from("seat_assignments")
-        .select("id, arrangement_id, row_label, seat_label, senior_minister_id, papa_id, occupant_name, notes")
+      const { data, error } = await supabase.from("theatres").select("id, name").order("name")
       if (error) throw error
-      return (data ?? []) as unknown as SeatAssignment[]
+      return data ?? []
     },
   })
 
-  const { data: ministers = [] } = useQuery({
+  // Only the seat form offers these, so they are read when it opens.
+  const ministersQuery = useQuery({
     queryKey: ["senior-ministers-lite"],
-    queryFn: async () => {
-      const { data } = await (supabase as any).from("senior_ministers").select("id, title, full_name, organization").order("full_name")
+    enabled: Boolean(seatTarget),
+    queryFn: async (): Promise<any[]> => {
+      const { data, error } = await (supabase as any).from("senior_ministers").select("id, title, full_name, organization").order("full_name")
+      if (error) throw error
       return data ?? []
     },
   })
+  const ministers = ministersQuery.data ?? []
 
-  const { data: papas = [] } = useQuery({
+  const papasQuery = useQuery({
     queryKey: ["papas-lite-seating"],
-    queryFn: async () => {
-      const { data } = await supabase.from("papas").select("id, title, full_name, program_id").order("full_name")
+    enabled: Boolean(seatTarget),
+    queryFn: async (): Promise<any[]> => {
+      const { data, error } = await supabase.from("papas").select("id, title, full_name, program_id").eq("is_deleted", false).order("full_name")
+      if (error) throw error
       return data ?? []
     },
   })
+  const papas = papasQuery.data ?? []
 
-  const { data: arrangements = [], isLoading, isLoadingError, refetch } = useQuery({
+  const arrangementsQuery = useQuery({
     queryKey: ["seat-arrangements"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -183,6 +192,9 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
       })) as SeatArrangement[]
     },
   })
+  const arrangements = useMemo(() => arrangementsQuery.data ?? [], [arrangementsQuery.data])
+  const running = programs.find(p => p.status === "active" && arrangements.some(a => a.program_id === p.id))
+  const filterProgram = pickedProgram ?? running?.id ?? "all"
 
   const filtered = useMemo(() => arrangements.filter(a => {
     if (filterProgram !== "all" && a.program_id !== filterProgram) return false
@@ -204,11 +216,15 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     }))
   }, [filtered])
 
-  const ministerById = useMemo(
-    () => new Map(ministers.map((m: any) => [m.id, m])),
-    [ministers]
-  )
-  const papaById = useMemo(() => new Map(papas.map((p: any) => [p.id, p])), [papas])
+  // Who is seated, for the plans on screen only.
+  const shownIds = useMemo(() => filtered.map(a => a.id).sort(), [filtered])
+  const assignmentsQuery = useQuery({
+    queryKey: ["seat-assignments", shownIds.join(",")],
+    enabled: shownIds.length > 0,
+    queryFn: () => readSeating(shownIds),
+  })
+  const assignments = useMemo(() => assignmentsQuery.data ?? [], [assignmentsQuery.data])
+  const seatingOf = (arrangementId: string) => assignments.filter(x => x.arrangement_id === arrangementId)
 
   /** Assignments keyed by `arrangementId -> "Row::seatNumber"`. */
   const assignmentsBySeat = useMemo(() => {
@@ -216,18 +232,6 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     for (const a of assignments) map.set(`${a.arrangement_id}::${a.row_label}::${a.seat_label}`, a)
     return map
   }, [assignments])
-
-  const displayName = (assignment: SeatAssignment): string => {
-    if (assignment.senior_minister_id) {
-      const m: any = ministerById.get(assignment.senior_minister_id)
-      return m ? `${m.title ? `${m.title} ` : ""}${m.full_name}` : "Senior minister"
-    }
-    if (assignment.papa_id) {
-      const pp: any = papaById.get(assignment.papa_id)
-      return pp ? `${pp.title ? `${pp.title} ` : ""}${pp.full_name}` : "Papa"
-    }
-    return assignment.occupant_name || "Reserved"
-  }
 
   /**
    * Someone seated in more than one seat of the same arrangement. The unique
@@ -280,8 +284,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
         `${seatTarget.arrangementId}::${seatTarget.rowLabel}::${seatTarget.seatLabel}`
       )
       if (existing) {
-        const { error } = await (supabase as any).from("seat_assignments").update(base).eq("id", existing.id)
-        if (error) throw error
+        await mustSave((supabase as any).from("seat_assignments").update(base).eq("id", existing.id).select("id"))
       } else {
         const { error } = await (supabase as any)
           .from("seat_assignments")
@@ -300,63 +303,120 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
       setSeatTarget(null)
       queryClient.invalidateQueries({ queryKey: ["seat-assignments"] })
     },
-    onError: (err: any) => notifyError(err, "Failed to assign seat"),
+    onError: (err: any) => notifyError(err, "The seat could not be assigned"),
   })
 
   const unassignMutation = useMutation({
-    mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("seat_assignments").delete().eq("id", id)
-      if (error) throw error
+    mutationFn: async ({ id, target }: { id: string | null; target: NonNullable<typeof seatTarget> }) => {
+      // The text typed when the row was made comes off too. It used to come back
+      // once the guest was gone, so a cleared seat still looked taken. It goes
+      // first: if the second step fails, the guest is still shown.
+      if (target.fallbackName) {
+        const { data, error } = await (supabase as any).from("seat_arrangements").select("layout").eq("id", target.arrangementId).single()
+        if (error) throw error
+        const layout = { ...data.layout, rows: withoutSeatText(data.layout?.rows ?? [], target.rowLabel, target.seatLabel) }
+        await mustSave((supabase as any).from("seat_arrangements").update({ layout, updated_at: new Date().toISOString() }).eq("id", target.arrangementId).select("id"))
+      }
+      if (id) await mustSave((supabase as any).from("seat_assignments").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Seat cleared")
       setSeatTarget(null)
-      queryClient.invalidateQueries({ queryKey: ["seat-assignments"] })
     },
-    onError: (err: any) => notifyError(err, "Failed to clear seat"),
+    onError: (err: any) => notifyError(err, "The seat could not be cleared"),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["seat-assignments"] })
+      queryClient.invalidateQueries({ queryKey: ["seat-arrangements"] })
+    },
   })
 
   const saveMutation = useMutation({
-    mutationFn: async () => {
-      if (!form.program_id) throw new UserFacingError("Program is required")
-      if (!form.session_name.trim()) throw new UserFacingError("Session name is required")
+    mutationFn: async (plan: ReturnType<typeof readSeatPlan>) => {
       const payload = {
         program_id: form.program_id,
         theatre_id: form.theatre_id || null,
         arrangement_date: form.arrangement_date,
         session_name: form.session_name.trim(),
         session_order: Math.max(1, parseInt(form.session_order, 10) || 1),
-        layout: { rows: textToRows(form.rowsText) },
+        layout: { rows: plan.rows },
         notes: form.notes.trim() || null,
         updated_at: new Date().toISOString(),
       }
-      if (editing) {
-        const { error } = await supabase.from("seat_arrangements").update(payload).eq("id", editing.id)
-        if (error) throw error
-      } else {
+      if (!editing) {
         const { error } = await supabase.from("seat_arrangements").insert({ ...payload, created_by: currentUserId ?? null })
         if (error) throw error
+        return
+      }
+
+      const now = await readSeating([editing.id])
+      if (seatingStamp(now) !== seatingStamp(openedSeating)) {
+        throw new UserFacingError("Someone changed who is seated while this was open. Close it and open it again to see the latest plan.")
+      }
+      // A fresh query each time: filters stay on the one they were added to.
+      const seatings = () => (supabase as any).from("seat_assignments")
+      const everyoneSeated = await saveSeatPlan(plan, now, {
+        rows: () => mustSave(supabase.from("seat_arrangements").update(payload).eq("id", editing.id).select("id")),
+        remove: (ids) => mustSave(seatings().delete().in("id", ids).select("id")),
+        // One upsert, so they all move or none do.
+        places: async (places) => {
+          const { error } = await seatings().upsert(places.map((place) => {
+            const guest = now.find(item => item.id === place.id)!
+            return {
+              ...place, arrangement_id: guest.arrangement_id, senior_minister_id: guest.senior_minister_id, papa_id: guest.papa_id,
+              occupant_name: guest.occupant_name, notes: guest.notes, updated_at: new Date().toISOString(),
+            }
+          }), { onConflict: "id" })
+          if (error) throw error
+        },
+      })
+      if (!everyoneSeated) {
+        throw new UserFacingError("The rows were saved, but not every guest has their new seat yet. Close this: anyone without a seat is listed under the plan. Edit the plan and add their names to a row to seat them.")
       }
     },
     onSuccess: () => {
       toast.success(editing ? "Arrangement updated" : "Arrangement created")
       setDialogOpen(false)
       setEditing(null)
-      queryClient.invalidateQueries({ queryKey: ["seat-arrangements"] })
     },
-    onError: (err: any) => notifyError(err, "Failed to save"),
+    onError: (err: any) => notifyError(err, "The seat arrangement could not be saved"),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["seat-arrangements"] })
+      queryClient.invalidateQueries({ queryKey: ["seat-assignments"] })
+    },
   })
+
+  const submitArrangement = async (event: FormEvent) => {
+    event.preventDefault()
+    if (saveMutation.isPending) return
+    const plan = readSeatPlan(form.rowsText, editing ? openedSeating.map(seatedGuest) : [])
+    const twice = duplicateRow(plan.rows)
+    const problem = !form.program_id ? "Choose the programme."
+      : !form.session_name.trim() ? "Enter the session name."
+      : twice ? `Two rows are called "${twice}". Give each row its own name, or their guests get mixed up.`
+      : null
+    if (problem) { notifyError(new UserFacingError(problem), "The seat arrangement could not be saved"); return }
+    if (plan.lost.length > 0) {
+      const names = plan.lost.map(guest => guest.name)
+      const sure = await confirm({
+        title: names.length === 1 ? "One guest loses their seat" : `${names.length} guests lose their seats`,
+        message: `${names.join(", ")} ${names.length === 1 ? "is" : "are"} no longer in any row. Go back and type the name in a row to keep the seat.`,
+        confirmText: "Save without them",
+        variant: "destructive",
+      })
+      if (!sure) return
+    }
+    saveMutation.mutate(plan)
+  }
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("seat_arrangements").delete().eq("id", id)
-      if (error) throw error
+      await mustSave(supabase.from("seat_arrangements").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Arrangement removed")
       queryClient.invalidateQueries({ queryKey: ["seat-arrangements"] })
     },
-    onError: (err: any) => notifyError(err, "Failed to delete"),
+    onError: (err: any) => notifyError(err, "The seat arrangement could not be deleted"),
   })
 
   const openSeat = (
@@ -367,30 +427,26 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     assignment?: SeatAssignment
   ) => {
     setSeatTarget({ arrangementId, rowLabel, seatLabel, fallbackName })
-    if (assignment) {
-      setSeatForm({
-        kind: assignment.senior_minister_id ? "minister" : assignment.papa_id ? "papa" : "other",
-        ministerId: assignment.senior_minister_id ?? "",
-        papaId: assignment.papa_id ?? "",
-        occupantName: assignment.occupant_name ?? "",
-        notes: assignment.notes ?? "",
-      })
-    } else {
+    const kind: ReturnType<typeof blankSeatForm>["kind"] = assignment
+      ? assignment.senior_minister_id ? "minister" : assignment.papa_id ? "papa" : "other"
       // Carry the layout's existing free text across as a starting point, so
       // converting an old arrangement to linked people is not retyping.
-      setSeatForm({
-        kind: fallbackName ? "other" : "minister",
-        ministerId: "",
-        papaId: "",
-        occupantName: fallbackName,
-        notes: "",
-      })
+      : fallbackName ? "other" : "minister"
+    const opened = {
+      kind,
+      ministerId: assignment?.senior_minister_id ?? "",
+      papaId: assignment?.papa_id ?? "",
+      occupantName: assignment ? assignment.occupant_name ?? "" : fallbackName,
+      notes: assignment?.notes ?? "",
     }
+    setSeatForm(opened)
+    setOpenedSeatForm(opened)
   }
 
   const openCreate = () => {
     setEditing(null)
-    setForm({
+    setOpenedSeating([])
+    const blank = {
       program_id: filterProgram !== "all" ? filterProgram : "",
       theatre_id: "",
       arrangement_date: filterDate || todayInLagos(),
@@ -398,21 +454,27 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
       session_order: "1",
       rowsText: "Row A: , , , \nRow B: , , , ",
       notes: "",
-    })
+    }
+    setForm(blank)
+    setOpenedForm(blank)
     setDialogOpen(true)
   }
 
   const openEdit = (a: SeatArrangement) => {
+    const seating = seatingOf(a.id)
     setEditing(a)
-    setForm({
+    setOpenedSeating(seating)
+    const opened = {
       program_id: a.program_id,
       theatre_id: a.theatre_id ?? "",
       arrangement_date: a.arrangement_date,
       session_name: a.session_name,
       session_order: String(a.session_order),
-      rowsText: rowsToText(a.layout.rows),
+      rowsText: rowsToText(a.layout.rows, seating.map(seatedGuest)),
       notes: a.notes ?? "",
-    })
+    }
+    setForm(opened)
+    setOpenedForm(opened)
     setDialogOpen(true)
   }
 
@@ -424,7 +486,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
             <Armchair className="h-6 w-6 text-primary" /> Seat Arrangements
           </h2>
           <p className="text-sm text-muted-foreground">
-            Seating of the day per program, ordered by session.
+            Seating of the day per programme, ordered by session.
             {canEdit ? " Select a seat to assign who sits in it." : ""}
           </p>
         </div>
@@ -437,39 +499,40 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
 
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
-        <Select value={filterProgram} onValueChange={setFilterProgram}>
-          <SelectTrigger className="w-[200px] h-9"><SelectValue placeholder="Program" /></SelectTrigger>
+        <Select value={filterProgram} onValueChange={setPickedProgram}>
+          <SelectTrigger aria-label="Show arrangements for" className="w-[200px] h-9"><SelectValue placeholder="Programme" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Programs</SelectItem>
+            <SelectItem value="all">All programmes</SelectItem>
             {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Input type="date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="h-9 w-[160px]" />
+        <Input type="date" aria-label="Show one date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="h-9 w-[160px]" />
         {filterDate && (
           <Button variant="ghost" size="sm" onClick={() => setFilterDate("")}>Clear date</Button>
         )}
       </div>
 
-      {isLoading ? (
-        <div className="space-y-3" aria-busy="true" aria-label="Loading seat arrangements">
-          {Array.from({ length: 2 }).map((_, i) => <Skeleton key={i} className="h-48 rounded-xl" />)}
-        </div>
-      ) : isLoadingError ? (
-        <ErrorState title="Could not load seat arrangements" onRetry={() => refetch()} />
-      ) : grouped.length === 0 ? (
-        <div className="empty-state rounded-xl border">
-          <Armchair className="h-10 w-10" />
-          <p className="font-medium">No seat arrangements</p>
-          <p className="text-sm text-muted-foreground">
-            {canEdit ? "Create the seating of the day for a program session." : "Arrangements appear here once Victor publishes them."}
-          </p>
-        </div>
-      ) : (
+      <ListState
+        query={arrangementsQuery}
+        isEmpty={grouped.length === 0}
+        errorTitle="The seat arrangements could not be loaded"
+        skeleton={<div className="space-y-3">{[0, 1].map(i => <Skeleton key={i} className="h-48 rounded-xl" />)}</div>}
+        empty={(
+          <EmptyState
+            icon={Armchair}
+            title={arrangements.length > 0 ? "No seat arrangements match these filters" : "No seat arrangements yet"}
+            description={arrangements.length > 0 ? "Choose All programmes or clear the date to see the others." : canEdit ? "Create the seating of the day for a programme session." : "Arrangements appear here once Victor adds them."}
+            className="rounded-xl border"
+          />
+        )}
+      >
+      {/* Without who is seated, every seat would look free, so the plans wait for it. */}
+      <ListState query={assignmentsQuery} isEmpty={false} empty={null} errorTitle="Who is seated could not be loaded" skeleton={<Skeleton className="h-48 rounded-xl" />}>
         <div className="space-y-6">
           {grouped.map(group => (
             <div key={group.date}>
               <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <CalendarDays className="h-4 w-4" /> {group.date}
+                <CalendarDays className="h-4 w-4" aria-hidden="true" /> {formatLagosDate(group.date, group.date)}
               </p>
               <div className="space-y-4">
                 <AnimatePresence>
@@ -498,9 +561,9 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                               <div className="flex shrink-0 gap-1">
                                 <Button aria-label={`Edit ${a.session_name}`} variant="ghost" size="icon" className="h-9 w-9" onClick={() => openEdit(a)}><Pencil className="h-4 w-4" aria-hidden="true" /></Button>
                                 <Button aria-label={`Delete ${a.session_name}`}
-                                  variant="ghost" size="icon" className="h-9 w-9 text-red-500"
+                                  variant="ghost" size="icon" className="h-9 w-9 text-destructive"
                                   onClick={async () => {
-                                    const ok = await confirm({ title: "Delete arrangement?", message: `${a.session_name} on ${a.arrangement_date} will be removed.` })
+                                    const ok = await confirm({ title: "Delete arrangement?", message: `${a.session_name} on ${formatLagosDate(a.arrangement_date, a.arrangement_date)} and everyone seated in it will be removed.`, confirmText: "Delete arrangement", variant: "destructive" })
                                     if (ok) deleteMutation.mutate(a.id)
                                   }}
                                 >
@@ -512,7 +575,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                         </CardHeader>
                         <CardContent className="space-y-3">
                           {/* Stage marker */}
-                          <div className="mx-auto w-2/3 rounded-t-3xl border border-b-0 border-dashed border-primary/40 py-1 text-center text-xs uppercase tracking-[0.3em] text-primary/70">
+                          <div className="mx-auto w-2/3 rounded-t-3xl border border-b-0 border-dashed border-primary/40 py-1 text-center text-xs uppercase tracking-[0.3em] text-primary">
                             Mount Sinai (Stage)
                           </div>
                           {/* Seat map */}
@@ -522,7 +585,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                             ) : (
                               a.layout.rows.map((row, ri) => (
                                 <div key={ri} className="flex items-center gap-2">
-                                  <span className="w-14 shrink-0 text-right text-xs font-semibold text-muted-foreground">{row.label}</span>
+                                  <span className="sticky left-0 z-[1] w-14 shrink-0 break-words bg-card pr-1 text-right text-xs font-semibold text-muted-foreground">{row.label}</span>
                                   <div className="flex gap-1.5">
                                     {row.seats.map((seat, si) => {
                                       const seatLabel = String(si + 1)
@@ -537,12 +600,12 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                                         ? `${row.label} seat ${seatLabel} — ${occupant}${clash ? " (seated more than once)" : ""}`
                                         : `${row.label} seat ${seatLabel} — empty`
                                       const seatClasses = cn(
-                                        "flex h-9 min-w-[64px] max-w-[130px] items-center justify-center gap-1 rounded-md border px-2 text-[11px] font-medium",
+                                        "flex h-11 min-w-[64px] max-w-[130px] sm:h-9 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium",
                                         clash
                                           ? "border-destructive/60 bg-destructive/10 text-foreground"
                                           : occupant
                                             ? "border-primary/40 bg-primary/10 text-foreground"
-                                            : "border-dashed border-muted-foreground/30 text-muted-foreground/50"
+                                            : "border-dashed border-muted-foreground/30 text-muted-foreground"
                                       )
 
                                       if (!canEdit) {
@@ -595,6 +658,16 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                               </div>
                             )
                           })()}
+                          {(() => {
+                            const off = guestsOffPlan(a.layout.rows, seatingOf(a.id).map(seatedGuest))
+                            if (off.length === 0) return null
+                            return (
+                              <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 p-2.5 text-xs">
+                                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
+                                <span>No seat on this plan: {off.map(guest => guest.name).join(", ")}.{canEdit ? " Edit the plan and add their names to a row to seat them." : ""}</span>
+                              </p>
+                            )
+                          })()}
                           {a.notes && <p className="border-t pt-2 text-xs text-muted-foreground">{a.notes}</p>}
                         </CardContent>
                       </Card>
@@ -605,10 +678,11 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
             </div>
           ))}
         </div>
-      )}
+      </ListState>
+      </ListState>
 
       {/* Seat assignment dialog */}
-      <Dialog open={!!seatTarget} onOpenChange={(open) => !open && setSeatTarget(null)}>
+      <Dialog open={!!seatTarget} onOpenChange={(open) => !open && setSeatTarget(null)} dirty={JSON.stringify(seatForm) !== JSON.stringify(openedSeatForm)}>
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>
@@ -624,7 +698,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
               `${seatTarget.arrangementId}::${seatTarget.rowLabel}::${seatTarget.seatLabel}`
             )
             return (
-              <form onSubmit={(e) => { e.preventDefault(); assignMutation.mutate() }} className="mt-2 space-y-4">
+              <form onSubmit={(e) => { e.preventDefault(); if (!assignMutation.isPending) assignMutation.mutate() }} className="mt-2 space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="seat-occupant-kind">Occupant</Label>
                   <Select
@@ -644,7 +718,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                   <div className="space-y-2">
                     <Label htmlFor="seat-minister">Senior minister</Label>
                     <Select value={seatForm.ministerId} onValueChange={(v) => setSeatForm({ ...seatForm, ministerId: v })}>
-                      <SelectTrigger id="seat-minister"><SelectValue placeholder="Search the registry…" /></SelectTrigger>
+                      <SelectTrigger id="seat-minister"><SelectValue placeholder={ministersQuery.isLoading ? "Loading…" : "Choose a senior minister"} /></SelectTrigger>
                       <SelectContent>
                         {ministers.map((m: any) => (
                           <SelectItem key={m.id} value={m.id}>
@@ -653,8 +727,11 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                         ))}
                       </SelectContent>
                     </Select>
-                    {ministers.length === 0 && (
-                      <p className="text-xs text-muted-foreground">No senior ministers in the registry yet.</p>
+                    {ministersQuery.isError && !ministersQuery.data && (
+                      <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The senior ministers could not be loaded.<Button type="button" size="sm" variant="outline" pending={ministersQuery.isFetching} onClick={() => void ministersQuery.refetch()}>Retry</Button></p>
+                    )}
+                    {ministersQuery.isSuccess && ministers.length === 0 && (
+                      <p className="text-xs text-muted-foreground">No senior ministers are recorded yet. Choose Other guest to type a name.</p>
                     )}
                   </div>
                 )}
@@ -663,17 +740,20 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                   <div className="space-y-2">
                     <Label htmlFor="seat-papa">Papa</Label>
                     <Select value={seatForm.papaId} onValueChange={(v) => setSeatForm({ ...seatForm, papaId: v })}>
-                      <SelectTrigger id="seat-papa"><SelectValue placeholder="Choose a Papa…" /></SelectTrigger>
+                      <SelectTrigger id="seat-papa"><SelectValue placeholder={papasQuery.isLoading ? "Loading…" : "Choose a Papa"} /></SelectTrigger>
                       <SelectContent>
-                        {papaChoices(papas as any[], {
+                        {papaChoices(papas, {
                           programId: arrangements.find((a: any) => a.id === seatTarget.arrangementId)?.program_id,
                           selectedId: seatForm.papaId,
-                          programmes: programs as any[],
+                          programmes: programs,
                         }).map((pp) => (
                           <SelectItem key={pp.id} value={pp.id}>{pp.label}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>
+                    {papasQuery.isError && !papasQuery.data && (
+                      <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The Papas could not be loaded.<Button type="button" size="sm" variant="outline" pending={papasQuery.isFetching} onClick={() => void papasQuery.refetch()}>Retry</Button></p>
+                    )}
                   </div>
                 )}
 
@@ -700,18 +780,16 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                 </div>
 
                 <div className="flex flex-wrap gap-2 pt-1">
-                  <Button type="button" variant="outline" className="flex-1" onClick={() => setSeatTarget(null)}>
-                    Cancel
-                  </Button>
-                  {existing && (
+                  <DialogClose className="flex-1">Cancel</DialogClose>
+                  {(existing || seatTarget.fallbackName) && (
                     <Button
                       type="button"
                       variant="outline"
                       className="gap-1 text-destructive"
-                      disabled={unassignMutation.isPending}
-                      onClick={() => unassignMutation.mutate(existing.id)}
+                      pending={unassignMutation.isPending}
+                      onClick={() => unassignMutation.mutate({ id: existing?.id ?? null, target: seatTarget })}
                     >
-                      <X className="h-4 w-4" aria-hidden="true" /> Clear seat
+                      {!unassignMutation.isPending && <X className="h-4 w-4" aria-hidden="true" />} Clear seat
                     </Button>
                   )}
                   <Button type="submit" className="flex-1 gap-1" disabled={assignMutation.isPending}>
@@ -726,54 +804,58 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
       </Dialog>
 
       {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit Arrangement" : "New Seat Arrangement"}</DialogTitle>
             <DialogDescription>
-              One line per row — row label before the colon, seats comma-separated. Leave a seat blank to keep it empty.
-              Names typed here are plain text; select a seat on the plan afterwards to link it to a senior minister or Papa.
+              One line per row: the row&apos;s name, a colon, then its seats separated by commas. Leave a seat blank to keep it empty.
+              {editing && openedSeating.length > 0 ? " Guests already seated are shown by name. Move a name to move the guest; remove it and they lose the seat." : " Tap a seat on the plan afterwards to choose a senior minister or Papa for it."}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }} className="mt-2 space-y-4">
+          <form onSubmit={(e) => void submitArrangement(e)} className="mt-2 space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="space-y-2">
-                <Label>Program *</Label>
+                <Label htmlFor="seat-programme">Programme *</Label>
                 <Select value={form.program_id} onValueChange={(v) => setForm({ ...form, program_id: v })}>
-                  <SelectTrigger><SelectValue placeholder="Select…" /></SelectTrigger>
+                  <SelectTrigger id="seat-programme"><SelectValue placeholder="Choose a programme" /></SelectTrigger>
                   <SelectContent>
-                    {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                    {formProgrammes.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Theatre</Label>
+                <Label htmlFor="seat-theatre">Theatre</Label>
                 <Select value={form.theatre_id || "none"} onValueChange={(v) => setForm({ ...form, theatre_id: v === "none" ? "" : v })}>
-                  <SelectTrigger><SelectValue placeholder="None" /></SelectTrigger>
+                  <SelectTrigger id="seat-theatre"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="none">None</SelectItem>
                     {theatres.map((t: any) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                    {/* Still listed while the theatres load, so the current choice never looks blank. */}
+                    {form.theatre_id && !theatres.some((t: any) => t.id === form.theatre_id) && <SelectItem value={form.theatre_id}>{editing?.theatres?.name ?? "Current theatre"}</SelectItem>}
                   </SelectContent>
                 </Select>
+                {theatresFailed && theatres.length === 0 && <p role="alert" className="text-xs text-destructive">The theatres could not be loaded.</p>}
               </div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="space-y-2">
-                <Label>Date *</Label>
-                <Input type="date" value={form.arrangement_date} onChange={(e) => setForm({ ...form, arrangement_date: e.target.value })} required />
+                <Label htmlFor="seat-date">Date *</Label>
+                <Input id="seat-date" type="date" value={form.arrangement_date} onChange={(e) => setForm({ ...form, arrangement_date: e.target.value })} required />
               </div>
               <div className="space-y-2">
-                <Label>Session name *</Label>
-                <Input value={form.session_name} onChange={(e) => setForm({ ...form, session_name: e.target.value })} placeholder="Morning Session" required />
+                <Label htmlFor="seat-session">Session name *</Label>
+                <Input id="seat-session" value={form.session_name} onChange={(e) => setForm({ ...form, session_name: e.target.value })} placeholder="Morning Session" required />
               </div>
               <div className="space-y-2">
-                <Label>Order *</Label>
-                <Input type="number" min="1" value={form.session_order} onChange={(e) => setForm({ ...form, session_order: e.target.value })} required />
+                <Label htmlFor="seat-order">Order *</Label>
+                <Input id="seat-order" type="number" min="1" value={form.session_order} onChange={(e) => setForm({ ...form, session_order: e.target.value })} required />
               </div>
             </div>
             <div className="space-y-2">
-              <Label>Seat rows *</Label>
+              <Label htmlFor="seat-rows">Seat rows *</Label>
               <Textarea
+                id="seat-rows"
                 rows={6}
                 value={form.rowsText}
                 onChange={(e) => setForm({ ...form, rowsText: e.target.value })}
@@ -783,12 +865,12 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
               />
             </div>
             <div className="space-y-2">
-              <Label>Notes</Label>
-              <Textarea rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Protocol notes for Deltas at this session…" />
+              <Label htmlFor="seat-plan-notes">Notes</Label>
+              <Textarea id="seat-plan-notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Protocol notes for Deltas at this session…" />
             </div>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" className="flex-1" disabled={saveMutation.isPending}>
+              <DialogClose className="flex-1">Cancel</DialogClose>
+              <Button type="submit" className="flex-1" pending={saveMutation.isPending}>
                 {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Create"}
               </Button>
             </div>

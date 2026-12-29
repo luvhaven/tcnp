@@ -9,10 +9,11 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState, type ListStateQuery } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
@@ -23,8 +24,9 @@ import { DEN_ACCESS_LABEL } from "@/lib/den"
 import { notifyError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { todayInLagos } from "@/lib/lagos-date"
+import { mustSave } from "@/lib/save-check"
 
-export type DenProgram = { id: string; name: string; status: string }
+export type DenProgram = { id: string; name: string; status: string | null }
 
 type DenAssignment = {
   id: string
@@ -36,7 +38,7 @@ type DenAssignment = {
 }
 
 type Props = {
-  dens: any[]
+  densQuery: ListStateQuery & { data: any[] | undefined }
   programs: DenProgram[]
   selectedProgram: string // 'all' or a program id
   /** May add, edit and delete Den locations (nests of type 'den'). */
@@ -53,7 +55,7 @@ type Props = {
 const EMPTY_FORM = { name: "", address: "", city: "", phone: "", email: "", rating: 5, amenities: "", program_id: "" }
 
 /** Den lounges and the officers posted to each one. */
-export default function DenLocations({ dens, programs, selectedProgram, canManage, canPostOfficersFor, onOpenProfile }: Props) {
+export default function DenLocations({ densQuery, programs, selectedProgram, canManage, canPostOfficersFor, onOpenProfile }: Props) {
   const postingAllowed = (programId: string | null | undefined) =>
     canPostOfficersFor ? canPostOfficersFor(programId ?? null) : canManage
   const canPost = (den: { program_id?: string | null }) => postingAllowed(den.program_id)
@@ -61,14 +63,18 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
   const confirm = useConfirm()
   const queryClient = useQueryClient()
   const { data: team } = useDenTeam()
+  const dens = densQuery.data ?? []
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
   const [form, setForm] = useState(EMPTY_FORM)
+  // What the form opened with, to tell whether closing it would lose anything.
+  const [openedForm, setOpenedForm] = useState(EMPTY_FORM)
+  const formDirty = JSON.stringify(form) !== JSON.stringify(openedForm)
   const [assignTo, setAssignTo] = useState<any>(null)
   const [officerId, setOfficerId] = useState("")
 
-  const { data: assignments = [] } = useQuery({
+  const assignmentsQuery = useQuery({
     queryKey: ["noscar_assignments", "den"],
     queryFn: async () => {
       const { data, error } = await supabase
@@ -81,6 +87,8 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
       return (data ?? []) as DenAssignment[]
     },
   })
+
+  const assignments = assignmentsQuery.data ?? []
 
   const members = team?.members ?? []
   const memberById = new Map(members.map(member => [member.id, member]))
@@ -98,11 +106,12 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
         type: "den",
         program_id: form.program_id || null,
       }
-      const query = editing
-        ? (supabase as any).from("nests").update(payload).eq("id", editing.id)
-        : (supabase as any).from("nests").insert([payload])
-      const { error } = await query
-      if (error) throw error
+      if (editing) {
+        await mustSave((supabase as any).from("nests").update(payload).eq("id", editing.id).select("id"))
+      } else {
+        const { error } = await (supabase as any).from("nests").insert([payload])
+        if (error) throw error
+      }
       return Boolean(editing)
     },
     onSuccess: (wasEdit) => {
@@ -117,18 +126,18 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
 
   const deleteDen = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("nests").delete().eq("id", id)
-      if (error) throw error
+      await mustSave(supabase.from("nests").delete().eq("id", id).select("id"))
     },
     onMutate: async (id) => {
-      await queryClient.cancelQueries({ queryKey: ["nests"] })
-      const previous = queryClient.getQueryData<any[]>(["nests"])
-      queryClient.setQueryData<any[]>(["nests"], old => old?.filter(nest => nest.id !== id))
+      // This page's list, not ["nests"], which belongs to the Nests page.
+      await queryClient.cancelQueries({ queryKey: ["nests", "den"] })
+      const previous = queryClient.getQueryData<any[]>(["nests", "den"])
+      queryClient.setQueryData<any[]>(["nests", "den"], old => old?.filter(nest => nest.id !== id))
       return { previous }
     },
     onSuccess: () => toast.success("Den location deleted"),
     onError: (error, _id, context) => {
-      if (context?.previous) queryClient.setQueryData(["nests"], context.previous)
+      if (context?.previous) queryClient.setQueryData(["nests", "den"], context.previous)
       notifyError(error, "Could not delete this Den location")
     },
     onSettled: () => queryClient.invalidateQueries({ queryKey: ["nests"] }),
@@ -157,11 +166,11 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
 
   const toggleAssignment = useMutation({
     mutationFn: async (assignment: DenAssignment) => {
-      const { error } = await (supabase as any)
+      await mustSave((supabase as any)
         .from("noscar_assignments")
         .update({ is_active: !assignment.is_active })
         .eq("id", assignment.id)
-      if (error) throw error
+        .select("id"))
       return !assignment.is_active
     },
     onSuccess: (isActive) => {
@@ -173,8 +182,7 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
 
   const removeAssignment = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("noscar_assignments").delete().eq("id", id)
-      if (error) throw error
+      await mustSave(supabase.from("noscar_assignments").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["noscar_assignments"] })
@@ -183,9 +191,16 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
     onError: (error) => notifyError(error, "Could not remove this officer"),
   })
 
+  const openAdd = () => {
+    setEditing(null)
+    setForm(EMPTY_FORM)
+    setOpenedForm(EMPTY_FORM)
+    setDialogOpen(true)
+  }
+
   const openEdit = (den: any) => {
     setEditing(den)
-    setForm({
+    const values = {
       name: den.name ?? "",
       address: den.address ?? "",
       city: den.city ?? "",
@@ -194,7 +209,9 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
       rating: den.rating ?? 5,
       amenities: den.amenities ?? "",
       program_id: den.program_id ?? "",
-    })
+    }
+    setForm(values)
+    setOpenedForm(values)
     setDialogOpen(true)
   }
 
@@ -219,26 +236,29 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
             <CardDescription>Private lounges and the officers posted to each one.</CardDescription>
           </div>
           {canManage && visibleDens.length > 0 && (
-            <Button size="sm" className="shrink-0" onClick={() => { setEditing(null); setForm(EMPTY_FORM); setDialogOpen(true) }}>
+            <Button size="sm" className="shrink-0" onClick={openAdd}>
               <Plus aria-hidden="true" />
               Add Den
             </Button>
           )}
         </CardHeader>
         <CardContent>
-          {visibleDens.length === 0 ? (
-            <EmptyState
+          <ListState
+            query={densQuery}
+            isEmpty={visibleDens.length === 0}
+            errorTitle="Could not load Den locations"
+            empty={<EmptyState
               icon={Home}
               title={selectedProgram === "all" ? "No Den locations yet" : "No Den locations for this programme"}
               description={canManage ? "Add the lounge where guests will be hosted, then post officers to it." : undefined}
               action={canManage ? (
-                <Button onClick={() => { setEditing(null); setForm(EMPTY_FORM); setDialogOpen(true) }}>
+                <Button onClick={openAdd}>
                   <Plus aria-hidden="true" />
                   Add Den
                 </Button>
               ) : undefined}
-            />
-          ) : (
+            />}
+          >
             <motion.div layout className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
               <AnimatePresence>
                 {visibleDens.map(den => {
@@ -277,7 +297,12 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                                   size="icon"
                                   className="h-11 w-11 sm:h-8 sm:w-8 text-destructive hover:bg-destructive/10"
                                   onClick={async () => {
-                                    if (await confirm({ message: `Delete ${den.name}?`, variant: "destructive" })) deleteDen.mutate(den.id)
+                                    if (await confirm({
+                                      title: `Delete ${den.name}?`,
+                                      message: "The location and its officer postings will be removed. This cannot be undone.",
+                                      confirmText: "Delete location",
+                                      variant: "destructive",
+                                    })) deleteDen.mutate(den.id)
                                   }}
                                 >
                                   <Trash2 className="h-4 w-4" />
@@ -299,9 +324,16 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                           <div className="mt-auto border-t pt-3">
                             <p className="mb-2 flex items-center gap-2 text-xs font-medium">
                               <Users className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-                              Posted officers ({posted.length})
+                              Posted officers{assignmentsQuery.data && ` (${posted.length})`}
                             </p>
-                            {posted.length === 0 ? (
+                            {assignmentsQuery.data === undefined ? (
+                              assignmentsQuery.isError ? (
+                                <p className="text-xs">
+                                  Could not check who is posted.{" "}
+                                  <button type="button" className="font-medium underline" onClick={() => void assignmentsQuery.refetch()}>Try again</button>
+                                </p>
+                              ) : <p className="text-xs text-muted-foreground">Checking who is posted…</p>
+                            ) : posted.length === 0 ? (
                               <p className="text-xs text-muted-foreground">No officers posted yet.</p>
                             ) : (
                               <ul className="space-y-2">
@@ -321,7 +353,7 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                                         </Avatar>
                                         <span className="min-w-0">
                                           <span className="block truncate text-xs font-medium group-enabled:group-hover:underline">
-                                            {member?.full_name ?? "Former Den officer"}
+                                            {member?.full_name ?? (team ? "Former Den officer" : "Officer")}
                                           </span>
                                           <span className="block text-xs text-muted-foreground">
                                             {assignment.is_active ? "On duty" : "Off duty"}
@@ -334,7 +366,6 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                                             aria-label={`${member?.full_name ?? "Officer"} on duty`}
                                             checked={assignment.is_active}
                                             onCheckedChange={() => toggleAssignment.mutate(assignment)}
-                                            className="scale-75"
                                           />
                                           <Button
                                             aria-label={`Remove ${member?.full_name ?? "officer"} from ${den.name}`}
@@ -342,7 +373,12 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                                             size="icon"
                                             className="h-6 w-6"
                                             onClick={async () => {
-                                              if (await confirm({ message: "Remove this officer from the location?", variant: "destructive" })) {
+                                              if (await confirm({
+                                                title: "Remove this officer?",
+                                                message: `${member?.full_name ?? "This officer"} will no longer be posted to ${den.name}.`,
+                                                confirmText: "Remove",
+                                                variant: "destructive",
+                                              })) {
                                                 removeAssignment.mutate(assignment.id)
                                               }
                                             }}
@@ -364,11 +400,11 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                 })}
               </AnimatePresence>
             </motion.div>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={formDirty}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editing ? "Edit Den location" : "Add Den location"}</DialogTitle>
@@ -432,7 +468,7 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
               <Textarea id="den-amenities" placeholder="e.g., Sound system, Seating, Refreshments..." value={form.amenities} onChange={event => setForm({ ...form, amenities: event.target.value })} />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveDen.isPending}>{editing ? "Update Den" : "Add Den"}</Button>
             </div>
           </form>
@@ -462,7 +498,9 @@ export default function DenLocations({ dens, programs, selectedProgram, canManag
                 <SelectTrigger id="den-assign-officer"><SelectValue placeholder="Choose an officer" /></SelectTrigger>
                 <SelectContent>
                   {assignable.length === 0 && (
-                    <p className="px-2 py-3 text-sm text-muted-foreground">Every Den officer is already posted here.</p>
+                    <p className="px-2 py-3 text-sm text-muted-foreground">
+                      {team ? "Every Den officer is already posted here." : "The Den team has not loaded. Close this and try again."}
+                    </p>
                   )}
                   {assignable.map(member => (
                     <SelectItem key={member.id} value={member.id}>

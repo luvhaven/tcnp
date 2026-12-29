@@ -102,7 +102,7 @@ export default function BirthdayReminder() {
 
   return (
     <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen) acknowledge() }}>
-      <DialogContent className="overflow-hidden border-amber-500/20 p-0 sm:max-w-lg">
+      <DialogContent className="overflow-x-hidden border-amber-500/20 p-0 sm:max-w-lg">
         <div className="relative bg-[linear-gradient(135deg,rgba(245,158,11,0.16),rgba(244,63,94,0.08),transparent)] px-6 pb-5 pt-7">
           <div className="pointer-events-none absolute -right-8 -top-12 h-36 w-36 rounded-full bg-amber-400/20 blur-3xl" />
           <DialogHeader className="relative text-left">
@@ -124,7 +124,7 @@ export default function BirthdayReminder() {
               </div>
             ))}
           </div>
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button variant="outline" onClick={acknowledge}>Remind me tomorrow</Button><Button className="gap-2 bg-amber-600 text-white hover:bg-amber-500" onClick={openCelebrations}><Cake className="h-4 w-4" /> Prepare birthday post</Button></div>
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end"><Button variant="outline" onClick={acknowledge}>Dismiss for today</Button><Button className="gap-2 bg-amber-600 text-white hover:bg-amber-500" onClick={openCelebrations}><Cake className="h-4 w-4" /> Prepare birthday post</Button></div>
         </div>
       </DialogContent>
     </Dialog>

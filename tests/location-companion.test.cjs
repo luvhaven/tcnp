@@ -230,7 +230,7 @@ test('the browser side builds the link for this site and disconnects on sign-out
   assert.equal(client.companionPairedBy(), null)
 
   // Before the session ends, and never able to hold sign-out up.
-  assert.match(fs.readFileSync('lib/sign-out.ts', 'utf8'), /disconnectCompanionOnSignOut\(userId\)\)\.catch\(\(\) => undefined\)[\s\S]*await supabase\.auth\.signOut\(\)/)
+  assert.match(fs.readFileSync('lib/sign-out.ts', 'utf8'), /disconnectCompanionOnSignOut\(userId\)\)\.catch\(\(\) => undefined\)[\s\S]*await endSessionOnThisDevice\(\)/)
 })
 
 test('the setup card is offered on phones in the browser, beside the sharing switch', () => {

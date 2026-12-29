@@ -9,6 +9,8 @@ import {
   EVENT_CALL_SIGNS,
   STATUS_CALL_SIGNS,
   isNetworkFailure,
+  isServerBusy,
+  lastSavedReport,
   onJourneyReceipt,
   receiptTime,
   sendJourneyReport,
@@ -16,16 +18,45 @@ import {
 } from '@/lib/journey-report'
 import { travelFromRow, type DOCompletionReason, type DOReturnDestination, type DOTravelAction } from '@/lib/duty-workflow'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
+import { offlineQueue } from '@/lib/offline-queue'
+import { UserFacingError, databaseRefusal, friendlyErrorMessage } from '@/lib/notify'
 import { haptic, hapticSuccess, hapticWarning } from '@/lib/haptics'
 
 export { STATUS_CALL_SIGNS, EVENT_CALL_SIGNS, isNetworkFailure }
 
 const OFFLINE_SAVED_MESSAGE = 'Saved on this phone – will send when connected'
 
-/** What the officer's last call sign has become: saved on the phone, or received by the server. */
+/**
+ * Says a change is recorded, and that Command was alerted only once the alert is
+ * confirmed. The two are separate requests, and the second can fail on its own.
+ */
+export function sayWhenTold(told: Promise<boolean>, title: string, description = '') {
+  const id = toast.success(title, { description: `${description} Alerting Command…`.trim() })
+  void told.then(confirmed => {
+    if (confirmed) toast.success(title, { id, description: `${description} Command has been alerted.`.trim() })
+    else {
+      toast.warning(title, {
+        id, duration: 30000,
+        description: 'It is recorded, but the alert did not go out. Tell Command by radio or phone.',
+      })
+    }
+  })
+}
+
+/** Removes Broken Arrow reports the server refused for this journey from the phone, once a later one is received. */
+async function clearRefusedDistress(journeyId: string) {
+  try {
+    const entries = await offlineQueue.getAllPending()
+    await Promise.all(entries
+      .filter(entry => entry.refused && entry.type === 'journey_report' && entry.data?.journey_id === journeyId && entry.data?.call_sign === 'broken_arrow')
+      .map(entry => offlineQueue.removeFromQueue(entry.id)))
+  } catch { /* It stays in the Outbox, where the officer can discard it. */ }
+}
+
+/** What the officer's last call sign has become: saved on the phone, received by the server, or refused by it. */
 export interface LastReport {
   callSign: CallSignKey
-  state: 'queued' | 'received'
+  state: 'queued' | 'received' | 'refused'
   /** When it was saved on the phone, or when the server received it. */
   at: string
   /** When it was first saved on this phone, if it had to wait for a connection. */
@@ -33,6 +64,8 @@ export interface LastReport {
   incidentId?: string | null
   /** What was sent with it: for Arrived, the place. */
   note?: string | null
+  /** Why it was refused. */
+  reason?: string | null
 }
 
 interface UpdateVariables {
@@ -64,6 +97,8 @@ export interface UpdateResult {
 export interface UseJourneyStatusOptions {
   /** Called after any status write settles successfully (sent or queued). */
   onChanged?: () => void
+  /** Papa and route, so a report saved without signal can be named in the Outbox. */
+  about?: string
 }
 
 export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOptions = {}) {
@@ -86,7 +121,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
    */
   const undoReport = async (reportId: string | undefined, previous: string): Promise<UpdateResult> => {
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      throw new Error('No connection. Undo was not sent; the report stands.')
+      throw new UserFacingError('No connection. Undo was not sent; the report stands.')
     }
     const undone = reportId ? await undoJourneyReport(reportId) : null
     if (undone) {
@@ -98,7 +133,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     const { data, error } = await (supabase as any).from('journeys')
       .update({ status: previous, status_updated_at: now, updated_at: now }).eq('id', journeyId).select('id')
     if (error) throw error
-    if (!data?.length) throw new Error('You can no longer change this journey.')
+    if (!data?.length) throw new UserFacingError('You can no longer change this journey.')
     return { callSign: previous, isEventOnly: false, queued: false, receivedAt: now }
   }
 
@@ -184,7 +219,44 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       queuedAt: previous?.state === 'queued' && previous.callSign === receipt.callSign ? previous.at : undefined,
       note: previous?.callSign === receipt.callSign ? previous.note : undefined,
     }))
+    // Command has this Broken Arrow now. One refused earlier for the same
+    // journey would bring "Command does not know" back at the next visit.
+    if (receipt.callSign === 'broken_arrow') void clearRefusedDistress(journeyId)
   }), [journeyId])
+
+  // What is still on this phone is known again after the app was closed, and a
+  // refusal that came later, from the outbox, is shown on the card too. Reads
+  // the phone's own storage only.
+  useEffect(() => {
+    let cancelled = false
+    const read = () => offlineQueue.getAllPending().then(entries => {
+      if (cancelled) return
+      const saved = lastSavedReport(entries, journeyId)
+      setLastReport(previous => {
+        // Sent (its receipt comes first) or discarded in the Outbox.
+        if (!saved) return previous?.state === 'queued' ? null : previous
+        // Newer than what is saved: the server has it, or has just refused it.
+        if (previous && previous.state !== 'queued' && Date.parse(previous.at) > Date.parse(saved.at)) return previous
+        return {
+          callSign: saved.callSign, at: saved.at, note: saved.note,
+          state: saved.refusedReason ? 'refused' : 'queued', reason: saved.refusedReason,
+        }
+      })
+    }).catch(() => { /* The card keeps what it knew. */ })
+    void read()
+    const off = offlineQueue.onChange(() => { void read() })
+    return () => { cancelled = true; off() }
+  }, [journeyId])
+
+  // A report refused only when the outbox sent it: the screen has been showing
+  // it as the journey's status since it was saved. Read the real one again.
+  useEffect(() => {
+    if (lastReport?.state !== 'refused') return
+    const shown = queryClient.getQueryData(['journeyStatus', journeyId]) as { status?: string } | undefined
+    if (shown?.status !== lastReport.callSign) return
+    void queryClient.invalidateQueries({ queryKey: ['journeyStatus', journeyId] })
+    onChangedRef.current?.()
+  }, [lastReport, journeyId, queryClient])
 
   // 3. React Query Mutations for status updates
   const updateMutation = useMutation({
@@ -202,6 +274,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
         source: 'my_operations',
         seenStatusAt,
         allowQueue: true,
+        about: options.about,
       })
       if (outcome.state === 'queued') {
         setLastReport({ callSign: outcome.callSign, state: 'queued', at: outcome.queuedAt, note: notes ?? null })
@@ -230,7 +303,10 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       return { previousState }
     },
     onError: (err: any, variables, context) => {
-      if (context?.previousState) {
+      // Only while the screen still shows the refused call sign: a Broken Arrow
+      // sent on top of it stays.
+      const shown = queryClient.getQueryData(['journeyStatus', journeyId]) as { status?: string } | undefined
+      if (context?.previousState && shown?.status === variables.callSign) {
         queryClient.setQueryData(['journeyStatus', journeyId], context.previousState)
       }
       console.error('Call sign update failed:', err)
@@ -239,20 +315,33 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
         // Usually someone else reported in the meantime: show their report.
         void queryClient.invalidateQueries({ queryKey: ['journeyStatus', journeyId] })
         toast.error('Undo not possible', {
-          description: err?.message ? String(err.message).slice(0, 160) : 'The report stands. Check your connection and the journey status.',
+          description: friendlyErrorMessage(err, 'The report stands. Check your connection and the journey status.'),
           duration: 8000,
         })
         return
       }
       const label = getCallSignLabel(variables.callSign)
-      toast.error(`${label} failed to send`, {
-        description: err?.message ? String(err.message).slice(0, 120) : 'Check your connection or permissions and retry.',
-      })
+      const reason = friendlyErrorMessage(err, 'Check your connection and try again.')
+      if (variables.callSign === 'broken_arrow') {
+        // Stays on the card with a button to send it again: a toast is gone in seconds.
+        setLastReport({ callSign: 'broken_arrow', state: 'refused', at: new Date().toISOString(), reason, note: variables.notes ?? null })
+        toast.error('Broken Arrow was NOT sent', { description: `${reason} Tell Command by radio or phone now.`, duration: 30000 })
+        return
+      }
+      toast.error(`${label} was not sent`, { description: reason })
     },
     onSuccess: (result, variables) => {
       onChangedRef.current?.()
-      hapticSuccess()
       const label = getCallSignLabel(result.callSign)
+      if (result.queued && result.callSign === 'broken_arrow') {
+        hapticWarning()
+        toast.error('Broken Arrow is NOT sent yet', {
+          description: 'There is no connection. It is saved on this phone and goes as soon as there is one. Use the radio or call Command now.',
+          duration: 30000,
+        })
+        return
+      }
+      hapticSuccess()
       if (result.queued) {
         toast.info(OFFLINE_SAVED_MESSAGE, { description: variables.isUndo ? 'Undo' : label })
         return
@@ -260,7 +349,8 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       if (variables.isUndo) {
         // The undone report no longer stands, so the card stops showing it.
         setLastReport(null)
-        toast.success(`Undone · back to ${label.replace(/_/g, ' ')}`)
+        const back = label.replace(/_/g, ' ')
+        toast.success(`Undone · back to ${back.charAt(0).toUpperCase()}${back.slice(1)}`)
         return
       }
       // Say what is known: the server has it. Whether Command has read it is
@@ -314,14 +404,16 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
         })
         return
       }
-      toast.error(isNetworkFailure(err)
-        ? 'No connection — journey not completed. Retry when back online.'
-        : 'Duty could not be completed. Confirm the return escort and final checkpoint.')
+      toast.error('Duty not completed', {
+        description: isNetworkFailure(err) ? 'No connection. Try again when you are back online.'
+          : isServerBusy(err) ? 'The server is busy. Your duty is still open. Try again in a moment.'
+          : databaseRefusal(err)?.message ?? 'Check that the return escort and the final checkpoint are recorded, then try again.',
+      })
     },
     onSuccess: (journey: any) => {
       queryClient.setQueryData(['journeyStatus', journeyId], journey)
       onChangedRef.current?.()
-      broadcastJourneyUpdate(journeyId, 'completed')
+      void broadcastJourneyUpdate(journeyId, 'completed')
       toast.success('Journey marked as complete')
     }
   })
@@ -335,10 +427,13 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
     onSuccess: (journey: any) => {
       queryClient.setQueryData(['journeyStatus', journeyId], journey)
       onChangedRef.current?.()
-      broadcastJourneyUpdate(journeyId, 'return_started')
-      toast.success('Return escort recorded — remain with Papa until duty is complete')
+      void broadcastJourneyUpdate(journeyId, 'return_started')
+      toast.success('Return escort recorded', { description: 'Stay with Papa until the duty is complete.' })
     },
-    onError: () => toast.error('Return escort could not be recorded. Check your connection and theatre arrival, then retry.'),
+    onError: (err: any) => toast.error('Return escort was not recorded', {
+      description: isNetworkFailure(err) ? 'No connection. Try again when you are back online.'
+        : databaseRefusal(err)?.message ?? 'Check that your arrival at the Theatre is recorded, then try again.',
+    }),
   })
 
   const travelMutation = useMutation({
@@ -360,14 +455,11 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       hapticSuccess()
       const where = journey?.do_travel_city ?? city ?? 'the city'
       if (action === 'start') {
-        broadcastJourneyUpdate(journeyId, 'travel_started')
-        toast.success(`Travelling with Papa to ${where}`, { description: 'Command has been told. Your duty stays open; report when you arrive.' })
+        sayWhenTold(broadcastJourneyUpdate(journeyId, 'travel_started'), `Travelling with Papa to ${where}`, 'Your duty stays open; report when you arrive.')
       } else if (action === 'arrive') {
-        broadcastJourneyUpdate(journeyId, 'travel_arrived')
-        toast.success(`Arrived in ${where}`, { description: 'Your duty continues here. SITREPs are running again.' })
+        sayWhenTold(broadcastJourneyUpdate(journeyId, 'travel_arrived'), `Arrived in ${where}`, 'Your duty continues here. SITREPs are running again.')
       } else {
-        broadcastJourneyUpdate(journeyId, 'travel_cancelled')
-        toast.success('Travel cancelled', { description: 'Your duty continues at Eagle Square.' })
+        sayWhenTold(broadcastJourneyUpdate(journeyId, 'travel_cancelled'), 'Travel cancelled', 'Your duty continues at Eagle Square.')
       }
     },
     onError: (err: any) => {
@@ -377,7 +469,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       toast.error('Travel was not recorded', {
         description: missing ? 'This report is not switched on yet. Tell Command by radio.'
           : isNetworkFailure(err) ? 'No connection. Try again when you are back online, before you board.'
-          : err?.message ? String(err.message).slice(0, 160) : 'Check your connection and try again.',
+          : friendlyErrorMessage(err, 'Check your connection and try again.'),
       })
     },
   })

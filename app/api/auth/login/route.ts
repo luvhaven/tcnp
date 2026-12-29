@@ -94,7 +94,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ ok: true })
       }
 
-      await supabase.auth.signOut()
+      // This session only: the default ends the officer's other devices too, so
+      // a slow sign-in on a laptop cut off the phone they were on duty with.
+      await supabase.auth.signOut({ scope: 'local' })
       const timedOut = isSupabaseRequestTimeout(profileError)
       if (timedOut) console.error('[auth/login] Supabase request timed out', { stage })
       return NextResponse.json(
@@ -110,13 +112,13 @@ export async function POST(request: Request) {
       profile?.activation_status === 'active' && profile?.is_active !== false
     )
     if (!profile || !isActive) {
-      await supabase.auth.signOut()
+      await supabase.auth.signOut({ scope: 'local' })
       const status = profile?.activation_status
       const message = status === 'pending'
         ? 'Your account is awaiting admin approval.'
         : status === 'declined'
           ? SIGNUP_DECLINED_MESSAGE
-          : 'Security clearance denied: account is inactive or restricted.'
+          : 'This account is inactive or restricted. Contact an administrator.'
       return NextResponse.json({ error: message }, { status: 403 })
     }
 

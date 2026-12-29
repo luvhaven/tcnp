@@ -1,8 +1,9 @@
 "use client"
 
 import { useState } from "react"
-import FlowerChecklist from "@/components/cheetahs/FlowerChecklist"
+import FlowerChecklist, { useTodaysFlowerLogs } from "@/components/cheetahs/FlowerChecklist"
 import CheetahPrerequisites from "@/components/cheetahs/CheetahPrerequisites"
+import { nextCheetahCallSign } from "@/components/cheetahs/next-call-sign"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import type { Database } from "@/types/supabase"
@@ -13,15 +14,19 @@ import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { DatePicker } from "@/components/ui/date-picker"
 import { ErrorState } from "@/components/ui/error-state"
+import { ListState } from "@/components/ui/list-state"
 import { Car, Plus, Edit, Trash2, ChevronDown, AlertTriangle, Gauge, UserRound } from "lucide-react"
 import { toast } from "sonner"
-import { notifyError } from '@/lib/notify'
+import { notifyError, UserFacingError } from '@/lib/notify'
+import { NOTHING_SAVED, mustSave } from '@/lib/save-check'
+import { useProgrammes } from '@/lib/use-programmes'
+import { formatLagosTime } from '@/lib/lagos-date'
 import { motion, AnimatePresence } from "framer-motion"
 import TangoOperations from "@/components/tango/TangoOperations"
 import { driverOptionLabel, driverShortBlocker, lagosDate, rethrowDriverError, useTangoDriverRoster } from "@/components/tango/DriversPanel"
@@ -96,6 +101,23 @@ function vehicleStatusLabel(status: string | null | undefined): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
+const blankCheetahForm = (): CheetahFormState => ({
+  registration_number: '',
+  default_driver_id: '',
+  make: '',
+  model: '',
+  year: new Date().getFullYear(),
+  color: '',
+  status: 'available',
+  capacity: 4,
+  fuel_status: 'full',
+  program_id: '',
+  features: '',
+  last_maintenance: '',
+  next_maintenance: '',
+  mileage: '',
+})
+
 export default function CheetahsClient({ initialCheetahs, initialCheetahsError = false }: { initialCheetahs: any[]; initialCheetahsError?: boolean }) {
   const supabase = createClient()
   const confirm = useConfirm()
@@ -105,28 +127,15 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   const [editingCheetah, setEditingCheetah] = useState<Cheetah | null>(null)
   const [expandedFlower, setExpandedFlower] = useState<string | null>(null)
 
-  const [formData, setFormData] = useState<CheetahFormState>({
-    registration_number: '',
-    default_driver_id: '',
-    make: '',
-    model: '',
-    year: new Date().getFullYear(),
-    color: '',
-    status: 'available',
-    capacity: 4,
-    fuel_status: 'full',
-    program_id: '',
-    features: '',
-    last_maintenance: '',
-    next_maintenance: '',
-    mileage: ''
-  })
+  const [formData, setFormData] = useState<CheetahFormState>(blankCheetahForm)
+  /** The form as it opened, to know whether closing would lose something. */
+  const [openedForm, setOpenedForm] = useState<CheetahFormState>(blankCheetahForm)
 
   const tangoAccess = useUnitAccess('tango')
 
   // A failed server read seeds nothing (not a fresh empty fleet), so the
   // client fetches and an error shows instead of "No Cheetahs".
-  const { data: cheetahs = [], isError: cheetahsFailed, isFetching: cheetahsFetching, refetch: refetchCheetahs } = useQuery({
+  const cheetahsQuery = useQuery({
     queryKey: ['cheetahs'],
     queryFn: async () => {
       const { data, error } = await supabase.from('cheetahs').select(`*, programs(name)`).order('call_sign').limit(100)
@@ -136,18 +145,15 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     initialData: initialCheetahsError ? undefined : initialCheetahs,
   })
 
-  const { data: programs = [] } = useQuery({
-    // Distinct key: this is filtered to planning/active only, so sharing a
-    // cache slot with an unfiltered query elsewhere would intermittently
-    // hide completed/archived programs (or vice versa) depending on fetch
-    // order — see ProgramsClient.tsx for the full explanation.
-    queryKey: ['programs', 'active-full'],
-    queryFn: async () => {
-      const { data, error } = await supabase.from('programs').select('*').in('status', ['planning', 'active']).order('name')
-      if (error) throw error
-      return data
-    }
-  })
+  const cheetahs = cheetahsQuery.data ?? []
+  const fleetKnown = cheetahsQuery.data !== undefined
+  // A retired vehicle stays on the list but is not part of the working fleet.
+  const inFleet = cheetahs.filter(cheetah => cheetah.status !== 'retired')
+  const countWith = (status: string) => (fleetKnown ? cheetahs.filter(cheetah => cheetah.status === status).length : '—')
+
+  const { programmes: programs } = useProgrammes({ openOnly: true })
+  // The vehicle form also lists the finished programme a vehicle is still on.
+  const { programmes: formProgrammes } = useProgrammes({ openOnly: true, keep: editingCheetah?.program_id })
 
   // cheetahs writes: Tango head (cheetahs_tango_head_manage_v4) or Command
   // (cheetahs_command_manage). FLOWER checks: any Tango member or Command.
@@ -156,19 +162,24 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // Adding only: also a Tango member who is active on an open programme
   // (cheetahs_tango_programme_member_add). Editing and deleting stay with canManage.
   const canAdd = canManage || tangoAccess.canAddRecords
-  const rosterQuery = useTangoDriverRoster(canAdd)
+  // Only the vehicle form reads the drivers here, so ask when it opens.
+  const rosterQuery = useTangoDriverRoster(canAdd && dialogOpen)
+  const flowerToday = useTodaysFlowerLogs(canRunFlower)
   const drivers = rosterQuery.data ?? []
   const today = lagosDate(new Date()) as string
 
   const saveMutation = useMutation({
     mutationFn: async (payload: { isEdit: boolean, data: any }) => {
       if (payload.isEdit) {
-        const { error } = await (supabase as any).from('cheetahs').update(payload.data).eq('id', editingCheetah!.id)
+        const { data, error } = await (supabase as any).from('cheetahs').update(payload.data).eq('id', editingCheetah!.id).select('id')
         if (error) rethrowDriverError(error)
+        if (!data?.length) throw new UserFacingError(NOTHING_SAVED)
       } else {
-        const { count } = await supabase.from('cheetahs').select('*', { count: 'exact', head: true })
-        const nextNumber = (count || 0) + 1
-        const callSign = `CHEETAH-${nextNumber.toString().padStart(3, '0')}`
+        // Read just before saving, and stop if it fails: guessing here would
+        // put two cars on the radio under one call sign.
+        const { data: existing, error: readError } = await supabase.from('cheetahs').select('call_sign').limit(1000)
+        if (readError) throw readError
+        const callSign = nextCheetahCallSign((existing ?? []).map(row => row.call_sign))
         // driver_name / driver_phone are optional now and copied from the default driver.
         const { error } = await (supabase as any).from('cheetahs').insert([{ ...payload.data, call_sign: callSign }])
         if (error) rethrowDriverError(error)
@@ -176,21 +187,19 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     },
     onSuccess: (_, variables) => {
       queryClient.invalidateQueries({ queryKey: ['cheetahs'] })
-      toast.success(variables.isEdit ? 'Cheetah updated successfully!' : 'Cheetah added successfully!')
+      toast.success(variables.isEdit ? 'Cheetah updated' : 'Cheetah added')
       setDialogOpen(false)
       setEditingCheetah(null)
-      resetForm()
     },
     onError: (error: any) => {
       console.error('Error saving cheetah:', error)
-      notifyError(error, 'Failed to save Cheetah')
+      notifyError(error, 'The Cheetah could not be saved')
     }
   })
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('cheetahs').delete().eq('id', id)
-      if (error) throw error
+      await mustSave(supabase.from('cheetahs').delete().eq('id', id).select('id'))
       return id
     },
     onMutate: async (deletedId) => {
@@ -202,11 +211,11 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       return { previous }
     },
     onSuccess: () => {
-      toast.success('Vehicle deleted successfully!')
+      toast.success('Cheetah deleted')
     },
     onError: (err, newTodo, context) => {
       queryClient.setQueryData(['cheetahs'], context?.previous)
-      notifyError(err, 'Failed to delete vehicle')
+      notifyError(err, 'The Cheetah could not be deleted')
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['cheetahs'] })
@@ -256,7 +265,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
 
   const handleEdit = (cheetah: any) => {
     setEditingCheetah(cheetah)
-    setFormData({
+    const opened: CheetahFormState = {
       registration_number: cheetah.registration_number || cheetah.reg_no || '',
       default_driver_id: cheetah.default_driver_id || '',
       make: cheetah.make,
@@ -271,37 +280,28 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       last_maintenance: cheetah.last_maintenance || '',
       next_maintenance: cheetah.next_maintenance || '',
       mileage: cheetah.mileage != null ? String(cheetah.mileage) : ''
-    })
+    }
+    setFormData(opened)
+    setOpenedForm(opened)
     setDialogOpen(true)
   }
 
-  const handleDelete = async (id: string) => {
-    if (!await confirm({ message: 'Are you sure you want to delete this vehicle?', variant: 'destructive' })) return
-    deleteMutation.mutate(id)
-  }
-
-  const resetForm = () => {
-    setFormData({
-      registration_number: '',
-      default_driver_id: '',
-      make: '',
-      model: '',
-      year: new Date().getFullYear(),
-      color: '',
-      status: 'available',
-      capacity: 4,
-      fuel_status: 'full',
-      program_id: '',
-      features: '',
-      last_maintenance: '',
-      next_maintenance: '',
-      mileage: ''
-    })
+  const handleDelete = async (cheetah: any) => {
+    const name = cheetah.call_sign || cheetah.registration_number
+    if (!await confirm({
+      title: `Delete ${name}?`,
+      message: `${[cheetah.make, cheetah.model, cheetah.registration_number].filter(Boolean).join(' ')} will be removed from the fleet. To keep its record, set its status to Retired instead.`,
+      confirmText: 'Delete Cheetah',
+      variant: 'destructive',
+    })) return
+    deleteMutation.mutate(cheetah.id)
   }
 
   const openCreateDialog = () => {
     setEditingCheetah(null)
-    resetForm()
+    const blank = blankCheetahForm()
+    setFormData(blank)
+    setOpenedForm(blank)
     setDialogOpen(true)
   }
 
@@ -311,7 +311,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         icon={Car}
         title="Tango"
         badge="Cheetah Fleet & Transport"
-        description="VIP Cheetah vehicles, assigned drivers, and FLOWER safety inspections."
+        description="Cheetahs, their drivers and FLOWER safety checks."
         actions={canAdd && (
           <Button onClick={openCreateDialog}>
             <Plus aria-hidden="true" />
@@ -322,18 +322,18 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
 
       {/* Stats */}
       <StatGrid>
-        <StatCard label="Total Fleet" value={cheetahs.length} />
-        <StatCard label="Available" value={cheetahs.filter(c => c.status === 'available').length} tone="success" />
-        <StatCard label="In Use" value={cheetahs.filter(c => c.status === 'in_use').length} tone="info" />
-        <StatCard label="Maintenance" value={cheetahs.filter(c => c.status === 'maintenance').length} tone="warning" />
+        <StatCard label="Total Fleet" value={fleetKnown ? inFleet.length : '—'} />
+        <StatCard label="Available" value={countWith('available')} tone="success" />
+        <StatCard label="In Use" value={countWith('in_use')} tone="info" />
+        <StatCard label="Maintenance" value={countWith('maintenance')} tone="warning" />
       </StatGrid>
 
-      {cheetahsFailed && (
+      {cheetahsQuery.isError && !fleetKnown && (
         <ErrorState
-          title="Couldn't load the fleet"
-          description={cheetahs.length > 0 ? "Showing the last list we loaded." : "Check your connection and try again."}
-          onRetry={() => { void refetchCheetahs() }}
-          retrying={cheetahsFetching}
+          title="The fleet could not be loaded"
+          description="Cheetah names are missing below until it loads."
+          onRetry={() => { void cheetahsQuery.refetch() }}
+          retrying={cheetahsQuery.isFetching}
           className="rounded-xl border py-6"
         />
       )}
@@ -356,12 +356,12 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         <CardHeader>
           <CardTitle className="flex items-center space-x-2">
             <Car className="h-5 w-5" />
-            <span>Active Fleet</span>
+            <span>Fleet</span>
           </CardTitle>
-          <CardDescription>All protocol vehicles</CardDescription>
+          <CardDescription>Every protocol Cheetah, retired ones included.</CardDescription>
         </CardHeader>
         <CardContent>
-          {cheetahs.length === 0 ? (
+          <ListState query={cheetahsQuery} isEmpty={cheetahs.length === 0} errorTitle="The fleet could not be loaded" empty={(
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Car className="h-12 w-12 text-muted-foreground/50" />
               <p className="mt-4 text-sm font-medium">No vehicles yet</p>
@@ -375,7 +375,13 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                 </Button>
               )}
             </div>
-          ) : (
+          )}>
+            {flowerToday.isError && (
+              <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                <span>{flowerToday.data ? "Today's FLOWER checks could not be refreshed and may be out of date." : "Today's FLOWER checks could not be loaded, so they are not shown below."}</span>
+                <Button type="button" variant="outline" size="sm" pending={flowerToday.isFetching} onClick={() => void flowerToday.refetch()}>Retry</Button>
+              </div>
+            )}
             <motion.div layout className="space-y-3">
               <AnimatePresence>
                 {cheetahs.map((cheetah) => (
@@ -413,13 +419,15 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                             <Gauge className="h-3 w-3 text-muted-foreground" />
                             <span className="text-xs text-muted-foreground">{cheetah.mileage.toLocaleString()} mi</span>
                             {cheetah.mileage >= 35000 && (
-                              <Badge variant="destructive" className="text-[9px] gap-0.5 h-4 px-1.5">
-                                <AlertTriangle className="h-2.5 w-2.5" />Service Due
+                              // The limit is the vehicle's age in miles (SOP TCNP.01.05), so a
+                              // service does not clear it: "Service Due" said the wrong thing.
+                              <Badge variant="destructive" className="gap-1 text-[11px]">
+                                <AlertTriangle className="h-3 w-3" aria-hidden="true" />Over the 35,000 mi limit
                               </Badge>
                             )}
                             {cheetah.mileage >= 30000 && cheetah.mileage < 35000 && (
-                              <Badge className="bg-amber-500/20 text-amber-600 border-amber-500/30 text-[9px] gap-0.5 h-4 px-1.5">
-                                <AlertTriangle className="h-2.5 w-2.5" />Approaching Limit
+                              <Badge variant="outline" className="gap-1 border-warning/40 text-[11px] text-warning">
+                                <AlertTriangle className="h-3 w-3" aria-hidden="true" />Near the 35,000 mi limit
                               </Badge>
                             )}
                           </div>
@@ -429,27 +437,38 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                         <Badge variant={cheetah.status === 'available' ? 'success' : cheetah.status === 'in_use' ? 'warning' : 'secondary'}>
                           {vehicleStatusLabel(cheetah.status)}
                         </Badge>
+                        {flowerToday.data && cheetah.status !== 'retired' && (() => {
+                          const log = flowerToday.data[cheetah.id]
+                          if (!log) return <Badge variant="outline" className="text-warning">FLOWER not done today</Badge>
+                          return (
+                            <Badge variant="outline" className={log.all_passed ? 'text-success' : 'text-destructive'}>
+                              FLOWER {log.all_passed ? 'all clear' : 'not all clear'} {formatLagosTime(log.performed_at)}
+                            </Badge>
+                          )
+                        })()}
                         {canManage && (
                           <>
-                            <Button aria-label="Edit Cheetah" variant="ghost" size="icon" onClick={() => handleEdit(cheetah)} className="hover:bg-primary/10">
+                            <Button aria-label={`Edit ${cheetah.call_sign || cheetah.registration_number}`} variant="ghost" size="icon" onClick={() => handleEdit(cheetah)} className="hover:bg-primary/10">
                               <Edit className="h-4 w-4" />
                             </Button>
-                            <Button aria-label="Delete Cheetah" variant="ghost" size="icon" onClick={() => handleDelete(cheetah.id)} className="hover:bg-destructive/10">
+                            <Button aria-label={`Delete ${cheetah.call_sign || cheetah.registration_number}`} variant="ghost" size="icon" onClick={() => handleDelete(cheetah)} className="hover:bg-destructive/10">
                               <Trash2 className="h-4 w-4 text-destructive" />
                             </Button>
                           </>
                         )}
-                        {canRunFlower && <Button aria-label="Toggle FLOWER checklist"
-                          variant="ghost"
-                          size="icon"
-                          className="hover:bg-teal-500/10"
-                          title="FLOWER Checklist"
-                          onClick={() => setExpandedFlower(expandedFlower === cheetah.id ? null : cheetah.id)}
-                        >
-                          {/* The chevron alone said nothing on a phone, where its tooltip never shows. */}
-                          <span className="mr-1 text-xs font-medium text-teal-600 sm:hidden">FLOWER check</span>
-                          <ChevronDown className={`h-4 w-4 text-teal-500 transition-transform ${expandedFlower === cheetah.id ? 'rotate-180' : ''}`} />
-                        </Button>}
+                        {canRunFlower && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            aria-label={`FLOWER check for ${cheetah.call_sign || cheetah.registration_number}`}
+                            aria-expanded={expandedFlower === cheetah.id}
+                            onClick={() => setExpandedFlower(expandedFlower === cheetah.id ? null : cheetah.id)}
+                          >
+                            FLOWER check
+                            <ChevronDown className={`transition-transform ${expandedFlower === cheetah.id ? 'rotate-180' : ''}`} aria-hidden="true" />
+                          </Button>
+                        )}
                       </div>
                     </motion.div>
                     {canRunFlower && expandedFlower === cheetah.id && (
@@ -462,11 +481,11 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                 ))}
               </AnimatePresence>
             </motion.div>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingCheetah ? 'Edit Cheetah' : 'Add New Cheetah'}</DialogTitle>
@@ -526,15 +545,15 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             </div>
 
             <div className="space-y-2">
-              <Label htmlFor="program_id">Program</Label>
+              <Label htmlFor="program_id">Programme</Label>
               <select
                 id="program_id"
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                 value={formData.program_id}
                 onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
               >
-                <option value="">Select program (optional)</option>
-                {programs.map((program: any) => (
+                <option value="">Select programme (optional)</option>
+                {formProgrammes.map((program) => (
                   <option key={program.id} value={program.id}>
                     {program.name}
                   </option>
@@ -665,6 +684,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               <div className="space-y-2">
                 <Label htmlFor="last_maintenance">Last Maintenance</Label>
                 <DatePicker
+                  id="last_maintenance"
                   value={formData.last_maintenance}
                   onChange={(value) => setFormData({ ...formData, last_maintenance: value })}
                   placeholder="Select date"
@@ -674,6 +694,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               <div className="space-y-2">
                 <Label htmlFor="next_maintenance">Next Maintenance</Label>
                 <DatePicker
+                  id="next_maintenance"
                   value={formData.next_maintenance}
                   onChange={(value) => setFormData({ ...formData, next_maintenance: value })}
                   placeholder="Select date"
@@ -682,9 +703,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             </div>
 
             <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveMutation.isPending}>
                 {editingCheetah ? 'Update Cheetah' : 'Add Cheetah'}
               </Button>

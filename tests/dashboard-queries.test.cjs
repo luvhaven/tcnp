@@ -16,9 +16,12 @@ test('dashboard selects the unambiguous primary Papa relationship', () => {
   assert.match(alerts, /papas!journeys_papa_id_fkey\(/)
   assert.doesNotMatch(alerts, /\bpapas\(/)
 
+  // The Journeys page and its server read share one select.
+  assert.match(fs.readFileSync('components/journeys/journey-query.ts', 'utf8'), /JOURNEY_LIST_SELECT = `[^`]*papas!journeys_papa_id_fkey\(/)
   const journeysClient = fs.readFileSync('app/(dashboard)/journeys/JourneysClient.tsx', 'utf8')
-  assert.match(journeysClient, /papas!journeys_papa_id_fkey\(/)
+  assert.match(journeysClient, /\.select\(JOURNEY_LIST_SELECT\)/)
+  assert.doesNotMatch(journeysClient, /\bpapas ?\(/)
 
   const journeysPage = fs.readFileSync('app/(dashboard)/journeys/page.tsx', 'utf8')
-  assert.match(journeysPage, /papas!journeys_papa_id_fkey\(/)
+  assert.match(journeysPage, /\.select\(JOURNEY_LIST_SELECT\)/)
 })

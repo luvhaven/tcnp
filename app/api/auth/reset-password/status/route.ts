@@ -54,6 +54,6 @@ export async function GET(request: NextRequest) {
     })
   } catch (err: any) {
     console.error('[reset-password/status] Error:', err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Unable to check reset status.' }, { status: 500 })
   }
 }

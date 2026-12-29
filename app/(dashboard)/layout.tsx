@@ -3,13 +3,15 @@
 import { useState, useRef, Suspense, useEffect } from "react"
 import { usePathname } from "next/navigation"
 import dynamic from "next/dynamic"
-import { AnimatePresence, motion } from "framer-motion"
+import { AnimatePresence, motion, MotionConfig } from "framer-motion"
+import { X } from "lucide-react"
 import { useIsIOS, useIsClient } from "@/hooks/useIsClient"
+import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
+import { Button } from "@/components/ui/button"
 import { PresenceHeartbeat } from "@/components/utils/PresenceHeartbeat"
 import { SentryUserContext } from "@/components/monitoring/SentryUserContext"
 import { BrokenArrowAlert } from "@/components/operations/BrokenArrowAlert"
-import { createClient } from "@/lib/supabase/client"
 import { useLocationSharing } from "@/hooks/useLocationSharing"
 import { LocationSharingSync } from '@/components/tracking/LocationSharingSync'
 import { LocationResumePrompt } from '@/components/tracking/LocationResumePrompt'
@@ -17,9 +19,6 @@ import { NativeLocationTracker } from '@/components/tracking/NativeLocationTrack
 import { isDesktopShell, isNativeShell } from '@/lib/native-shell'
 import { DevicePushBridge } from '@/components/notifications/DevicePushBridge'
 import { PlatformStateBanner } from '@/components/platform/PlatformStateBanner'
-
-// ─── Singleton client — always the same instance, safe to use in effects ───
-const supabase = createClient()
 
 import { useChatNotifications } from "@/hooks/useChatNotifications"
 import { useDashboardDeletions } from "@/hooks/useDashboardDeletions"
@@ -35,15 +34,18 @@ const Sidebar = dynamic(
   { ssr: false, loading: () => <div className="h-full w-[248px] bg-background animate-pulse" /> }
 )
 
-// These components are COMPLETELY DISABLED on iOS - they cause crashes
 const LocationTracker = dynamic(
   () => import("@/components/tracking/LocationTracker").then((m) => m.LocationTracker),
   { ssr: false }
 )
 
-const NotificationPermissionBanner = dynamic(
+const NotificationReminder = dynamic(
   () => import("@/components/notifications/NotificationPermissionBanner"),
   { ssr: false }
+)
+/** An optional notice: if it crashes it goes, without a "Something went wrong" card. */
+const NotificationPermissionBanner = () => (
+  <ErrorBoundary name="NotificationPermissionBanner" fallback={null}><NotificationReminder /></ErrorBoundary>
 )
 
 const MissionNotificationHandler = dynamic(
@@ -81,16 +83,20 @@ const ProfileCompletionEnforcer = dynamic(
   { ssr: false }
 )
 
+/** Shown in place of the header if it crashes: the page below keeps working. */
+const headerFallback = (
+  <div role="alert" className="app-header flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-background px-4">
+    <p className="text-sm">The top bar stopped working.</p>
+    <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>Reload</Button>
+  </div>
+)
+
 /**
- * iOS-Safe Dashboard Layout - NUCLEAR OPTION
- * 
- * On iOS, we completely disable:
- * - Location tracking (crashes after mount)
- * - Notification banner (crashes in private mode)
- * - Sync status badge (uses IndexedDB which fails on iOS)
- * - Dev logger (not critical)
- * 
- * These features work on desktop/Android but CRASH iOS Safari.
+ * The frame around every signed-in page: header, menu, tab bar, notices.
+ *
+ * Everything that is not the page itself has its own ErrorBoundary. Helpers
+ * pass `fallback={null}` so that a crash in one leaves the officer's page alone;
+ * only the page content shows the full "Something went wrong" card.
  */
 export default function DashboardLayout({
   children,
@@ -123,9 +129,11 @@ export default function DashboardLayout({
   // Inside either installed program (phone app or desktop program) there is
   // nothing to install and no browser push to switch on.
   const insideApp = nativeShell || (isClient && isDesktopShell())
-  const [currentUserId, setCurrentUserId] = useState<string | null>(null)
+  // Known from the first render on a device that has been used before, and
+  // filled in whenever the answer arrives on one that has not.
+  const currentUserId = useCurrentUser().data?.id ?? null
 
-  // Mount global chat notification listener (supabase singleton defined at module level)
+  // Mount global chat notification listener
   useChatNotifications(currentUserId)
   useDashboardDeletions(currentUserId)
 
@@ -136,6 +144,8 @@ export default function DashboardLayout({
     if (!mobileSidebarOpen) return
 
     drawerTriggerRef.current = document.activeElement as HTMLElement | null
+    // Hides the floating notices behind the menu (globals.css).
+    document.documentElement.setAttribute("data-menu-open", "")
 
     const focusable = () =>
       Array.from(
@@ -147,6 +157,8 @@ export default function DashboardLayout({
     focusable()[0]?.focus()
 
     const onKeyDown = (event: KeyboardEvent) => {
+      // A dialog opened from the menu, or a list inside it, answers first.
+      if (event.defaultPrevented || document.documentElement.hasAttribute("data-dialog-open")) return
       if (event.key === "Escape") {
         setMobileSidebarOpen(false)
         return
@@ -171,41 +183,26 @@ export default function DashboardLayout({
     document.addEventListener("keydown", onKeyDown)
     return () => {
       document.removeEventListener("keydown", onKeyDown)
+      document.documentElement.removeAttribute("data-menu-open")
       drawerTriggerRef.current?.focus?.()
     }
   }, [mobileSidebarOpen])
 
-  // Detect iOS on client side only
+  // Notices and the tracker wait until the page itself is up.
   useEffect(() => {
-    if (isClient && typeof navigator !== 'undefined') {
-      const ua = navigator.userAgent
-      const isIOSDevice = /iPad|iPhone|iPod/.test(ua) ||
-        (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-
-      // LocationTracker uses native geolocation + has try/catch for every iOS-risky API
-      const trackerTimer = setTimeout(() => setCanMountTracker(true), 2000)
-
-      if (!isIOSDevice) {
-        const extrasTimer = setTimeout(() => setCanMountExtras(true), 1000)
-        return () => {
-          clearTimeout(extrasTimer)
-          clearTimeout(trackerTimer)
-        }
-      }
-      return () => clearTimeout(trackerTimer)
+    if (!isClient) return
+    const extrasTimer = setTimeout(() => setCanMountExtras(true), 1000)
+    const trackerTimer = setTimeout(() => setCanMountTracker(true), 2000)
+    return () => {
+      clearTimeout(extrasTimer)
+      clearTimeout(trackerTimer)
     }
   }, [isClient])
 
-  // Load current user id for chat notifications (supabase is a stable module singleton)
-  useEffect(() => {
-    supabase.auth.getUser().then(({ data: { user } }) => {
-      setCurrentUserId(user?.id ?? null)
-    })
-  }, []) // empty deps — supabase singleton never changes
-
-
   return (
     <ErrorBoundary>
+      {/* Phones set to "reduce motion" get fades instead of slides and springs. */}
+      <MotionConfig reducedMotion="user">
       <div data-immersive={immersive ? "" : undefined} data-headerless={headerless ? "" : undefined} data-tab-page={tabPage ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden">
         <a
           href="#main-content"
@@ -214,26 +211,18 @@ export default function DashboardLayout({
           Skip to main content
         </a>
         {/* Presence heartbeat - updates last_seen every 60s so officers show as online */}
-        <PresenceHeartbeat />
+        <ErrorBoundary name="PresenceHeartbeat" fallback={null}><PresenceHeartbeat /></ErrorBoundary>
 
         {/* Tags error reports with who hit them (id/email/role/unit only) */}
-        <SentryUserContext />
+        <ErrorBoundary name="SentryUserContext" fallback={null}><SentryUserContext /></ErrorBoundary>
 
         {/* Broken Arrow Global Alert */}
-        <BrokenArrowAlert />
-        <LocationSharingSync />
+        <ErrorBoundary name="BrokenArrowAlert" fallback={null}><BrokenArrowAlert /></ErrorBoundary>
+        <ErrorBoundary name="LocationSharingSync" fallback={null}><LocationSharingSync /></ErrorBoundary>
         {/* Lets a closed app still honour this device's sound and vibration choices */}
-        <DevicePushBridge />
+        <ErrorBoundary name="DevicePushBridge" fallback={null}><DevicePushBridge /></ErrorBoundary>
 
-        {/* Dev tools - DISABLED on iOS */}
-        {canMountExtras && !isIOS && <DevLoggerInit />}
-
-        {/* Online status - DISABLED on iOS */}
-        {canMountExtras && !isIOS && (
-          <ErrorBoundary>
-            <OnlineStatusBanner />
-          </ErrorBoundary>
-        )}
+        {canMountExtras && !isIOS && <ErrorBoundary name="DevLoggerInit" fallback={null}><DevLoggerInit /></ErrorBoundary>}
 
         {/* Desktop Sidebar — push layout from nav (860px) up */}
         <div className="relative hidden h-full min-h-0 overflow-visible nav:flex">
@@ -253,7 +242,8 @@ export default function DashboardLayout({
               role="dialog"
               aria-modal="true"
               aria-label="Navigation menu"
-              className="fixed inset-0 z-40 flex overscroll-contain pointer-events-auto nav:hidden"
+              // Over the header and the distress bar (z-40), under dialogs (z-50).
+              className="fixed inset-0 z-[45] flex overscroll-contain pointer-events-auto nav:hidden"
             >
               <motion.div
                 initial={{ opacity: 0 }}
@@ -271,7 +261,16 @@ export default function DashboardLayout({
                 transition={{ type: "tween", duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
                 className="relative z-50 h-full w-72 max-w-[85%] shadow-2xl"
               >
-                <ErrorBoundary>
+                {/* Beside the panel, on the dimmed page: the menu covers the button that opened it. */}
+                <button
+                  type="button"
+                  aria-label="Close menu"
+                  onClick={() => setMobileSidebarOpen(false)}
+                  className="absolute left-full top-[calc(var(--safe-top)+0.5rem)] ml-0.5 grid size-11 place-items-center rounded-full border bg-background text-foreground shadow-elevation-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  <X className="size-5" aria-hidden="true" />
+                </button>
+                <ErrorBoundary name="Sidebar">
                   <Suspense fallback={<div className="h-full w-[248px] bg-background animate-pulse" />}>
                     <Sidebar isMobile onClose={() => setMobileSidebarOpen(false)} />
                   </Suspense>
@@ -283,7 +282,10 @@ export default function DashboardLayout({
 
         {/* Main Content Area */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <ErrorBoundary>
+          {/* No connection: says what still works. In the page, above the header. */}
+          {canMountExtras && <ErrorBoundary name="OnlineStatusBanner" fallback={null}><OnlineStatusBanner /></ErrorBoundary>}
+
+          <ErrorBoundary name="Header" fallback={headerFallback}>
             <Header
               sidebarOpen={mobileSidebarOpen}
               onOpenSidebar={() => setMobileSidebarOpen((o) => !o)}
@@ -291,7 +293,7 @@ export default function DashboardLayout({
           </ErrorBoundary>
 
           {/* Super Admin: test mode on / app-wide notifications off. Renders nothing otherwise. */}
-          <ErrorBoundary>
+          <ErrorBoundary name="PlatformStateBanner" fallback={null}>
             <PlatformStateBanner />
           </ErrorBoundary>
 
@@ -301,7 +303,7 @@ export default function DashboardLayout({
             className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain bg-gradient-to-br from-primary/[0.04] via-background to-muted/40 px-3 py-4 sm:px-4 sm:py-6"
           >
             <div className="mx-auto max-w-6xl min-w-0 space-y-6 animate-fade-in">
-              <ErrorBoundary>
+              <ErrorBoundary name="Page">
                 {children}
               </ErrorBoundary>
             </div>
@@ -309,7 +311,7 @@ export default function DashboardLayout({
         </div>
         {/* Phone tab bar (hidden from the nav breakpoint up). "More" opens the
             same drawer as the header's hamburger. */}
-        <ErrorBoundary>
+        <ErrorBoundary name="BottomNav" fallback={null}>
           <BottomNav
             moreOpen={mobileSidebarOpen}
             onOpenMore={() => setMobileSidebarOpen((o) => !o)}
@@ -319,10 +321,10 @@ export default function DashboardLayout({
         {/* Enforcers are full-screen dialogs, not floating notices */}
         {canMountTracker && (
           <>
-            <ErrorBoundary>
+            <ErrorBoundary name="PasswordEnforcer" fallback={null}>
               <PasswordEnforcer />
             </ErrorBoundary>
-            <ErrorBoundary>
+            <ErrorBoundary name="ProfileCompletionEnforcer" fallback={null}>
               <ProfileCompletionEnforcer />
             </ErrorBoundary>
           </>
@@ -332,41 +334,40 @@ export default function DashboardLayout({
             overlap and all clear the tab bar and home indicator. Top of the
             column = most urgent. */}
         <FloatingStack>
-          {/* Notification API / IndexedDB limits keep these off iOS */}
-          {canMountExtras && !isIOS && (
-            <>
-              <ErrorBoundary>
-                <MissionNotificationHandler />
-              </ErrorBoundary>
-            </>
+          {canMountExtras && (
+            <ErrorBoundary name="MissionNotificationHandler" fallback={null}>
+              <MissionNotificationHandler />
+            </ErrorBoundary>
           )}
           {canMountTracker && !insideApp && <ErrorBoundary><NotificationPermissionBanner /></ErrorBoundary>}
           {/* The install prompt is how iOS users learn about Add to Home Screen */}
           {canMountTracker && !insideApp && (
-            <ErrorBoundary>
+            <ErrorBoundary name="PWAInstallPrompt" fallback={null}>
               <PWAInstallPrompt />
             </ErrorBoundary>
           )}
-          {canMountExtras && !isIOS && (
-            <ErrorBoundary>
+          {/* Reports still on this phone, a Broken Arrow included: every device */}
+          {canMountExtras && (
+            <ErrorBoundary name="SyncStatusBadge" fallback={null}>
               <SyncStatusBadge />
             </ErrorBoundary>
           )}
           {/* Location tracking — enabled on ALL devices including iOS; renders
               the live-location pill while sharing is active */}
           {canMountTracker && locationSharingEnabled && (
-            <ErrorBoundary>
+            <ErrorBoundary name="LocationTracker" fallback={null}>
               {nativeShell ? <NativeLocationTracker /> : <LocationTracker />}
             </ErrorBoundary>
           )}
           {/* Account says "share", this phone does not (reinstalled app, cleared data) */}
           {canMountTracker && !locationSharingEnabled && (
-            <ErrorBoundary>
+            <ErrorBoundary name="LocationResumePrompt" fallback={null}>
               <LocationResumePrompt />
             </ErrorBoundary>
           )}
         </FloatingStack>
       </div>
+      </MotionConfig>
     </ErrorBoundary>
   )
 }

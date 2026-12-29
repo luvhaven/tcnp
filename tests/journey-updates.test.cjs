@@ -98,7 +98,7 @@ test('a declined duty reaches Command only, on the page where another officer is
 
 test('the alert route lets an officer who declined announce only that, and both decline buttons send it', () => {
   const route = fs.readFileSync('app/api/journeys/notify/route.ts', 'utf8')
-  assert.match(route, /'acknowledged', 'declined'\]\)/)
+  assert.match(route, /'acknowledged', 'declined'(, 'cancelled')?\]\)/)
   assert.match(route, /declinedIt = event === 'declined' && officers\.some\(\(row\) => row\.user_id === user\.id && row\.status === 'rejected'\)/)
   assert.match(route, /event === 'declined'\) truthful = declinedIt/)
   assert.match(fs.readFileSync('components/operations/CurrentMissionCard.tsx', 'utf8'), /broadcastJourneyUpdate\(journey\.id, 'declined'\)/)
@@ -108,10 +108,11 @@ test('the alert route lets an officer who declined announce only that, and both 
 test('once Command acknowledges, the Broken Arrow alarm goes quiet on every screen', () => {
   const alarm = fs.readFileSync('components/operations/BrokenArrowAlert.tsx', 'utf8')
   // Run on screen in tests/broken-arrow-alarm.test.cjs.
-  assert.match(alarm, /const sounding = alerts\.filter\(entry => !entry\.acknowledgedAt\)/)
+  assert.match(alarm, /const sounding = alerts\.filter\(entry => !entry\.acknowledgedAt && !entry\.muted\)/)
   assert.match(alarm, /if \(!sounding\) \{\s*audioManager\.stopAlarm\(\)/)
   assert.match(alarm, /\}, \[sounding\]\)/)
   assert.match(alarm, /Command has this\. Alarm silenced\./)
-  // Unmuting must not restart an alarm Command has already taken.
-  assert.match(alarm, /!nowMuted && sounding\) audioManager\.startAlarm\(\)/)
+  // Unmuting cannot restart an alarm Command has already taken: the sound follows
+  // `sounding` alone, and that leaves acknowledged emergencies out.
+  assert.equal(alarm.split('audioManager.startAlarm()').length, 2)
 })

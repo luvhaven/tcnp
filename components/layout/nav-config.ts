@@ -56,7 +56,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     label: "Planning",
     items: [
-      { name: "Programs", href: "/programs", icon: Calendar },
+      { name: "Programmes", href: "/programs", icon: Calendar },
       { name: "Meetings", href: "/meetings", icon: CalendarCheck },
       { name: "Papas", href: "/papas", icon: Users },
       { name: "Journeys", href: "/journeys", icon: Route },

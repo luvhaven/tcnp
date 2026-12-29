@@ -3,7 +3,6 @@
 import Link from 'next/link'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { format } from 'date-fns'
 import { toast } from 'sonner'
 import { BellOff, BellRing, FlaskConical, Loader2, Trash2, UserMinus } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -13,6 +12,7 @@ import { Switch } from '@/components/ui/switch'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { createClient } from '@/lib/supabase/client'
+import { formatLagosDateTime } from '@/lib/lagos-date'
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { officerRoleLabel } from '@/lib/officer-directory'
 import {
@@ -41,8 +41,6 @@ async function call(fn: string, args: Record<string, unknown> = {}): Promise<any
   }
   return data
 }
-
-const clock = (value: string) => format(new Date(value), 'd MMM, HH:mm')
 
 const TEST_STEPS: { href: string; label: string; detail: string }[] = [
   { href: '/programs', label: 'Programme', detail: 'Create a test programme, then use Request Availability on it to ask one officer.' },
@@ -75,7 +73,7 @@ export function PlatformControls() {
 function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
-  const [resume, setResume] = useState<ResumeOption>('manual')
+  const [resume, setResume] = useState<ResumeOption>('60')
   const [adding, setAdding] = useState(false)
   const { data: overview, isLoading, isError, refetch } = useQuery({
     queryKey: PLATFORM_OVERVIEW_QUERY_KEY,
@@ -128,9 +126,11 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
   })
 
   const switchNotifications = async (enabled: boolean) => {
+    const backOn = resumeAtFor(resume)
     if (!enabled && !await confirm({
       title: `Turn off ${APP_WIDE_NOTIFICATIONS_LABEL.toLowerCase()}?`,
-      message: 'Every officer except you stops receiving notifications, phone alerts, chat banners and alarms, including Broken Arrow. Alerts raised while this is off are not delivered later.',
+      message: 'Every officer except you stops receiving notifications, phone alerts, chat banners and alarms, including Broken Arrow. Alerts raised while this is off are not delivered later. '
+        + (backOn ? `They turn back on by themselves on ${formatLagosDateTime(backOn)}.` : 'They stay off until you turn them back on yourself.'),
       confirmText: 'Turn off',
     })) return
     notifications.mutate(enabled)
@@ -182,7 +182,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
                   <p id="app-wide-notifications-description" className="text-sm text-muted-foreground">
                     {overview.officer_notifications_enabled
                       ? 'On — every officer receives their alerts as normal.'
-                      : `Off — only you are receiving alerts${overview.officer_notifications_changed_at ? ` (since ${clock(overview.officer_notifications_changed_at)})` : ''}. ${overview.officer_notifications_resume_at ? `They turn back on at ${clock(overview.officer_notifications_resume_at)}.` : 'They stay off until you turn them back on.'}`}
+                      : `Off — only you are receiving alerts${overview.officer_notifications_changed_at ? ` (since ${formatLagosDateTime(overview.officer_notifications_changed_at)})` : ''}. ${overview.officer_notifications_resume_at ? `They turn back on at ${formatLagosDateTime(overview.officer_notifications_resume_at)}.` : 'They stay off until you turn them back on.'}`}
                   </p>
                   <p className="text-xs text-muted-foreground">
                     For every officer in the app: inbox, phone alerts, chat banners and alarms. Turn it off while you test so nobody else is disturbed.

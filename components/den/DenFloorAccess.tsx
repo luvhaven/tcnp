@@ -8,11 +8,10 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Label } from "@/components/ui/label"
-import { Skeleton } from "@/components/ui/skeleton"
+import { ListState } from "@/components/ui/list-state"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
@@ -41,7 +40,8 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
   const supabase = createClient()
   const db = supabase as any
   const queryClient = useQueryClient()
-  const { data: team } = useDenTeam()
+  const teamQuery = useDenTeam()
+  const team = teamQuery.data
   const scoped = selectedProgram !== "all"
   const programLabel = programName ?? "this programme"
 
@@ -104,7 +104,7 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
           .eq("user_id", userId)
           .select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this officer's access.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this officer's access.")
       }
     },
     onSuccess: (_result, { name, grant }) => {
@@ -163,15 +163,14 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
       <CardContent>
         {!scoped ? (
           <ChooseProgramme icon={KeyRound} description="The team is set one programme at a time." className="py-8" />
-        ) : candidates.isLoading ? (
-          <div className="space-y-2">
-            {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-12 rounded-xl" />)}
-          </div>
-        ) : candidates.isError ? (
-          <ErrorState title="Could not load the programme team" onRetry={() => candidates.refetch()} />
-        ) : members.length === 0 ? (
-          <EmptyState icon={KeyRound} title="No Den officers to add yet" className="py-8" />
         ) : (
+          // Both lists are needed: without the team, "No Den officers to add" would be a guess.
+          <ListState
+            query={team === undefined ? teamQuery : candidates}
+            isEmpty={members.length === 0}
+            errorTitle="Could not load the programme team"
+            empty={<EmptyState icon={KeyRound} title="No Den officers to add yet" className="py-8" />}
+          >
           <ul className="divide-y rounded-xl border">
             {members.map(member => {
               const candidate = candidates.data?.get(member.id)
@@ -222,10 +221,11 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
               )
             })}
           </ul>
+          </ListState>
         )}
       </CardContent>
 
-      <Dialog open={Boolean(needsReason)} onOpenChange={(open) => { if (!open) setNeedsReason(null) }}>
+      <Dialog open={Boolean(needsReason)} dirty={Boolean(reason.trim())} onOpenChange={(open) => { if (!open) setNeedsReason(null) }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add {needsReason?.full_name ?? "this officer"} to {programLabel}</DialogTitle>
@@ -255,7 +255,7 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
               />
             </div>
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setNeedsReason(null)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={addToProgramme.isPending} disabled={!reason.trim()}>Send for approval</Button>
             </div>
           </form>

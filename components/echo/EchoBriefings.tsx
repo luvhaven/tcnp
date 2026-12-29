@@ -104,7 +104,7 @@ export default function EchoBriefings({
             </div>
 
             {work.loadFailed && !canCoordinate && (
-                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-xs">
+                <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
                     <span>Could not check which programmes you can work on. Briefings are read only for now.</span>
                     <Button variant="outline" size="sm" className="min-h-11 sm:min-h-8" onClick={work.retry}>
                         Try again

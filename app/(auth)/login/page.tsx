@@ -14,34 +14,39 @@ import {
   KeyRound,
   Clock,
   CheckCircle2,
+  Info,
   ShieldAlert,
   ShieldCheck,
-  RefreshCw,
+  WifiOff,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { consumeResetPrefill } from "@/lib/password-reset-handoff";
+import { friendlyErrorMessage } from "@/lib/notify";
+import { useIsClient } from "@/hooks/useIsClient";
+import { useOnlineStatus } from "@/hooks/useBrowserSnapshot";
+import { PASSWORD_HINT, passwordProblem } from "@/app/api/auth/password-rule";
+import {
+  forgetPendingReset, postAuth, readPendingReset, readResetStatus, rememberPendingReset, signupProblems,
+  type ResetStatus, type SignupField,
+} from "./auth-client";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-const QUOTES = [
-  "Excellence is not an act, but a habit.",
-  "Precision in every detail, power in every action.",
-  "Protocol is the invisible architecture of power.",
-  "Command the room, secure the objective.",
-  "The standard is perfection. We accept nothing less.",
-];
-
+/**
+ * This page is public, so each unit goes by what it does, in the home page's
+ * words (components/landing/LandingPage.tsx). The values are what is stored.
+ */
 const OSCAR_OPTIONS = [
-  { value: "Command", label: "Command", sub: "HQ & Leadership" },
-  { value: "Alpha Oscar", label: "Alpha Oscar", sub: "Eagle Square" },
-  { value: "Compliance Oscar", label: "Compliance Oscar", sub: "Grooming & Dress Code" },
-  { value: "November (Den)", label: "November (Den)", sub: "Lounge & Menus" },
-  { value: "November (Nest)", label: "November (Nest)", sub: "Hotels, rooms & guest experience" },
-  { value: "Serial Oscar", label: "Serial Oscar", sub: "Social Media" },
-  { value: "Tango Oscar", label: "Tango Oscar", sub: "Transport" },
-  { value: "Training Oscar", label: "Training Oscar", sub: "Training & SOP" },
-  { value: "Victor Oscar", label: "Victor Oscar", sub: "Theatre" },
-  { value: "Welfare Oscar", label: "Welfare Oscar", sub: "Meals & Welfare" },
+  { value: "Command", label: "Leadership" },
+  { value: "Alpha Oscar", label: "Airport" },
+  { value: "Tango Oscar", label: "Transport" },
+  { value: "Victor Oscar", label: "Venues & seating" },
+  { value: "November (Nest)", label: "Accommodation" },
+  { value: "November (Den)", label: "Guest hospitality" },
+  { value: "Serial Oscar", label: "Media" },
+  { value: "Compliance Oscar", label: "Dress & grooming" },
+  { value: "Welfare Oscar", label: "Welfare" },
+  { value: "Training Oscar", label: "Training" },
 ];
 
 const TEAM_OPTIONS = [
@@ -53,7 +58,24 @@ const TEAM_OPTIONS = [
 // The server gives up on its own after 7 seconds; the rest is for the phone's
 // connection, which on weak mobile data can need well over the 5 this left.
 const LOGIN_REQUEST_TIMEOUT_MS = 30_000;
-const RESET_STORAGE_KEY = "tcnp_reset_session";
+/** Longer for requests that change something: giving up early leaves the officer unsure whether it was done. */
+const CHANGE_REQUEST_TIMEOUT_MS = 25_000;
+/** An administrator takes minutes, and every check reads the database. */
+const RESET_CHECK_MS = 8_000;
+
+/** Why the officer is back here (lib/sign-out.ts sends the reason). */
+const SIGN_OUT_REASONS: Record<string, string> = {
+  expired: "Your session ended. Sign in to carry on where you were.",
+  inactive: "This account is not active. Contact an administrator.",
+};
+
+const LINK_CLS =
+  "inline-flex min-h-11 items-center justify-center rounded px-2 text-sm text-orange-300 underline-offset-4 " +
+  "hover:text-orange-200 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400";
+
+const EYE_CLS =
+  "absolute right-1 top-1/2 grid h-11 w-11 -translate-y-1/2 place-items-center rounded-lg text-gray-300 " +
+  "transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50";
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
 
@@ -68,9 +90,19 @@ function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.Re
   );
 }
 
+/** The rule or what to correct, under its field and read with it. */
+function FieldNote({ id, error, hint }: { id: string; error?: string; hint?: string }) {
+  if (!error && !hint) return null;
+  return (
+    <p id={id} role={error ? "alert" : undefined} className={`mt-1.5 text-sm ${error ? "text-destructive" : "text-muted-foreground"}`}>
+      {error || hint}
+    </p>
+  );
+}
+
 const INPUT_CLS =
   "w-full px-4 py-3 rounded-xl border border-white/10 bg-white/5 text-white placeholder-gray-400 text-base " +
-  "focus:outline-none focus:ring-2 focus:ring-orange-500/60 focus:border-orange-500/40 focus:bg-white/8 " +
+  "focus:outline-none focus:ring-2 focus:ring-orange-500/60 focus:border-orange-500/40 focus:bg-white/10 " +
   "transition-all duration-200 shadow-inner";
 
 function GlassInput({
@@ -86,6 +118,8 @@ function GlassInput({
   spellCheck,
   inputMode,
   className = "",
+  invalid,
+  describedBy,
   children,
 }: {
   id: string;
@@ -100,6 +134,8 @@ function GlassInput({
   spellCheck?: boolean;
   inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
   className?: string;
+  invalid?: boolean;
+  describedBy?: string;
   children?: React.ReactNode;
 }) {
   return (
@@ -116,7 +152,9 @@ function GlassInput({
         autoCorrect={autoCorrect}
         spellCheck={spellCheck}
         inputMode={inputMode}
-        className={`${INPUT_CLS} ${className}`}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        className={`${INPUT_CLS} ${invalid ? "border-destructive" : ""} ${className}`}
       />
       {children}
     </div>
@@ -149,7 +187,7 @@ function GlassSelect({
         {children}
       </select>
       <ChevronDown
-        className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500 pointer-events-none"
+        className="absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 pointer-events-none"
         aria-hidden="true"
       />
     </div>
@@ -161,6 +199,7 @@ function GlassSelect({
 export type AuthMode =
   | "login"
   | "signup"
+  | "signup_received"
   | "request_reset"
   | "waiting_approval"
   | "reset_password"
@@ -173,6 +212,8 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [formError, setFormError] = useState("");
   const [formNotice, setFormNotice] = useState("");
+  // Why the officer was signed out, when it was not their own doing.
+  const [signOutReason, setSignOutReason] = useState("");
   const [mode, setMode] = useState<AuthMode>("login");
 
   // Signup fields
@@ -181,6 +222,7 @@ export default function LoginPage() {
   const [role] = useState("viewer");
   const [oscar, setOscar] = useState("");
   const [team, setTeam] = useState("");
+  const [signupTried, setSignupTried] = useState(false);
 
   // Password reset fields
   const [resetEmail, setResetEmail] = useState("");
@@ -190,136 +232,149 @@ export default function LoginPage() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
-  // Rotating quote
-  const [quoteIndex, setQuoteIndex] = useState(0);
-  const [quoteFading, setQuoteFading] = useState(false);
+  // A reset asked for earlier on this device that is not finished yet.
+  const [resetWaiting, setResetWaiting] = useState(false);
+  const [resetCheckFailed, setResetCheckFailed] = useState(false);
 
+  // Until the app is running, a tap on Sign In would reload the page with the
+  // password in its address.
+  const appRunning = useIsClient();
+  const online = useOnlineStatus();
+  const typing = useRef(false);
+  const errorRef = useRef<HTMLParagraphElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const router = useRouter();
 
-  const advanceQuote = useCallback(() => {
-    setQuoteFading(true);
-    setTimeout(() => {
-      setQuoteIndex((i) => (i + 1) % QUOTES.length);
-      setQuoteFading(false);
-    }, 600);
+  // The error sits under the button, which on a phone is often below the screen.
+  useEffect(() => { if (formError) errorRef.current?.scrollIntoView?.({ block: "nearest" }); }, [formError]);
+
+  // These screens replace the form that had the focus.
+  useEffect(() => {
+    if (mode !== "login" && mode !== "signup") headingRef.current?.focus();
+  }, [mode]);
+
+  // ─── Password reset: where the request stands ───────────────────────────────
+
+  /** Moves to the screen for this answer. "pending" stays where it is. */
+  const showResetStatus = useCallback((answer: ResetStatus) => {
+    if (answer.status === "approved") {
+      setFormError("");
+      setMode("reset_password");
+    } else if (answer.status === "rejected") {
+      setRejectionReason(answer.rejectionReason || "");
+      setMode("rejected");
+    } else if (answer.status !== "pending") {
+      forgetPendingReset();
+      setResetWaiting(false);
+      if (answer.status === "completed") {
+        setMode("login");
+      } else {
+        setFormError("Your reset request has expired. Please send a new one.");
+        setMode("request_reset");
+      }
+    }
   }, []);
 
-  useEffect(() => {
-    const id = setInterval(advanceQuote, 8000);
-    return () => clearInterval(id);
-  }, [advanceQuote]);
-
-  // ─── Restore Active Reset Session on Mount ───────────────────────────────────
+  // ─── What this visit is for ─────────────────────────────────────────────────
 
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    const query = new URLSearchParams(window.location.search);
     // Arrived from "Forgot password?" on the change-password screen.
     const prefill = consumeResetPrefill();
-    if (prefill !== null && !sessionStorage.getItem(RESET_STORAGE_KEY)) {
+    const pending = readPendingReset();
+    if (prefill !== null && (!pending || (prefill && prefill.toLowerCase() !== pending.email.toLowerCase()))) {
       setResetEmail(prefill);
       setEmail(prefill);
       setMode("request_reset");
       setFormNotice("Request a password reset. An administrator will approve it, then you can set a new password here.");
       return;
     }
-    try {
-      const raw = sessionStorage.getItem(RESET_STORAGE_KEY);
-      if (!raw) return;
-      const parsed = JSON.parse(raw);
-      // Valid within 2 hours. The reset token itself lives in an httpOnly cookie.
-      if (parsed.timestamp && Date.now() - parsed.timestamp < 2 * 3600 * 1000) {
-        setResetEmail(parsed.email || "");
-
-        // Check current status
-        fetch("/api/auth/reset-password/status")
-          .then((r) => r.json())
-          .then((data) => {
-            if (data.status === "approved") {
-              setMode("reset_password");
-            } else if (data.status === "pending") {
-              setMode("waiting_approval");
-            } else if (data.status === "rejected") {
-              setRejectionReason(data.rejectionReason || "");
-              setMode("rejected");
-            } else {
-              sessionStorage.removeItem(RESET_STORAGE_KEY);
-            }
-          })
-          .catch(() => {});
-      }
-    } catch {
-      // Ignore sessionStorage parsing issues
+    if (query.get("mode") === "signup") {
+      setMode("signup");
+      // Still one tap away on the sign-in tab.
+      setResetWaiting(pending !== null);
+      return;
     }
-  }, []);
+    setSignOutReason(SIGN_OUT_REASONS[query.get("reason") ?? ""] ?? "");
+    if (!pending) return;
 
-  // ─── Polling for Reset Approval ─────────────────────────────────────────────
+    // A reset is under way. Go back to it, but only on a real answer (an error
+    // says nothing about the request) and never from under someone who has
+    // started typing: they get the link on the sign-in form instead.
+    setResetEmail(pending.email);
+    setResetWaiting(true);
+    let left = false;
+    void readResetStatus().then((answer) => {
+      if (left || !answer) return;
+      if (answer.status === "approved" || answer.status === "pending" || answer.status === "rejected") {
+        if (typing.current) return;
+        if (answer.status === "pending") setMode("waiting_approval");
+        else showResetStatus(answer);
+      } else {
+        // Used, expired or gone: nothing to go back to, and nothing to announce.
+        forgetPendingReset();
+        setResetWaiting(false);
+      }
+    });
+    return () => { left = true; };
+  }, [showResetStatus]);
+
+  // ─── Waiting for an administrator ───────────────────────────────────────────
 
   useEffect(() => {
     if (mode !== "waiting_approval") return;
 
-    let cancelled = false;
-
-    const pollInterval = setInterval(async () => {
-      try {
-        const res = await fetch("/api/auth/reset-password/status");
-        if (!res.ok) return;
-        const data = await res.json();
-        if (cancelled) return;
-
-        if (data.status === "approved") {
-          toast.success("Request approved! Please set your new password.");
-          setMode("reset_password");
-        } else if (data.status === "rejected") {
-          setRejectionReason(data.rejectionReason || "");
-          setMode("rejected");
-        } else if (data.status === "expired" || data.status === "none") {
-          setFormError("Your reset request has expired. Please submit a new request.");
-          setMode("request_reset");
-          sessionStorage.removeItem(RESET_STORAGE_KEY);
-        }
-      } catch {
-        // Silent polling failure
-      }
-    }, 2500);
-
-    return () => {
-      cancelled = true;
-      clearInterval(pollInterval);
+    let left = false;
+    let checking = false;
+    // Only while the officer is looking, and at once when they come back.
+    const check = async () => {
+      if (checking || document.visibilityState === "hidden") return;
+      checking = true;
+      const answer = await readResetStatus();
+      checking = false;
+      if (left) return;
+      setResetCheckFailed(!answer);
+      if (!answer) return;
+      if (answer.status === "approved") toast.success("Request approved. Set your new password.");
+      showResetStatus(answer);
     };
-  }, [mode]);
+
+    void check();
+    const timer = setInterval(check, RESET_CHECK_MS);
+    document.addEventListener("visibilitychange", check);
+    window.addEventListener("online", check);
+    return () => {
+      left = true;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+      window.removeEventListener("online", check);
+    };
+  }, [mode, showResetStatus]);
 
   // ─── Handlers ───────────────────────────────────────────────────────────────
 
-  const handleLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const clearMessages = () => {
     setFormError("");
     setFormNotice("");
+    setSignOutReason("");
+  };
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    clearMessages();
     setLoading(true);
     let loginSuccess = false;
-    let requestTimedOut = false;
-    const controller = new AbortController();
-    const timeout = window.setTimeout(() => {
-      requestTimedOut = true;
-      controller.abort();
-    }, LOGIN_REQUEST_TIMEOUT_MS);
+    const address = email.trim().toLowerCase();
 
     try {
-      const response = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          password,
-        }),
+      await postAuth("/api/auth/login", { email: address, password }, {
+        timeoutMs: LOGIN_REQUEST_TIMEOUT_MS,
+        tooLong: "Sign-in is taking longer than expected. Check your connection and try again.",
       });
-      const result = await response.json().catch(() => ({}));
-
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to login");
-      }
 
       loginSuccess = true;
+      // They remembered it after all: their reset is not needed any more.
+      if (readPendingReset()?.email === address) forgetPendingReset();
       toast.success("Signed in securely.");
       await new Promise((resolve) => setTimeout(resolve, 200));
 
@@ -328,68 +383,55 @@ export default function LoginPage() {
       } else {
         router.replace("/dashboard");
       }
-    } catch (err: any) {
+    } catch (err) {
       if (!loginSuccess) {
-        const message =
-          requestTimedOut
-            ? "Sign-in is taking longer than expected. Check your connection and try again."
-            : err instanceof TypeError // "Failed to fetch" on Chrome, "Load failed" on iPhones
-            ? "TCNP could not be reached on this network. Try again, or switch between Wi-Fi and mobile data."
-            : err?.message || "Failed to login";
+        // The phone has a connection but the request failed: the network may not carry TCNP.
+        const message = err instanceof TypeError && navigator.onLine !== false
+          ? "TCNP could not be reached on this network. Try again, or switch between Wi-Fi and mobile data."
+          : friendlyErrorMessage(err, "Sign-in did not work. Please try again.");
         setFormError(message);
         toast.error(message);
       }
     } finally {
-      window.clearTimeout(timeout);
       if (!loginSuccess) setLoading(false);
     }
   };
 
+  const problems = signupTried ? signupProblems({ fullName, email, password }) : {};
+
   const handleSignup = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (password.length < 6) {
-      setFormError("Password must be at least 6 characters.");
+    clearMessages();
+    setSignupTried(true);
+    const found = signupProblems({ fullName, email, password });
+    const first = (Object.keys(found) as SignupField[])[0];
+    if (first) {
+      const FIELD_IDS: Record<SignupField, string> = { fullName: "signup-name", email: "signup-email", password: "signup-password" };
+      document.getElementById(FIELD_IDS[first])?.focus();
       return;
     }
-    setFormError("");
-    setFormNotice("");
     setLoading(true);
     try {
-      const res = await fetch("/api/auth/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          email: email.trim().toLowerCase(),
-          password,
-          full_name: fullName.trim(),
-          phone: phone.trim() || undefined,
-          role,
-          oscar: oscar.trim() || undefined,
-          team: team || undefined,
-        }),
+      await postAuth("/api/auth/signup", {
+        email: email.trim().toLowerCase(),
+        password,
+        full_name: fullName.trim(),
+        phone: phone.trim() || undefined,
+        role,
+        oscar: oscar.trim() || undefined,
+        team: team || undefined,
+      }, {
+        timeoutMs: CHANGE_REQUEST_TIMEOUT_MS,
+        tooLong: "There was no answer in time. Your entries are still here, so try again. If you are then told the email is already in use, your request did arrive.",
       });
-
-      let data: any = {};
-      const ct = res.headers.get("content-type");
-      if (ct?.includes("application/json")) {
-        data = await res.json();
-      } else {
-        throw new Error("The server could not process your request. Your entries are still here; please try again.");
-      }
-
-      if (!res.ok) throw new Error(data.error || "Failed to sign up");
       // Registration never opts this browser into live location, including on shared devices.
       const { setLocationSharingEnabled } = await import('@/lib/location-sharing');
       setLocationSharingEnabled(false);
-      setFormNotice("Access requested. An administrator must approve your account before you can sign in.");
-      setMode("login");
+      setMode("signup_received");
       setPassword("");
-    } catch (err: any) {
-      setFormError(
-        err.message === "Failed to fetch"
-          ? "Unable to reach the server. Your entries are still here; please try again."
-          : err.message || "Registration failed. Please try again."
-      );
+      setSignupTried(false);
+    } catch (err) {
+      setFormError(friendlyErrorMessage(err, "Your request could not be sent. Your entries are still here; please try again."));
     } finally {
       setLoading(false);
     }
@@ -403,37 +445,21 @@ export default function LoginPage() {
       return;
     }
 
-    setFormError("");
-    setFormNotice("");
+    clearMessages();
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/reset-password/request", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: targetEmail }),
+      await postAuth("/api/auth/reset-password/request", { email: targetEmail }, {
+        timeoutMs: CHANGE_REQUEST_TIMEOUT_MS,
+        tooLong: "There was no answer in time. Check your connection and try again.",
       });
-
-      const data = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to request password reset.");
-      }
-
       setResetEmail(targetEmail);
-
-      // Remember the pending reset across reloads (the token stays in an httpOnly cookie)
-      if (typeof window !== "undefined") {
-        sessionStorage.setItem(
-          RESET_STORAGE_KEY,
-          JSON.stringify({ email: targetEmail, timestamp: Date.now() })
-        );
-      }
-
-      toast.info(data.message || "Reset request sent to administrators.");
+      // The way back to this request; its token stays in an httpOnly cookie.
+      rememberPendingReset(targetEmail);
+      setResetWaiting(true);
       setMode("waiting_approval");
-    } catch (err: any) {
-      setFormError(err.message || "Unable to submit reset request. Please try again.");
+    } catch (err) {
+      setFormError(friendlyErrorMessage(err, "Your reset request could not be sent. Please try again."));
     } finally {
       setLoading(false);
     }
@@ -441,8 +467,9 @@ export default function LoginPage() {
 
   const handleConfirmReset = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (newPassword.length < 6) {
-      setFormError("Password must be at least 6 characters.");
+    const weak = passwordProblem(newPassword);
+    if (weak) {
+      setFormError(weak);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -450,31 +477,25 @@ export default function LoginPage() {
       return;
     }
 
-    setFormError("");
+    clearMessages();
     setLoading(true);
 
     try {
-      const res = await fetch("/api/auth/reset-password/confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ newPassword }),
+      await postAuth("/api/auth/reset-password/confirm", { newPassword }, {
+        timeoutMs: CHANGE_REQUEST_TIMEOUT_MS,
+        tooLong: "There was no answer in time. Your new password may already be saved: try signing in with it before you try again.",
       });
 
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to reset password.");
-      }
-
-      // Explicitly sign out any existing session
+      // The route has already ended every session of this account. This clears
+      // what is left on this device, which may belong to someone else, so it
+      // must not reach their other devices.
       const supabase = createClient();
       if (supabase) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
       }
 
-      // Clear reset session storage
-      if (typeof window !== "undefined") {
-        sessionStorage.removeItem(RESET_STORAGE_KEY);
-      }
+      forgetPendingReset();
+      setResetWaiting(false);
 
       // Transition to login screen with success notice
       setMode("login");
@@ -482,41 +503,58 @@ export default function LoginPage() {
       setPassword("");
       setNewPassword("");
       setConfirmPassword("");
-      setFormNotice("Password reset successfully! Please sign in with your new password.");
-      toast.success("Password reset successfully! Please sign in with your new password.");
-    } catch (err: any) {
-      setFormError(err.message || "Failed to update password. Please try again.");
+      setFormNotice("Password reset. Sign in with your new password.");
+      toast.success("Password reset. Sign in with your new password.");
+    } catch (err) {
+      setFormError(friendlyErrorMessage(err, "Your password could not be updated. Please try again."));
     } finally {
       setLoading(false);
     }
   };
 
-  const handleCancelReset = () => {
-    if (typeof window !== "undefined") {
-      sessionStorage.removeItem(RESET_STORAGE_KEY);
-    }
-    setFormError("");
-    setFormNotice("");
-    setMode("login");
-  };
-
   const switchToSignup = () => {
-    setFormError("");
-    setFormNotice("");
+    clearMessages();
     setMode("signup");
   };
 
   const switchToLogin = () => {
-    setFormError("");
-    setFormNotice("");
+    clearMessages();
     setMode("login");
   };
 
-  const switchToReset = () => {
-    setFormError("");
-    setFormNotice("");
-    setResetEmail(email.trim());
+  /** A new request. Sending it replaces any earlier one, approved or not. */
+  const openResetForm = () => {
+    clearMessages();
     setMode("request_reset");
+  };
+
+  /** Back to the request already made; that screen checks it at once. */
+  const continueReset = () => {
+    const pending = readPendingReset();
+    clearMessages();
+    if (!pending) {
+      setResetWaiting(false);
+      setMode("request_reset");
+      return;
+    }
+    setResetEmail(pending.email);
+    setMode("waiting_approval");
+  };
+
+  const handleForgotPassword = () => {
+    const typed = email.trim().toLowerCase();
+    const pending = readPendingReset();
+    // Asking again would throw away an approval that is waiting for them.
+    if (pending && (!typed || typed === pending.email)) { continueReset(); return; }
+    setResetEmail(email.trim());
+    openResetForm();
+  };
+
+  /** The officer has read that it was declined; do not show it again. */
+  const closeDeclinedReset = (next: () => void) => {
+    forgetPendingReset();
+    setResetWaiting(false);
+    next();
   };
 
   const isResetFlow =
@@ -526,7 +564,7 @@ export default function LoginPage() {
     mode === "rejected";
 
   return (
-    <main className="min-h-dvh flex items-center justify-center bg-gray-950 relative overflow-x-hidden overflow-y-auto py-6 selection:bg-orange-500/30">
+    <main className="dark min-h-dvh flex items-center justify-center bg-gray-950 relative overflow-x-hidden overflow-y-auto py-6 selection:bg-orange-500/30">
       {/* Background Image — composited once, no JS animation */}
       <div className="absolute inset-0 z-0" aria-hidden="true">
         <Image
@@ -566,6 +604,7 @@ export default function LoginPage() {
       <div className="w-full max-w-[420px] relative z-10 px-5 sm:px-4">
         <div
           className="rounded-[2rem] border border-white/10 p-6 sm:p-10 overflow-hidden"
+          onInput={() => { typing.current = true; }}
           style={{
             background: "rgba(0,0,0,0.4)",
             backdropFilter: "blur(24px)",
@@ -610,21 +649,21 @@ export default function LoginPage() {
               <button
                 type="button"
                 onClick={switchToLogin}
-                className="inline-flex items-center gap-1.5 text-xs text-gray-400 hover:text-white transition-colors focus-visible:outline-none focus-visible:underline"
+                className="-ml-2 inline-flex min-h-11 items-center gap-1.5 rounded px-2 text-sm text-gray-300 hover:text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
+                <ArrowLeft className="h-4 w-4" aria-hidden="true" />
                 <span>Back to Sign In</span>
               </button>
               <span className="text-xs uppercase font-bold tracking-widest text-orange-400/90">
-                Password Recovery
+                Password reset
               </span>
             </div>
-          ) : (
-            /* ── Mode toggle tabs ─────────────────────────────────── */
+          ) : mode === "signup_received" ? null : (
+            /* ── Mode toggle  ─────────────────────────────────── */
             <div
               className="relative flex bg-white/5 rounded-2xl p-1 mb-7"
-              role="tablist"
-              aria-label="Authentication mode"
+              role="group"
+              aria-label="Sign in or request access"
             >
               <div
                 className="absolute inset-y-1 rounded-xl bg-white/10 border border-white/10 transition-all duration-300"
@@ -635,23 +674,21 @@ export default function LoginPage() {
                 aria-hidden="true"
               />
               <button
-                role="tab"
-                aria-selected={mode === "login"}
-                aria-controls="login-form"
+                type="button"
+                aria-pressed={mode === "login"}
                 onClick={switchToLogin}
-                className={`relative z-10 flex-1 py-2 text-xs font-semibold rounded-xl transition-colors duration-200 tracking-wide ${
-                  mode === "login" ? "text-white" : "text-gray-500 hover:text-gray-300"
+                className={`relative z-10 min-h-11 flex-1 py-2 text-sm font-semibold rounded-xl transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+                  mode === "login" ? "text-white" : "text-gray-300 hover:text-white"
                 }`}
               >
                 Sign In
               </button>
               <button
-                role="tab"
-                aria-selected={mode === "signup"}
-                aria-controls="signup-form"
+                type="button"
+                aria-pressed={mode === "signup"}
                 onClick={switchToSignup}
-                className={`relative z-10 flex-1 py-2 text-xs font-semibold rounded-xl transition-colors duration-200 tracking-wide ${
-                  mode === "signup" ? "text-white" : "text-gray-500 hover:text-gray-300"
+                className={`relative z-10 min-h-11 flex-1 py-2 text-sm font-semibold rounded-xl transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 ${
+                  mode === "signup" ? "text-white" : "text-gray-300 hover:text-white"
                 }`}
               >
                 Request Access
@@ -659,11 +696,17 @@ export default function LoginPage() {
             </div>
           )}
 
+          {signOutReason && mode === "login" && (
+            <p role="status" className="mb-5 flex items-start gap-2 rounded-lg border border-white/10 bg-white/5 p-3 text-sm leading-6 text-foreground">
+              <Info className="mt-1 h-4 w-4 shrink-0 text-info" aria-hidden="true" />
+              {signOutReason}
+            </p>
+          )}
+
           {/* ── 1. Login Form ─────────────────────────────────────────── */}
           {mode === "login" && (
             <form
               id="login-form"
-              role="tabpanel"
               onSubmit={handleLogin}
               className="space-y-5 relative z-10"
               style={{ animation: "formEnter 0.3s cubic-bezier(0.16,1,0.3,1) both" }}
@@ -687,16 +730,7 @@ export default function LoginPage() {
               </div>
 
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <FieldLabel htmlFor="login-password">Password</FieldLabel>
-                  <button
-                    type="button"
-                    onClick={switchToReset}
-                    className="text-xs text-orange-400/90 hover:text-orange-300 transition-colors focus-visible:outline-none focus-visible:underline"
-                  >
-                    Forgot password?
-                  </button>
-                </div>
+                <FieldLabel htmlFor="login-password">Password</FieldLabel>
                 <GlassInput
                   id="login-password"
                   type={showPassword ? "text" : "password"}
@@ -710,7 +744,7 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50"
+                    className={EYE_CLS}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
                   >
@@ -721,7 +755,7 @@ export default function LoginPage() {
 
               <button
                 type="submit"
-                disabled={loading}
+                disabled={loading || !appRunning}
                 aria-busy={loading}
                 className="relative w-full flex items-center justify-center gap-2.5 overflow-hidden text-white font-bold py-3.5 px-4 rounded-xl transition-all duration-300 disabled:opacity-60 disabled:cursor-not-allowed hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/60"
                 style={{
@@ -730,18 +764,19 @@ export default function LoginPage() {
                 }}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                <span className="relative z-10 uppercase tracking-widest text-xs">
-                  {loading ? "Authenticating…" : "Sign In"}
+                <span className="relative z-10 text-base">
+                  {loading ? "Signing in…" : "Sign In"}
                 </span>
               </button>
 
-              <div className="pt-2 text-center">
-                <button
-                  type="button"
-                  onClick={switchToReset}
-                  className="text-xs text-orange-400/90 hover:text-orange-300 transition-colors underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-orange-400 rounded px-1"
-                >
-                  Forgot your password? Request reset from Admin
+              <div className="flex flex-col items-center">
+                {resetWaiting && (
+                  <button type="button" onClick={continueReset} className={`${LINK_CLS} font-semibold`}>
+                    Continue your password reset
+                  </button>
+                )}
+                <button type="button" onClick={handleForgotPassword} className={LINK_CLS}>
+                  Forgot your password?
                 </button>
               </div>
             </form>
@@ -759,14 +794,14 @@ export default function LoginPage() {
                 <div className="w-10 h-10 rounded-full bg-orange-500/10 border border-orange-500/30 flex items-center justify-center mx-auto text-orange-400 mb-2">
                   <KeyRound className="h-5 w-5" />
                 </div>
-                <h2 className="text-lg font-bold text-white tracking-tight">Request Password Reset</h2>
-                <p className="text-xs text-gray-400 leading-relaxed">
-                  Enter your registered email address. A reset request will be dispatched to administrators for approval.
+                <h2 ref={headingRef} tabIndex={-1} className="outline-none text-lg font-bold text-white tracking-tight">Request Password Reset</h2>
+                <p className="text-sm text-gray-300 leading-relaxed">
+                  Enter the email you sign in with. An administrator has to approve before you can set a new password.
                 </p>
               </div>
 
               <div>
-                <FieldLabel htmlFor="reset-email">Your Registered Email</FieldLabel>
+                <FieldLabel htmlFor="reset-email">Your Email</FieldLabel>
                 <GlassInput
                   id="reset-email"
                   type="email"
@@ -793,22 +828,22 @@ export default function LoginPage() {
                 }}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                <span className="relative z-10 uppercase tracking-widest text-xs">
-                  {loading ? "Submitting Request…" : "Request Reset from Admin"}
+                <span className="relative z-10 text-base">
+                  {loading ? "Sending request…" : "Ask an administrator"}
                 </span>
               </button>
 
               <button
                 type="button"
                 onClick={switchToLogin}
-                className="w-full text-center text-xs text-gray-400 hover:text-white transition-colors py-1"
+                className="min-h-11 w-full text-center text-sm text-gray-300 hover:text-white transition-colors"
               >
-                Cancel and return to Sign In
+                Cancel
               </button>
             </form>
           )}
 
-          {/* ── 3. Waiting Approval View (Real-time Live Sync) ──────── */}
+          {/* ── 3. Waiting for an administrator ──────── */}
           {mode === "waiting_approval" && (
             <div
               className="space-y-6 relative z-10 text-center py-2"
@@ -830,37 +865,35 @@ export default function LoginPage() {
               </div>
 
               <div className="space-y-2">
-                <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/30">
-                  Command Approval Pending
-                </span>
-                <h2 className="text-xl font-bold text-white tracking-tight">Request Dispatched</h2>
-                <p className="text-xs text-gray-300 leading-relaxed px-2">
-                  Your password reset request for{" "}
-                  <strong className="text-orange-300 font-semibold">{resetEmail}</strong> has been sent to
-                  administrators.
+                <h2 ref={headingRef} tabIndex={-1} className="outline-none text-xl font-bold text-white tracking-tight">Waiting for approval</h2>
+                {/* The server never says whether an email has an account, so neither does this. */}
+                <p className="text-sm text-gray-300 leading-relaxed px-2">
+                  If <strong className="break-all text-orange-300 font-semibold">{resetEmail || "this email"}</strong> belongs
+                  to an active account, administrators have been asked to approve a reset.
                 </p>
+                <button type="button" onClick={openResetForm} className={LINK_CLS}>
+                  Not your email? Change it
+                </button>
               </div>
 
               <div className="rounded-xl border border-white/10 bg-white/5 p-4 text-left space-y-2">
-                <div className="flex items-center gap-2 text-xs font-semibold text-emerald-400">
-                  <span className="relative flex h-2 w-2">
-                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                    <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500" />
-                  </span>
-                  <span>Live connection active</span>
-                </div>
-                <p className="text-[11px] text-gray-400 leading-relaxed">
-                  Keep this window open. As soon as an administrator approves your request, this screen will
-                  automatically update to allow you to set your new password.
+                <p role="status" className={`flex items-center gap-2 text-sm font-semibold ${online && !resetCheckFailed ? "text-gray-200" : "text-warning"}`}>
+                  {online && !resetCheckFailed
+                    ? "This page checks for you"
+                    : <><WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />{online ? "Could not check just now, still trying" : "No connection, still trying"}</>}
+                </p>
+                <p className="text-sm text-gray-300 leading-relaxed">
+                  You can close the app and come back here within 2 hours. Once an administrator approves, you set a new
+                  password on this phone or computer.
                 </p>
               </div>
 
               <button
                 type="button"
-                onClick={handleCancelReset}
-                className="w-full text-center text-xs text-gray-500 hover:text-gray-300 transition-colors py-2 border border-white/10 rounded-xl hover:bg-white/5"
+                onClick={switchToLogin}
+                className="min-h-11 w-full text-center text-sm text-gray-200 hover:text-white transition-colors border border-white/10 rounded-xl hover:bg-white/5"
               >
-                Cancel Request & Return to Sign In
+                Back to sign in
               </button>
             </div>
           )}
@@ -880,8 +913,8 @@ export default function LoginPage() {
                 <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                   Request Approved
                 </span>
-                <h2 className="text-xl font-bold text-white tracking-tight mt-1">Create New Password</h2>
-                <p className="text-xs text-gray-300 leading-relaxed">
+                <h2 ref={headingRef} tabIndex={-1} className="outline-none text-xl font-bold text-white tracking-tight mt-1">Create New Password</h2>
+                <p className="text-sm text-gray-300 leading-relaxed">
                   Choose a new secure password for <strong className="text-white">{resetEmail}</strong>.
                 </p>
               </div>
@@ -894,19 +927,20 @@ export default function LoginPage() {
                   value={newPassword}
                   onChange={(e) => setNewPassword(e.target.value)}
                   required
-                  placeholder="Min. 6 characters"
                   autoComplete="new-password"
                   className="pr-12"
+                  describedBy="new-password-note"
                 >
                   <button
                     type="button"
                     onClick={() => setShowNewPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50"
+                    className={EYE_CLS}
                     aria-label={showNewPassword ? "Hide password" : "Show password"}
                   >
                     {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </GlassInput>
+                <FieldNote id="new-password-note" hint={PASSWORD_HINT} />
               </div>
 
               <div>
@@ -924,7 +958,7 @@ export default function LoginPage() {
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50"
+                    className={EYE_CLS}
                     aria-label={showConfirmPassword ? "Hide password" : "Show password"}
                   >
                     {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -943,7 +977,7 @@ export default function LoginPage() {
                 }}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                <span className="relative z-10 uppercase tracking-widest text-xs">
+                <span className="relative z-10 text-base">
                   {loading ? "Updating Password…" : "Save New Password"}
                 </span>
               </button>
@@ -964,8 +998,8 @@ export default function LoginPage() {
                 <span className="inline-block px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-rose-500/15 text-rose-400 border border-rose-500/30">
                   Request Declined
                 </span>
-                <h2 className="text-xl font-bold text-white tracking-tight">Clearance Not Approved</h2>
-                <p className="text-xs text-gray-300 leading-relaxed px-2">
+                <h2 ref={headingRef} tabIndex={-1} className="outline-none text-xl font-bold text-white tracking-tight">Reset not approved</h2>
+                <p className="text-sm text-gray-300 leading-relaxed px-2">
                   An administrator has declined the reset request for{" "}
                   <strong className="text-white font-semibold">{resetEmail}</strong>.
                 </p>
@@ -979,46 +1013,26 @@ export default function LoginPage() {
               <div className="space-y-2 pt-2">
                 <button
                   type="button"
-                  onClick={switchToReset}
-                  className="w-full text-center text-xs font-semibold uppercase tracking-wider py-3 px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white transition-colors"
+                  onClick={() => closeDeclinedReset(openResetForm)}
+                  className="min-h-11 w-full text-center text-sm font-semibold px-4 rounded-xl bg-white/10 hover:bg-white/15 text-white transition-colors"
                 >
-                  Submit Another Request
+                  Send another request
                 </button>
                 <button
                   type="button"
-                  onClick={handleCancelReset}
-                  className="w-full text-center text-xs text-gray-500 hover:text-gray-300 transition-colors py-2"
+                  onClick={() => closeDeclinedReset(switchToLogin)}
+                  className="min-h-11 w-full text-center text-sm text-gray-300 hover:text-white transition-colors"
                 >
-                  Return to Sign In
+                  Back to sign in
                 </button>
               </div>
             </div>
-          )}
-
-          {formError && (
-            <p
-              role="alert"
-              className="mt-4 rounded-lg border border-red-400/40 bg-red-950/40 p-3 text-sm leading-6 text-red-100"
-            >
-              {formError}
-            </p>
-          )}
-
-          {formNotice && (
-            <p
-              role="status"
-              className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-3 text-sm leading-6 text-emerald-100 flex items-start gap-2"
-            >
-              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
-              <span>{formNotice}</span>
-            </p>
           )}
 
           {/* ── 6. Signup Form ────────────────────────────────────────── */}
           {mode === "signup" && (
             <form
               id="signup-form"
-              role="tabpanel"
               onSubmit={handleSignup}
               className="space-y-4 relative z-10"
               style={{ animation: "formEnter 0.3s cubic-bezier(0.16,1,0.3,1) both" }}
@@ -1035,10 +1049,13 @@ export default function LoginPage() {
                     required
                     placeholder="Amina Okafor"
                     autoComplete="name"
+                    invalid={!!problems.fullName}
+                    describedBy={problems.fullName ? "signup-name-note" : undefined}
                   />
+                  <FieldNote id="signup-name-note" error={problems.fullName} />
                 </div>
                 <div>
-                  <FieldLabel htmlFor="signup-phone">Phone</FieldLabel>
+                  <FieldLabel htmlFor="signup-phone">Phone (optional)</FieldLabel>
                   <GlassInput
                     id="signup-phone"
                     type="tel"
@@ -1065,7 +1082,10 @@ export default function LoginPage() {
                   autoCorrect="off"
                   spellCheck={false}
                   inputMode="email"
+                  invalid={!!problems.email}
+                  describedBy={problems.email ? "signup-email-note" : undefined}
                 />
+                <FieldNote id="signup-email-note" error={problems.email} />
               </div>
 
               <div>
@@ -1076,26 +1096,28 @@ export default function LoginPage() {
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   required
-                  placeholder="Min. 6 characters"
+                  invalid={!!problems.password}
+                  describedBy="signup-password-note"
                   autoComplete="new-password"
                   className="pr-12"
                 >
                   <button
                     type="button"
                     onClick={() => setShowPassword((v) => !v)}
-                    className="absolute right-3.5 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-gray-200 rounded-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500/50"
+                    className={EYE_CLS}
                     aria-label={showPassword ? "Hide password" : "Show password"}
                     aria-pressed={showPassword}
                   >
                     {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                   </button>
                 </GlassInput>
+                <FieldNote id="signup-password-note" error={problems.password} hint={PASSWORD_HINT} />
               </div>
 
               {/* Row: Oscar + Team */}
               <div className="grid gap-4 sm:grid-cols-2 sm:gap-3">
                 <div>
-                  <FieldLabel htmlFor="signup-oscar">Oscar Unit</FieldLabel>
+                  <FieldLabel htmlFor="signup-oscar">Unit (if known)</FieldLabel>
                   <GlassSelect
                     id="signup-oscar"
                     value={oscar}
@@ -1112,12 +1134,11 @@ export default function LoginPage() {
                   </GlassSelect>
                 </div>
                 <div>
-                  <FieldLabel htmlFor="signup-team">Team</FieldLabel>
+                  <FieldLabel htmlFor="signup-team">Team (if known)</FieldLabel>
                   <GlassSelect
                     id="signup-team"
                     value={team}
                     onChange={(e) => setTeam(e.target.value)}
-                    required
                   >
                     <option value="" className="bg-gray-900 text-gray-400">
                       Select…
@@ -1139,26 +1160,66 @@ export default function LoginPage() {
                 style={{ background: "rgba(255,255,255,0.08)" }}
               >
                 {loading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-                <span className="uppercase tracking-widest text-xs">
+                <span className="text-base">
                   {loading ? "Submitting…" : "Submit Request"}
                 </span>
               </button>
             </form>
           )}
 
-          {/* ── Footer ──────────────────────────────────────────────── */}
-          <p className="mt-6 text-center text-xs text-gray-600 tracking-widest uppercase relative z-10">
-            Command Center · Secure Access
-          </p>
-        </div>
+          {/* ── 7. Request received ─────────────────────────────────── */}
+          {mode === "signup_received" && (
+            <div className="relative z-10 space-y-4 py-2 text-center">
+              <CheckCircle2 className="mx-auto h-12 w-12 text-success" aria-hidden="true" />
+              <h2 ref={headingRef} tabIndex={-1} className="outline-none text-xl font-bold tracking-tight text-foreground">Request received</h2>
+              <p className="text-sm leading-relaxed text-foreground">
+                An administrator must approve your account before you can sign in
+                {email.trim() ? <> as <strong className="break-all font-semibold">{email.trim().toLowerCase()}</strong></> : null}.
+              </p>
+              <p className="text-sm leading-relaxed text-muted-foreground">
+                You can close this page. If you hear nothing, ask the person who invited you.
+              </p>
+              <button
+                type="button"
+                onClick={switchToLogin}
+                className="min-h-11 w-full rounded-xl border border-white/10 text-sm font-semibold text-foreground transition-colors hover:bg-white/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400"
+              >
+                Back to sign in
+              </button>
+            </div>
+          )}
 
-        {/* Rotating quote */}
-        <div className="mt-6 text-center px-6" aria-live="polite" aria-atomic="true">
-          <p
-            className="text-gray-500 text-xs italic leading-relaxed transition-opacity duration-500"
-            style={{ opacity: quoteFading ? 0 : 0.7 }}
-          >
-            &ldquo;{QUOTES[quoteIndex]}&rdquo;
+          {/* Under the button that was tapped, whichever form it is on. */}
+          {!online && mode !== "waiting_approval" && mode !== "signup_received" && (
+            <p role="status" className="mt-4 flex items-start gap-2 text-sm leading-6 text-warning">
+              <WifiOff className="mt-1 h-4 w-4 shrink-0" aria-hidden="true" />
+              You are offline. This needs a connection.
+            </p>
+          )}
+
+          {formError && (
+            <p
+              ref={errorRef}
+              role="alert"
+              className="mt-4 rounded-lg border border-red-400/40 bg-red-950/40 p-3 text-sm leading-6 text-red-100"
+            >
+              {formError}
+            </p>
+          )}
+
+          {formNotice && (
+            <p
+              role="status"
+              className="mt-4 rounded-lg border border-emerald-500/30 bg-emerald-950/40 p-3 text-sm leading-6 text-emerald-100 flex items-start gap-2"
+            >
+              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0 mt-0.5" />
+              <span>{formNotice}</span>
+            </p>
+          )}
+
+          {/* ── Footer ──────────────────────────────────────────────── */}
+          <p className="mt-6 text-center text-xs text-gray-300 relative z-10">
+            Every account is approved by an administrator.
           </p>
         </div>
       </div>

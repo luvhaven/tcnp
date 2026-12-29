@@ -6,10 +6,11 @@ import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
+import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
-  Search, Cake, Phone, Mail, HeartPulse, Loader2, Users, PartyPopper, Eye,
+  Search, Cake, Phone, Mail, Loader2, Users, PartyPopper, Eye,
 } from "lucide-react"
 import { OfficerProfileDialog, type OfficerProfileData } from "@/components/officers/OfficerProfileDialog"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
@@ -65,7 +66,7 @@ export default function WelfareOfficerDirectory() {
   const [selectedOfficer, setSelectedOfficer] = useState<OfficerProfileData | null>(null)
   const { canManage } = useUnitAccess('welfare')
 
-  const { data: officers = [], isLoading, error } = useQuery({
+  const { data: officers = [], isLoading, isError, refetch, isFetching } = useQuery({
     queryKey: ["welfare-officer-directory"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
@@ -120,21 +121,15 @@ export default function WelfareOfficerDirectory() {
     return <div className="flex items-center justify-center py-16"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
   }
 
-  if (error) {
-    return (
-      <div className="empty-state rounded-xl border">
-        <HeartPulse className="h-10 w-10" />
-        <p className="font-medium">Couldn&apos;t load the officer directory</p>
-        <p className="text-sm text-muted-foreground">{(error as any).message ?? "Please try again."}</p>
-      </div>
-    )
+  if (isError && officers.length === 0) {
+    return <ErrorState className="rounded-xl border" title="Could not load the officer directory" onRetry={() => { void refetch() }} retrying={isFetching} />
   }
 
   return (
     <div className="space-y-4">
       {upcomingBirthdays.length > 0 && (
         <Card className="border-amber-400/50 bg-amber-500/5">
-          <CardContent className="space-y-2 p-4">
+          <CardContent className="space-y-2 p-4 sm:p-4">
             <p className="flex items-center gap-2 text-sm font-semibold">
               <PartyPopper className="h-4 w-4 text-amber-500" /> Upcoming Birthdays (next 30 days)
             </p>
@@ -160,7 +155,7 @@ export default function WelfareOfficerDirectory() {
       <div className="flex items-center justify-between gap-3">
         <div className="relative w-full max-w-xs">
           <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
-          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, unit, team…" className="pl-8" />
+          <Input value={search} onChange={e => setSearch(e.target.value)} placeholder="Search name, email, unit, team…" aria-label="Search officers" className="pl-8" />
         </div>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <Users className="h-3.5 w-3.5" /> {filtered.length} officer{filtered.length === 1 ? "" : "s"}
@@ -192,7 +187,7 @@ export default function WelfareOfficerDirectory() {
                 }
               }}
             >
-              <CardContent className="space-y-2 p-4">
+              <CardContent className="space-y-2 p-4 sm:p-4">
                 <div className="flex items-center gap-3">
                   <Avatar className="h-10 w-10 group-hover:ring-2 group-hover:ring-primary/40 transition">
                     {o.photo_url ? <AvatarImage src={o.photo_url} className="object-cover" /> : <AvatarFallback className="text-xs">{initials(o.full_name)}</AvatarFallback>}

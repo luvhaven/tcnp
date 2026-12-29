@@ -144,7 +144,7 @@ export default function MyUnitTasksCard({ currentUserId: givenUserId, excludeUni
                   <li key={task.id} className="flex items-center gap-3 p-3">
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{task.title}</p>
-                      <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive dark:text-red-400")}>
+                      <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive")}>
                         {late && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
                         {task.due_at ? `${late ? "Overdue: " : "Due "}${format(new Date(task.due_at), "EEE d MMM, HH:mm")}` : "No deadline"}
                         {task.status === "blocked" && <span className="font-normal">· Blocked</span>}

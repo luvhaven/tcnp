@@ -1,5 +1,6 @@
 import { format } from 'date-fns'
 import { DEN_REPORT_SECTIONS, DEN_REPORT_TYPE_LABEL, type DenReport } from '@/lib/den-repository'
+import { saveFile } from '@/lib/save-file'
 
 export type ReportPdfImage = { dataUrl: string; format: 'JPEG' | 'PNG'; caption: string | null; width: number; height: number }
 
@@ -104,7 +105,8 @@ export async function downloadReportPdf(input: {
     doc.text(`Page ${page} of ${pages}`, pageWidth - margin, pageHeight - 8, { align: 'right' })
   }
 
-  doc.save(reportFileName(report, input.programName))
+  // Not doc.save(): an ordinary download goes nowhere inside the phone app.
+  await saveFile(doc.output('blob'), reportFileName(report, input.programName))
 }
 
 /** Loads an image for the PDF. Returns null instead of failing the export. */

@@ -42,7 +42,7 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
   const { createRoot } = require('react-dom/client')
 
   // One phone: its own modules (as after a restart) but, when asked, the same storage.
-  async function phone({ journeys = [], emergencies = {}, slowNames = false, muted = async () => false, online = true, keepStorage = false, user = { id: 'command-1', role: 'command' } } = {}) {
+  async function phone({ journeys = [], emergencies = {}, slowNames = false, muted = async () => false, sentBy = null, senderAfter = 0, online = true, keepStorage = false, user = { id: 'command-1', role: 'command' } } = {}) {
     if (!keepStorage) dom.window.localStorage.clear()
     const server = { journeys, emergencies, online, queries: 0, statusCalls: 0, acknowledged: [] }
     const sound = { playing: false, starts: 0 }
@@ -55,8 +55,12 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
       from(table) {
         const answer = async () => {
           if (table === 'journeys') { server.queries++; return server.online ? { data: server.journeys, error: null } : { data: null, error: { message: 'TypeError: Failed to fetch' } } }
+          if (table === 'journey_events') {
+            if (senderAfter) await settle(senderAfter)
+            return { data: sentBy && { triggered_by: sentBy, created_at: minutesAgo(1) }, error: null }
+          }
           if (slowNames) return new Promise(() => {})
-          return { data: table === 'journey_duty_officers' ? [{ is_lead: true, status: 'acknowledged', users: { full_name: 'Ada Officer' } }] : names[table], error: null }
+          return { data: table === 'journey_duty_officers' ? [{ is_lead: true, status: 'acknowledged', users: { full_name: 'Ada Officer', phone: '0803 000 0000' } }] : names[table], error: null }
         }
         const query = { then: (a, b) => answer().then(a, b) }
         for (const name of ['select', 'eq', 'or', 'order', 'limit', 'maybeSingle']) query[name] = () => query
@@ -83,6 +87,7 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
             acknowledgeEmergency: async id => { server.acknowledged.push(id); return { ...server.emergencies[id], acknowledgedAt: minutesAgo(0) } },
           }
           if (name === '@/components/ui/button') return { Button: ({ children, variant: _variant, ...props }) => React.createElement('button', props, children) }
+          if (name === 'next/link') return { __esModule: true, default: ({ prefetch: _prefetch, ...props }) => React.createElement('a', props) }
           if (name === 'framer-motion') return { AnimatePresence: ({ children }) => children, motion: { div: ({ initial: _initial, animate: _animate, exit: _exit, children, ...props }) => React.createElement('div', props, children) } }
           if (name === 'sonner') return { toast: { success() {}, info() {}, warning() {}, error() {} } }
           return require(name)
@@ -96,7 +101,7 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     const root = createRoot(container)
     const self = {
       server, sound,
-      text: () => container.textContent,
+      text: () => container.textContent, find: selector => container.querySelector(selector),
       connect: () => act(async () => { live.status('SUBSCRIBED'); await settle(20) }),
       update: (journey, wait = 20) => act(async () => { live.update({ new: journey }); await settle(wait) }),
       press: label => act(async () => { [...container.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || b.textContent).includes(label)).click(); await settle(20) }),
@@ -217,6 +222,63 @@ test('the Broken Arrow alarm on a screen', { skip: !JSDOM && 'Install the isolat
     await p.press('Acknowledge for Command')
     assert.deepEqual(p.server.acknowledged, ['a', 'b'])
     assert.equal(p.sound.playing, false)
+    await p.close()
+  })
+
+  await t.test('the officer who sent it hears no siren; the rest of the team does', async () => {
+    const sender = await phone({ emergencies: { a: incident('i1') }, sentBy: 'do-1', user: { id: 'do-1', role: 'delta_oscar' } })
+    await sender.update(journey('a'))
+    assert.equal(sender.sound.starts, 0)
+    assert.equal(sender.text(), '')
+    await sender.close()
+    const second = await phone({ emergencies: { a: incident('i1') }, sentBy: 'do-1', user: { id: 'do-2', role: 'delta_oscar' } })
+    await second.update(journey('a'))
+    assert.equal(second.sound.playing, true)
+    await second.close()
+    // On a very slow line it sounds rather than wait, and stops when the answer comes.
+    const slow = await phone({ emergencies: { a: incident('i1') }, sentBy: 'do-1', senderAfter: 1_600, user: { id: 'do-1', role: 'delta_oscar' } })
+    const slowRow = journey('a')
+    await slow.update(slowRow, 1_200)
+    assert.equal(slow.sound.playing, true)
+    await act(() => settle(800))
+    assert.equal(slow.sound.playing, false)
+    // The journey changes again, still on the slow line: no second siren.
+    await slow.update({ ...journey('a'), status_updated_at: slowRow.status_updated_at, eta: 'later' }, 1_200)
+    assert.equal(slow.sound.starts, 1)
+    await slow.close()
+  })
+
+  await t.test('muting silences this emergency only; the next one sounds', async () => {
+    const p = await phone({ emergencies: { a: incident('i1'), b: incident('i2') } })
+    const row = journey('a')
+    await p.update(row)
+    await p.press('Mute alarm')
+    assert.equal(p.sound.playing, false)
+    assert.match(p.text(), /Sound muted/)
+    await p.update({ ...row, eta: 'later' })
+    assert.equal(p.sound.playing, false, 'an unrelated change does not undo the mute')
+    await p.update(journey('b'))
+    assert.equal(p.sound.playing, true)
+    await p.close()
+  })
+
+  await t.test('the keyboard stays in the alarm, Back does not dismiss it, and it offers a way to act', async () => {
+    const p = await phone({ emergencies: { a: incident('i1') } })
+    await p.update(journey('a'))
+    const panel = p.find('[role="alertdialog"]')
+    assert.equal(document.activeElement, panel)
+    assert.ok(panel.closest('.pointer-events-auto'), 'an open list on the page cannot switch its buttons off')
+    assert.equal(p.find('a[href^="tel:"]').getAttribute('href'), 'tel:08030000000')
+    assert.ok(p.find('a[href="/tracking/live"]'))
+    // Back in the phone app looks for this mark, then sends Escape.
+    assert.ok(p.find('[data-radix-popper-content-wrapper]').contains(panel))
+    const press = (key, options) => act(async () => { document.activeElement.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...options })) })
+    await press('Escape')
+    assert.equal(p.sound.playing, true)
+    await press('Tab', { shiftKey: true })
+    assert.equal(document.activeElement.getAttribute('aria-label'), 'Close the alarm on this screen')
+    await press('Tab')
+    assert.match(document.activeElement.textContent, /Acknowledge for Command/)
     await p.close()
   })
 

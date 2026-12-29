@@ -2,28 +2,32 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { Database } from '@/types/supabase'
 import { NextResponse } from 'next/server'
-import { checkRateLimit } from '@/lib/security/rate-limit'
+import { checkRateLimit, rateLimit } from '@/lib/security/rate-limit'
+import { passwordProblem } from '@/app/api/auth/password-rule'
 import { SIGNUP_DECLINED_MESSAGE, SIGNUP_OSCAR_OPTIONS } from '@/lib/utils'
 
 export async function POST(request: Request) {
     try {
-        // Enforce strict rate limit (5 signups per IP per 5 minutes)
-        const limitCheck = await checkRateLimit(request, 'auth-signup', 5, 5 * 60 * 1000)
-        if (!limitCheck.success) {
-            return NextResponse.json({ error: 'Too many signup attempts. Please try again later.' }, { status: 429 })
+        const body = await request.json().catch(() => null)
+        if (!body || typeof body !== 'object') {
+            return NextResponse.json({ error: 'Your request could not be read. Please try again.' }, { status: 400 })
         }
-        const adminClient = createAdminClient()
-        const db = adminClient as any
-
-        const body = await request.json()
         const { password, full_name, phone, oscar: custom_oscar, team } = body
         const email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : ''
         // Public registration is always a least-privilege request. Platform or
         // unit roles can only be assigned later by an authorized administrator.
         const role = 'viewer'
 
-        if (!email || !password || !full_name || !role) {
-            return NextResponse.json({ error: 'Missing required fields' }, { status: 400 })
+        if (typeof full_name !== 'string' || !full_name.trim()) {
+            return NextResponse.json({ error: 'Enter your full name.' }, { status: 400 })
+        }
+        // 254 is the longest address there is, and the limit below keeps each one in memory.
+        if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+            return NextResponse.json({ error: 'Enter a valid email address.' }, { status: 400 })
+        }
+        const weakPassword = passwordProblem(password)
+        if (weakPassword) {
+            return NextResponse.json({ error: weakPassword }, { status: 400 })
         }
 
         const VALID_TEAMS = ['strength', 'wisdom', 'swift']
@@ -36,6 +40,20 @@ export async function POST(request: Request) {
         if (submittedOscar && !(SIGNUP_OSCAR_OPTIONS as readonly string[]).includes(submittedOscar)) {
             return NextResponse.json({ error: 'Invalid unit selection' }, { status: 400 })
         }
+
+        // Counted only once the form is right, so a mistake costs nobody else.
+        // New officers register together on one Wi-Fi, which is one address:
+        // that limit is wide, and the tight one is on the email.
+        const windowMs = 5 * 60 * 1000
+        if (!rateLimit(`auth-signup-email:${email}`, 5, windowMs).success
+            || !(await checkRateLimit(request, 'auth-signup', 40, windowMs)).success) {
+            return NextResponse.json(
+                { error: 'Too many sign-up requests just now. Wait 5 minutes, then try again.' },
+                { status: 429, headers: { 'Retry-After': '300' } }
+            )
+        }
+        const adminClient = createAdminClient()
+        const db = adminClient as any
 
         // Create user via Supabase Admin API
         const { data: authData, error: authError } = await adminClient.auth.admin.createUser({
@@ -69,11 +87,13 @@ export async function POST(request: Request) {
                 return duplicateEmailResponse()
             }
             console.error('Auth error:', authError)
-            return NextResponse.json({ error: authError.message }, { status: 400 })
+            // A refused password or address is explained in words for the person; a fault is not.
+            const explained = authError.status === 400 || authError.status === 422 ? authError.message : null
+            return NextResponse.json({ error: explained || 'Your request could not be sent. Please try again.' }, { status: explained ? 400 : 503 })
         }
 
         if (!authData.user) {
-            return NextResponse.json({ error: 'Failed to create user' }, { status: 500 })
+            return NextResponse.json({ error: 'Your request could not be sent. Please try again.' }, { status: 500 })
         }
 
         // No unit picked means no Oscar. A generated 'OSCAR-<initials>-VIEWER'
@@ -105,7 +125,7 @@ export async function POST(request: Request) {
             if (userError.code === '23505') {
                 return duplicateEmailResponse()
             }
-            return NextResponse.json({ error: userError.message }, { status: 500 })
+            return NextResponse.json({ error: 'Your request could not be sent. Please try again.' }, { status: 500 })
         }
 
         return NextResponse.json({
@@ -120,8 +140,8 @@ export async function POST(request: Request) {
             }
         })
 
-    } catch (error: any) {
+    } catch (error) {
         console.error('Unexpected error:', error)
-        return NextResponse.json({ error: error.message || 'Internal server error' }, { status: 500 })
+        return NextResponse.json({ error: 'Your request could not be sent. Please try again.' }, { status: 500 })
     }
 }

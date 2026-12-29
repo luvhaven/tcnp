@@ -54,7 +54,7 @@ test('confirm endpoint enforces approved status and signs out on completion', ()
   assert.match(confirmSource, /action:\s*['"]password_reset_completed['"]/)
 
   const loginPageSource = fs.readFileSync('app/(auth)/login/page.tsx', 'utf8')
-  assert.match(loginPageSource, /await supabase\.auth\.signOut\(\)/)
+  assert.match(loginPageSource, /await supabase\.auth\.signOut\(\{ scope: "local" \}\)/)
   assert.match(loginPageSource, /setMode\(["']login["']\)/)
 })
 

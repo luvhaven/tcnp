@@ -1,60 +1,44 @@
 "use client"
 
-import { useEffect, useState } from "react"
-import { usePathname } from "next/navigation"
+import { useEffect } from "react"
+import { usePathname, useRouter } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { AnimatePresence, motion } from "framer-motion"
 import { ShieldAlert, CheckCircle2, XCircle } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
-import { alertsMutedForMe } from '@/lib/platform-controls'
+import { sayWhenTold } from '@/hooks/useJourneyStatus'
+import { formatLagosDateTime } from '@/lib/lagos-date'
+import { uniqueTopic } from '@/lib/realtime/topic'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Button } from "@/components/ui/button"
 
-  // The accept/decline prompt always shows; only the sound and the system
-  // banner stay quiet while app-wide notifications are off.
-  async function playAlarm() {
-      if (await alertsMutedForMe()) return
-      try {
-          const audio = new Audio('/alarm.mp3') // Ensure this file exists in public directory
-          audio.play().catch((e) => console.log('Audio autoplay blocked', e))
+const ALREADY_CHANGED = 'This assignment has already changed. Open My Operations to see your duties.'
+const CLOSED = ['completed', 'cancelled']
 
-          // Also request browser notification permission if available
-          if ('Notification' in window && Notification.permission === 'granted') {
-              new Notification("TCNP Mission Assignment", {
-                  body: "You have a new Delta Oscar mission assignment requiring your acceptance.",
-                  icon: "/favicon.ico"
-              })
-          } else if ('Notification' in window && Notification.permission !== 'denied') {
-              Notification.requestPermission()
-          }
-      } catch (e) {
-          // Ignore errors for devices that don't support audio
-      }
-  }
-
+/**
+ * "You have been assigned": accept or decline from any page except My
+ * Operations, where the mission card itself asks. It makes no sound and asks
+ * for no permission: the assignment's own notification chimes, and only a tap
+ * on Enable may ask for permission. An unexplained question that is refused
+ * switches off closed-app alerts on that phone for good.
+ */
 export default function MissionNotificationHandler() {
     const supabase = createClient()
     const queryClient = useQueryClient()
     const pathname = usePathname()
-    const [session, setSession] = useState<any>(null)
+    const router = useRouter()
+    const confirm = useConfirm()
+    const userId = useCurrentUser().data?.id ?? null
 
-    useEffect(() => {
-        supabase.auth.getSession().then(({ data }) => setSession(data.session))
-        const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-            setSession(session)
-        })
-        return () => subscription.unsubscribe()
-    }, [])
-
-    // Poll for pending assignments (easier than setting up full DB realtime for now, or we can use Realtime)
     const { data: pendingAssignments = [] } = useQuery({
-        queryKey: ['pending-assignments', session?.user?.id],
+        queryKey: ['pending-assignments', userId],
         queryFn: async () => {
-            if (!session?.user?.id) return []
-
-            const { data, error } = await supabase
+            const { data, error } = await (supabase as any)
                 .from('journey_duty_officers')
                 .select(`
           id,
@@ -62,22 +46,26 @@ export default function MissionNotificationHandler() {
           is_lead,
           journeys (
             papa_id,
+            status,
+            origin,
+            destination,
             etd,
-            eta,
+            scheduled_departure,
             papas!journeys_papa_id_fkey (
               full_name,
               title
             )
           )
         `)
-                .eq('user_id', session.user.id)
+                .eq('user_id', userId)
                 .eq('status', 'pending')
 
             if (error) throw error
+            // Nothing left to accept on a journey that is over.
+            const rows = ((data || []) as any[]).filter(row => !CLOSED.includes(row.journeys?.status))
             // The papas table is closed to most officers, so the embedded Papa is
-            // null for the officer being assigned and the alarm read "Unknown
-            // Principal". papas_basic (name and title) is readable by everyone.
-            const rows = (data || []) as any[]
+            // null for the officer being assigned. papas_basic (name and title) is
+            // readable by everyone.
             const nameless = Array.from(new Set(rows.filter(row => row.journeys?.papa_id && !row.journeys.papas).map(row => row.journeys.papa_id as string)))
             if (nameless.length) {
                 const { data: basic } = await (supabase as any).from('papas_basic').select('id, full_name, title').in('id', nameless)
@@ -86,148 +74,154 @@ export default function MissionNotificationHandler() {
             }
             return rows
         },
-        enabled: !!session?.user?.id,
-        refetchInterval: 30000 // Poll every 30 seconds as fallback
+        enabled: !!userId,
+        refetchInterval: 30000 // Fallback for a missed live change
     })
 
-    // Set up Realtime listener for instant notification
     useEffect(() => {
-        if (!session?.user?.id) return
+        if (!userId) return
 
         const channel = supabase
-            .channel('journey_duty_officers_changes')
+            .channel(uniqueTopic('journey_duty_officers_changes'))
             .on(
                 'postgres_changes',
                 {
                     event: 'INSERT',
                     schema: 'public',
                     table: 'journey_duty_officers',
-                    filter: `user_id=eq.${session.user.id}`
+                    filter: `user_id=eq.${userId}`
                 },
                 (payload) => {
                     if (payload.new.status === 'pending') {
-                        // Play alarm sound
-                        void playAlarm()
-                        queryClient.invalidateQueries({ queryKey: ['pending-assignments', session.user.id] })
+                        void queryClient.invalidateQueries({ queryKey: ['pending-assignments', userId] })
                     }
                 }
             )
             .subscribe()
 
         return () => {
-            supabase.removeChannel(channel)
+            void supabase.removeChannel(channel)
         }
-    }, [session?.user?.id])
+    }, [supabase, queryClient, userId])
 
-    // Play a loud ringing alarm for assignments
-    // Play alarm instantly if pending assignments exist on load and we haven't played it yet
-    useEffect(() => {
-        if (pendingAssignments.length > 0) {
-            void playAlarm()
-        }
-    }, [pendingAssignments.length])
-
+    // Both answers change the row only while it is still waiting: a notice left
+    // over from before the officer answered on another device could otherwise
+    // turn an accepted duty into a declined one.
+    const refresh = () => queryClient.invalidateQueries({ queryKey: ['pending-assignments'] })
     const acceptMutation = useMutation({
         mutationFn: async (assignmentId: string) => {
-            const { data, error } = await (supabase as any)
+            const [data] = await mustSave<{ id: string; journey_id: string }>((supabase as any)
                 .from('journey_duty_officers')
                 .update({ status: 'acknowledged', acknowledged_at: new Date().toISOString() })
                 .eq('id', assignmentId)
-                .select('journey_id')
-                .maybeSingle()
-            if (error) throw error
+                .eq('status', 'pending')
+                .select('id, journey_id'), ALREADY_CHANGED)
             broadcastJourneyUpdate(data?.journey_id, 'acknowledged')
-            return assignmentId
         },
         onSuccess: () => {
-            toast.success("Mission Accepted!")
-            queryClient.invalidateQueries({ queryKey: ['pending-assignments', session?.user?.id] })
-            // Here you would also log to audit_logs in a robust way
+            toast.success("Assignment accepted", { action: { label: 'My Operations', onClick: () => router.push('/my-operations') } })
         },
-        onError: (e: any) => {
-            notifyError(e, "Failed to accept mission")
-        }
+        onError: (e: unknown) => notifyError(e, "The assignment was not accepted"),
+        onSettled: refresh,
     })
 
     const rejectMutation = useMutation({
         mutationFn: async (assignmentId: string) => {
-            const { data, error } = await (supabase as any)
+            const [data] = await mustSave<{ id: string; journey_id: string }>((supabase as any)
                 .from('journey_duty_officers')
                 .update({ status: 'rejected' })
                 .eq('id', assignmentId)
-                .select('journey_id')
-                .maybeSingle()
-            if (error) throw error
+                .eq('status', 'pending')
+                .select('id, journey_id'), ALREADY_CHANGED)
             // Command hears, so another officer can be assigned.
-            broadcastJourneyUpdate(data?.journey_id, 'declined')
-            return assignmentId
+            sayWhenTold(broadcastJourneyUpdate(data?.journey_id, 'declined'), 'Assignment declined')
         },
-        onSuccess: () => {
-            toast.success("Assignment declined. Command has been told.")
-            queryClient.invalidateQueries({ queryKey: ['pending-assignments', session?.user?.id] })
-        }
+        onError: (e: unknown) => notifyError(e, "The assignment was not declined"),
+        onSettled: refresh,
     })
+
+    const decline = async (assignmentId: string) => {
+        if (!await confirm({
+            title: 'Decline this assignment?',
+            message: 'Command will see that you declined and will need to assign another duty officer.',
+            confirmText: 'Decline assignment',
+            variant: 'destructive',
+        })) return
+        rejectMutation.mutate(assignmentId)
+    }
+
+    const answering = rejectMutation.isPending || acceptMutation.isPending
+    const showing = pendingAssignments.length > 0 && !pathname?.startsWith('/my-operations')
+
+    // Holds back the install card, also where the browser has no :has() (globals.css).
+    useEffect(() => {
+        if (!showing) return
+        document.documentElement.setAttribute('data-mission-alert', '')
+        return () => document.documentElement.removeAttribute('data-mission-alert')
+    }, [showing])
 
     if (pendingAssignments.length === 0) return null
     // On My Operations the mission card itself asks for the answer, so the
-    // notice does not sit on top of it. The alarm above still sounds.
+    // notice does not sit on top of it.
     if (pathname?.startsWith('/my-operations')) return null
 
     return (
-        <div className="pointer-events-auto flex max-h-[60dvh] w-full flex-col gap-4 overflow-y-auto overscroll-contain">
+        <div className="pointer-events-auto flex max-h-[calc(var(--app-h)*0.6)] w-full flex-col gap-4 overflow-y-auto overscroll-contain">
             <AnimatePresence>
                 {pendingAssignments.map((assignment: any) => {
-                    const papaName = assignment.journeys?.papas?.full_name || 'Unknown Principal'
-                    const role = assignment.is_lead ? 'Lead Delta Oscar' : 'Delta Oscar Team'
+                    const journey = assignment.journeys
+                    const papa = journey?.papas
+                    const papaName = [papa?.title, papa?.full_name].filter(Boolean).join(' ') || 'Name not available'
+                    const details = [
+                        ['Papa', papaName],
+                        ['Your role', assignment.is_lead ? 'Lead duty officer' : 'Duty officer'],
+                        ['Leaves', formatLagosDateTime(journey?.etd ?? journey?.scheduled_departure, 'Time not set yet')],
+                        ['Route', [journey?.origin, journey?.destination].filter(Boolean).join(' to ') || 'Not set yet'],
+                    ]
 
                     return (
-                        <motion.div
+                        <motion.section
+                            aria-label={`Duty assignment: ${papaName}`}
                             initial={{ opacity: 0, y: 50, scale: 0.95 }}
                             animate={{ opacity: 1, y: 0, scale: 1 }}
-                            exit={{ opacity: 0, scale: 0.95, filter: 'blur(4px)' }}
+                            exit={{ opacity: 0, scale: 0.95 }}
                             key={assignment.id}
-                            className="mission-assignment-alert bg-zinc-950 border border-orange-500/50 shadow-2xl shadow-orange-500/20 rounded-xl overflow-hidden p-0 animate-in slide-in-from-bottom flex flex-col relative"
+                            className="mission-assignment-alert relative flex shrink-0 flex-col overflow-hidden rounded-xl border border-l-4 border-primary bg-card text-card-foreground shadow-elevation-xl"
                         >
-                            <div className="absolute top-0 left-0 w-1 h-full bg-orange-500 animate-pulse" />
-                            <div className="p-4 pl-5">
-                                <div className="flex items-center gap-3 mb-2">
-                                    <ShieldAlert className="h-6 w-6 text-orange-500 animate-pulse" />
-                                    <h3 className="font-bold text-lg text-white">MISSION ASSIGNMENT</h3>
-                                </div>
-
-                                <div className="mt-4 space-y-1">
-                                    <p className="text-sm text-zinc-400">Principal</p>
-                                    <p className="font-semibold text-white/90">{papaName}</p>
-                                </div>
-
-                                <div className="mt-3 space-y-1">
-                                    <p className="text-sm text-zinc-400">Assigned Role</p>
-                                    <p className="font-semibold text-orange-400">{role}</p>
-                                </div>
+                            <div className="p-4">
+                                <h3 className="flex items-center gap-2 text-base font-semibold">
+                                    <ShieldAlert className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
+                                    New duty assignment
+                                </h3>
+                                <dl className="mt-3 space-y-1.5 text-sm">
+                                    {details.map(([label, value]) => (
+                                        <div key={label} className="flex gap-3">
+                                            <dt className="w-20 shrink-0 text-muted-foreground">{label}</dt>
+                                            <dd className="min-w-0 break-words font-medium">{value}</dd>
+                                        </div>
+                                    ))}
+                                </dl>
                             </div>
 
-                            <div className="bg-white/5 p-3 flex items-center justify-end gap-2 border-t border-white/10 mt-2">
+                            {/* Apart from each other, so a thumb aimed at one does not land on the other. */}
+                            <div className="flex items-center justify-between gap-4 border-t bg-muted/40 p-3">
                                 <Button
-                                    key="reject"
-                                    variant="ghost"
-                                    className="text-white/60 hover:text-red-400 hover:bg-red-500/10 text-xs px-3 h-8"
-                                    onClick={() => rejectMutation.mutate(assignment.id)}
-                                    disabled={rejectMutation.isPending || acceptMutation.isPending}
+                                    variant="outline"
+                                    onClick={() => void decline(assignment.id)}
+                                    disabled={answering}
                                 >
-                                    <XCircle className="w-4 h-4 mr-1" /> REJECT
+                                    <XCircle aria-hidden="true" /> Decline
                                 </Button>
 
                                 <Button
-                                    key="accept"
-                                    variant="default"
-                                    className="bg-orange-600 hover:bg-orange-500 text-white shadow-lg text-xs font-bold tracking-wider px-6 h-8"
                                     onClick={() => acceptMutation.mutate(assignment.id)}
-                                    disabled={rejectMutation.isPending || acceptMutation.isPending}
+                                    pending={acceptMutation.isPending && acceptMutation.variables === assignment.id}
+                                    disabled={answering}
                                 >
-                                    <CheckCircle2 className="w-4 h-4 mr-2" /> ACCEPT
+                                    <CheckCircle2 aria-hidden="true" /> Accept
                                 </Button>
                             </div>
-                        </motion.div>
+                        </motion.section>
                     )
                 })}
             </AnimatePresence>

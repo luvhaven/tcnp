@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { AlertTriangle, History, NotebookPen, Trash2, Users, UtensilsCrossed } from "lucide-react"
@@ -11,8 +11,8 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -29,7 +29,7 @@ import {
   type DenGuest,
   type DenGuestNoteCategory,
 } from "@/lib/den-plan"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 
 type Props = {
@@ -117,20 +117,25 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
         <CardContent>
           {!scoped ? (
             <ChooseProgramme icon={Users} description="Guests are shown one programme at a time." className="py-8" />
-          ) : guests.isLoading ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
-            </div>
-          ) : guests.isError ? (
-            <ErrorState title="Could not load guests" onRetry={() => guests.refetch()} />
-          ) : list.length === 0 ? (
-            <EmptyState
-              icon={Users}
-              title="No guests to show"
-              description="Guests appear here once leadership adds them to this programme, and once you have been added to it yourself."
-              className="py-8"
-            />
           ) : (
+            <ListState
+              query={guests}
+              isEmpty={list.length === 0}
+              errorTitle="Could not load guests"
+              skeleton={
+                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+                  {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
+                </div>
+              }
+              empty={
+                <EmptyState
+                  icon={Users}
+                  title="No guests to show"
+                  description="Guests appear here once leadership adds them to this programme, and once you have been added to it yourself."
+                  className="py-8"
+                />
+              }
+            >
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {list.map(guest => (
                 <li key={guest.id}>
@@ -159,9 +164,10 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
                       {guest.note_count > 0 && <Badge variant="outline">{guest.note_count} Den {guest.note_count === 1 ? "note" : "notes"}</Badge>}
                     </span>
                     {guest.dietary_restrictions ? (
-                      <span className="flex items-start gap-1.5 text-sm text-amber-700 dark:text-amber-400">
+                      <span className="flex items-start gap-1.5 text-sm text-warning">
                         <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        <span className="line-clamp-2">{guest.dietary_restrictions}</span>
+                        {/* In full: the end of a shortened list can be the allergy. */}
+                        <span className="min-w-0 break-words">{guest.dietary_restrictions}</span>
                       </span>
                     ) : !hasHospitalityProfile(guest) ? (
                       <span className="text-sm text-muted-foreground">
@@ -176,6 +182,7 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
                 </li>
               ))}
             </ul>
+            </ListState>
           )}
         </CardContent>
       </Card>
@@ -200,12 +207,27 @@ function Field({ label, value }: { label: string; value: string | null }) {
   )
 }
 
-function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
-  guest: DenGuest | null
+type GuestRecordProps = {
   programId: string | null
   currentUserId: string | null
   canManage: boolean
-  onClose: () => void
+}
+
+function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: DenGuest | null; onClose: () => void }) {
+  const [dirty, setDirty] = useState(false)
+  return (
+    <Dialog open={Boolean(guest)} dirty={dirty} onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        {/* A fresh copy per guest: a note typed for one must never be waiting on the next. */}
+        {guest && <GuestRecord key={guest.id} guest={guest} onDirtyChange={setDirty} {...props} />}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange }: GuestRecordProps & {
+  guest: DenGuest
+  onDirtyChange: (dirty: boolean) => void
 }) {
   const supabase = createClient()
   const db = supabase as any
@@ -213,11 +235,15 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
   const confirm = useConfirm()
   const [category, setCategory] = useState<DenGuestNoteCategory>("preference")
   const [text, setText] = useState("")
-  const guestId = guest?.id ?? null
+  const guestId = guest.id
+  const dirty = Boolean(text.trim())
+  useEffect(() => {
+    onDirtyChange(dirty)
+    return () => onDirtyChange(false)
+  }, [dirty, onDirtyChange])
 
   const history = useQuery({
     queryKey: [...DEN_GUESTS_KEY, "history", guestId],
-    enabled: Boolean(guestId),
     queryFn: async () => {
       const { data, error } = await db.rpc("den_guest_history", { target_papa: guestId })
       if (error) throw error
@@ -227,7 +253,6 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
 
   const notes = useQuery({
     queryKey: [...DEN_GUESTS_KEY, "notes", guestId],
-    enabled: Boolean(guestId),
     queryFn: async () => {
       const { data, error } = await db
         .from("den_guest_notes")
@@ -259,7 +284,7 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
     mutationFn: async (id: string) => {
       const { data, error } = await db.from("den_guest_notes").delete().eq("id", id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to remove this note.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to remove this note.")
     },
     onSuccess: () => { refresh(); toast.success("Note removed") },
     onError: (error) => notifyError(error, "Could not remove this note"),
@@ -269,11 +294,12 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
 
   const earlier = useQuery({
     queryKey: [...DEN_GUESTS_KEY, "earlier", guestId],
-    enabled: Boolean(guestId),
     queryFn: async () => {
       const { data, error } = await db.rpc("den_guest_earlier_records", { target_papa: guestId })
       // Before this function exists there is simply nothing earlier to show.
-      if (error) return [] as EarlierRecord[]
+      // Any other failure is said: an earlier allergy could be in the answer.
+      if (error?.code === "PGRST202" || error?.code === "42883") return [] as EarlierRecord[]
+      if (error) throw error
       return (data ?? []) as EarlierRecord[]
     },
   })
@@ -283,9 +309,6 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
   const earlierDishes = [...new Set(earlierRows.flatMap(row => row.dishes ?? []))]
 
   return (
-    <Dialog open={Boolean(guest)} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
-        {guest && (
           <>
             <DialogHeader>
               <DialogTitle className="flex items-center gap-3">
@@ -321,8 +344,15 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
               <p className="text-xs text-muted-foreground">These details come from the guest&apos;s profile, which leadership maintains. Add what the Den learns as a note below.</p>
             </section>
 
+            {earlier.isError && earlier.data === undefined && (
+              <p role="alert" className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
+                Records from earlier visits could not be loaded, so an allergy noted then may be missing here.{" "}
+                <button type="button" className="font-medium underline" onClick={() => void earlier.refetch()}>Try again</button>
+              </p>
+            )}
+
             {earlierProgrammes.length > 0 && (
-              <section className="mt-4 space-y-2 rounded-xl border border-sky-500/40 bg-sky-500/5 p-3">
+              <section className="mt-4 space-y-2 rounded-xl border border-info/40 bg-info/10 p-3">
                 <h3 className="text-sm font-semibold">Earlier visits under the same name</h3>
                 <p className="text-xs text-muted-foreground">
                   Recorded for a guest named {guest.full_name} at {earlierProgrammes.join(", ")}. Check it is the same person before relying on it.
@@ -351,13 +381,13 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
                 <History className="h-4 w-4" aria-hidden="true" />
                 Visits
               </h3>
-              {history.isLoading ? (
-                <Skeleton className="h-14 rounded-xl" />
-              ) : history.isError ? (
-                <ErrorState title="Could not load visits" onRetry={() => history.refetch()} className="py-6" />
-              ) : visits.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No visits recorded yet.</p>
-              ) : (
+              <ListState
+                query={history}
+                isEmpty={visits.length === 0}
+                errorTitle="Could not load visits"
+                skeleton={<Skeleton className="h-14 rounded-xl" />}
+                empty={<p className="text-sm text-muted-foreground">No visits recorded yet.</p>}
+              >
                 <ul className="divide-y rounded-xl border">
                   {visits.map(visit => (
                     <li key={visit.program_id} className="p-3">
@@ -374,7 +404,7 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
                     </li>
                   ))}
                 </ul>
-              )}
+              </ListState>
             </section>
 
             <section className="mt-4 space-y-3">
@@ -415,13 +445,13 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
                 </div>
               </form>
 
-              {notes.isLoading ? (
-                <Skeleton className="h-14 rounded-xl" />
-              ) : notes.isError ? (
-                <ErrorState title="Could not load notes" onRetry={() => notes.refetch()} className="py-6" />
-              ) : (notes.data ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No notes yet. The first one starts this guest&apos;s record with the Den.</p>
-              ) : (
+              <ListState
+                query={notes}
+                isEmpty={(notes.data ?? []).length === 0}
+                errorTitle="Could not load notes"
+                skeleton={<Skeleton className="h-14 rounded-xl" />}
+                empty={<p className="text-sm text-muted-foreground">No notes yet. The first one starts this guest&apos;s record with the Den.</p>}
+              >
                 <ul className="space-y-2">
                   {(notes.data ?? []).map(note => (
                     <li key={note.id} className="rounded-xl border p-3">
@@ -450,11 +480,8 @@ function GuestDialog({ guest, programId, currentUserId, canManage, onClose }: {
                     </li>
                   ))}
                 </ul>
-              )}
+              </ListState>
             </section>
           </>
-        )}
-      </DialogContent>
-    </Dialog>
   )
 }

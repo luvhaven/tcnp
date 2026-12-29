@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
@@ -19,6 +19,8 @@ import { MapPin, Plus, Edit, Trash2, Scan, Armchair, Landmark, Waypoints, Loader
 import { Badge } from "@/components/ui/badge"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
+import { useProgrammeRunning } from '@/components/units/useProgrammeRunning'
 import { ErrorState } from "@/components/ui/error-state"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import VIPManagementPanel from "@/components/theatre/VIPManagementPanel"
@@ -36,7 +38,8 @@ export const VICTOR_TABS = ['venues', 'seating', 'vip-access', 'operations', 'ro
 export type VictorTab = (typeof VICTOR_TABS)[number]
 
 /**
- * The tab to show for a ?tab= value. Unknown values give 'venues'. The
+ * The tab to show for a ?tab= value. None, or an unknown one, gives the tab the
+ * page opens on ('venues' unless told otherwise). The
  * Routine Check is kept while membership is still loading (its trigger shows
  * as loading) and falls back to 'venues' once the viewer is known not to have it.
  * Tasks and Programme team have the same audience (Victor members and Command).
@@ -44,11 +47,14 @@ export type VictorTab = (typeof VICTOR_TABS)[number]
 export function resolveVictorTab(
   value: string | null | undefined,
   routine: { allowed: boolean; loading: boolean },
+  landing: VictorTab = 'venues',
 ): VictorTab {
-  const tab = (VICTOR_TABS as readonly string[]).includes(value ?? '') ? (value as VictorTab) : 'venues'
+  const tab = (VICTOR_TABS as readonly string[]).includes(value ?? '') ? (value as VictorTab) : landing
   if ((tab === 'routine-check' || tab === 'tasks' || tab === 'team') && !routine.allowed && !routine.loading) return 'venues'
   return tab
 }
+
+const BLANK_VENUE = { name: '', address: '', city: '', capacity: '' as number | '', venue_type: '', facilities: '' }
 
 export default function TheatresClient({
   initialTheatres,
@@ -63,25 +69,19 @@ export default function TheatresClient({
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<any>(null)
-  const [formData, setFormData] = useState({
-    name: '',
-    address: '',
-    city: '',
-    capacity: 0,
-    venue_type: '',
-    facilities: ''
-  })
+  const [formData, setFormData] = useState(BLANK_VENUE)
+  const [openedForm, setOpenedForm] = useState(BLANK_VENUE)
   const [theatreChoice, setSelectedTheatreId] = useState<string>("")
   // The tab lives in ?tab= so a reload, Back or a link (the SOP links to
-  // ?tab=routine-check) lands on it. 'venues' is the default and not written.
+  // ?tab=routine-check) lands on it. The tab the page opens on is not written.
   const searchParams = useSearchParams()
   const addressTab = searchParams.get('tab')
-  const [requestedTab, setRequestedTab] = useState<string>(() => addressTab ?? 'venues')
+  const [requestedTab, setRequestedTab] = useState<string | null>(addressTab)
   // A notification tap or Back that changes ?tab= while the page stays mounted moves the tab with it.
   const [seenAddressTab, setSeenAddressTab] = useState<string | null>(addressTab)
   if (seenAddressTab !== addressTab) {
     setSeenAddressTab(addressTab)
-    setRequestedTab(addressTab ?? 'venues')
+    setRequestedTab(addressTab)
   }
 
   const {
@@ -105,6 +105,9 @@ export default function TheatresClient({
   })
 
   const selectedTheatreId = theatres.some((t) => t.id === theatreChoice) ? theatreChoice : theatres[0]?.id || ""
+  // Only a theatre someone picked. The first in the list is not a choice, and
+  // passing it on took the operations desk off the running programme's venue.
+  const pickedTheatreId = selectedTheatreId && selectedTheatreId === theatreChoice ? theatreChoice : null
   const selectedTheatre = theatres.find((t) => t.id === selectedTheatreId)
 
   const { data: currentUser } = useCurrentUser()
@@ -132,8 +135,7 @@ export default function TheatresClient({
   const saveMutation = useMutation({
     mutationFn: async (data: any) => {
       if (editing) {
-        const { error } = await supabase.from('theatres').update(data).eq('id', editing.id)
-        if (error) throw error
+        await mustSave(supabase.from('theatres').update(data).eq('id', editing.id).select('id'))
       } else {
         const { error } = await supabase.from('theatres').insert([data])
         if (error) throw error
@@ -141,20 +143,19 @@ export default function TheatresClient({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['theatres'] })
-      toast.success(editing ? 'Venue updated!' : 'Venue added!')
+      toast.success(editing ? 'Venue updated' : 'Venue added')
       setDialogOpen(false)
       setEditing(null)
       resetForm()
     },
     onError: (error: any) => {
-      notifyError(error, 'Failed to save venue')
+      notifyError(error, 'The venue could not be saved')
     }
   })
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from('theatres').delete().eq('id', id)
-      if (error) throw error
+      await mustSave(supabase.from('theatres').delete().eq('id', id).select('id'))
       return id
     },
     onMutate: async (deletedId) => {
@@ -188,13 +189,18 @@ export default function TheatresClient({
   // While membership loads the Routine Check trigger shows (disabled), so the
   // tab bar does not reflow; it disappears once the viewer is known not to have it.
   const routineTabShown = canUseRoutineCheck || victorAccess.isLoading
-  const activeTab = resolveVictorTab(requestedTab, { allowed: canUseRoutineCheck, loading: victorAccess.isLoading })
+  // While a programme runs, Victor members open on the round that is due.
+  // Everyone else, and quiet days, open on the venues.
+  const running = useProgrammeRunning()
+  const landing: VictorTab = victorAccess.isMember && running ? 'routine-check' : 'venues'
+  const choosingLanding = !requestedTab && (victorAccess.isLoading || (victorAccess.isMember && running === null))
+  const activeTab = choosingLanding ? '' : resolveVictorTab(requestedTab, { allowed: canUseRoutineCheck, loading: victorAccess.isLoading }, landing)
   const selectTab = (next: string) => {
     const tab = resolveVictorTab(next, { allowed: canUseRoutineCheck, loading: victorAccess.isLoading })
     setRequestedTab(tab)
     try {
       const url = new URL(window.location.href)
-      if (tab === 'venues') url.searchParams.delete('tab')
+      if (tab === landing && !choosingLanding) url.searchParams.delete('tab')
       else url.searchParams.set('tab', tab)
       window.history.replaceState(window.history.state, '', url)
     } catch {
@@ -204,19 +210,22 @@ export default function TheatresClient({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    saveMutation.mutate(formData)
+    if (saveMutation.isPending) return
+    saveMutation.mutate({ ...formData, capacity: Number(formData.capacity) || 0 })
   }
 
   const handleEdit = (item: any) => {
     setEditing(item)
-    setFormData({
+    const opened = {
       name: item.name,
       address: item.address,
       city: item.city,
       capacity: item.capacity || 0,
       venue_type: item.venue_type || '',
       facilities: item.facilities || ''
-    })
+    }
+    setFormData(opened)
+    setOpenedForm(opened)
     setDialogOpen(true)
   }
 
@@ -244,14 +253,8 @@ export default function TheatresClient({
   }
 
   const resetForm = () => {
-    setFormData({
-      name: '',
-      address: '',
-      city: '',
-      capacity: 0,
-      venue_type: '',
-      facilities: ''
-    })
+    setFormData(BLANK_VENUE)
+    setOpenedForm(BLANK_VENUE)
   }
 
   const openDialog = () => {
@@ -267,7 +270,7 @@ export default function TheatresClient({
         icon={Landmark}
         title="Victor"
         badge="Venues & Seating"
-        description="Event theatres, VIP seat arrangements, and hall layout management."
+        description="Event theatres, seating, guests and the routine check."
         actions={canManage && (
           <Button onClick={openDialog}>
             <Plus aria-hidden="true" />
@@ -301,7 +304,7 @@ export default function TheatresClient({
 
       {theatresError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-          <span>Unable to load venues. Check your connection and try again.</span>
+          <span>{theatres.length > 0 ? 'The venues could not be refreshed and may be out of date.' : 'The venues could not be loaded. Check your connection and try again.'}</span>
           <Button variant="outline" size="sm" onClick={() => void refetchTheatres()}>
             <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" /> Retry
           </Button>
@@ -360,6 +363,9 @@ export default function TheatresClient({
           )}
         </TabsList>
 
+        {/* Not the venues first and then the round: the page would change under a thumb. */}
+        {choosingLanding && <Skeleton className="h-40 w-full rounded-xl" />}
+
         <TabsContent value="venues">
           <Card>
             <CardHeader>
@@ -374,6 +380,8 @@ export default function TheatresClient({
                 <div role="status" className="flex min-h-40 items-center justify-center gap-2 text-sm text-muted-foreground">
                   <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> Loading venues…
                 </div>
+              ) : theatres.length === 0 && theatresError ? (
+                <p className="py-12 text-center text-sm text-muted-foreground">The venues will show here once they load.</p>
               ) : theatres.length === 0 ? (
                 <div className="flex flex-col items-center justify-center py-12 text-center">
                   <MapPin className="h-12 w-12 text-muted-foreground/50" />
@@ -399,10 +407,15 @@ export default function TheatresClient({
                         className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border p-4 transition-all hover:bg-accent hover:border-primary/30 hover:shadow-sm sm:flex-row sm:items-center sm:justify-between"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="truncate font-medium text-lg">{theatre.name}</p>
-                          <p className="truncate text-sm text-muted-foreground">
-                            {theatre.address}, {theatre.city}
-                          </p>
+                          <p className="break-words font-medium text-lg">{theatre.name}</p>
+                          <a
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent([theatre.name, theatre.address, theatre.city].filter(Boolean).join(', '))}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex min-h-11 items-center break-words text-sm text-muted-foreground underline underline-offset-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-0"
+                          >
+                            {[theatre.address, theatre.city].filter(Boolean).join(', ') || 'Find on the map'}<span className="sr-only"> (opens the map)</span>
+                          </a>
                           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-3">
                             <Badge variant="secondary" className="text-xs">
                               {theatre.venue_type || 'Venue'}
@@ -441,8 +454,8 @@ export default function TheatresClient({
               <h2 className="min-w-0 text-2xl font-bold tracking-tight">Senior Ministers&apos; Access</h2>
               <div className="w-full sm:w-[300px]">
                 <Select value={selectedTheatreId} onValueChange={setSelectedTheatreId}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Select Theatre" />
+                  <SelectTrigger aria-label="Theatre for senior ministers' access">
+                    <SelectValue placeholder="Choose a theatre" />
                   </SelectTrigger>
                   <SelectContent>
                     {theatres.map((t) => (
@@ -459,7 +472,7 @@ export default function TheatresClient({
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">
                   <MapPin className="h-12 w-12 text-muted-foreground/50 mb-4" />
-                  <p>Select a theatre to manage VIP access</p>
+                  <p>{theatresLoading ? 'Loading theatres…' : theatresError ? 'The theatres could not be loaded.' : 'Add a theatre to keep its access list.'}</p>
                 </CardContent>
               </Card>
             )}
@@ -470,7 +483,7 @@ export default function TheatresClient({
           <VictorOperations
             canManage={canEditSeats}
             currentUserId={currentUser?.id ?? null}
-            selectedTheatreId={selectedTheatreId || null}
+            selectedTheatreId={pickedTheatreId}
           />
         </TabsContent>
 
@@ -531,7 +544,7 @@ export default function TheatresClient({
         )}
       </Tabs>
 
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>{editing ? 'Edit Venue' : 'Add Venue'}</DialogTitle>
@@ -595,7 +608,7 @@ export default function TheatresClient({
                   min="0"
                   placeholder="e.g., 500"
                   value={formData.capacity}
-                  onChange={(e) => setFormData({ ...formData, capacity: parseInt(e.target.value) })}
+                  onChange={(e) => setFormData({ ...formData, capacity: e.target.value === '' ? '' : parseInt(e.target.value, 10) })}
                 />
               </div>
             </div>
@@ -611,11 +624,9 @@ export default function TheatresClient({
             </div>
 
             <div className="flex justify-end space-x-2">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button type="submit" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving..." : editing ? 'Update Venue' : 'Add Venue'}
+              <DialogClose>Cancel</DialogClose>
+              <Button type="submit" pending={saveMutation.isPending}>
+                {editing ? 'Save venue' : 'Add Venue'}
               </Button>
             </div>
           </form>

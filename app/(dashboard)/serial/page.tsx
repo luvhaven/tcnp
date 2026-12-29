@@ -19,6 +19,7 @@ import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
+import { Field } from "@/components/ui/field"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
@@ -28,7 +29,7 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import {
-  Camera, Upload, Instagram, Trash2, Film, ImageIcon, Lock, Loader2, Link2, ClipboardList, UsersRound,
+  Camera, ExternalLink, Upload, Instagram, Trash2, Film, ImageIcon, Lock, Loader2, Link2, ClipboardList, UsersRound,
 } from "lucide-react"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import UnitTasks from "@/components/units/UnitTasks"
@@ -39,6 +40,11 @@ import { describeBatchUpload, UPLOAD_RULES, validateUploadFiles } from "@/lib/se
 import { ErrorState } from "@/components/ui/error-state"
 import { EmptyState } from "@/components/ui/empty-state"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { mustSave } from "@/lib/save-check"
+import { openStoredFile } from "@/lib/save-file"
+import { useProgrammes } from "@/lib/use-programmes"
+import SerialMediaPreview from "./SerialMediaPreview"
+import { SERIAL_LIMIT, SERIAL_PAGE, originalFileName } from "./serial-gallery"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -133,6 +139,9 @@ function SerialContent() {
   const [filterProgram, setFilterProgram] = useState("all")
   const [filterCategory, setFilterCategory] = useState("all")
   const [filterStatus, setFilterStatus] = useState("all")
+  const [shown, setShown] = useState(SERIAL_PAGE)
+  /** A new filter starts again from the first page. */
+  const filterBy = (set: (value: string) => void) => (value: string) => { set(value); setShown(SERIAL_PAGE) }
   const [igEditing, setIgEditing] = useState<MediaAsset | null>(null)
   const [igUrl, setIgUrl] = useState("")
   const [igError, setIgError] = useState<string | null>(null)
@@ -153,15 +162,7 @@ function SerialContent() {
   const canSeeWork = canSeeUnitWork(serial)
   const [pageTab, selectPageTab] = useAddressTab(canSeeWork ? ["media", "tasks", "team"] : ["media"])
 
-  const { data: programs = [] } = useQuery({
-    queryKey: ["programs-lite"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("programs").select("id, name, status").order("created_at", { ascending: false })
-      if (error) throw error
-      return data ?? []
-    },
-    enabled: allowed,
-  })
+  const { programmes } = useProgrammes()
 
   const { data: assets = [], isLoading, isError: listFailed, refetch: refetchList, isRefetching: listRetrying } = useQuery({
     queryKey: ["serial-media"],
@@ -170,7 +171,7 @@ function SerialContent() {
         .from("media_assets")
         .select("*, programs(name), users:uploaded_by(full_name)")
         .order("created_at", { ascending: false })
-        .limit(300)
+        .limit(SERIAL_LIMIT)
       if (error) throw error
       return (data ?? []) as MediaAsset[]
     },
@@ -203,8 +204,8 @@ function SerialContent() {
     setFilterProgram("all")
     setFilterCategory("all")
     setFilterStatus("all")
+    setShown(SERIAL_PAGE)
   }
-
 
   const stats = useMemo(() => ({
     total: assets.length,
@@ -275,8 +276,7 @@ function SerialContent() {
         updates.instagram_url = instagram_url
         if (instagram_url) updates.status = "posted"
       }
-      const { error } = await supabase.from("media_assets").update(updates).eq("id", id)
-      if (error) throw error
+      await mustSave(supabase.from("media_assets").update(updates).eq("id", id).select("id"))
     },
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["serial-media"] }),
     onError: (err: any) => notifyError(err, "Update failed"),
@@ -286,8 +286,7 @@ function SerialContent() {
     mutationFn: async (asset: MediaAsset) => {
       // Delete the record first: if that fails nothing changes; if removing the
       // file fails afterwards it is only an orphaned file, never a broken listing.
-      const { error } = await supabase.from("media_assets").delete().eq("id", asset.id)
-      if (error) throw error
+      await mustSave(supabase.from("media_assets").delete().eq("id", asset.id).select("id"))
       const { error: storageError } = await supabase.storage.from("serial-media").remove([asset.storage_path])
       if (storageError) console.warn("Serial asset file was not removed:", storageError.message)
     },
@@ -312,8 +311,12 @@ function SerialContent() {
       setIgError("Paste the full https link to the post on instagram.com (or instagr.am).")
       return
     }
-    statusMutation.mutate({ id: igEditing.id, instagram_url: value || null })
-    setIgEditing(null)
+    // Closes only once it is saved, so a failed save keeps the pasted link.
+    statusMutation.mutate({ id: igEditing.id, instagram_url: value || null }, { onSuccess: () => setIgEditing(null) })
+  }
+
+  const openOriginal = (asset: MediaAsset, url: string) => {
+    openStoredFile(url, originalFileName(asset)).catch((error) => notifyError(error, "The file could not be opened"))
   }
 
   const confirmDelete = async (asset: MediaAsset) => {
@@ -384,25 +387,25 @@ function SerialContent() {
       </StatGrid>
 
       {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
-        <Select value={filterProgram} onValueChange={setFilterProgram}>
-          <SelectTrigger className="w-full sm:w-[180px] h-9"><SelectValue placeholder="Program" /></SelectTrigger>
+      <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+        <Select value={filterProgram} onValueChange={filterBy(setFilterProgram)}>
+          <SelectTrigger className="col-span-2 h-9 w-full sm:w-[180px]" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Programs</SelectItem>
-            {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+            <SelectItem value="all">All programmes</SelectItem>
+            {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={filterCategory} onValueChange={setFilterCategory}>
-          <SelectTrigger className="w-full sm:w-[170px] h-9"><SelectValue placeholder="Category" /></SelectTrigger>
+        <Select value={filterCategory} onValueChange={filterBy(setFilterCategory)}>
+          <SelectTrigger className="h-9 w-full min-w-0 sm:w-[170px]" aria-label="Filter by category"><SelectValue placeholder="Category" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Categories</SelectItem>
+            <SelectItem value="all">All categories</SelectItem>
             {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Select value={filterStatus} onValueChange={setFilterStatus}>
-          <SelectTrigger className="w-full sm:w-[140px] h-9"><SelectValue placeholder="Status" /></SelectTrigger>
+        <Select value={filterStatus} onValueChange={filterBy(setFilterStatus)}>
+          <SelectTrigger className="h-9 w-full min-w-0 sm:w-[140px]" aria-label="Filter by status"><SelectValue placeholder="Status" /></SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">All Statuses</SelectItem>
+            <SelectItem value="all">All statuses</SelectItem>
             {STATUSES.map(s => <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>)}
           </SelectContent>
         </Select>
@@ -420,7 +423,7 @@ function SerialContent() {
           <EmptyState
             icon={ImageIcon}
             title="No media matches these filters"
-            description="Try a different program, category or status."
+            description="Try a different programme, category or status."
             action={<Button variant="outline" size="sm" onClick={clearFilters}>Clear filters</Button>}
           />
         ) : (
@@ -431,9 +434,10 @@ function SerialContent() {
           />
         )
       ) : (
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <AnimatePresence>
-            {filtered.map((asset, i) => {
+            {filtered.slice(0, shown).map((asset, i) => {
               const meta = statusMeta(asset.status)
               const src = mediaUrl(asset.storage_path)
               const canEdit = permissions.canEditAsset(asset)
@@ -464,20 +468,17 @@ function SerialContent() {
                             <ImageIcon className="mr-1.5 h-4 w-4" aria-hidden="true" /> File not found
                           </div>
                         )
-                      ) : asset.media_type === "video" ? (
-                        <video src={src} className="h-full w-full object-cover" controls preload="metadata" aria-label={asset.title ?? "Serial video"} />
                       ) : (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={src} alt={asset.title ?? "Serial media"} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" loading="lazy" />
+                        <SerialMediaPreview src={src} mediaType={asset.media_type} title={asset.title} />
                       )}
-                      <div className="absolute left-2 top-2 flex gap-1">
+                      <div className="pointer-events-none absolute left-2 top-2 flex gap-1">
                         <Badge className={cn("border-0 text-xs uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
                         {asset.media_type === "video" && (
                           <Badge className="border-0 bg-black/60 text-white text-xs"><Film className="mr-1 h-3 w-3" />Video</Badge>
                         )}
                       </div>
                     </div>
-                    <CardContent className="space-y-2 p-4">
+                    <CardContent className="space-y-2 p-4 sm:p-4">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
                           <p className="truncate font-medium">{asset.title || "Untitled"}</p>
@@ -489,11 +490,18 @@ function SerialContent() {
                             <p className="truncate text-xs text-muted-foreground">by {asset.users.full_name}</p>
                           )}
                         </div>
-                        {asset.instagram_url && (
-                          <a href={asset.instagram_url} target="_blank" rel="noopener noreferrer" className="shrink-0 text-pink-500 hover:text-pink-400" title="View on Instagram" aria-label="View on Instagram">
-                            <Instagram className="h-4 w-4" />
-                          </a>
-                        )}
+                        <div className="-mr-2 -mt-2 flex shrink-0">
+                          {asset.instagram_url && (
+                            <a href={asset.instagram_url} target="_blank" rel="noopener noreferrer" className="grid h-11 w-11 place-items-center rounded-md hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title="View on Instagram" aria-label={`View ${asset.title || "this asset"} on Instagram`}>
+                              <Instagram className="h-4 w-4" aria-hidden="true" />
+                            </a>
+                          )}
+                          {src && (
+                            <Button type="button" variant="ghost" size="icon" className="h-11 w-11" title="Open original" aria-label={`Open original: ${asset.title || "this asset"}`} onClick={() => openOriginal(asset, src)}>
+                              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+                            </Button>
+                          )}
+                        </div>
                       </div>
                       {asset.caption && <p className="line-clamp-2 text-xs text-muted-foreground">{asset.caption}</p>}
                       {(canEdit || permissions.canDelete) && (
@@ -513,7 +521,7 @@ function SerialContent() {
                             </>
                           )}
                           {permissions.canDelete && (
-                            <Button aria-label={`Delete ${asset.title || "asset"}`} variant="ghost" size="icon" className="ml-auto h-11 w-11 text-red-500 hover:text-red-600 sm:h-8 sm:w-8" title="Delete"
+                            <Button aria-label={`Delete ${asset.title || "asset"}`} variant="ghost" size="icon" className="ml-auto h-11 w-11 text-destructive sm:h-8 sm:w-8" title="Delete"
                               disabled={deleteMutation.isPending}
                               onClick={() => { void confirmDelete(asset) }}>
                               <Trash2 className="h-4 w-4" />
@@ -528,6 +536,12 @@ function SerialContent() {
             })}
           </AnimatePresence>
         </div>
+        <div className="flex flex-col items-center gap-2">
+          <p className="text-sm text-muted-foreground" role="status">Showing {Math.min(shown, filtered.length)} of {filtered.length}</p>
+          {filtered.length > shown && <Button variant="outline" onClick={() => setShown((count) => count + SERIAL_PAGE)}>Show more</Button>}
+          {assets.length >= SERIAL_LIMIT && filtered.length <= shown && <p className="text-center text-xs text-muted-foreground">Only the newest {SERIAL_LIMIT} files are listed here.</p>}
+        </div>
+        </>
       )}
         </TabsContent>
 
@@ -548,12 +562,13 @@ function SerialContent() {
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Upload Media</DialogTitle>
-            <DialogDescription>Photos and videos are tagged to a program and flow through the edit pipeline.</DialogDescription>
+            <DialogDescription>Photos and videos are tagged to a programme and flow through the edit pipeline.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleUpload} className="mt-2 space-y-4">
             <div className="space-y-2">
-              <Label>Files (images or videos) *</Label>
+              <Label htmlFor="serial-files">Photos or videos (required)</Label>
               <Input
+                id="serial-files"
                 ref={fileInputRef}
                 type="file"
                 accept="image/*,video/*"
@@ -569,35 +584,35 @@ function SerialContent() {
                 </p>
               )}
             </div>
-            <div className="space-y-2">
-              <Label>Title</Label>
-              <Input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Papa arrival — Gate 3" />
-            </div>
+            <Field label="Title">
+              {(control) => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Papa arrival — Gate 3" />}
+            </Field>
             <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label>Category *</Label>
-                <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                  <SelectTrigger><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label>Program tag</Label>
-                <Select value={form.program_id || "none"} onValueChange={(v) => setForm({ ...form, program_id: v === "none" ? "" : v })}>
-                  <SelectTrigger><SelectValue placeholder="Untagged" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">Untagged</SelectItem>
-                    {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
+              <Field label="Category" className="min-w-0">
+                {(control) => (
+                  <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field label="Programme" className="min-w-0">
+                {(control) => (
+                  <Select value={form.program_id || "none"} onValueChange={(v) => setForm({ ...form, program_id: v === "none" ? "" : v })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Untagged" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">Untagged</SelectItem>
+                      {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
-            <div className="space-y-2">
-              <Label>Caption</Label>
-              <Textarea value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} placeholder="Optional caption for publishing…" rows={2} />
-            </div>
+            <Field label="Caption">
+              {(control) => <Textarea {...control} value={form.caption} onChange={(e) => setForm({ ...form, caption: e.target.value })} placeholder="Optional caption for publishing…" rows={2} />}
+            </Field>
             <div className="flex gap-2 pt-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setUploadOpen(false)}>Cancel</Button>
               <Button type="submit" className="flex-1 gap-2" disabled={uploading}>
@@ -643,7 +658,7 @@ function SerialContent() {
             </div>
             <div className="flex gap-2">
               <Button type="button" variant="outline" className="flex-1" onClick={() => setIgEditing(null)}>Cancel</Button>
-              <Button type="submit" className="flex-1">
+              <Button type="submit" className="flex-1" pending={statusMutation.isPending}>
                 Save
               </Button>
             </div>

@@ -60,14 +60,16 @@ test('the existing send path and alert route carry it, within a bound', () => {
 })
 
 test('"@all" is shown as one mention, without swallowing the next word', () => {
-  const bubble = read('components/chat/MessageBubble.tsx')
-  const source = bubble.match(/const parts = content\.split\((\/.*\/gi)\)/)
-  assert.ok(source, 'the split pattern')
-  const pattern = vm.runInNewContext(source[1])
-  const parts = text => Array.from(text.split(pattern)).filter(Boolean)
+  // The bubble cuts its text with lib/chat-mention-text, given the names really mentioned.
+  assert.match(read('components/chat/MessageBubble.tsx'), /splitMentions\(content, mentioned\)/)
+  const text = { exports: {} }
+  vm.runInNewContext(ts.transpileModule(read('lib/chat-mention-text.ts'), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText, { exports: text.exports, module: text })
+  const parts = (content, names = []) => Array.from(text.exports.splitMentions(content, names), part => part.text)
   assert.deepEqual(parts('@all please report'), ['@all', ' please report'])
   assert.deepEqual(parts('Morning @All.'), ['Morning ', '@All', '.'])
   // Names still work as before.
-  assert.deepEqual(parts('thanks @Ada Obi and @@Bola Ade'), ['thanks ', '@Ada Obi', ' and ', '@@Bola Ade'])
-  assert.deepEqual(parts('@Allison Smith'), ['@Allison Smith'])
+  assert.deepEqual(parts('thanks @Ada Obi and @@Bola Ade', ['Ada Obi', 'Bola Ade']), ['thanks ', '@Ada Obi', ' and ', '@@Bola Ade'])
+  assert.deepEqual(parts('@Allison Smith', ['Allison Smith']), ['@Allison Smith'])
 })

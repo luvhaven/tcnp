@@ -5,6 +5,7 @@ import * as Sentry from '@sentry/nextjs'
 import { setPostHogOfficer } from '@/lib/monitoring/posthog-browser'
 import { createClient } from '@/lib/supabase/client'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
+import { endSessionOnThisDevice, signInPathAfterSignOut } from '@/lib/sign-out'
 import { useRouter, usePathname } from 'next/navigation'
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
@@ -35,7 +36,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     // on shared devices this would blame the wrong person.
                     Sentry.setUser(null)
                     setPostHogOfficer(null)
-                    router.push('/login')
+                    router.push(signInPathAfterSignOut(window.location.pathname + window.location.search))
                 } else if (event === 'TOKEN_REFRESHED') {
                     // Session was refreshed successfully
                     console.log('Session refreshed successfully')
@@ -102,9 +103,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                     .maybeSingle()
 
                 if (!profileError && (profile === null || profile.is_active === false || profile.activation_status !== 'active')) {
-                    // Account no longer exists — force sign out
-                    console.warn('⚠️ Account deleted — signing out.')
-                    await supabase.auth.signOut()
+                    // Account deleted or switched off — sign out here; the
+                    // database already refuses it on every device.
+                    console.warn('⚠️ Account no longer active — signing out.')
+                    await endSessionOnThisDevice('inactive')
                     // SIGNED_OUT event in onAuthStateChange will push to /login
                 }
             } catch (err) {
