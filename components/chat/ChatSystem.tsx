@@ -169,7 +169,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const previousIds = useRef(new Set<string>())
   const previousNewest = useRef<{ id: string; created_at: string } | null>(null)
   const previousRoom = useRef(roomKey)
-  const prependAnchor = useRef<{ height: number; top: number } | null>(null)
+  // How far above the end of the list the officer is reading, and the oldest
+  // message drawn: earlier messages are added above that place, not over it.
+  const fromEnd = useRef(0)
+  const oldestDrawn = useRef<string | null>(null)
   const marked = useRef(new Set<string>())
   const highlightDone = useRef(false)
   // The message a notification linked to is picked out for a moment, then
@@ -316,12 +319,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }, [])
 
   useLayoutEffect(() => {
+    const before = oldestDrawn.current
+    oldestDrawn.current = chat.messages[0]?.id ?? null
     const pane = paneRef.current
     if (!pane) return
-    if (prependAnchor.current) {
-      pane.scrollTop = prependAnchor.current.top + pane.scrollHeight - prependAnchor.current.height
-      prependAnchor.current = null
-    } else if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+    if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+    else if (before && before !== oldestDrawn.current && chat.messages.some(message => message.id === before)) pane.scrollTop = pane.scrollHeight - fromEnd.current
+    fromEnd.current = pane.scrollHeight - pane.scrollTop
     measureLine()
   }, [chat.messages, chat.loading, unreadLine, measureLine])
 
@@ -333,7 +337,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     const pane = paneRef.current
     if (!pane || !list || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      if (stickToBottom.current && !prependAnchor.current) pane.scrollTop = pane.scrollHeight
+      if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+      fromEnd.current = pane.scrollHeight - pane.scrollTop
       measureLine()
     })
     observer.observe(pane)
@@ -404,7 +409,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
 
   // The message a notification linked to may be older than the page loaded:
   // look back a few pages for it, then ask.
-  const { loadBackTo, loadEarlier: loadPage } = chat
+  const { loadBackTo } = chat
   const linkedLoaded = Boolean(highlightId) && chat.messages.some(message => message.id === highlightId)
   useEffect(() => {
     if (!highlightId || chat.loading || !chat.allowed || chat.error || linkedLoaded || highlightDone.current || lookedBack.current) return
@@ -427,6 +432,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     // bottom of the room: what arrives next is followed and read as usual.
     const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
     stickToBottom.current = bottom
+    fromEnd.current = pane.scrollHeight - pane.scrollTop
     setFurtherBack(false)
     setAtBottom(bottom)
     setFlashId(id)
@@ -445,16 +451,6 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }, [jumpId, chat.loading, visibleMessages, revealMessage])
   const loadedMessages = useRef(messageMap)
   useLayoutEffect(() => { loadedMessages.current = messageMap })
-  // The officer keeps their place while earlier messages are added above it.
-  const loadEarlierInPlace = useCallback(async () => {
-    if (paneRef.current) prependAnchor.current = { height: paneRef.current.scrollHeight, top: paneRef.current.scrollTop }
-    try {
-      const page = await loadPage()
-      // Nothing came (the history was being read again): do not hold the scroll position for it.
-      if (!page) prependAnchor.current = null
-      return page
-    } catch (error) { prependAnchor.current = null; throw error }
-  }, [loadPage])
   const lookup = useRef(0)
   const showMessage = useCallback((id: string) => {
     // Only the latest tap counts: an earlier one still being looked for stops.
@@ -466,7 +462,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     setJumpId(id)
     if (loadedMessages.current.has(id)) { setFinding(null); return }
     setFinding(id)
-    loadBackTo(id, JUMP_PAGES, { wanted, loadPage: () => stickToBottom.current ? loadPage() : loadEarlierInPlace() }).then(result => {
+    loadBackTo(id, JUMP_PAGES, wanted).then(result => {
       if (!wanted()) return
       setFinding(null)
       if (result === 'further') setFurtherBack(true)
@@ -478,7 +474,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       setFinding(null); setJumpId(null)
       toast.error('That message could not load. Please retry.')
     })
-  }, [loadBackTo, loadPage, loadEarlierInPlace])
+  }, [loadBackTo])
 
   useEffect(() => {
     if (!flashId) return
@@ -695,7 +691,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     textareaRef.current?.focus()
   }, [])
   const loadEarlier = async () => {
-    try { await loadEarlierInPlace() }
+    try { await chat.loadEarlier() }
     catch { toast.error('Earlier messages could not load. Please retry.') }
   }
 
@@ -743,8 +739,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         if (!pane) return
         const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
         stickToBottom.current = bottom; setAtBottom(bottom)
-        // Scrolled on while a page is on its way: that is the place to keep.
-        if (prependAnchor.current) prependAnchor.current = { height: pane.scrollHeight, top: pane.scrollTop }
+        fromEnd.current = pane.scrollHeight - pane.scrollTop
         if (bottom) setUnreadCount(0)
         measureLine()
       }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/40 px-3 py-4 sm:px-6">

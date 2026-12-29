@@ -1,6 +1,6 @@
 'use client'
 
-import { useCallback, useMemo } from 'react'
+import { useCallback, useMemo, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { conversationKey, type ConversationScope } from '@/lib/chat-conversation'
@@ -37,8 +37,9 @@ export function useChatPins(scope: ConversationScope, userId: string | undefined
     retry: false,
   })
 
-  /** Shown at once, and put right if the database refuses. */
-  const setPinned = useCallback(async (pin: ChatPin, pinned: boolean) => {
+  const changing = useRef<Promise<unknown>>(Promise.resolve())
+  /** Shown at once, and taken back if it is not saved. */
+  const change = useCallback(async (pin: ChatPin, pinned: boolean) => {
     // A read already on its way would bring back the old pins.
     await queryClient.cancelQueries({ queryKey: key })
     const before = queryClient.getQueryData<ChatPin[] | null>(key)
@@ -52,6 +53,12 @@ export function useChatPins(scope: ConversationScope, userId: string | undefined
       throw error
     } finally { void queryClient.invalidateQueries({ queryKey: key }) }
   }, [queryClient, key])
+  // One after the other, so taking one back never undoes another.
+  const setPinned = useCallback((pin: ChatPin, pinned: boolean) => {
+    const done = changing.current.then(() => change(pin, pinned))
+    changing.current = done.catch(() => undefined)
+    return done
+  }, [change])
 
   return { pins: allowed && data ? data : NO_PINS, ready: allowed && Boolean(data), setPinned }
 }

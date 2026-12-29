@@ -640,7 +640,7 @@ test('a second look back waits for the page on its way, and the first one stops'
   const app = hook({ rows, paged: true })
   await app.runner.flush()
   let first = true
-  const one = app.runner.current.loadBackTo(rows[20].id, 8, { wanted: () => first })
+  const one = app.runner.current.loadBackTo(rows[20].id, 8, () => first)
   const two = app.runner.current.loadBackTo(rows[320].id, 8)
   first = false
   assert.equal(await two, 'shown', 'not turned away because a page was already loading')
@@ -894,7 +894,7 @@ test('a tap on a pin looks back for a message that is not loaded, and says when 
 
 test('only the latest jump counts: what an earlier one ends with is not said or shown', async () => {
   const waiting = []
-  const app = ui({ chat: { hasMore: true, loadBackTo: (id, _pages, { wanted }) => new Promise(answer => waiting.push({ id, wanted, answer })) } })
+  const app = ui({ chat: { hasMore: true, loadBackTo: (id, _pages, wanted) => new Promise(answer => waiting.push({ id, wanted, answer })) } })
   const runner = app.mount()
   await runner.flush()
   const bar = () => runner.find(node => node.type === 'ChatPinnedBar').props
@@ -912,6 +912,25 @@ test('only the latest jump counts: what an earlier one ends with is not said or 
   await runner.flush()
   assert.equal(bar().findingId, null)
   assert.ok(further())
+  runner.unmount()
+})
+
+test('earlier messages are added above the place being read, page after page', async () => {
+  const newest = row(MESSAGE, { read_by: [ME] })
+  const app = ui({ chat: { messages: [newest] } }), runner = app.mount()
+  await runner.flush()
+  const log = () => runner.find(node => node.props?.role === 'log').props
+  const pane = { scrollHeight: 3000, scrollTop: 1000, clientHeight: 500, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) }
+  log().ref.current = pane
+  log().onScroll()
+  const draw = async (messages, height) => { app.chat.messages = messages; pane.scrollHeight = height; await runner.rerender() }
+  const older = n => row(uuid(n), { read_by: [ME], created_at: `2026-10-2${n % 10}T08:00:00.000+00:00` })
+  await draw([older(803), newest], 8000)
+  assert.equal(pane.scrollTop, 6000)
+  await draw([older(802), older(803), newest], 13000)
+  assert.equal(pane.scrollTop, 11000, 'the last page as well as the first')
+  await draw([older(802), older(803), newest, row(uuid(850), { read_by: [ME], created_at: '2026-10-29T08:00:00.000+00:00' })], 13100)
+  assert.equal(pane.scrollTop, 11000, 'a new message below moves nothing')
   runner.unmount()
 })
 

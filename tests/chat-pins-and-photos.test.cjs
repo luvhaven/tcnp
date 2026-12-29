@@ -96,6 +96,7 @@ test('people stand clearly apart, one person’s messages stay together, and the
 })
 
 function pinsHook(answer) {
+  let line
   const calls = [], cache = new Map(), invalidated = []
   let query
   const queryClient = {
@@ -104,7 +105,7 @@ function pinsHook(answer) {
     setQueryData(key, update) { cache.set(key.join('|'), typeof update === 'function' ? update(cache.get(key.join('|'))) : update) },
   }
   const { useChatPins } = load('hooks/useChatPins.ts', {
-    react: { useCallback: fn => fn, useMemo: fn => fn() },
+    react: { useCallback: fn => fn, useMemo: fn => fn(), useRef: value => line ??= { current: value } },
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: input => { query = input; return { data: cache.get(input.queryKey.join('|')) } } },
     '@/lib/supabase/client': { createClient: () => ({ rpc: async (name, args) => { calls.push({ name, args: plain(args) }); return answer(name) } }) },
     '@/lib/chat-conversation': { conversationKey: scope => `team:${scope.team}` }, '@/lib/chat-pins': lib,
@@ -155,4 +156,19 @@ test('a pin shows at once, and is taken back when it is refused', async () => {
   assert.deepEqual(app.calls.at(-1), { name: 'set_chat_message_pinned', args: { target_message_id: 'a', pinned: true } })
   assert.equal(app.use().pins.length, 0)
   assert.deepEqual(app.invalidated, ['chat-pins|me|team:swift'])
+})
+
+test('two pins at once are saved one after the other, and one that fails leaves the other alone', async () => {
+  const saved = []
+  const app = pinsHook((name, args) => {
+    if (name !== 'set_chat_message_pinned') return { data: [], error: null }
+    if (saved.length === 0) { saved.push('failed'); return { error: { code: '08006' } } }
+    saved.push('ok'); return { error: null }
+  })
+  app.use()
+  await app.read()
+  const first = app.use().setPinned(pin('a'), true), second = app.use().setPinned(pin('b'), true)
+  await assert.rejects(first)
+  await second
+  assert.deepEqual(plain(app.use().pins).map(item => item.message_id), ['b'])
 })

@@ -346,7 +346,7 @@ export function useChatConversation(scope: ConversationScope) {
    * 'further' when it is older than a few pages, 'gone' when it is no longer in
    * this room. It stops once `wanted` says another message is looked for.
    */
-  const loadBackTo = useCallback(async (id: string, pages = LINK_PAGES, { loadPage = loadEarlier, wanted = () => true }: { loadPage?: typeof loadEarlier; wanted?: () => boolean } = {}): Promise<'shown' | 'further' | 'gone'> => {
+  const loadBackTo = useCallback(async (id: string, pages = LINK_PAGES, wanted: () => boolean = () => true): Promise<'shown' | 'further' | 'gone'> => {
     const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select('id'))
       .eq('id', id).or('is_archived.is.null,is_archived.eq.false').maybeSingle()
     if (readError) throw readError
@@ -361,7 +361,7 @@ export function useChatConversation(scope: ConversationScope) {
       } while (pageLock.current)
       if (!wanted()) return 'further'
       if (messagesRef.current.some(message => message.id === id)) return 'shown'
-      const loaded = await loadPage()
+      const loaded = await loadEarlier()
       if (!loaded) return 'further'
       if (loaded.ids.includes(id)) return 'shown'
       if (!loaded.more) return 'gone'
