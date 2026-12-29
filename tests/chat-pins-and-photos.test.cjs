@@ -50,6 +50,15 @@ test('the bar shows the newest pin, a tap opens it and moves on to the next, and
   assert.deepEqual(opened, ['b', 'a'])
   button()[1].props.onClick()
   assert.deepEqual(unpinned, ['b'])
+  // Looked for further back: the bar waits on that pin, and a second tap asks nothing.
+  button()[0].props.onClick()
+  props.findingId = 'b'
+  assert.match(text(button()[0]), /1 of 2.*Message b/)
+  assert.equal(button()[0].props['aria-busy'], true)
+  button()[0].props.onClick()
+  assert.deepEqual(opened, ['b', 'a', 'b'])
+  props.findingId = null
+  assert.match(text(button()[0]), /2 of 2.*Message a/)
   button()[0].props.onClick()
   props.pins = [pin('c'), pin('b'), pin('a')]
   assert.match(text(button()[0]), /Pinned 1 of 3.*Message c/, 'a new pin is shown at once')
@@ -91,7 +100,8 @@ function pinsHook(answer) {
   let query
   const queryClient = {
     async cancelQueries() {}, async invalidateQueries({ queryKey }) { invalidated.push(queryKey.join('|')) },
-    setQueryData(key, update) { cache.set(key.join('|'), update(cache.get(key.join('|')))) },
+    getQueryData: key => cache.get(key.join('|')),
+    setQueryData(key, update) { cache.set(key.join('|'), typeof update === 'function' ? update(cache.get(key.join('|'))) : update) },
   }
   const { useChatPins } = load('hooks/useChatPins.ts', {
     react: { useCallback: fn => fn, useMemo: fn => fn() },
@@ -110,6 +120,10 @@ test('pins are read once for a room the officer may open, and never on a timer',
   app.use()
   assert.equal(app.query().enabled, true)
   assert.equal(app.query().refetchInterval, undefined)
+  // A closed room hears no news: reopening it reads again, except where there are no pins to have.
+  const reopen = data => app.query().refetchOnMount({ state: { data } })
+  assert.equal(reopen([pin('a')]), 'always')
+  assert.equal(reopen(null), true)
   await app.read()
   assert.deepEqual(app.calls, [{ name: 'get_chat_room_pins', args: { target_program_id: null, target_papa_id: null, target_team: 'swift' } }])
   assert.equal(app.use().ready, true)
@@ -127,12 +141,18 @@ test('a database without pins offers none and is not an error', async () => {
   await assert.rejects(down.read())
 })
 
-test('a pin shows at once, and the true pins are read back even when it is refused', async () => {
-  const app = pinsHook(name => name === 'set_chat_message_pinned' ? { error: { code: '42501' } } : { data: [], error: null })
+test('a pin shows at once, and is taken back when it is refused', async () => {
+  let shown
+  const app = pinsHook(name => {
+    if (name !== 'set_chat_message_pinned') return { data: [], error: null }
+    shown = app.use().pins.length
+    return { error: { code: '42501' } }
+  })
   app.use()
   await app.read()
   await assert.rejects(app.use().setPinned(pin('a'), true))
+  assert.equal(shown, 1)
   assert.deepEqual(app.calls.at(-1), { name: 'set_chat_message_pinned', args: { target_message_id: 'a', pinned: true } })
-  assert.equal(app.use().pins.length, 1)
+  assert.equal(app.use().pins.length, 0)
   assert.deepEqual(app.invalidated, ['chat-pins|me|team:swift'])
 })

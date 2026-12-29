@@ -84,6 +84,8 @@ const REFRESH_LIMIT = 200
 const RECOVER_FALLBACK_MS = 4_000
 // How far back a linked message is looked for before the officer is asked.
 const LINK_PAGES = 4
+/** What one page of earlier messages brought, and whether older ones remain. */
+type EarlierPage = { ids: string[]; more: boolean }
 
 /** Union of two id lists; returns the first list unchanged when nothing is new. */
 function mergeIds(current: string[], extra: string[]): string[] {
@@ -108,6 +110,7 @@ export function useChatConversation(scope: ConversationScope) {
   const messagesRef = useRef<WireMessage[]>([])
   const mountedRef = useRef(true)
   const pageLock = useRef(false)
+  const lastPage = useRef<{ page: Promise<EarlierPage | null>; generation: number } | null>(null)
   const actionLock = useRef(false)
   const reactionLocks = useRef(new Set<string>())
   const cursorRef = useRef<{ created_at: string; id: string } | null>(null)
@@ -301,7 +304,7 @@ export function useChatConversation(scope: ConversationScope) {
   }, [allowed, denied, loadMessages])
 
   /** Answers with the ids it brought and whether older ones remain; null when there was nothing to do. */
-  const loadEarlier = useCallback(async (): Promise<{ ids: string[]; more: boolean } | null> => {
+  const readEarlier = useCallback(async (): Promise<EarlierPage | null> => {
     if (!cursorRef.current || !allowedRef.current || pageLock.current) return null
     pageLock.current = true
     const generation = historyGeneration.current
@@ -331,19 +334,34 @@ export function useChatConversation(scope: ConversationScope) {
     } catch { throw new Error('Earlier messages could not load. Please retry.') }
     finally { pageLock.current = false; if (mountedRef.current) setLoadingEarlier(false) }
   }, [supabase, scopeQuery, refreshReads, readReactions, queryClient, reactionKey])
+  const loadEarlier = useCallback(async () => {
+    if (pageLock.current) return null
+    const page = readEarlier()
+    lastPage.current = { page, generation: historyGeneration.current }
+    return page
+  }, [readEarlier])
 
   /**
-   * Pages back to a message a notification linked to. 'further' when it is
-   * older than a few pages, 'gone' when it is no longer in this room.
+   * Pages back to a message a notification, a pin or a quote leads to.
+   * 'further' when it is older than a few pages, 'gone' when it is no longer in
+   * this room. It stops once `wanted` says another message is looked for.
    */
-  const loadBackTo = useCallback(async (id: string, pages = LINK_PAGES): Promise<'shown' | 'further' | 'gone'> => {
+  const loadBackTo = useCallback(async (id: string, pages = LINK_PAGES, { loadPage = loadEarlier, wanted = () => true }: { loadPage?: typeof loadEarlier; wanted?: () => boolean } = {}): Promise<'shown' | 'further' | 'gone'> => {
     const { data, error: readError } = await scopeQuery(supabase.from('chat_messages').select('id'))
       .eq('id', id).or('is_archived.is.null,is_archived.eq.false').maybeSingle()
     if (readError) throw readError
     if (!data) return 'gone'
     for (let page = 0; page < pages; page += 1) {
+      // A page on its way, or just arrived and not drawn yet, may have brought
+      // it; and only one is read at a time.
+      do {
+        const last = lastPage.current
+        const arrived = await last?.page.catch(() => null)
+        if (last?.generation === historyGeneration.current && arrived?.ids.includes(id)) return 'shown'
+      } while (pageLock.current)
+      if (!wanted()) return 'further'
       if (messagesRef.current.some(message => message.id === id)) return 'shown'
-      const loaded = await loadEarlier()
+      const loaded = await loadPage()
       if (!loaded) return 'further'
       if (loaded.ids.includes(id)) return 'shown'
       if (!loaded.more) return 'gone'

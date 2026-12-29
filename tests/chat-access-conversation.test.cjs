@@ -635,6 +635,27 @@ test('a linked message is paged back to, within a limit', async () => {
   far.runner.unmount()
 })
 
+test('a second look back waits for the page on its way, and the first one stops', async () => {
+  const rows = many(400)
+  const app = hook({ rows, paged: true })
+  await app.runner.flush()
+  let first = true
+  const one = app.runner.current.loadBackTo(rows[20].id, 8, { wanted: () => first })
+  const two = app.runner.current.loadBackTo(rows[320].id, 8)
+  first = false
+  assert.equal(await two, 'shown', 'not turned away because a page was already loading')
+  assert.equal(await one, 'further')
+  await app.runner.flush()
+  assert.ok(app.runner.current.messages.some(message => message.id === rows[320].id))
+  assert.equal(chatReads(app).length, 2, 'one page serves both')
+  // Nor by one the officer asked for.
+  const page = app.runner.current.loadEarlier()
+  assert.equal(await app.runner.current.loadBackTo(rows[270].id), 'shown')
+  await page
+  assert.equal(chatReads(app).length, 3)
+  app.runner.unmount()
+})
+
 test('socket resubscription and foreground consistency checks remove rows hidden by RLS', async () => {
   const app = hook()
   await app.runner.flush()
@@ -868,6 +889,29 @@ test('a tap on a pin looks back for a message that is not loaded, and says when 
   runner.find(node => node.type === 'MessageBubble').props.showMessage(MESSAGE)
   await runner.flush()
   assert.equal(asked.length, 2)
+  runner.unmount()
+})
+
+test('only the latest jump counts: what an earlier one ends with is not said or shown', async () => {
+  const waiting = []
+  const app = ui({ chat: { hasMore: true, loadBackTo: (id, _pages, { wanted }) => new Promise(answer => waiting.push({ id, wanted, answer })) } })
+  const runner = app.mount()
+  await runner.flush()
+  const bar = () => runner.find(node => node.type === 'ChatPinnedBar').props
+  const further = () => runner.find(node => node.props?.['aria-label'] === 'Stop looking for that message')
+  bar().onOpen(uuid(95))
+  await runner.flush()
+  bar().onOpen(uuid(96))
+  await runner.flush()
+  assert.deepEqual(waiting.map(item => item.wanted()), [false, true])
+  waiting[0].answer('gone')
+  await runner.flush()
+  assert.deepEqual(app.infos, [])
+  assert.equal(bar().findingId, uuid(96))
+  waiting[1].answer('further')
+  await runner.flush()
+  assert.equal(bar().findingId, null)
+  assert.ok(further())
   runner.unmount()
 })
 

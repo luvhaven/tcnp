@@ -31,6 +31,9 @@ export function useChatPins(scope: ConversationScope, userId: string | undefined
     },
     enabled: allowed && Boolean(userId),
     staleTime: 5 * 60_000,
+    // A closed room hears nothing, so its pins are read again each time it
+    // opens; the ones held show meanwhile. "No pins yet" is remembered.
+    refetchOnMount: query => query.state.data === null || 'always',
     retry: false,
   })
 
@@ -38,10 +41,15 @@ export function useChatPins(scope: ConversationScope, userId: string | undefined
   const setPinned = useCallback(async (pin: ChatPin, pinned: boolean) => {
     // A read already on its way would bring back the old pins.
     await queryClient.cancelQueries({ queryKey: key })
+    const before = queryClient.getQueryData<ChatPin[] | null>(key)
     queryClient.setQueryData<ChatPin[] | null>(key, held => changePins(held ?? [], pin, pinned))
     try {
       const { error } = await (createClient() as any).rpc('set_chat_message_pinned', { target_message_id: pin.message_id, pinned })
       if (error) throw error
+    } catch (error) {
+      // On a bad connection the read below fails as well.
+      queryClient.setQueryData<ChatPin[] | null>(key, before)
+      throw error
     } finally { void queryClient.invalidateQueries({ queryKey: key }) }
   }, [queryClient, key])
 

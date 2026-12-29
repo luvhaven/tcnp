@@ -290,7 +290,7 @@ export const MessageBubble = memo(({
                 <button type="button" title="Go to this message" onClick={event => { event.stopPropagation(); showMessage?.(msg.reply_to_id as string) }}
                     className={cn('mb-1.5 mt-0.5 block w-full min-w-0 rounded-lg border-l-[3px] px-2.5 py-1.5 text-left text-[13px] leading-[1.125rem] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-1', isOwn ? 'border-primary-foreground/70 bg-primary-foreground/15 focus-visible:outline-primary-foreground' : 'border-primary bg-muted/70 focus-visible:outline-primary')}>
                     <strong className={cn('block font-semibold', !isOwn && 'text-primary')}>{repliedMsg ? getDisplayName(repliedMsg.users) : 'Earlier message'}</strong>
-                    <span className={cn('line-clamp-2', isOwn ? 'text-primary-foreground/85' : 'text-muted-foreground')}>{quoted}</span>
+                    <span className={cn('line-clamp-2', isOwn ? 'text-primary-foreground' : 'text-muted-foreground')}>{quoted}</span>
                 </button>
             )}
         </>
@@ -371,7 +371,8 @@ export const MessageBubble = memo(({
                                     <button type="button" aria-label="Reply" onClick={closeAfter(() => handleReply(msg))} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><CornerUpLeft aria-hidden="true" className="h-4 w-4" /></button>
                                     {showSeenBy && <button type="button" aria-label="Seen by" title="Seen by" onClick={closeAfter(() => { setShowReactionPicker(null); showSeenBy(msg.id) })} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Eye aria-hidden="true" className="h-4 w-4" /></button>}
                                     {isEditable && <button type="button" aria-label="Edit" onClick={closeAfter(() => handleEdit(msg))} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Pencil aria-hidden="true" className="h-4 w-4" /></button>}
-                                    {togglePin && <button type="button" aria-label={isPinned ? 'Unpin' : 'Pin'} title={isPinned ? 'Unpin' : 'Pin for everyone'} onClick={closeAfter(() => { setShowReactionPicker(null); togglePin(msg, !isPinned) })} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}>{isPinned ? <PinOff aria-hidden="true" className="h-4 w-4" /> : <Pin aria-hidden="true" className="h-4 w-4" />}</button>}
+                                    {/* A tap leaves the focus on the button, which would keep this bar open. */}
+                                    {togglePin && <button type="button" aria-label={isPinned ? 'Unpin' : 'Pin'} title={isPinned ? 'Unpin' : 'Pin for everyone'} onClick={event => { if (event.detail) event.currentTarget.blur(); setActionsOpen(false); setShowReactionPicker(null); togglePin(msg, !isPinned) }} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}>{isPinned ? <PinOff aria-hidden="true" className="h-4 w-4" /> : <Pin aria-hidden="true" className="h-4 w-4" />}</button>}
                                     {canDelete && <button type="button" aria-label="Delete" onClick={async (e) => { e.stopPropagation(); setActionsOpen(false); if (await confirm({ title: 'Delete message?', message: 'It is removed for everyone in this chat.', confirmText: 'Delete', variant: 'destructive' })) { void handleDeleteMessage(msg.id) } }} className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>}
                                 </>
                             ) : (

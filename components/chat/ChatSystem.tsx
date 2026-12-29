@@ -404,7 +404,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
 
   // The message a notification linked to may be older than the page loaded:
   // look back a few pages for it, then ask.
-  const { loadBackTo } = chat
+  const { loadBackTo, loadEarlier: loadPage } = chat
   const linkedLoaded = Boolean(highlightId) && chat.messages.some(message => message.id === highlightId)
   useEffect(() => {
     if (!highlightId || chat.loading || !chat.allowed || chat.error || linkedLoaded || highlightDone.current || lookedBack.current) return
@@ -445,20 +445,40 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }, [jumpId, chat.loading, visibleMessages, revealMessage])
   const loadedMessages = useRef(messageMap)
   useLayoutEffect(() => { loadedMessages.current = messageMap })
+  // The officer keeps their place while earlier messages are added above it.
+  const loadEarlierInPlace = useCallback(async () => {
+    if (paneRef.current) prependAnchor.current = { height: paneRef.current.scrollHeight, top: paneRef.current.scrollTop }
+    try {
+      const page = await loadPage()
+      // Nothing came (the history was being read again): do not hold the scroll position for it.
+      if (!page) prependAnchor.current = null
+      return page
+    } catch (error) { prependAnchor.current = null; throw error }
+  }, [loadPage])
+  const lookup = useRef(0)
   const showMessage = useCallback((id: string) => {
+    // Only the latest tap counts: an earlier one still being looked for stops.
+    const mine = ++lookup.current
+    const wanted = () => lookup.current === mine
     // A search hides the messages that do not match it.
     setSearch(''); setSearchOpen(false)
+    setFurtherBack(false)
     setJumpId(id)
-    if (loadedMessages.current.has(id)) return
+    if (loadedMessages.current.has(id)) { setFinding(null); return }
     setFinding(id)
-    loadBackTo(id, JUMP_PAGES).then(result => {
+    loadBackTo(id, JUMP_PAGES, { wanted, loadPage: () => stickToBottom.current ? loadPage() : loadEarlierInPlace() }).then(result => {
+      if (!wanted()) return
+      setFinding(null)
       if (result === 'further') setFurtherBack(true)
       if (result !== 'gone') return
       setJumpId(null)
       toast.info('That message is no longer in this chat.')
-    }, () => { setJumpId(null); toast.error('That message could not load. Please retry.') })
-      .finally(() => setFinding(current => current === id ? null : current))
-  }, [loadBackTo])
+    }, () => {
+      if (!wanted()) return
+      setFinding(null); setJumpId(null)
+      toast.error('That message could not load. Please retry.')
+    })
+  }, [loadBackTo, loadPage, loadEarlierInPlace])
 
   useEffect(() => {
     if (!flashId) return
@@ -675,12 +695,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     textareaRef.current?.focus()
   }, [])
   const loadEarlier = async () => {
-    if (paneRef.current) prependAnchor.current = { height: paneRef.current.scrollHeight, top: paneRef.current.scrollTop }
-    try {
-      // Nothing came (the history was being read again): do not hold the scroll position for it.
-      if (!await chat.loadEarlier()) prependAnchor.current = null
-    }
-    catch { prependAnchor.current = null; toast.error('Earlier messages could not load. Please retry.') }
+    try { await loadEarlierInPlace() }
+    catch { toast.error('Earlier messages could not load. Please retry.') }
   }
 
   return (
@@ -727,6 +743,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         if (!pane) return
         const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
         stickToBottom.current = bottom; setAtBottom(bottom)
+        // Scrolled on while a page is on its way: that is the place to keep.
+        if (prependAnchor.current) prependAnchor.current = { height: pane.scrollHeight, top: pane.scrollTop }
         if (bottom) setUnreadCount(0)
         measureLine()
       }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/40 px-3 py-4 sm:px-6">
