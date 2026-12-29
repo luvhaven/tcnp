@@ -99,6 +99,7 @@ function api(options = {}) {
     '@/lib/chat-auto-membership': autoMembership,
     '@/lib/chat-access': access,
     '@/lib/chat-oscar-rooms': oscarRooms,
+    '@/lib/documents/store': { cleanUpDocumentsLater: () => {} },
     '@/lib/chat-music-room': musicRoom,
   }
   const admin = load('app/api/admin/chat/route.ts', imports)

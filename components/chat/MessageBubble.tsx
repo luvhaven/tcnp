@@ -7,6 +7,8 @@ import { splitChatLinks } from '@/lib/chat-links'
 import { reactionNames } from '@/lib/chat-reaction-names'
 import { chatPhotoCaption, chatPhotoOf } from '@/lib/chat-photos'
 import { ChatPhoto } from './ChatPhoto'
+import { chatDocumentCaption, chatDocumentsOf } from '@/lib/chat-documents'
+import { ChatDocuments } from './ChatDocuments'
 
 // Types (mirrored from ChatSystem to prevent circular dependencies while keeping it simple)
 export type MessageUserMeta = {
@@ -28,7 +30,7 @@ export type Message = {
     deleted_at?: string | null
     deleted_by_admin?: boolean
     edited_at?: string | null
-    /** One photo at most: see lib/chat-photos. */
+    /** One photo (lib/chat-photos) or up to five documents (lib/chat-documents). */
     attachments?: unknown
     /** Shown the moment it is sent, while the server has not answered yet. */
     pending?: boolean
@@ -231,6 +233,7 @@ export const MessageBubble = memo(({
     const readCount = msg.read_by.filter(id => id !== msg.sender_id).length
     const photo = msg.deleted_at ? null : chatPhotoOf(msg.attachments)
     const caption = photo ? chatPhotoCaption(msg.content) : ''
+    const documents = msg.deleted_at ? [] : chatDocumentsOf(msg.attachments)
 
     const bubbleClasses = isOwn
         ? cn('bg-primary text-primary-foreground', isLast && 'rounded-br-md')
@@ -322,7 +325,7 @@ export const MessageBubble = memo(({
                         onClick={toggleActionsOnTouch}
                         className={cn(
                             'relative rounded-2xl text-[15px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
-                            photo ? 'p-1' : 'px-3.5 py-2.5',
+                            photo ? 'p-1' : documents.length ? 'p-1.5' : 'px-3.5 py-2.5',
                             bubbleClasses,
                             msg.is_private && !isOwn && 'border-l-4 border-l-amber-500',
                             msg.deleted_at && 'opacity-70'
@@ -342,10 +345,16 @@ export const MessageBubble = memo(({
                                 <ChatPhoto photo={photo} sender={displayName} caption={caption} overlay={caption ? undefined : photoMeta} />
                                 {caption && <span className="block px-2.5 pb-1.5 pt-1.5">{renderContent(caption, searchQuery, isOwn)}{meta}</span>}
                             </>
+                        ) : documents.length ? (
+                            <>
+                                <ChatDocuments documents={documents} sender={displayName} isOwn={isOwn} pending={msg.pending} />
+                                {/* flow-root keeps the floated time inside the bubble. */}
+                                <span className="flow-root px-2 pb-0.5 pt-1">{renderContent(chatDocumentCaption(msg.content), searchQuery, isOwn)}{meta}</span>
+                            </>
                         ) : (
                             <span>{renderContent(msg.content, searchQuery, isOwn)}</span>
                         )}
-                        {!photo && meta}
+                        {!photo && !documents.length && meta}
                     </div>
 
                     {/* Nothing can be done to a message until the server has it. */}
