@@ -1,0 +1,7 @@
+name = "tcnp"
+main = "worker.mjs"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[vars]
+APP_ORIGIN = "https://tcnp.vercel.app"

@@ -20,6 +20,7 @@ import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
 import { formatLagosDateTime } from '@/lib/lagos-date'
+import { papaChoices } from '@/lib/papa-reuse'
 import { ErrorState } from '@/components/ui/error-state'
 import { RouteLink } from '@/components/route/ActionSign'
 import { CallSignGlyph, CallSignLabel } from '@/components/route/CallSignGlyph'
@@ -902,9 +903,11 @@ export default function JourneysClient({
   const inPhase = (wanted: LivePhase) => liveJourneys.filter(journey => phaseOf(journey.status) === wanted).length
   // Papas of the chosen Programme first; the rest stay reachable.
   const papaOptions = () => {
-    const option = (papa: PlannerPapa) => <option key={papa.id} value={papa.id}>{[papa.title, papa.full_name].filter(Boolean).join(' ')}</option>
-    const own = papas.filter(papa => formData.program_id && papa.program_id === formData.program_id)
-    const others = papas.filter(papa => !own.includes(papa))
+    // A Papa used again has a record on each programme: only the one on the chosen programme is offered.
+    const choices = papaChoices(papas, { programId: formData.program_id, selectedId: formData.papa_id, programmes: programs })
+    const option = (choice: (typeof choices)[number]) => <option key={choice.id} value={choice.id}>{choice.label}</option>
+    const own = choices.filter(({ papa }) => formData.program_id && papa.program_id === formData.program_id)
+    const others = choices.filter(choice => !own.includes(choice))
     if (own.length === 0) return others.map(option)
     return <>
       <optgroup label="Papas on this programme">{own.map(option)}</optgroup>

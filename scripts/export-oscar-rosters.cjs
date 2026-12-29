@@ -56,7 +56,7 @@ function unitFromOscar(oscar) {
   if (o.includes('hospitality')) return 'November (Nest)'
   if (o.includes('training')) return 'Training Oscar'
   if (o.includes('command') || o.includes('captain') || o.includes('admin')) return 'Command'
-  return unitFromRole(o.replace(/^oscar-[a-z]+-/, ''))
+  return unitFromRole(o.replace(/^oscar-[a-z]+-/, '').replace(/\s+/g, '_'))
 }
 function placement(u) {
   const role = (u.role || '').toLowerCase()

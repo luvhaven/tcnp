@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { NextResponse } from 'next/server'
 import { isExecutiveRole, isPlatformAdministrator, OFFICER_TEAMS, oscarToRole, platformAuthorityRank } from '@/lib/utils'
 import { plainUnitOscar, unitOscarLabelForRole } from '@/lib/unit-access'
-import { OFFICER_ROLE_OPTIONS, adminNeedsOscar, ADMIN_NEEDS_OSCAR_MESSAGE } from '@/lib/officer-directory'
+import { OFFICER_ROLE_OPTIONS, adminNeedsOscar, ADMIN_NEEDS_OSCAR_MESSAGE, officerRoleLabel } from '@/lib/officer-directory'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
 
 /** Roles that carry no unit of their own: the officer's unit Oscar is kept, without any head marker. */
@@ -164,13 +164,13 @@ export async function POST(request: Request) {
             // it into a MEMBER row; headship comes only from a head role). A
             // viewer or Delta Oscar keeps their unit, but never a head marker,
             // so a demoted head keeps the unit and loses head power. Unit roles
-            // get their plain unit label, Executive its label; other roles
-            // keep the old behaviour.
+            // get their plain unit label, Executive its label; any other role
+            // is named in words, never by its raw key.
             if (OSCAR_KEEPING_ROLES.has(desiredRole)) {
                 const keptOscar = plainUnitOscar((targetUser as { oscar?: string | null }).oscar, oscarToRole)
                 if (keptOscar !== ((targetUser as { oscar?: string | null }).oscar ?? null)) userUpdates.oscar = keptOscar
             } else {
-                userUpdates.oscar = isExecutiveRole(desiredRole) ? 'Executive' : (unitOscarLabelForRole(desiredRole) ?? desiredRole)
+                userUpdates.oscar = isExecutiveRole(desiredRole) ? 'Executive' : (unitOscarLabelForRole(desiredRole) ?? officerRoleLabel(desiredRole))
             }
         }
         // An explicit Oscar is a unit label too: any head marker is dropped.

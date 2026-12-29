@@ -263,8 +263,9 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
         if (table === 'papas') {
           // A database that has not had the music minister migration refuses the whole request.
           if (markMissing && (call.write && 'is_music_minister' in call.write || call.ops.some(([op, cols]) => op === 'select' && cols.includes('is_music_minister')))) return { data: null, error: { code: call.write ? 'PGRST204' : '42703', message: 'is_music_minister does not exist' } }
-          if (call.write) writes.push({ table, kind: call.kind, [call.kind === 'insert' ? 'rows' : 'patch']: call.kind === 'insert' ? [call.write] : call.write })
-          return { data: call.saved ?? [papa, ...others], error: null }
+          if (call.write) writes.push({ table, kind: call.kind, [call.kind === 'insert' ? 'rows' : 'patch']: call.kind === 'insert' ? call.rows : call.write })
+          const on = call.ops.find(([op, key]) => op === 'eq' && key === 'program_id')
+          return { data: call.saved ?? [papa, ...others].filter(row => !on || row.program_id === on[2]), error: null }
         }
         if (table === 'programs') return { data: programs, error: null }
         return { data: [], error: null }
@@ -275,7 +276,7 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
         eq: (k, v) => { call.ops.push(['eq', k, v]); return q },
         in: () => q,
         update: patch => { if (table === 'papas') Object.assign(call, { kind: 'update', write: patch }); else writes.push({ table, kind: 'update', patch }); if (others.length) call.saved = [{ ...others[0], ...patch }]; return q },
-        insert: rows => { if (table === 'papas') Object.assign(call, { kind: 'insert', write: rows[0] }); else writes.push({ table, kind: 'insert', rows }); if (programs.length) { call.saved = [{ id: 'made', created_at: '2026-12-25', ...rows[0] }]; others.push(...call.saved) } return q },
+        insert: rows => { if (table === 'papas') Object.assign(call, { kind: 'insert', write: rows[0], rows }); else writes.push({ table, kind: 'insert', rows }); if (programs.length) { call.saved = rows.map(row => ({ id: 'made', created_at: '2026-12-25', ...row })); others.push(...call.saved) } return q },
         upsert: rows => { writes.push({ table, kind: 'upsert', rows }); return q },
         maybeSingle: async () => (table === 'papa_private_details' && control.failPrivate
           ? { data: null, error: { message: 'network down', code: '503' } }
@@ -297,12 +298,12 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
   const unitAccess = unitAccessModule.unitAccess(memberships, 'alpha', { role, hasAdminAccess })
   const messages = []
   const cache = new Map()
-  const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator }
+  const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator, crypto: globalThis.crypto, URL: dom.window.URL }
   const imports = new Proxy({}, { get(_, name) {
     if (name === '@/lib/supabase/client') return { createClient: () => supabase }
     if (name === 'next/navigation') return { useSearchParams: () => new URLSearchParams() }
     if (name === '@/lib/notify') return { notifyError: (_, message) => messages.push(message), UserFacingError: Error }
-    if (name === 'sonner') return { toast: { success: m => messages.push(m), error: m => messages.push(m) } }
+    if (name === 'sonner') return { toast: { success: m => messages.push(m), info: m => messages.push(m), error: m => messages.push(m) } }
     if (name === '@/components/providers/ConfirmProvider') return { useConfirm: () => async () => false }
     if (name === '@/components/papas/PapaPhotoStep') return { __esModule: true, default: () => null }
     if (name === '@/components/ui/select') return selectAPI
@@ -434,9 +435,55 @@ const send = async ui => {
   await ui.settle()
 }
 
-test('Papas page: a music minister is added like any other Papa, with one box ticked', { skip: !JSDOM }, async t => {
+// Adding starts from the Papas on record; the empty form is one step on.
+const openEmptyForm = async ui => {
+  await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
+  await ui.act(async () => ui.button('Create new Papa').click()); await ui.settle()
+}
+
+test('Papas page: Papas on record are found and put on a programme without filling in a form', { skip: !JSDOM }, async t => {
+  const others = [
+    { id: 'm1', full_name: 'Tolu Bello', title: 'Pastor', program_id: 'old', phone: '08031234567', created_at: '2026-01-01', is_music_minister: true, flight_number: 'BA75' },
+    { id: 'n1', full_name: 'Ned Obi', title: '', program_id: 'p2', phone: '', created_at: '2026-01-01' },
+    { id: 'n0', full_name: 'Ned Obi', title: '', program_id: 'old', phone: '', created_at: '2025-01-01' },
+  ]
+  const programs = [{ id: 'old', name: 'Easter', status: 'completed' }, { id: 'p2', name: 'Retreat', status: 'planning' }]
+  const ui = await renderPapas(t, { role: 'command', memberships: [], programs, others })
+  await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
+  const programme = ui.doc.getElementById('known-papa-programme')
+  assert.deepEqual([...programme.options].map(option => option.textContent), ['Choose a programme', 'Retreat'], 'a finished programme takes nobody new')
+  assert.equal(programme.value, 'p2', 'the only open programme is chosen already')
+  const rows = () => [...ui.doc.querySelectorAll('ul[aria-label="Papas on record"] li')]
+  assert.deepEqual(rows().map(row => row.querySelector('.text-body.font-bold').textContent), ['Bishop Grace Okafor', 'Ned Obi', 'Pastor Tolu Bello'], 'each person once')
+  assert.equal(rows()[1].querySelector('input').disabled, true); assert.match(rows()[1].textContent, /Already added/)
+  await ui.act(async () => rows()[0].querySelector('input').click())
+  await enter(ui, ui.doc.getElementById('known-papa-search'), 'easter tolu')
+  assert.equal(rows().length, 1)
+  await ui.act(async () => rows()[0].querySelector('input').click())
+  assert.ok(ui.button('Add 2 Papas'), 'a tick is kept when the search changes')
+  await send(ui)
+  const inserts = ui.writes.filter(w => w.table === 'papas')
+  assert.equal(inserts.length, 1, ui.messages.join(' | '))
+  assert.deepEqual(plain(inserts[0].rows.map(row => [row.full_name, row.program_id, row.is_music_minister])), [['Grace Okafor', 'p2', false], ['Tolu Bello', 'p2', true]])
+  assert.ok(inserts[0].rows.every(row => !('flight_number' in row)), 'no flight from the last visit')
+  assert.ok(ui.messages.some(m => /^2 Papas added to Retreat/.test(m)), ui.messages.join(' | '))
+  assert.equal(ui.doc.getElementById('known-papa-search'), null, 'the picker closes')
+})
+
+test('Papas page: someone not on record goes to the empty form with what was typed', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }] })
   await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
+  await enter(ui, ui.doc.getElementById('known-papa-search'), 'Sam New')
+  assert.match(ui.doc.querySelector('[role=status]').textContent, /No Papa on record matches/)
+  await ui.act(async () => ui.button('Create new Papa').click()); await ui.settle()
+  assert.equal(ui.doc.getElementById('full_name').value, 'Sam New')
+  assert.equal(ui.doc.getElementById('event_id').value, 'p1')
+  assert.equal(ui.writes.length, 0)
+})
+
+test('Papas page: a music minister is added like any other Papa, with one box ticked', { skip: !JSDOM }, async t => {
+  const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }] })
+  await openEmptyForm(ui)
   assert.equal(ui.doc.querySelectorAll('[role=radio]').length, 0, 'nothing to choose first')
   const box = ui.doc.getElementById('is_music_minister')
   assert.equal(box.checked, false, 'a Papa is not one unless marked')
@@ -473,7 +520,7 @@ test('Papas page: a music minister is labelled, found by it, and can be changed 
 
 test('Papas page: before the database update every Papa still saves, and a mark is refused in words', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'command', memberships: [], markMissing: true, programs: [{ id: 'p1', name: 'Retreat' }] })
-  await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
+  await openEmptyForm(ui)
   await enter(ui, ui.doc.getElementById('full_name'), 'Tolu Bello')
   await enter(ui, ui.doc.getElementById('event_id'), 'p1')
   await ui.act(async () => ui.doc.getElementById('is_music_minister').click())

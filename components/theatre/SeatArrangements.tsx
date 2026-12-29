@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
+import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
@@ -168,7 +169,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     queryKey: ["papas-lite-seating"],
     enabled: Boolean(seatTarget),
     queryFn: async (): Promise<any[]> => {
-      const { data, error } = await supabase.from("papas").select("id, title, full_name").eq("is_deleted", false).order("full_name")
+      const { data, error } = await supabase.from("papas").select("id, title, full_name, program_id").eq("is_deleted", false).order("full_name")
       if (error) throw error
       return data ?? []
     },
@@ -665,10 +666,12 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                         <Select value={seatForm.papaId} onValueChange={(v) => setSeatForm({ ...seatForm, papaId: v })}>
                           <SelectTrigger {...control}><SelectValue placeholder={papasQuery.isLoading ? "Loading…" : "Choose a Papa"} /></SelectTrigger>
                           <SelectContent>
-                            {papas.map((pp: any) => (
-                              <SelectItem key={pp.id} value={pp.id}>
-                                {pp.title ? `${pp.title} ` : ""}{pp.full_name}
-                              </SelectItem>
+                            {papaChoices(papas, {
+                              programId: arrangements.find((a: any) => a.id === seatTarget.arrangementId)?.program_id,
+                              selectedId: seatForm.papaId,
+                              programmes: programs,
+                            }).map((pp) => (
+                              <SelectItem key={pp.id} value={pp.id}>{pp.label}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>

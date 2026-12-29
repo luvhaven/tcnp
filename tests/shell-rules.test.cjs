@@ -88,19 +88,19 @@ test('Log out asks only when something is still on the phone, and says when it i
 // ── public/offline.html ──────────────────────────────────────────────────────
 function offlinePage({ online = true, answer, saved = {} }) {
   const script = read('public/offline.html').match(/<script>([\s\S]*?)<\/script>/)[1]
-  const listeners = {}, waits = [], state = { reloads: 0, asked: 0 }
+  const listeners = {}, waits = [], state = { reloads: 0, asked: 0, elements: {}, online }
   let pending = null
   vm.runInNewContext(script, {
     navigator: { get onLine() { return state.online } },
     sessionStorage: { getItem: key => saved[key] ?? null, setItem: (key, value) => { saved[key] = value } },
-    document: { visibilityState: 'visible', addEventListener: (name, fn) => { listeners[name] = fn }, getElementById: id => ({ addEventListener: (_, fn) => { listeners[id] = fn } }) },
+    document: { visibilityState: 'visible', addEventListener: (name, fn) => { listeners[name] = fn }, getElementById: id => state.elements[id] ??= { textContent: '', addEventListener: (_, fn) => { listeners[id] = fn } } },
     window: { addEventListener: (name, fn) => { listeners[name] = fn }, location: { reload: () => { state.reloads += 1 } } },
-    fetch: async (url, options) => { state.asked += 1; state.method = options.method; return answer() },
+    // The second host only says whether there is any internet at all.
+    fetch: async (url, options) => { if (!url.startsWith('/')) return { type: 'opaque' }; state.asked += 1; state.method = options.method; return answer() },
     Date, JSON, Math, AbortController,
-    setTimeout: (fn, ms) => { if (ms === 8000) return 'limit'; waits.push(ms / 1000); pending = fn; return waits.length },
+    setTimeout: (fn, ms) => { if (ms === 25000 || ms === 10000) return 'limit'; waits.push(ms / 1000); pending = fn; return waits.length },
     clearTimeout: id => { if (id !== 'limit' && id !== null) pending = null },
   })
-  state.online = online
   const settle = () => new Promise(resolve => setImmediate(resolve))
   return { state, waits, saved, tick: async () => { const run = pending; pending = null; run(); await settle(); await settle() }, fire: async name => { listeners[name](); await settle(); await settle() } }
 }
@@ -109,7 +109,8 @@ const served = (extra = {}) => ({ ok: true, redirected: false, headers: { get: (
 test('the no-connection page waits longer each time and reloads only when the server answers', async () => {
   const stuck = offlinePage({ answer: () => { throw new Error('no route') } })
   for (let i = 0; i < 5; i++) await stuck.tick()
-  assert.deepEqual(stuck.waits, [5, 15, 30, 60, 60, 60])
+  assert.deepEqual(stuck.waits, [1, 5, 15, 30, 60, 60])
+  assert.equal(stuck.state.elements.title.textContent, 'This network cannot reach TCNP')
   assert.equal(stuck.state.reloads, 0)
   assert.equal(stuck.state.method, 'HEAD')
 
@@ -129,6 +130,7 @@ test('the no-connection page asks nothing while the phone is offline, and does n
   const offline = offlinePage({ online: false, answer: () => served() })
   await offline.tick()
   assert.equal(offline.state.asked, 0)
+  assert.equal(offline.state.elements.title.textContent, 'No internet connection')
 
   const saved = {}
   const first = offlinePage({ answer: () => served(), saved })

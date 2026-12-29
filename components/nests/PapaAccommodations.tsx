@@ -5,6 +5,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
+import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
@@ -246,7 +247,7 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
           <Notice onRetry={() => { for (const query of choices) if (query.isError) void query.refetch() }}>Some of the choices below could not be loaded.</Notice>
         )}
         <Pair>
-          <Choice label="Papa" required value={form.papa_id} onChange={papa_id => change({ papa_id })} options={papas.map(papa => ({ value: papa.id, label: nestPapaName(papa) }))} placeholder="Choose a Papa" />
+          <Choice label="Papa" required value={form.papa_id} onChange={papa_id => change({ papa_id })} options={papaChoices(papas, { programId: form.program_id, selectedId: form.papa_id, programmes: programmes.programmes }).map(papa => ({ value: papa.id, label: papa.label }))} placeholder="Choose a Papa" />
           <Choice label="Programme" value={form.program_id} onChange={program_id => change({ program_id })} options={programmes.programmes.map(programme => ({ value: programme.id, label: programme.name }))} none="No programme" />
         </Pair>
         <Pair>

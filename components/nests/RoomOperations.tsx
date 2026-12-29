@@ -20,6 +20,7 @@ import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
+import { papaChoices } from "@/lib/papa-reuse"
 import { uploadErrorForUser } from "@/lib/headshot-image"
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from "@/lib/photo-upload"
 import { UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
@@ -473,7 +474,11 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
     visibleStays.filter((stay: any) => stay.papa_id && !arrivalIds.has(stay.papa_id) && currentStay(stays, stay.papa_id)?.id === stay.id)
       .map((stay: any) => nestPapaName(papaById.get(stay.papa_id))).filter(Boolean),
   ))
-  const stayPapas = (namesQuery.data ?? []).filter((papa) => selectedProgram === "all" || papa.program_id === selectedProgram)
+  // A Papa used again has a record on each programme: offer the one on the programme this room is for.
+  const stayPapas = papaChoices((namesQuery.data ?? []).filter((papa) => selectedProgram === "all" || papa.program_id === selectedProgram), {
+    programId: selectedProgram !== "all" ? selectedProgram : nestById.get(roomById.get(stayForm.room_id)?.nest_id)?.program_id,
+    selectedId: stayForm.papa_id,
+  })
   const roomTitle = (room: any) => `${nestById.get(room?.nest_id)?.name ?? "Hotel"}, room ${room?.room_number ?? ""}`.trim()
   const inspectionOpen: any = inspecting ? inspections.find((inspection: any) => inspection.id === inspecting) : null
 
@@ -738,7 +743,7 @@ export default function RoomOperations({ nests, selectedProgram, programmeReady 
       <RoomWindow open={adding === "room"} onClose={() => { onAdding(null); resetRoomForm() }} values={roomForm} set={(change) => setRoomForm((current) => ({ ...current, ...change }))} onSubmit={() => createRoom.mutate()} pending={createRoom.isPending} nests={visibleNests.map((nest: any) => ({ value: nest.id, label: nest.name }))} />
       <StayWindow
         open={adding === "stay"} onClose={() => { onAdding(null); resetStayForm() }} values={stayForm} set={(change) => setStayForm((current) => ({ ...current, ...change }))} onSubmit={() => createStay.mutate()} pending={createStay.isPending}
-        rooms={roomPicks(visibleRooms.filter((room: any) => !blockedRoomIds.has(room.id)))} papas={stayPapas.map((papa) => ({ value: papa.id, label: nestPapaName(papa) }))}
+        rooms={roomPicks(visibleRooms.filter((room: any) => !blockedRoomIds.has(room.id)))} papas={stayPapas.map((papa) => ({ value: papa.id, label: papa.label }))}
         notice={blockingIssuesQuery.isError && <Notice retrying={blockingIssuesQuery.isFetching} onRetry={() => void blockingIssuesQuery.refetch()}>Open room issues could not be checked, so no room can be assigned yet.</Notice>}
       />
       <AssignInspectionWindow

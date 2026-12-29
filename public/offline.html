@@ -144,6 +144,11 @@
       background: var(--press);
     }
 
+    .btn:disabled {
+      opacity: 0.7;
+      cursor: default;
+    }
+
     .btn:focus-visible {
       outline: 3px solid var(--foreground);
       outline-offset: 3px;
@@ -175,26 +180,36 @@
       <circle cx="172" cy="12" r="6" stroke="var(--line)" stroke-width="2.6" />
     </svg>
 
-    <h1>TCNP cannot connect</h1>
+    <h1 id="title" role="status">Connecting to TCNP</h1>
+    <p class="body" id="text">The connection is slow. TCNP opens by itself as soon as it gets through.</p>
     <p class="body">
       Reports saved on this phone are safe and will be sent when you are connected.
     </p>
     <p class="urgent">In an emergency, phone Command.</p>
 
     <button class="btn" type="button" id="retry">Try again</button>
-    <p class="status" id="status" role="status">The app opens by itself when the connection is back.</p>
+    <p class="status" id="note"></p>
   </main>
 
   <script>
-    // Reload only once the server has really answered. "Online" on a phone means
-    // no more than that it has Wi-Fi or a signal: reloading on that alone went
-    // round and round behind a Wi-Fi sign-in page or on one bar of signal,
-    // spending battery and data.
+    // Shown in place of a page that could not be loaded.
+    //
+    // It asks quietly in the background and reloads only once TCNP has really
+    // answered. "Online" on a phone means no more than that it has Wi-Fi or a
+    // signal: reloading on that alone went round and round, spending battery
+    // and data. Each failed try waits longer than the last.
+    //
+    // Some mobile networks carry other traffic but cannot reach TCNP's host.
+    // Asking a second host tells that apart from having no internet at all.
     (function () {
+      var APP_LIMIT = 25000, OTHER_LIMIT = 10000;
+      var OTHER_HOST = 'https://swyvftqciilslyzfdoli.supabase.co/auth/v1/health';
       var WAITS = [5, 15, 30, 60];
       var KEY = 'tcnp-offline-tries';
       var FORGET_AFTER = 5 * 60 * 1000;
-      var timer = null, busy = false;
+      var title = document.getElementById('title'), text = document.getElementById('text');
+      var note = document.getElementById('note'), button = document.getElementById('retry');
+      var run = 0, asking = null, leaving = false, timer = null, blocked = 0;
 
       // Kept across reloads: a server that answers the question but not the page
       // must not bring back the quick loop.
@@ -204,47 +219,91 @@
         if (saved && Date.now() - saved.at < FORGET_AFTER) tries = saved.tries;
       } catch (e) { }
 
-      function reload() {
-        try { sessionStorage.setItem(KEY, JSON.stringify({ tries: tries, at: Date.now() })); } catch (e) { }
-        window.location.reload();
+      function show(heading, body, small) {
+        if (title.textContent !== heading) title.textContent = heading;
+        text.textContent = body;
+        note.textContent = small || '';
+      }
+
+      function noInternet() {
+        blocked = 0;
+        show('No internet connection',
+          'TCNP opens by itself when you are connected again. Check that mobile data is on and that you have data left.',
+          'On an iPhone, also open Settings, then Mobile Service or Mobile Data, and check that Safari is switched on in the list.');
+      }
+
+      function answers(url, options, limit, good) {
+        return new Promise(function (resolve) {
+          var controller = typeof AbortController === 'function' ? new AbortController() : null;
+          var clock = setTimeout(function () { resolve(false); if (controller) controller.abort(); }, limit);
+          options.cache = 'no-store';
+          options.credentials = 'omit';
+          if (controller) options.signal = controller.signal;
+          asking = controller;
+          fetch(url, options).then(function (answer) {
+            clearTimeout(clock);
+            resolve(good(answer));
+          }).catch(function () { clearTimeout(clock); resolve(false); });
+        });
+      }
+
+      // A Wi-Fi sign-in page answers too, but with a page of its own.
+      function isTcnp(answer) {
+        return answer.ok && !answer.redirected && /json/.test(answer.headers.get('content-type') || '');
       }
 
       function later() {
+        button.disabled = false;
+        button.textContent = 'Try again';
         clearTimeout(timer);
         timer = setTimeout(check, WAITS[Math.min(tries, WAITS.length - 1)] * 1000);
         tries += 1;
       }
 
-      function check() {
-        clearTimeout(timer);
-        if (busy) return;
-        // Nobody is looking: coming back to the page asks again.
-        if (document.visibilityState === 'hidden') return;
-        // Nothing to ask while the phone itself has no connection.
-        if (navigator.onLine === false) return later();
-        busy = true;
-        var controller = typeof AbortController === 'function' ? new AbortController() : null;
-        var limit = setTimeout(function () { if (controller) controller.abort(); }, 8000);
-        fetch('/manifest.json?probe=' + Date.now(), { method: 'HEAD', cache: 'no-store', credentials: 'omit', signal: controller ? controller.signal : undefined })
-          .then(function (answer) {
-            // A Wi-Fi sign-in page answers too, but with a page of its own.
-            return answer.ok && !answer.redirected && /json/.test(answer.headers.get('content-type') || '');
-          })
-          .catch(function () { return false; })
-          .then(function (reached) {
-            clearTimeout(limit);
-            busy = false;
-            if (reached) reload(); else later();
-          });
+      function open() {
+        leaving = true;
+        button.disabled = true;
+        show('Connecting to TCNP', 'Connected. Opening TCNP now.');
+        try { sessionStorage.setItem(KEY, JSON.stringify({ tries: Math.max(tries, 1), at: Date.now() })); } catch (e) { }
+        window.location.reload();
       }
 
+      function check() {
+        if (leaving) return;
+        // Nobody is looking: coming back to the page asks again.
+        if (document.hidden) return;
+        // A new attempt replaces the one in progress: after a change of
+        // network the old one is waiting on a connection that is gone.
+        var mine = run += 1;
+        if (asking) asking.abort();
+        clearTimeout(timer);
+        // Nothing to ask while the phone itself has no connection.
+        if (navigator.onLine === false) { noInternet(); later(); return; }
+        answers('/manifest.json?check=' + Date.now(), { method: 'HEAD' }, APP_LIMIT, isTcnp).then(function (reached) {
+          if (mine !== run) return;
+          if (reached) return open();
+          return answers(OTHER_HOST, { mode: 'no-cors' }, OTHER_LIMIT, function () { return true; }).then(function (internet) {
+            if (mine !== run) return;
+            if (!internet) noInternet();
+            else if ((blocked += 1) > 1) {
+              // Twice in a row, so one dropped request is not called a fault.
+              show('This network cannot reach TCNP',
+                'Your internet is working, but the network you are on is not letting TCNP through. If this Wi-Fi asks you to sign in, do that first. Otherwise use another Wi-Fi or SIM, or turn on a VPN.',
+                'Tell your team lead which network you are on (for example MTN, Airtel, Glo or 9mobile).');
+            }
+            later();
+          });
+        });
+      }
+
+      button.addEventListener('click', function () {
+        button.disabled = true;
+        button.textContent = 'Trying\u2026';
+        check();
+      });
       window.addEventListener('online', check);
       document.addEventListener('visibilitychange', check);
-      document.getElementById('retry').addEventListener('click', function () {
-        document.getElementById('status').textContent = 'Trying…';
-        reload();
-      });
-      later();
+      if (tries) later(); else timer = setTimeout(check, 1000);
     })();
   </script>
 </body>

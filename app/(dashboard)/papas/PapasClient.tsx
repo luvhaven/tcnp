@@ -6,7 +6,7 @@ import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs } from "@/components/ui/tabs"
 import { ErrorState } from "@/components/ui/error-state"
@@ -25,7 +25,8 @@ import { assistantNames, entourageLine, papaInitials, papaLine, papaName, stageN
 import { entourageOf } from "@/components/papas/briefing-values"
 import { PapaPanel } from "@/components/papas/PapaPanel"
 import { mustSave } from "@/lib/save-check"
-import { useProgrammes } from "@/lib/use-programmes"
+import { PROGRAMMES_KEY, useProgrammes } from "@/lib/use-programmes"
+import KnownPapaPicker from "@/components/papas/KnownPapaPicker"
 import { papaColumns, withMusicMinisterMark } from "@/lib/music-ministers"
 import { withoutSpeakerDetails } from "@/lib/constants/papaBriefingFields"
 import { fromLocalInputValue } from "@/lib/den-work"
@@ -99,6 +100,9 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     setEditingPapa(null)
     setFormDirty(false)
   }
+  // Adding starts from the Papas already on record; the empty form is for someone new.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [newPapaStart, setNewPapaStart] = useState<{ full_name: string; event_id: string } | undefined>()
   const [search, setSearch] = useState('')
   // The programme and the arrivals quick filter live in the address bar so a
   // shared link or a refresh lands on the same view.
@@ -385,9 +389,32 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     )
   }
 
-  const openCreateDialog = () => {
+  const openCreateDialog = (start?: { full_name: string; event_id: string }) => {
+    setPickerOpen(false)
     setEditingPapa(null)
+    setNewPapaStart(start)
     setDialogOpen(true)
+  }
+
+  const openAddDialog = () => {
+    // With nobody on record there is nothing to choose from.
+    if (papas.length === 0) return openCreateDialog()
+    setPickerOpen(true)
+    // A programme may have been created or completed since the page loaded.
+    void queryClient.invalidateQueries({ queryKey: PROGRAMMES_KEY })
+  }
+
+  const handleKnownPapasAdded = (created: Papa[], programmeId: string) => {
+    setPickerOpen(false)
+    queryClient.setQueryData(['papas'], (old: Papa[] | undefined) =>
+      [...(old || []).filter(papa => !created.some(added => added.id === papa.id)), ...created].sort((a, b) => a.full_name.localeCompare(b.full_name)))
+    void queryClient.invalidateQueries({ queryKey: ['papas'] })
+    // One Papa opens, ready for his flight; several are listed on their programme.
+    if (created.length === 1) setViewer({ papaId: created[0].id, step: 'details' })
+    else {
+      clearFilters()
+      selectProgramme(programmeId)
+    }
   }
 
   const now = new Date()
@@ -409,7 +436,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
           withStageNeeds > 0 && `${withStageNeeds} with stage needs`,
         ].filter(Boolean).join(', ')}
         actions={canManage && (
-          <Button onClick={openCreateDialog}>
+          <Button onClick={openAddDialog}>
             <Plus aria-hidden="true" />
             Add Papa
           </Button>
@@ -420,7 +447,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
               <SlidersHorizontal aria-hidden="true" />
             </Button>
             {canManage && (
-              <Button size="icon" aria-label="Add Papa" onClick={openCreateDialog}>
+              <Button size="icon" aria-label="Add Papa" onClick={openAddDialog}>
                 <Plus aria-hidden="true" />
               </Button>
             )}
@@ -518,7 +545,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                 action={hasFilters
                   ? <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
                   : canManage && (
-                    <Button variant="outline" onClick={openCreateDialog}>
+                    <Button variant="outline" onClick={openAddDialog}>
                       <Plus aria-hidden="true" />
                       Add First Papa
                     </Button>
@@ -596,6 +623,24 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         </WithSidePanel>
       </div>
 
+      {/* Add: the Papas already on record first */}
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Papas</DialogTitle>
+            <DialogDescription>Tick anyone who has been with us before, or create a new Papa.</DialogDescription>
+          </DialogHeader>
+          <KnownPapaPicker
+            papas={papas}
+            programmes={programs}
+            startProgrammeId={programmeFilter}
+            copyPassports={canEditPassport}
+            onAdded={handleKnownPapasAdded}
+            onCreateNew={openCreateDialog}
+          />
+        </DialogContent>
+      </Dialog>
+
       {/* Edit / Create Dialog */}
       <Dialog open={dialogOpen} onOpenChange={(open) => { if (!open) closeForm() }} dirty={formDirty}>
         <DialogContent className="max-w-4xl">
@@ -617,7 +662,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                 ...editingPapa,
                 ...(editPrivateData ?? {}),
                 event_id: editingPapa.event_id || editingPapa.program_id || '',
-              } as any : undefined}
+              } as any : newPapaStart}
               events={programs}
               onSubmit={handleSubmit}
               onDirtyChange={setFormDirty}

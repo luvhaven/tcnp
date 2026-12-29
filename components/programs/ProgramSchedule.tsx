@@ -4,6 +4,7 @@ import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { withMusicMinisterMark } from "@/lib/music-ministers"
+import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Input } from "@/components/ui/input"
@@ -108,7 +109,7 @@ export default function ProgramSchedule({
             }
             const [dayRows, papaRows] = await Promise.all([
                 read(db.from('program_days').select('id, date, title').eq('program_id', programId).order('date')),
-                read(withMusicMinisterMark(hasMark => db.from('papas_basic').select(`id, full_name, title${hasMark ? ', is_music_minister' : ''}`).order('full_name')) as Promise<any>),
+                read(withMusicMinisterMark(hasMark => db.from('papas_basic').select(`id, full_name, title, program_id${hasMark ? ', is_music_minister' : ''}`).order('full_name')) as Promise<any>),
             ])
             // Only this programme's: every programme's sessions and speakers were read before.
             const sessionRows = dayRows.length === 0 ? [] : await read(db.from('program_sessions')
@@ -368,8 +369,8 @@ export default function ProgramSchedule({
                                 <NativeSelect {...control} required value={speakerForm.papa_id} onChange={e => setSpeakerForm({ ...speakerForm, papa_id: e.target.value })}>
                                     <option value="">Choose a Papa</option>
                                     {/* A music minister does not speak, so he is not offered here. */}
-                                    {papas.filter(p => !p.is_music_minister).map(p => (
-                                        <option key={p.id} value={p.id}>{p.title} {p.full_name}</option>
+                                    {papaChoices(papas.filter(p => !p.is_music_minister), { programId, selectedId: speakerForm.papa_id }).map(p => (
+                                        <option key={p.id} value={p.id}>{p.label}</option>
                                     ))}
                                 </NativeSelect>
                             )}

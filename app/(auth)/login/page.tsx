@@ -46,7 +46,9 @@ const TEAM_OPTIONS = [
   { value: "swift", label: "Team Swift" },
 ];
 
-const LOGIN_REQUEST_TIMEOUT_MS = 12_000;
+// The server gives up on its own after 7 seconds; the rest is for the phone's
+// connection, which on weak mobile data can need well over the 5 this left.
+const LOGIN_REQUEST_TIMEOUT_MS = 30_000;
 /** Longer for requests that change something: giving up early leaves the officer unsure whether it was done. */
 const CHANGE_REQUEST_TIMEOUT_MS = 25_000;
 /** An administrator takes minutes, and every check reads the database. */
@@ -290,7 +292,10 @@ export default function LoginPage() {
       }
     } catch (err) {
       if (!loginSuccess) {
-        const message = friendlyErrorMessage(err, "Sign-in did not work. Please try again.");
+        // The phone has a connection but the request failed: the network may not carry TCNP.
+        const message = err instanceof TypeError && navigator.onLine !== false
+          ? "TCNP could not be reached on this network. Try again, or switch between Wi-Fi and mobile data."
+          : friendlyErrorMessage(err, "Sign-in did not work. Please try again.");
         setFormError(message);
         toast.error(message);
       }
