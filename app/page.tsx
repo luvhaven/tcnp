@@ -1,12 +1,28 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
+import { Overpass, Special_Gothic_Expanded_One } from 'next/font/google'
 import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { LandingPage } from '@/components/landing/LandingPage'
 import packageInfo from '@/package.json'
+import './landing.css'
+
+/** Both are built into the site at deploy time: no visitor's browser asks Google for them. */
+const display = Special_Gothic_Expanded_One({ weight: '400', subsets: ['latin'], display: 'swap', adjustFontFallback: false, variable: '--font-display' })
+const text = Overpass({ subsets: ['latin'], display: 'swap', variable: '--font-text' })
+
+export const viewport: Viewport = { themeColor: '#060708' }
 
 export const metadata: Metadata = {
   title: { absolute: 'TCNP Central: the central app for The Covenant Nation Protocol team' },
-  description: 'Programmes, guests, live operations, chat and reports for The Covenant Nation Protocol team, in one app on Android, iPhone, Windows and Mac.',
+  description: 'Programmes, guests, every unit’s workspace, live operations, chat and reports for The Covenant Nation Protocol team, in one app on Android, iPhone, Windows and Mac.',
+  metadataBase: new URL('https://tcnp.vercel.app'),
+  // What WhatsApp and the rest show when someone shares the link
+  openGraph: {
+    type: 'website', url: '/', siteName: 'TCNP Central', title: 'TCNP Central',
+    description: 'Flights, cars, rooms, seats and reports for The Covenant Nation Protocol team, in one app.',
+    images: [{ url: '/noprecache/site/share.jpg', width: 1200, height: 630, alt: 'Make it look effortless. A miniature orange city with a white jet and five black cars.' }],
+  },
+  twitter: { card: 'summary_large_image' },
 }
 
 /** Only a real https link is ever offered as a download. */
@@ -36,12 +52,14 @@ export default async function HomePage() {
   if (user) redirect('/dashboard')
 
   return (
-    <LandingPage
-      androidUrl={downloadLink(process.env.NEXT_PUBLIC_ANDROID_APP_URL) ?? ANDROID_APP}
-      iosUrl={downloadLink(process.env.NEXT_PUBLIC_IOS_APP_URL)}
-      windowsUrl={downloadLink(process.env.NEXT_PUBLIC_WINDOWS_APP_URL) ?? WINDOWS_INSTALLER}
-      macUrl={downloadLink(process.env.NEXT_PUBLIC_MAC_APP_URL)}
-      version={packageInfo.version}
-    />
+    <div className={`${display.variable} ${text.variable}`}>
+      <LandingPage
+        androidUrl={downloadLink(process.env.NEXT_PUBLIC_ANDROID_APP_URL) ?? ANDROID_APP}
+        iosUrl={downloadLink(process.env.NEXT_PUBLIC_IOS_APP_URL)}
+        windowsUrl={downloadLink(process.env.NEXT_PUBLIC_WINDOWS_APP_URL) ?? WINDOWS_INSTALLER}
+        macUrl={downloadLink(process.env.NEXT_PUBLIC_MAC_APP_URL)}
+        version={packageInfo.version}
+      />
+    </div>
   )
 }

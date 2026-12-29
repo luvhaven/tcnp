@@ -50,6 +50,12 @@ test('installed apps skip the download page, and download links are only ever ht
   assert.match(home, /if \(user\) redirect\('\/dashboard'\)/)
   assert.ok(home.includes('.test(value) ? value : null') && home.includes('^https:'), 'only https links are offered')
   assert.doesNotMatch(fs.readFileSync('proxy.ts', 'utf8'), /[\u0000-\u0008\u000b\u000c\u000e-\u001f]/)
+  // The showcase styles cannot leak into the signed-in app.
+  const css = fs.readFileSync('app/landing.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const selector of css.match(/^[^@{}\s][^{}]*(?=\{)/gm) || []) {
+    if (/^(from|to|\d+%)/.test(selector.trim())) continue
+    assert.match(selector, /\.landing/, selector.trim())
+  }
 })
 
 test('the Android card downloads the real app, published beside the Windows installer', () => {
