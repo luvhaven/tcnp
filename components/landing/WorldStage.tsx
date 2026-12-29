@@ -134,7 +134,7 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
     let filming: Weight = { at: 0, speed: 0 }, docking = filming, reading = filming, going: Weight | null = null
     type View = { shot: Shot; time: number; map: number; line: number }
     let own: View | null = null, aim: View | null = null
-    let slow = 0, limit = SLOW, simpler = false, tone = '', wasUnit = 0
+    let slow = 0, limit = SLOW, simpler = false, pace = 0, paceBefore = Infinity, vain = 0, tone = '', wasUnit = 0
     let lastPlace = '', lastDocked = ''
     const shown: string[] = []
     const picker = root.querySelector<HTMLElement>('.landing-pick')
@@ -252,7 +252,15 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
         if (move && !settled && lastDraw && document.visibilityState === 'visible') {
           const cost = Math.max(performance.now() - started, now - lastDraw)
           slow = cost > limit && cost < 400 ? slow + 1 : Math.max(0, slow - 0.5)
-          if (slow > 24) { slow = 0; simpler = true }
+          if (cost < 400) pace = pace ? mix(pace, cost, 0.1) : cost
+          if (slow > 24) {
+            slow = 0
+            // Twice simpler and no quicker: something else sets the pace, such as a phone saving its battery, so keep the picture
+            vain = pace > paceBefore * 0.93 ? vain + 1 : 0
+            paceBefore = pace
+            if (vain < 2) simpler = true
+            else limit = Infinity
+          }
         }
         lastDraw = now
 
