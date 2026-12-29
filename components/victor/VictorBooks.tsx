@@ -101,7 +101,7 @@ export default function VictorBooks({ venue, canManage, currentUserId, action, i
               return (
                 <div key={batch.id} className="rounded-xl border p-3">
                   <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="break-words text-sm font-semibold">{batch.title}</p><p className="text-xs text-muted-foreground">For {papas.find((papa) => papa.id === batch.papa_id)?.full_name || "a Papa"} · {money(Number(batch.unit_price || 0), batch.currency)} a copy</p></div><Badge variant="outline" className="shrink-0 text-xs">{Number(batch.quantity_received || 0)} received</Badge></div>
-                  <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+                  <div className="mt-3 grid grid-cols-3 gap-2 large-text:grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))] text-center">
                     <div className="rounded-lg bg-muted/50 p-2"><p className="text-xs text-muted-foreground">Sold</p><p className="mt-1 text-lg font-bold tabular-nums">{totals.sold}</p></div>
                     <div className="rounded-lg bg-muted/50 p-2"><p className="text-xs text-muted-foreground">Remaining</p><p className="mt-1 text-lg font-bold tabular-nums">{totals.remaining}</p></div>
                     <div className="rounded-lg bg-success/10 p-2"><p className="text-xs text-success">Owed to Papa</p><p className="mt-1 text-sm font-bold tabular-nums text-success">{money(totals.payout, batch.currency)}</p></div>

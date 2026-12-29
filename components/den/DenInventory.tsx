@@ -229,7 +229,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
         <StatCard label="Items" value={figure(list.length)} hint={known ? undefined : unknownHint} icon={Boxes} tone="primary" />
         <StatCard label="Low stock" value={figure(low)} hint={known ? (low ? "At or below reorder level" : "None") : unknownHint} icon={AlertTriangle} tone={low ? "warning" : "neutral"} />
         <StatCard label="Out of stock" value={figure(out)} hint={known ? (out ? "Nothing left" : "None") : unknownHint} icon={AlertTriangle} tone={out ? "destructive" : "neutral"} />

@@ -179,7 +179,7 @@ export default function CommandHome({
             </Link>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+        <div className="grid grid-cols-3 gap-2 sm:gap-4 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
           <Link href="/journeys" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Journeys under way: ${say(stats?.journeys.underWay)}, and ${say(stats?.journeys.planned)} planned. Open Journeys`}>
             <StatBody label="Journeys under way" value={stats?.journeys.underWay} hint={planned > 0 ? `and ${planned} planned` : undefined} icon={Route} tint="primary" linked />
           </Link>

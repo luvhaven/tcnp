@@ -237,8 +237,8 @@ export default function DenRoster({ selectedProgram, programName, dens, canCoord
                 const location = dens.find(den => den.id === shift.nest_id)?.name
                 return (
                   <section key={shift.id} className={cn("rounded-xl border p-3", mine && "border-primary/50 bg-primary/5")}>
-                    <header className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
+                    <header className="flex items-start justify-between gap-2 large-text:flex-wrap">
+                      <div className="min-w-0 large-text:flex-1 large-text:basis-24">
                         <h3 className="truncate text-sm font-semibold">{shift.title}</h3>
                         <p className="text-xs text-muted-foreground">
                           {format(new Date(shift.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(shift.ends_at), "HH:mm")}

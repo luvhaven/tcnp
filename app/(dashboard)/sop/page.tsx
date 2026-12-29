@@ -1135,7 +1135,7 @@ function SOPContent() {
                                     <Card key={key} className="border-border/50 shadow-sm overflow-hidden">
                                         <button
                                             type="button"
-                                            className="w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                                            className="min-h-11 w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                                             aria-expanded={open}
                                             onClick={() => toggleSection(key)}
                                         >

@@ -88,7 +88,7 @@ function EventRow({ row }: { row: AuditRow }) {
         <span className="min-w-0 flex-1 space-y-1">
           <span className="block break-words text-sm font-medium">{describeRow(row)}</span>
           <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-            <Badge variant="outline">{actionLabel(row.action)}</Badge>
+            <Badge variant="outline" className="large-text:max-w-full large-text:whitespace-normal">{actionLabel(row.action)}</Badge>
             <span>{targetLabel(row.target_type)}</span>
             {row.user_role && <span>{normalizeOscarLabel(row.user_oscar) || officerRoleLabel(row.user_role)}</span>}
             <span title={formatLagosDateTime(row.created_at)}>

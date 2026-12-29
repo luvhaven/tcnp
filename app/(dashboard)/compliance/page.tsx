@@ -312,7 +312,7 @@ function ComplianceContent() {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-1">
                 <Badge className={cn("border-0 text-xs uppercase tracking-wide", meta.color)}>{meta.label}</Badge>
-                {post.programs?.name && <Badge variant="outline" className="text-xs">{post.programs.name}</Badge>}
+                {post.programs?.name && <Badge variant="outline" className="text-xs large-text:max-w-full large-text:whitespace-normal">{post.programs.name}</Badge>}
               </div>
               <p className="mt-1.5 break-words font-medium">{post.title}</p>
               {post.event_date && (
@@ -368,7 +368,7 @@ function ComplianceContent() {
       )}
 
       <Tabs value={tab} onValueChange={selectTab} className="space-y-4">
-        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:justify-start">
+        <TabsList className="grid h-auto w-full grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-1 p-1 sm:inline-flex sm:w-auto sm:flex-wrap sm:justify-start">
           <TabsTrigger value="outfits" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Shirt className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Outfits</TabsTrigger>
           <TabsTrigger value="grooming" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><Scissors className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Grooming</TabsTrigger>
           <TabsTrigger value="inspections" className="min-h-11 min-w-0 whitespace-normal px-1.5 text-xs sm:min-h-10 sm:px-3 sm:text-sm"><ClipboardCheck className="mr-1 h-4 w-4 shrink-0 sm:mr-1.5" aria-hidden="true" />Inspections{toAcknowledge > 0 && <Badge className="ml-1 px-1.5" aria-label={`${toAcknowledge} to acknowledge`}>{toAcknowledge}</Badge>}</TabsTrigger>

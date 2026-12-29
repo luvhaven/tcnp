@@ -485,7 +485,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   useLayoutEffect(() => {
     if (!textareaRef.current) return
     textareaRef.current.style.height = 'auto'
-    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 144)}px`
+    textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`
   }, [draft])
 
   const scrollLatest = () => {

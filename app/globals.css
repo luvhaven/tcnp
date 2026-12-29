@@ -202,6 +202,15 @@
   html {
     @apply h-full overflow-x-hidden;
     scroll-behavior: smooth;
+    /* The officer's text size (lib/text-size.ts). Everything laid out in rem
+       follows it. A percentage, so a browser's own font size still counts. */
+    font-size: var(--text-size, 100%);
+  }
+
+  :root[data-text-resizing] *,
+  :root[data-text-resizing] *::before,
+  :root[data-text-resizing] *::after {
+    transition: none !important;
   }
 
   body {
@@ -227,6 +236,12 @@
   ::selection {
     background: hsl(var(--primary) / 0.22);
     color: inherit;
+  }
+
+  /* With large text, a grid that names no columns would grow to its longest line
+     and push cards off a phone. Keep it as wide as the screen allows. */
+  :where(:root[data-large-text] .grid) {
+    grid-auto-columns: minmax(0, 1fr);
   }
 
   /* Headings never orphan a single word; body copy avoids awkward rag */
@@ -413,7 +428,7 @@
   select,
   textarea {
     /* !important: a text-sm on one field must not bring the zoom back. */
-    font-size: 16px !important;
+    font-size: max(16px, 1rem) !important;
   }
 }
 
@@ -500,6 +515,10 @@ h1 {
 
 /* Print styles */
 @media print {
+  html {
+    font-size: 100%;
+  }
+
   body {
     background: white;
     color: black;
@@ -951,11 +970,11 @@ html {
    opts out with data-compact. */
 @media (pointer: coarse) and (max-width: 639px) {
   :is(button, a, input:not([type="checkbox"]):not([type="radio"]), select, summary, [role="combobox"], [role="tab"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"], [class~="min-h-8"], [class~="min-h-9"]):not([data-compact]) {
-    min-height: 2.75rem;
+    min-height: 44px;
   }
   /* Square icon buttons stay square. */
   :is(button, a):is([class~="w-9"], [class~="w-8"], [class~="w-7"], [class~="w-6"]):is([class~="h-9"], [class~="h-8"], [class~="h-7"], [class~="h-6"]):not([data-compact]) {
-    min-width: 2.75rem;
+    min-width: 44px;
   }
   /* Nothing an officer has to read in the field is set below 11px. */
   [class*="text-[9px]"],
@@ -1088,7 +1107,7 @@ html[data-mission-alert] .install-prompt {
   /* Without a height the inbox list ran off the screen and could not scroll. */
   @media (max-width: 639px) {
     .notification-panel {
-      max-height: calc(100vh - 80px - var(--bottom-nav-h, 0px) - var(--safe-bottom));
+      max-height: calc(100vh - 5rem - var(--bottom-nav-h, 0px) - var(--safe-bottom));
     }
   }
 }

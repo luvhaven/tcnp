@@ -544,7 +544,7 @@ export function MissionCardView({
                     </span>
                     <span className={cn('h-0.5 flex-1', index === stages.length - 1 ? 'bg-transparent' : item.state === 'done' ? 'bg-primary' : 'bg-border')} aria-hidden />
                   </div>
-                  <span className={cn('max-w-full truncate px-0.5 text-xs', item.state === 'current' ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+                  <span className={cn('max-w-full truncate px-0.5 text-xs large-text:whitespace-normal large-text:break-words', item.state === 'current' ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
                     {item.label}
                     <span className="sr-only">{item.state === 'done' ? ' (done)' : item.state === 'current' ? ' (now)' : ''}</span>
                   </span>
@@ -918,7 +918,7 @@ export function MissionCardView({
                             aria-pressed={isActive}
                             onClick={() => onSend(sign.key)}
                             className={cn(
-                              'flex min-h-14 w-full items-center gap-3 rounded-xl border px-3 py-2 text-left',
+                              'flex min-h-14 w-full items-center gap-3 large-text:flex-wrap large-text:gap-y-1 rounded-xl border px-3 py-2 text-left',
                               'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed',
                               isActive ? 'border-primary bg-primary/10' : 'border-border bg-card hover:bg-muted/40',
                               !isActive && (sending || sign.blocked) && 'opacity-60',
@@ -927,7 +927,7 @@ export function MissionCardView({
                             <span className={cn('flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border', SEVERITY_SOFT[severity])} aria-hidden>
                               <Icon className="h-4 w-4" />
                             </span>
-                            <span className="min-w-0 flex-1 leading-tight">
+                            <span className="min-w-0 flex-1 leading-tight large-text:basis-24">
                               <span className="block text-base font-semibold text-foreground">{sign.name}</span>
                               <span className="block text-sm text-muted-foreground">{sign.meaning}</span>
                             </span>

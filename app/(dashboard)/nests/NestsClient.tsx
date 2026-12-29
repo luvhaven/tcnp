@@ -432,7 +432,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
 
       <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
         {canSeeWork && (
-          <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 gap-1 p-1">
+          <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-1 p-1">
             <TabsTrigger value="nests" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><Hotel className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Nests</TabsTrigger>
             <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
             <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>

@@ -523,7 +523,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 animate-fade-in">
+    <div className="flex h-full min-h-0 flex-col gap-3 animate-fade-in large-text:max-lg:overflow-y-auto large-text:max-lg:overflow-x-hidden">
       {(locationError || journeyError) && <div role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm">{locationError} {locationError && confirmedAt !== null && 'The pins are the last known positions.'} {journeyError} <button type="button" className="underline" onClick={handleManualRefresh}>Retry</button></div>}
       {feedDelayed(confirmedAt, now) && !locationError && (
         <div role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
@@ -675,7 +675,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
         <div className={cn(
           'min-w-0 transition-all duration-300 ease-in-out',
           // On phones the panel stacks below the map, so give the map a fixed share and let the panel scroll.
-          sidebarOpen ? 'h-[42dvh] min-h-[260px] shrink-0 lg:h-auto lg:min-h-0 lg:shrink lg:flex-[0.74]' : 'flex-1 min-h-[300px]'
+          sidebarOpen ? 'h-[42dvh] min-h-[max(260px,13.5rem)] shrink-0 lg:h-auto lg:min-h-0 lg:shrink lg:flex-[0.74]' : 'flex-1 min-h-[300px]'
         )}>
           <Card className="flex flex-col h-full overflow-hidden shadow-lg border border-border/70">
             <CardContent className="flex-1 p-0 relative min-h-0 lg:min-h-[360px]">
@@ -723,7 +723,7 @@ export default function LiveTrackingMap({ startListClosed = false }: { startList
         {/* Sidebar column */}
         <div
           className={cn(
-            'flex-1 min-h-0 lg:flex-[0.26] w-full lg:w-auto flex flex-col gap-3 overflow-y-auto overscroll-contain pb-2 transition-all duration-300 ease-in-out [-webkit-overflow-scrolling:touch]',
+            'flex-1 min-h-0 lg:flex-[0.26] large-text:max-lg:min-h-56 w-full lg:w-auto flex flex-col gap-3 overflow-y-auto overscroll-contain large-text:max-lg:overscroll-auto pb-2 transition-all duration-300 ease-in-out [-webkit-overflow-scrolling:touch]',
             sidebarOpen ? 'min-w-[240px] opacity-100' : 'hidden lg:flex invisible pointer-events-none opacity-0 lg:max-w-0 lg:min-w-0 lg:overflow-hidden'
           )}
           style={{ willChange: 'opacity, max-width' }}

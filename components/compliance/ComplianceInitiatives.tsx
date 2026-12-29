@@ -450,7 +450,7 @@ export default function ComplianceInitiatives() {
             <h2 id="compliance-initiatives-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Plan the moments that strengthen the team.</h2>
             <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">One accountable workspace for the year-end party, team bonding and awards—from intent to the last completed task.</p>
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:min-w-[340px]">
+          <div className="grid grid-cols-3 gap-2 sm:min-w-[21.25rem] large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
             {[
               [projects.length, "Initiatives"],
               [activeProjectCount, "In motion"],
@@ -471,7 +471,7 @@ export default function ComplianceInitiatives() {
 
       <Tabs value={activeType} onValueChange={setActiveType} className="space-y-5">
         <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <TabsList className="grid h-auto w-full grid-cols-4 rounded-xl p-1 sm:inline-flex sm:w-auto">
+          <TabsList className="grid h-auto w-full grid-cols-4 large-text:grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] rounded-xl p-1 sm:inline-flex sm:w-auto">
             <TabsTrigger value="all">All</TabsTrigger>
             <TabsTrigger value="year_end_party">Year-end</TabsTrigger>
             <TabsTrigger value="team_bonding">Bonding</TabsTrigger>

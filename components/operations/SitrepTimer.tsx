@@ -224,8 +224,8 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
 
   return (
     <div className={cn('rounded-xl border p-3', isCritical ? 'border-destructive/40 bg-destructive/10' : 'border-border bg-muted/30')}>
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
+      <div className="flex items-center gap-3 large-text:flex-wrap">
+        <div className="min-w-0 flex-1 large-text:min-w-min">
           <p className="flex items-center gap-1.5 text-sm font-medium text-muted-foreground">
             <Timer className={cn('h-4 w-4', isCritical ? 'text-destructive' : 'text-primary')} aria-hidden />
             {overdue ? 'SITREP overdue by' : 'Next SITREP in'}

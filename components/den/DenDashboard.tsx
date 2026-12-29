@@ -22,7 +22,7 @@ type Props = { onNavigate: (tab: DenTab) => void }
 
 const TONE_BAR = { success: "bg-emerald-500", warning: "bg-amber-500", destructive: "bg-destructive" } as const
 const CHART = { done: "#10b981", open: "#94a3b8", used: "#f97316" }
-const tooltipStyle = { borderRadius: 12, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: 12 }
+const tooltipStyle = { borderRadius: 12, border: "1px solid hsl(var(--border))", background: "hsl(var(--card))", color: "hsl(var(--foreground))", fontSize: "0.75rem" }
 
 function Section({ icon: Icon, title, description, children }: { icon: typeof Users; title: string; description: string; children: React.ReactNode }) {
   return (
@@ -162,7 +162,7 @@ export default function DenDashboard({ onNavigate }: Props) {
                     tickFormatter={(name: string) => (name.length > 15 ? `${name.slice(0, 14)}…` : name)}
                   />
                   <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
-                  <Legend wrapperStyle={{ fontSize: 12 }} />
+                  <Legend wrapperStyle={{ fontSize: "0.75rem" }} />
                   <Bar dataKey="done" name="Done" stackId="tasks" fill={CHART.done} radius={[0, 0, 0, 0]} />
                   <Bar dataKey="open" name="Open" stackId="tasks" fill={CHART.open} radius={[0, 4, 4, 0]} />
                 </BarChart>
@@ -192,7 +192,7 @@ export default function DenDashboard({ onNavigate }: Props) {
       </Section>
 
       <Section icon={Boxes} title="Inventory" description="Stock levels, what needs reordering, and how fast stock is being used.">
-        <div className="grid grid-cols-3 gap-2 sm:gap-3">
+        <div className="grid grid-cols-3 gap-2 sm:gap-3 large-text:grid-cols-[repeat(auto-fit,minmax(5rem,1fr))]">
           <StatCard label="Items" value={inventory.items} icon={Boxes} onClick={() => onNavigate("inventory")} />
           <StatCard label="Low stock" value={inventory.low_stock} tone={inventory.low_stock ? "warning" : "neutral"} onClick={() => onNavigate("inventory")} />
           <StatCard label="Out of stock" value={inventory.out_of_stock} tone={inventory.out_of_stock ? "destructive" : "neutral"} onClick={() => onNavigate("inventory")} />
@@ -260,7 +260,7 @@ export default function DenDashboard({ onNavigate }: Props) {
         {reporting.outstanding.length > 0 && (
           <ul className="divide-y rounded-xl border border-amber-500/40">
             {reporting.outstanding.map(row => (
-              <li key={row.program_id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
+              <li key={row.program_id} className="flex items-center justify-between gap-3 px-3 large-text:flex-wrap large-text:gap-y-0.5 py-2 text-sm">
                 <span className="min-w-0 truncate">{row.program_name}</span>
                 <span className="shrink-0 text-xs text-muted-foreground">
                   {row.end_date ? `Ended ${format(new Date(`${row.end_date}T00:00:00`), "d MMM yyyy")}` : "Ended"} · {row.has_draft ? "draft started" : "not started"}

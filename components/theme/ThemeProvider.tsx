@@ -1,6 +1,8 @@
 'use client'
 
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore } from 'react'
+import { useTextSize } from '@/hooks/useTextSize'
+import { applyTextSize, readTextSize } from '@/lib/text-size'
 import { normalizeTheme, resolveTheme, type AppTheme, type ResolvedTheme } from '@/lib/theme'
 import { installNativeBack, reportChromeToNative } from '@/lib/native-shell'
 export type { AppTheme } from '@/lib/theme'
@@ -49,6 +51,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   // colour the page is so the two always match, whatever theme is chosen.
   useEffect(() => { applyTheme(theme); reportChromeToNative() }, [theme, resolvedTheme])
   useEffect(() => { installNativeBack() }, [])
+  // The first-paint script has already done this. It is repeated because React
+  // clears what the script put on <html> if it ever has to rebuild the page.
+  const textSize = useTextSize()
+  useEffect(() => { applyTextSize(readTextSize()) }, [textSize])
   const value = useMemo(() => ({ theme, resolvedTheme, setTheme }), [theme, resolvedTheme])
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>
 }
