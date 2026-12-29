@@ -353,7 +353,7 @@ export function buildCity(detail: 'high' | 'low'): City {
     g.paint(MAT.white).frustum(x, -1.95, z, 5.6, 1.7, 7.2, 2.4, 1.1, yaw); g.paint(MAT.team).box(x, -0.85, z, 2.4, 1, 1.5, yaw)
   }
 
-  return { ground: g, car: buildCar(), plane: buildPlane(detail), roof: buildRoof(), person: buildPerson(detail === 'high' ? 9 : 6), seat: buildSeat(), seats: new Float32Array(seatList), held, lamps, runwayLights, footprints }
+  return { ground: g, car: buildCar(), plane: buildPlane(detail), roof: buildRoof(), person: buildPerson(5), seat: buildSeat(), seats: new Float32Array(seatList), held, lamps, runwayLights, footprints }
 }
 
 function building(g: Mesh, x: number, z: number, w: number, h: number, d: number, rnd: () => number) {
