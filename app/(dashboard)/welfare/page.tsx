@@ -31,6 +31,7 @@ import WelfareOperations from "@/components/welfare/WelfareOperations"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { UtensilsCrossed, BellRing, HeartHandshake, Users, ClipboardList, UsersRound } from "lucide-react"
 
@@ -210,7 +211,8 @@ function WelfareContent() {
               <TabsContent value="tasks">
                 <UnitTasks unitSlug="welfare" />
               </TabsContent>
-              <TabsContent value="team">
+              <TabsContent value="team" className="space-y-6">
+                <UnitTeam unitSlug="welfare" />
                 <UnitProgrammeTeam unitSlug="welfare" />
               </TabsContent>
             </>

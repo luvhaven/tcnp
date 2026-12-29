@@ -45,6 +45,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { todayInLagos } from "@/lib/lagos-date"
 
@@ -713,6 +714,7 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
               <UnitTasks unitSlug="november_nest" />
             </TabsContent>
             <TabsContent value="team" className="space-y-6">
+              <UnitTeam unitSlug="november_nest" />
               <UnitProgrammeTeam unitSlug="november_nest" />
             </TabsContent>
           </>
