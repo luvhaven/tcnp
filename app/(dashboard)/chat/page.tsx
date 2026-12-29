@@ -69,7 +69,13 @@ function ChatContent() {
     // A program with a team value is its Music Ministers room; without one, the Program chat.
     : requestedProgram ? room.programId === requestedProgram && !room.papaId && room.team === requestedTeam
       : requestedTeam ? room.team === requestedTeam : false)
-  const active = selected ? rooms.find(room => room.id === selected) : requestedRoom || (wide && !hasRequestedRoom ? rooms.find(room => room.kind === 'program') || rooms.find(room => room.kind === 'papa' || room.kind === 'music') || rooms[0] : undefined)
+  // On a wide screen the first chat opens by itself, and stays the open one
+  // when the order of the chats changes under it.
+  const [firstId, setFirstId] = useState<string | null>(null)
+  const opensFirst = wide && !selected && !hasRequestedRoom
+  const active = selected ? rooms.find(room => room.id === selected) : requestedRoom || (opensFirst ? rooms.find(room => room.id === firstId) || rooms.find(room => room.kind === 'program') || rooms.find(room => room.kind === 'papa' || room.kind === 'music') || rooms[0] : undefined)
+  const nextFirstId = opensFirst ? active?.id ?? firstId : null
+  if (nextFirstId !== firstId) setFirstId(nextFirstId)
   // Addresses written by selectRoom below. They change useSearchParams like a
   // navigation would, but they are not one: the workspace (and its remembered
   // Programs/Teams choices) must not be remounted for them.

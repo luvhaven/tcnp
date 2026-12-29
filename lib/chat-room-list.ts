@@ -23,29 +23,38 @@ export function chatRoomDetail(room: ChatRoomSummary): string {
 }
 
 /**
- * Rooms that received messages, newest first. A room moves to the top when
- * something arrives and stays put when it is read, so the list never jumps
- * under the finger of the officer opening it.
+ * Rooms with news: first those that mention this officer, then the other
+ * unread ones, then those already read, each newest first. The order is made
+ * when something arrives (or, with "before" equal to "after", when the list
+ * comes back on screen), never by reading a room, so nothing jumps under the
+ * finger of the officer opening it.
  */
 export function bumpChatRooms(recent: readonly string[], before: UnreadRooms, after: UnreadRooms): readonly string[] {
   const risen = Object.keys(after)
     .filter(id => after[id].unread > (before[id]?.unread ?? 0))
     .sort((a, b) => Number(after[b].mentions > 0) - Number(after[a].mentions > 0) || after[b].unread - after[a].unread)
-  return risen.length ? [...risen, ...recent.filter(id => !risen.includes(id))] : recent
+  const waiting = (id: string) => after[id]?.mentions > 0 ? 0 : after[id]?.unread > 0 ? 1 : 2
+  // Array.sort keeps the newest first among equals.
+  const next = [...risen, ...recent.filter(id => !risen.includes(id))].sort((a, b) => waiting(a) - waiting(b))
+  return next.every((id, index) => id === recent[index]) ? recent : next
 }
 
-/** Rooms with recent messages first, then each program with its rooms, teams and Oscars. */
+/**
+ * The programme's main chat always stands at the top. Then the rooms with news
+ * (bumpChatRooms), then each program with its rooms, the teams and the Oscars.
+ */
 export function orderChatRooms(rooms: readonly ChatRoomSummary[], recent: readonly string[]): ChatRoomSummary[] {
   const place = new Map(recent.map((id, index) => [id, index]))
   const programs = new Map<string | null, number>()
   for (const room of rooms) if (groupOf(room) === 'program' && !programs.has(room.programId)) programs.set(room.programId, programs.size)
   const groups = { program: 0, team: 1, oscar: 2 }
   const inProgram = (room: ChatRoomSummary) => room.kind === 'program' ? 0 : room.kind === 'music' ? 1 : 2
+  const main = (room: ChatRoomSummary) => room.kind === 'program' ? 0 : 1
   // Array.sort keeps the order the server sent within a group.
-  return [...rooms].sort((a, b) => (place.get(a.id) ?? Infinity) === (place.get(b.id) ?? Infinity)
+  return [...rooms].sort((a, b) => main(a) - main(b) || ((place.get(a.id) ?? Infinity) === (place.get(b.id) ?? Infinity) || main(a) === 0
     ? groups[groupOf(a)] - groups[groupOf(b)]
       || (groupOf(a) === 'program' ? programs.get(a.programId)! - programs.get(b.programId)! || inProgram(a) - inProgram(b) : 0)
-    : (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity))
+    : (place.get(a.id) ?? Infinity) - (place.get(b.id) ?? Infinity)))
 }
 
 /**

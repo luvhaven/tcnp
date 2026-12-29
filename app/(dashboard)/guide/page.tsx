@@ -164,15 +164,19 @@ const sections = [
     content: [
       {
         heading: 'Choosing a Room',
-        body: 'At the top of the Chat page, choose **Programmes** or **Teams**.\n• **Programmes** — pick the programme, then the room under **Room**: **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams** — your team\'s room\n\nExecutives and admins can open every room, and so can each unit\'s Team Lead and Sub-Team Leads. When a programme is completed, its chats leave the page; no message is deleted. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
+        body: 'The Chat page lists every chat you can open. The programme\'s main chat stands at the top, then the chats that mention you, then the other unread ones. Search, or use the filters, to narrow the list.\n• **Programmes**: the **Programme chat** (active officers assigned to the programme join automatically), a **Papa room** (his duty officers join automatically), or **Music Ministers** (one room for all the music ministers of the programme)\n• **Teams**: your team\'s room\n\nExecutives and admins can open every room, and so can each unit\'s Team Lead and Sub-Team Leads. When a programme is completed, its chats leave the page; no message is deleted. The room you pick stays in the address, so a refresh or a shared link opens the same room.',
       },
       {
         heading: 'Mentions',
         body: '• Type **@Name** to mention someone — they receive a notification\n• Type **@@Name** to send a **restricted message** — only the mentioned members, executives and admins can read it. Choose each @@ recipient from the suggestions before sending\n• Editing a message keeps its original audience; send a new message to change who can read it',
       },
       {
+        heading: 'Pinned Messages',
+        body: 'Admins, the Head of Command, HOPs and executives can pin a message for everyone in the chat: tap the message, then the pin. A chat keeps up to three pins, in a bar under its name; a fourth takes the place of the oldest.\n• **Tap the bar** to go to the message. With several pins, tap again for the next one\n• **Unpin** with the button at the end of the bar\n• Restricted messages cannot be pinned',
+      },
+      {
         heading: 'Search Messages',
-        body: 'Use the search box above the messages to filter by keyword. It searches only the messages loaded so far: if nothing matches, load earlier messages to search further back. Clear the search to see all messages again.',
+        body: 'Tap the magnifying glass at the top of the chat to filter by keyword. It searches only the messages loaded so far: if nothing matches, load earlier messages to search further back. Clear the search to see all messages again.',
       },
       {
         heading: 'Load Earlier Messages',
@@ -180,7 +184,7 @@ const sections = [
       },
       {
         heading: 'Message Actions',
-        body: '• On a phone, **tap a message** to show its actions; on a computer, hover over it\n• **Reply** — answer a specific message\n• **Edit** — you can edit your own messages within 3 minutes of sending\n• **Delete** — removes the message from view\n• **React** — add an emoji reaction\n• **Read receipts** — a double tick shows the message has been seen',
+        body: '• On a phone, **tap a message** to show its actions; on a computer, hover over it\n• **Reply** — answer a specific message; tap the quoted words to go back to it\n• **Edit** — you can edit your own messages within 3 minutes of sending\n• **Delete** — removes the message from view\n• **React** — add an emoji reaction\n• **Read receipts** — a double tick shows the message has been seen',
       },
       {
         heading: 'Presence & Typing',
