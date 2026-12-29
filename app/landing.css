@@ -386,8 +386,10 @@
   transform: translateX(-50%);
 }
 
-.landing[data-title='standing']:not([data-world='off']) .landing-hero h1 {
+/* Like the still, it waits until the city has finished fading in */
+.landing[data-title='standing'][data-world='on'] .landing-hero h1 {
   opacity: 0;
+  transition: opacity 0.2s 0.7s;
 }
 
 .landing-hero .landing-frame {

@@ -71,5 +71,6 @@ test('the headline is never missing: the page keeps its own words until the city
   assert.ok(stage.indexOf('root.dataset.title = standing') > stage.indexOf('world.draw('))
   assert.equal(stage.match(/dataset\.title = /g).length, 1)
   assert.equal(css.match(/data-title='standing'\]/g).length, 1)
-  assert.match(css, /\[data-title='standing'\]:not\(\[data-world='off'\]\) \.landing-hero h1/)
+  assert.match(css, /\[data-title='standing'\]\[data-world='on'\] \.landing-hero h1 \{\s*opacity: 0;\s*transition: opacity 0\.2s 0\.7s;/)
+  assert.match(css, /\.landing-stage\[data-on='true'\] \{\s*opacity: 1;\s*transition: opacity 0\.7s;/)
 })
