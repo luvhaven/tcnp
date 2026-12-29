@@ -8,7 +8,7 @@ function loadTs(path) {
   const mod = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(path, 'utf8'), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-  }).outputText, { exports: mod.exports, module: mod, require })
+  }).outputText, { exports: mod.exports, module: mod, require, process: { env: {} } })
   return mod.exports
 }
 

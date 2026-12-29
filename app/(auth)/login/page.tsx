@@ -50,7 +50,9 @@ const TEAM_OPTIONS = [
   { value: "swift", label: "Team Swift" },
 ];
 
-const LOGIN_REQUEST_TIMEOUT_MS = 12_000;
+// The server gives up on its own after 7 seconds; the rest is for the phone's
+// connection, which on weak mobile data can need well over the 5 this left.
+const LOGIN_REQUEST_TIMEOUT_MS = 30_000;
 const RESET_STORAGE_KEY = "tcnp_reset_session";
 
 // ─── Sub-components ───────────────────────────────────────────────────────────
@@ -331,8 +333,8 @@ export default function LoginPage() {
         const message =
           requestTimedOut
             ? "Sign-in is taking longer than expected. Check your connection and try again."
-            : err?.message === "Failed to fetch"
-            ? "Unable to reach the TCNP application server. Please refresh and try again."
+            : err instanceof TypeError // "Failed to fetch" on Chrome, "Load failed" on iPhones
+            ? "TCNP could not be reached on this network. Try again, or switch between Wi-Fi and mobile data."
             : err?.message || "Failed to login";
         setFormError(message);
         toast.error(message);

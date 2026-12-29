@@ -157,6 +157,36 @@ const withPWA = require("@ducanh2912/next-pwa").default({
         handler: "NetworkOnly",
       },
       {
+        // Opening a page: always the network, but for 25 seconds at most, then
+        // /offline.html, which says what is wrong and opens the app when it
+        // gets through. The general rule below has no `options`, so next-pwa
+        // never attached the fallback to it: a failed page load showed the
+        // browser's own error, or nothing in an installed app. Written as a
+        // function because Workbox refuses a time limit on "NetworkOnly". It
+        // is copied into the worker as text, so it can use nothing from here.
+        urlPattern: ({ url, request }) => url.origin === self.location.origin && request.mode === 'navigate',
+        handler: async ({ request }) => {
+          // Cancel the stalled request, not just stop waiting for it: the
+          // browser holds the next request for the same page behind it.
+          const controller = new AbortController();
+          let page = request;
+          try { page = new Request(request, { signal: controller.signal }); } catch { /* Older browsers: no cancelling. */ }
+          let timer;
+          try {
+            return await Promise.race([
+              fetch(page),
+              new Promise((_, reject) => {
+                timer = setTimeout(() => { controller.abort(); reject(new Error('Page load timed out')); }, 25000);
+              }),
+            ]);
+          } catch {
+            return (await caches.match('/offline.html', { ignoreSearch: true })) || Response.error();
+          } finally {
+            clearTimeout(timer);
+          }
+        },
+      },
+      {
         urlPattern: ({ url }) => url.origin === self.location.origin && !url.pathname.startsWith('/_next/static/') && !/\.(?:png|svg|ico|woff2?)$/.test(url.pathname),
         handler: "NetworkOnly",
       },
