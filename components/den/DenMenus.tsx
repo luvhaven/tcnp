@@ -393,7 +393,7 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
               <Label htmlFor="menu-title">Title *</Label>
               <Input id="menu-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Day 2 — Jollof Special" required />
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 large-text:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
               <div className="space-y-2">
                 <Label htmlFor="menu-date">Date *</Label>
                 <Input id="menu-date" type="date" value={form.menu_date} onChange={(e) => setForm({ ...form, menu_date: e.target.value })} required />

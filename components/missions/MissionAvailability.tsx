@@ -608,7 +608,7 @@ export function AvailabilityRosterButton({
                       <label
                       key={r.id}
                       className={cn(
-                        "flex items-center gap-3 rounded-lg border p-2.5 transition-colors",
+                        "flex items-center gap-3 rounded-lg border p-2.5 large-text:flex-wrap transition-colors",
                         canSelect && "cursor-pointer",
                         selected.includes(r.user_id) ? "border-primary bg-primary/5" : "hover:bg-muted/50",
                         r.response === "no" && "bg-muted/30"
@@ -634,7 +634,7 @@ export function AvailabilityRosterButton({
                       <Avatar className="h-9 w-9">
                         {r.users?.photo_url ? <AvatarImage src={r.users.photo_url} /> : <AvatarFallback className="text-xs">{initials(r.users?.full_name)}</AvatarFallback>}
                       </Avatar>
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 large-text:basis-20">
                         <p className="truncate text-sm font-medium">{r.users?.full_name ?? r.users?.email ?? "Officer"}</p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1">
                           {r.users?.role && <Badge variant="secondary" className="text-[11px] uppercase">{r.users.role.replace(/_/g, " ")}</Badge>}
@@ -653,9 +653,9 @@ export function AvailabilityRosterButton({
 
               {/* Bulk assign action */}
               {canAssign && selected.length > 0 && (
-                <div className="flex items-center justify-between rounded-lg border border-primary/30 bg-primary/5 p-3">
+                <div className="flex items-center justify-between rounded-lg large-text:flex-wrap large-text:gap-2 border border-primary/30 bg-primary/5 p-3">
                   <p className="text-sm font-medium">{selected.length} selected</p>
-                  <Button size="sm" className="gap-1" onClick={assignSelected} disabled={assigning}>
+                  <Button size="sm" className="gap-1 large-text:h-auto large-text:min-h-10 large-text:max-w-full large-text:whitespace-normal large-text:py-1" onClick={assignSelected} disabled={assigning}>
                     {assigning ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
                     Assign to {programName}
                   </Button>

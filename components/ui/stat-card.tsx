@@ -49,8 +49,10 @@ export function StatCard({
   const tones = TONES[tone]
 
   const body = (
-    <div className="flex items-start justify-between gap-2">
-      <div className="min-w-0">
+    // The icon moves above the words when large text leaves no room beside it.
+    // (Wrapping upwards swaps start and end, so items-end is the top.)
+    <div className="flex items-start justify-between gap-2 large-text:flex-wrap-reverse large-text:items-end">
+      <div className="min-w-0 large-text:flex-1 large-text:basis-16">
         <p className="text-xs font-medium text-muted-foreground">{label}</p>
         <p className={cn("stat-figure mt-1.5 text-2xl font-bold sm:text-3xl", tones.value, valueClassName)}>
           {value}
@@ -98,7 +100,7 @@ export function StatGrid({
     <div
       className={cn(
         "grid gap-3 sm:gap-4",
-        columns === 3 ? "grid-cols-3 gap-2 sm:gap-4" : "grid-cols-2 nav:grid-cols-4",
+        columns === 3 ? "grid-cols-3 gap-2 sm:gap-4 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]" : "grid-cols-2 nav:grid-cols-4",
         className
       )}
       {...props}

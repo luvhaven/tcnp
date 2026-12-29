@@ -601,7 +601,7 @@ export default function LoginPage() {
       </div>
 
       {/* ── Main card ─────────────────────────────────────────────────────── */}
-      <div className="w-full max-w-[420px] relative z-10 px-5 sm:px-4">
+      <div className="w-full max-w-[26.25rem] relative z-10 px-5 sm:px-4">
         <div
           className="rounded-[2rem] border border-white/10 p-6 sm:p-10 overflow-hidden"
           onInput={() => { typing.current = true; }}

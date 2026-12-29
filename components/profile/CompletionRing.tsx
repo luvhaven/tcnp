@@ -50,8 +50,8 @@ export function CompletionRing({
   const showInnerLabel = showLabel && !!label && size >= 80
 
   return (
-    <div className="relative inline-flex items-center justify-center shrink-0" style={{ width: size, height: size }}>
-      <svg width={size} height={size} className="-rotate-90">
+    <div className="relative inline-flex items-center justify-center shrink-0" style={{ width: `${size / 16}rem`, height: `${size / 16}rem` }}>
+      <svg viewBox={`0 0 ${size} ${size}`} className="h-full w-full -rotate-90">
         <circle
           cx={size / 2}
           cy={size / 2}

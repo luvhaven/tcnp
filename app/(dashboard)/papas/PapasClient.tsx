@@ -592,7 +592,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                               {papa.title} {papa.full_name}
                             </h3>
                             {programName && (
-                              <Badge variant="outline" className="text-xs font-medium bg-primary/5 text-primary border-primary/20">
+                              <Badge variant="outline" className="text-xs font-medium bg-primary/5 text-primary border-primary/20 large-text:max-w-full large-text:whitespace-normal">
                                 {programName}
                               </Badge>
                             )}
@@ -653,7 +653,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                                 </Badge>
                               )}
                               {papa.mic_preference && (
-                                <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0">
+                                <Badge variant="secondary" className="text-[11px] font-medium gap-1 py-0 h-5 large-text:h-auto large-text:max-w-full large-text:whitespace-normal bg-amber-500/10 text-amber-600 dark:text-amber-400 border-0">
                                   <Mic className="h-2.5 w-2.5" />
                                   Mic: {papa.mic_preference}
                                 </Badge>
@@ -670,7 +670,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                       </div>
 
                       {/* Actions */}
-                      <div className="flex w-full shrink-0 items-center justify-end gap-2 self-end border-t border-border/40 pt-2 sm:w-auto sm:gap-1.5 sm:self-center sm:border-t-0 sm:pt-0">
+                      <div className="flex w-full large-text:flex-wrap shrink-0 items-center justify-end gap-2 self-end border-t border-border/40 pt-2 sm:w-auto sm:gap-1.5 sm:self-center sm:border-t-0 sm:pt-0">
                         <Button variant="outline" size="sm" onClick={() => setViewer({ papaId: papa.id, step: 'details' })} className="h-11 flex-1 gap-1 text-sm sm:h-9 sm:flex-none sm:text-xs" aria-label={`View ${papa.full_name}`}>
                           <Eye className="h-3.5 w-3.5" aria-hidden="true" />
                           <span>View</span>

@@ -271,8 +271,8 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
       editing && 'ring-2 ring-primary/30 shadow-md'
     )}>
       <CardHeader className="pb-3">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-3">
+        <div className="flex items-start justify-between gap-3 large-text:flex-wrap">
+          <div className="flex min-w-0 items-center gap-3 large-text:flex-1 large-text:basis-32">
             {papa.profile_photo_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

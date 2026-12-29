@@ -245,7 +245,7 @@ function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, progra
                 </ul>
               </ListState>
               {canEdit && (
-                <form className="grid gap-2 sm:grid-cols-[1fr_110px_130px_auto]" onSubmit={(event) => { event.preventDefault(); addPrice() }}>
+                <form className="grid gap-2 sm:grid-cols-[1fr_6.875rem_8.125rem_auto]" onSubmit={(event) => { event.preventDefault(); addPrice() }}>
                   <Input aria-label="Item" placeholder="Item, e.g. Jollof rice" value={price.item} onChange={(event) => setPrice({ ...price, item: event.target.value })} />
                   <Input aria-label="Unit" placeholder="per plate" value={price.unit} onChange={(event) => setPrice({ ...price, unit: event.target.value })} />
                   <Input aria-label="Price in naira" inputMode="decimal" placeholder="Price (NGN)" value={price.price} onChange={(event) => setPrice({ ...price, price: event.target.value })} />
@@ -277,7 +277,7 @@ function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, progra
                       {row.amount != null && <span className="shrink-0 tabular-nums">{formatMoney(row.amount, row.currency)}</span>}
                       {canEdit ? (
                         <Select value={row.status} onValueChange={(value) => mutate.mutate({ run: () => db.from("vendor_engagements").update({ status: value }).eq("id", row.id).select("id"), done: "Status updated", needRow: true })}>
-                          <SelectTrigger className="h-8 w-[130px] shrink-0" aria-label={`Status of ${row.service}`}><SelectValue /></SelectTrigger>
+                          <SelectTrigger className="h-8 w-[8.125rem] shrink-0" aria-label={`Status of ${row.service}`}><SelectValue /></SelectTrigger>
                           <SelectContent>
                             {(Object.keys(VENDOR_ENGAGEMENT_STATUS_LABEL) as VendorEngagementStatus[]).map(status => <SelectItem key={status} value={status}>{VENDOR_ENGAGEMENT_STATUS_LABEL[status]}</SelectItem>)}
                           </SelectContent>
@@ -288,7 +288,7 @@ function VendorRecord({ vendor, summary, canEdit, canRate, currentUserId, progra
                 </ul>
               </ListState>
               {canEdit && (
-                <form className="grid gap-2 sm:grid-cols-[1fr_140px_130px_auto]" onSubmit={(event) => { event.preventDefault(); addUsage() }}>
+                <form className="grid gap-2 sm:grid-cols-[1fr_8.75rem_8.125rem_auto]" onSubmit={(event) => { event.preventDefault(); addUsage() }}>
                   <Input aria-label="What they supplied" placeholder={programForNew ? `Supplied for ${programName(programForNew) ?? "this programme"}` : "What they supplied"} value={usage.service} onChange={(event) => setUsage({ ...usage, service: event.target.value })} />
                   <Input aria-label="Amount in naira" inputMode="decimal" placeholder="Amount (NGN)" value={usage.amount} onChange={(event) => setUsage({ ...usage, amount: event.target.value })} />
                   <Select value={usage.status} onValueChange={(value) => setUsage({ ...usage, status: value as VendorEngagementStatus })}>

@@ -784,7 +784,7 @@ export default function DashboardPage() {
                 return (
                   <li key={journey.id}>
                     <button
-                      className="w-full flex items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:bg-accent/50"
+                      className="w-full flex items-center gap-4 large-text:flex-wrap large-text:gap-y-1 px-5 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:bg-accent/50"
                       // Journeys scrolls to and highlights this journey.
                       onClick={() => router.push(`/journeys?highlight=${journey.id}`)}
                     >
@@ -792,7 +792,7 @@ export default function DashboardPage() {
                         className={`h-2.5 w-2.5 shrink-0 rounded-full ${getStatusIndicatorClass(journey.status)}`}
                         aria-hidden="true"
                       />
-                      <div className="flex-1 min-w-0">
+                      <div className="flex-1 min-w-0 large-text:basis-28">
                         <p className="font-medium text-sm truncate">
                           {journey.papas?.title} {journey.papas?.full_name}
                         </p>
@@ -800,7 +800,7 @@ export default function DashboardPage() {
                           {[journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(" · ")}
                         </p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                      <div className="flex shrink-0 large-text:ml-auto items-center gap-2 sm:gap-3">
                         {/* Phones stack the status over the time so the label
                             is never reduced to a colour dot. */}
                         <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
@@ -836,14 +836,14 @@ export default function DashboardPage() {
                 return (
                   <li key={journey.id}>
                     <button
-                      className="w-full flex items-center gap-4 px-5 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:bg-accent/50"
+                      className="w-full flex items-center gap-4 large-text:flex-wrap large-text:gap-y-1 px-5 py-3.5 text-left transition-colors hover:bg-accent/50 focus-visible:outline-none focus-visible:bg-accent/50"
                       onClick={() => router.push("/my-operations")}
                     >
                       <div
                         className={`h-2.5 w-2.5 shrink-0 rounded-full ${getStatusIndicatorClass(journey.status)}`}
                         aria-hidden="true"
                       />
-                      <div className="flex-1 min-w-0">
+                      <div className="flex-1 min-w-0 large-text:basis-28">
                         <p className="font-medium text-sm truncate">
                           {journey.papas?.title} {journey.papas?.full_name ?? "Papa"} · {journey.origin || "Origin"} → {journey.destination || "Destination"}
                         </p>
@@ -851,7 +851,7 @@ export default function DashboardPage() {
                           {[journey.cheetahs?.call_sign, journey.cheetahs?.registration_number].filter(Boolean).join(" · ") || "No Cheetah yet"}
                         </p>
                       </div>
-                      <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+                      <div className="flex shrink-0 large-text:ml-auto items-center gap-2 sm:gap-3">
                         <div className="flex flex-col items-end gap-1 sm:flex-row sm:items-center sm:gap-3">
                           <JourneyStatusBadge status={journey.status} />
                           <span className="text-[11px] text-muted-foreground whitespace-nowrap">

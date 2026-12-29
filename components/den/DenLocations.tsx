@@ -275,8 +275,8 @@ export default function DenLocations({ densQuery, programs, selectedProgram, can
                     >
                       <Card className="flex h-full flex-col overflow-hidden">
                         <CardHeader className="pb-2">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
+                          <div className="flex items-start justify-between gap-2 large-text:flex-wrap">
+                            <div className="min-w-0 large-text:flex-1 large-text:basis-28">
                               <CardTitle className="truncate text-lg">{den.name}</CardTitle>
                               {programName && <Badge variant="outline" className="mt-1">{programName}</Badge>}
                             </div>

@@ -360,7 +360,7 @@ export const MessageBubble = memo(({
                             data-chat-popup
                             className={cn(
                                 // Sits on the bubble's top edge whatever its own height, so it never covers the words.
-                                'absolute bottom-full -mb-0.5 z-20 flex gap-0.5 rounded-xl border bg-popover p-1 shadow-lg transition-opacity',
+                                'absolute bottom-full -mb-0.5 z-20 flex gap-0.5 large-text:w-max large-text:max-w-[calc(100vw-4.5rem)] large-text:flex-wrap rounded-xl border bg-popover p-1 shadow-lg transition-opacity',
                                 isOwn ? 'right-0' : 'left-0',
                                 actionsOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
                             )}
@@ -382,7 +382,7 @@ export const MessageBubble = memo(({
                     )}
 
                     {isPickerOpen && (
-                        <div data-chat-popup role="group" aria-label="Reactions" className={cn('absolute bottom-full z-30 mb-1.5 flex gap-1 rounded-2xl border bg-popover p-1.5 shadow-2xl animate-in slide-in-from-bottom-2 duration-150', isOwn ? 'right-0' : 'left-0')}>
+                        <div data-chat-popup role="group" aria-label="Reactions" className={cn('absolute bottom-full z-30 mb-1.5 flex gap-1 large-text:w-max large-text:max-w-[calc(100vw-4.5rem)] large-text:flex-wrap rounded-2xl border bg-popover p-1.5 shadow-2xl animate-in slide-in-from-bottom-2 duration-150', isOwn ? 'right-0' : 'left-0')}>
                             {QUICK_REACTIONS.map(emoji => (
                                 <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { void toggleReaction(msg.id, emoji); setShowReactionPicker(null); setActionsOpen(false) }}
                                     className="h-9 w-9 rounded-xl hover:bg-muted flex items-center justify-center text-lg transition-transform hover:scale-110 active:scale-95">
@@ -410,7 +410,7 @@ export const MessageBubble = memo(({
                                     className={cn('relative flex h-7 min-w-10 justify-center select-none after:absolute after:inset-x-0 after:-inset-y-2 after:content-[""] items-center gap-1 rounded-full border bg-background px-2 text-xs shadow-sm transition-colors [-webkit-touch-callout:none]', mine ? 'border-primary/50 font-semibold text-primary' : 'border-border text-muted-foreground hover:border-primary/30')}>
                                     {r.emoji}<span>{r.count}</span>
                                 </button>
-                                <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-xs font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
+                                <span aria-hidden="true" className={cn('pointer-events-none absolute bottom-full z-30 mb-1.5 w-max max-w-[15rem] large-text:max-w-[min(15rem,66vw)] whitespace-normal rounded-lg border bg-popover px-2.5 py-1.5 text-left text-xs font-medium leading-snug text-popover-foreground shadow-lg', isOwn ? 'right-0' : 'left-0', heldEmoji === r.emoji ? 'block' : 'hidden [@media(hover:hover)]:group-hover/react:block group-focus-within/react:block')}>
                                     <span className="mr-1">{r.emoji}</span>{who}
                                 </span>
                             </span>

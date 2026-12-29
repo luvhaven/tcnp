@@ -1,5 +1,6 @@
 import type { Config } from "tailwindcss";
 import tailwindcssAnimate from "tailwindcss-animate";
+import plugin from "tailwindcss/plugin";
 
 const config: Config = {
   darkMode: ["class"],
@@ -21,6 +22,11 @@ const config: Config = {
   ],
 	theme: {
 		extend: {
+			// The app's thumb-sized control (h-11, size-11): it grows with large text
+			// (lib/text-size.ts) but never drops under 44px with small text.
+			spacing: {
+				11: 'max(2.75rem, 44px)',
+			},
 			screens: {
 				// Sidebar push-layout / drawer split (~tablet portrait+)
 				nav: '860px',
@@ -174,6 +180,12 @@ const config: Config = {
   		}
   	}
   },
-  plugins: [tailwindcssAnimate],
+  plugins: [
+    tailwindcssAnimate,
+    // large-text:… applies only while the officer's text size is above normal
+    // (lib/text-size.ts). It lets a row wrap or a grid drop a column to fit, and
+    // leaves the normal size exactly as designed.
+    plugin(({ addVariant }) => addVariant("large-text", ":root[data-large-text] &")),
+  ],
 };
 export default config;

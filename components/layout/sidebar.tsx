@@ -135,7 +135,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
     <div
       className={cn(
         "relative flex h-full flex-col border-r border-border/60 bg-gradient-to-b from-background via-card/95 to-background/95 shadow-xl backdrop-blur-sm transition-[width] duration-slow ease-out",
-        isMobile ? "w-full" : collapsed ? "w-[76px]" : "w-[248px]"
+        isMobile ? "w-full large-text:overflow-y-auto" : collapsed ? "w-[4.75rem]" : "w-[min(15.5rem,30vw)]"
       )}
     >
       {/* Desktop collapse toggle. Centred in the 64px top-bar row — (64 - 24) / 2
@@ -191,7 +191,7 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
         </div>
         {search.trim() && <p role="status" className="px-1 pt-2 text-xs text-muted-foreground">{resultCount} {resultCount === 1 ? 'page' : 'pages'} found</p>}
       </div>}
-      <nav aria-label="Main navigation" className="sidebar-scroll flex-1 overflow-y-auto p-2">
+      <nav aria-label="Main navigation" className={cn("sidebar-scroll flex-1 overflow-y-auto p-2", isMobile && "large-text:min-h-48 large-text:shrink-0")}>
         {filteredSections.length === 0 && <div className="px-3 py-6 text-sm leading-6"><p className="font-medium">No matching pages</p><p className="mt-1 text-muted-foreground">Try a page or unit name, such as Training.</p><button type="button" className="mt-3 rounded text-primary underline underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring" onClick={() => { setSearch(''); searchInput.current?.focus() }}>Show all available pages</button></div>}
         {filteredSections.map((section, sectionIndex) => (
           <div key={section.label} className={cn(sectionIndex > 0 && "mt-3")}>

@@ -96,7 +96,7 @@ test('phone dialogs are bottom sheets and small controls get a thumb-sized floor
   assert.match(dialog, /flex items-end justify-center[^"]*sm:items-center/)
   assert.match(dialog, /max-sm:rounded-t-2xl[^"]*max-sm:pb-\[calc\(1rem\+var\(--safe-bottom\)\)\]/)
   const css = fs.readFileSync('app/globals.css', 'utf8')
-  assert.match(css, /@media \(pointer: coarse\) and \(max-width: 639px\) \{[\s\S]*?min-height: 2\.75rem;/)
+  assert.match(css, /@media \(pointer: coarse\) and \(max-width: 639px\) \{[\s\S]*?min-height: 44px;/)
   assert.match(css, /@media \(hover: hover\) \{\s*\.card-hover:hover/)
 })
 

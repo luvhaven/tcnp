@@ -62,6 +62,10 @@ const sections = [
         heading: 'Who Can Do What',
         body: '**Super Admin / Admin / Captain / Vice Captain** → full system access\n**Command (Head of Command, Head of Operations, Command)** → command-level decisions, and every unit page\n**HOP of a programme** → that programme only, while it is in planning or active: its details, schedule, officers, journeys and duty teams. An administrator chooses the HOP when creating or editing the programme\n**Delta Oscar** → the journeys you are assigned to, and their call signs\n**Unit members** → your unit\'s pages, from your unit membership. A unit head or sub-lead runs the unit\n\nYour Oscar is a label that names your unit. Access comes from your role and your unit membership, not from the Oscar.',
       },
+      {
+        heading: 'Make the text bigger or smaller',
+        body: 'Tap your photo at the top of the screen, then **Text size**. Tap the large **A** for bigger text or the small **A** for smaller. The whole app changes at once, and the choice is saved on that device.',
+      },
     ],
   },
   {

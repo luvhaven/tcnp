@@ -60,7 +60,7 @@ export default function InstallPage() {
                             <p className="text-center text-sm text-muted-foreground">
                                 Install TCNP for one-tap access, a full-screen view and alerts even when the app is closed.
                             </p>
-                            <Button onClick={handleInstall} pending={busy} size="lg" className="h-12 w-full text-base">
+                            <Button onClick={handleInstall} pending={busy} size="lg" className="h-12 min-h-11 w-full text-base">
                                 {!busy && <Download aria-hidden="true" />}
                                 Install app
                             </Button>

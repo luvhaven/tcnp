@@ -249,7 +249,7 @@ export default function FinancePage() {
         </div>
         <div className="flex min-w-0 items-center gap-2">
           <Select value={filterCategory} onValueChange={setFilterCategory}>
-            <SelectTrigger aria-label="Filter by category" className="h-9 min-w-0 flex-1 sm:w-[170px] sm:flex-none"><SelectValue placeholder="Category" /></SelectTrigger>
+            <SelectTrigger aria-label="Filter by category" className="h-9 min-w-0 flex-1 sm:w-[10.625rem] sm:flex-none"><SelectValue placeholder="Category" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All categories</SelectItem>
               {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}

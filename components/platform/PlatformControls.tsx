@@ -167,7 +167,7 @@ function PlatformControlsCard({ superAdminId }: { superAdminId: string }) {
         {overview === null && (
           <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
             These controls need a database update that has not been applied yet
-            (<span className="font-mono text-xs">20261213120000_platform_controls_and_test_mode</span>). Until then the app behaves as before.
+            (<span className="font-mono text-xs large-text:break-all">20261213120000_platform_controls_and_test_mode</span>). Until then the app behaves as before.
           </p>
         )}
         {overview && (

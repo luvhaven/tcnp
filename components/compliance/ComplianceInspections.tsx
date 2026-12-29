@@ -199,7 +199,7 @@ export default function ComplianceInspections({
             <EmptyState icon={CheckCircle2} title="No inspections yet" description="When Compliance checks your grooming and dress code, the result shows here." className="py-8" />
           ) : (
             <>
-              <div className="grid grid-cols-3 gap-2">
+              <div className="grid grid-cols-3 gap-2 large-text:grid-cols-[repeat(auto-fit,minmax(5.25rem,1fr))]">
                 {[
                   [mySummary.average === null ? "—" : `${mySummary.average}%`, "Average"],
                   [String(mySummary.total), "Checks"],

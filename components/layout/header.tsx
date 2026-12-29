@@ -12,7 +12,9 @@ import {
   Settings,
   KeyRound,
   ChevronDown,
+  ChevronRight,
   MapPin,
+  ALargeSmall,
 } from "lucide-react"
 import {
   Popover,
@@ -22,6 +24,7 @@ import {
 import { createClient } from "@/lib/supabase/client"
 import { useTheme, type AppTheme } from "@/components/theme/ThemeProvider"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { useTextSize } from "@/hooks/useTextSize"
 import { useRouter } from "next/navigation"
 import { useEffect, useState, useSyncExternalStore } from "react"
 import InstallButton from "@/components/pwa/InstallButton"
@@ -106,6 +109,24 @@ function ThemeSegmented() {
         })}
       </div>
     </div>
+  )
+}
+
+/** Opens the control in Settings. The control itself is not here: this menu
+ *  grows with the text, so a second tap would land on something else. */
+function TextSizeLink({ onOpen }: { onOpen: () => void }) {
+  const size = useTextSize()
+  return (
+    <Link
+      href="/settings#text-size"
+      onClick={onOpen}
+      className="flex min-h-11 items-center gap-2 rounded-lg px-1 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:min-h-9"
+    >
+      <ALargeSmall className="h-4 w-4 text-primary" aria-hidden="true" />
+      <span>Text size</span>
+      <span className="ml-auto">{size}%</span>
+      <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+    </Link>
   )
 }
 
@@ -316,7 +337,7 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
 
               <ChevronDown
                 className={cn(
-                  "h-3.5 w-3.5 text-muted-foreground transition-transform duration-200 group-hover:text-foreground",
+                  "h-3.5 w-3.5 text-muted-foreground transition-transform duration-200 large-text:max-[399px]:hidden group-hover:text-foreground",
                   menuOpen && "rotate-180 text-primary"
                 )}
                 aria-hidden="true"
@@ -328,7 +349,7 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
             align="end"
             side="bottom"
             sideOffset={8}
-            className="w-[270px] rounded-2xl border border-border/70 bg-popover/95 p-3 text-popover-foreground shadow-xl backdrop-blur-md"
+            className="max-h-[var(--radix-popover-content-available-height)] w-[min(16.875rem,calc(100vw-1rem))] overflow-y-auto overscroll-contain rounded-2xl border border-border/70 bg-popover/95 p-3 text-popover-foreground shadow-xl backdrop-blur-md"
           >
             {/* Identity card — display only, not a navigation link */}
             <div className="-m-1 mb-2 flex items-center gap-3 rounded-xl p-2.5 bg-muted/40">
@@ -388,6 +409,7 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
             <MenuLocationSwitch />
             <hr className="my-1.5 border-border/60" />
             <ThemeSegmented />
+            <TextSizeLink onOpen={() => setMenuOpen(false)} />
 
             <hr className="my-1.5 border-border/60" />
 

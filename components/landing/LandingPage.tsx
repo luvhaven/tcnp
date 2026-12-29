@@ -191,7 +191,7 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
             <a href="#platform" className="hidden rounded-full px-4 py-2 text-sm font-medium text-white/75 hover:text-white md:block">Platform</a>
             <a href="#units" className="hidden rounded-full px-4 py-2 text-sm font-medium text-white/75 hover:text-white md:block">Units</a>
             <a href="#download" className="hidden rounded-full px-4 py-2 text-sm font-medium text-white/75 hover:text-white sm:block">Download</a>
-            <Link href="/login" className="landing-ghost ml-1 rounded-full px-5 py-2.5 text-sm font-semibold">Sign in</Link>
+            <Link href="/login" className="landing-ghost ml-1 rounded-full large-text:shrink-0 large-text:whitespace-nowrap px-5 py-2.5 text-sm font-semibold">Sign in</Link>
           </div>
         </nav>
       </header>
@@ -213,7 +213,7 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
                 <span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#ffb347] opacity-75" /><span className="relative inline-flex h-2 w-2 rounded-full bg-[#ffb347]" /></span>
                 The Covenant Nation Protocol team
               </p>
-              <h1 className="landing-rise landing-rise-2 mt-6 text-[2.6rem] font-extrabold leading-[1.02] tracking-tight sm:text-6xl xl:text-7xl">
+              <h1 className="landing-rise landing-rise-2 mt-6 text-[min(2.6rem,13vw)] font-extrabold leading-[1.02] tracking-tight sm:text-6xl xl:text-7xl">
                 Every programme.
                 <span className="block">Every unit.</span>
                 <span className="landing-gradient-text block">One central app.</span>
@@ -326,7 +326,7 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
                 <p className="landing-unit-role mt-6 text-xs font-semibold uppercase tracking-[0.2em]">The whole picture</p>
                 <h3 className="mt-2 text-3xl font-extrabold tracking-tight sm:text-4xl">Leadership</h3>
                 <p className="mt-3 max-w-md text-base leading-relaxed text-white/65">An operations monitor, live tracking and every movement in one view, with approvals, officers and the audit log close at hand.</p>
-                <div className="relative mt-8 grid grid-cols-2 gap-3 sm:max-w-md">
+                <div className="relative mt-8 grid grid-cols-2 gap-3 large-text:max-sm:grid-cols-[repeat(auto-fit,minmax(min(100%,7.75rem),1fr))] sm:max-w-md">
                   {[['Operations monitor', 'All active work'], ['Live tracking', 'Officers & vehicles'], ['Movements', 'Step-by-step progress'], ['Approvals', 'Members & additions']].map(([title, body]) => (
                     <div key={title} className="rounded-2xl border border-white/10 bg-white/[0.05] p-3.5 backdrop-blur">
                       <p className="text-sm font-semibold">{title}</p>

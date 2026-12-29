@@ -485,7 +485,7 @@ export default function PapaFlightMonitor({
             </div>
           </div>
 
-          <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_auto]">
+          <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_auto] large-text:sm:grid-cols-[minmax(0,1fr)_min(14rem,30%)_auto]">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
               <Input
@@ -520,7 +520,7 @@ export default function PapaFlightMonitor({
           {loadError && loadedAt === null ? (
             <ErrorState title="We couldn't load Papa flights" description={loadError} onRetry={() => void loadFlights()} retrying={loading} />
           ) : loadedAt === null ? (
-            <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_min(22rem,48%)]">
               <div className="space-y-2 p-4">
                 {Array.from({ length: 4 }).map((_, index) => <div key={index} className="skeleton h-24 rounded-xl" />)}
               </div>
@@ -533,7 +533,7 @@ export default function PapaFlightMonitor({
               <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">Add a flight to a Papa&apos;s record and it appears here.</p>
             </div>
           ) : (
-            <div className="grid lg:min-h-[26rem] lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <div className="grid lg:min-h-[26rem] lg:grid-cols-[minmax(0,1fr)_min(22rem,48%)]">
               <div ref={listRef} className="p-3 sm:p-4 lg:max-h-[38rem] lg:overflow-y-auto">
                 {filteredEntries.length === 0 ? (
                   <div className="flex h-48 items-center justify-center text-center text-sm text-muted-foreground">No flights match these filters.</div>

@@ -72,7 +72,7 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
 
   return <section ref={frameRef} aria-label="Chat workspace" className="chat-workspace flex min-h-0 min-w-0 overflow-hidden bg-card">
     {/* Kept while a phone shows the conversation, so Back returns to the same place in it. */}
-    <div className={cn('h-full min-h-0 min-w-0 flex-col', wide ? 'flex w-80 shrink-0 border-r xl:w-[22rem]' : conversation ? 'hidden' : 'flex flex-1')}>
+    <div className={cn('h-full min-h-0 min-w-0 flex-col', wide ? 'flex w-[min(20rem,42%)] shrink-0 border-r xl:w-[min(22rem,38%)]' : conversation ? 'hidden' : 'flex flex-1')}>
       {loading ? <div aria-label="Loading chats" className="space-y-4 p-4"><div className="skeleton h-10 rounded-full" />{[0, 1, 2, 3, 4].map(row => <div key={row} className="flex items-center gap-3"><div className="skeleton h-11 w-11 shrink-0 rounded-full" /><div className="flex-1 space-y-2"><div className="skeleton h-3.5 w-3/5 rounded" /><div className="skeleton h-3 w-2/5 rounded" /></div></div>)}</div>
         : error ? !wide && <LoadFailed error={error} onRetry={onRetry} />
         : <ChatRoomList rooms={rooms} openId={conversation ? selectedRoomId : null} unread={unread} onSelect={room => { if (!conversation || room.id !== selectedRoomId) onSelectRoom(room) }} onHelp={() => setHelpOpen(true)} />}
