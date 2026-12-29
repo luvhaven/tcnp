@@ -174,11 +174,11 @@ test('the message box: one rounded field with the photo button inside and a roun
   assert.match(box.slice(photoButton, textarea), /h-11 w-11 shrink-0 rounded-full/)
   assert.match(box.slice(send, mentions), /h-11 w-11 shrink-0 rounded-full/)
   assert.match(box.slice(textarea, fieldEnd), /min-h-11[^"']*text-base[^"']*sm:text-sm/)
-  // Behaviour is untouched: same limits, same keys, same send rule.
+  // Same limits and keys; sending needs text, a photo or checked documents.
   assert.match(box, /maxLength=\{4000\} rows=\{1\}/)
   assert.match(box, /if \(event\.key === 'Enter' && !event\.shiftKey && !coarse\) \{ event\.preventDefault\(\); void send\(\) \}/)
-  assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(photo && !editingMessage\)\) \|\| \(sending && Boolean\(editingMessage\)\) \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
-  assert.match(box, /photo && !editingMessage \? 'Add a caption…'/)
+  assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(\(photo \|\| uploads\.ready\.length > 0\) && !editingMessage\)\) \|\| \(uploads\.busy && !editingMessage\) \|\| \(sending && Boolean\(editingMessage\)\) \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
+  assert.match(box, /\(photo \|\| uploads\.items\.length > 0\) && !editingMessage \? 'Add a caption…'/)
   // Focus is shown by the rounded field's own ring. The app-wide square
   // outline is switched off on the text area inside it (a plain outline-none
   // loses to that rule), and there is no hover tooltip over the box.

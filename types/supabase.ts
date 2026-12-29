@@ -388,6 +388,65 @@ export type Database = {
         }
         Relationships: []
       }
+      chat_documents: {
+        Row: {
+          created_at: string
+          deleted_at: string | null
+          id: string
+          message_id: string | null
+          mime_type: string
+          original_name: string
+          owner_id: string | null
+          papa_id: string | null
+          program_id: string | null
+          size_bytes: number
+          status: string
+          storage_key: string
+          team: string | null
+          verified_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          message_id?: string | null
+          mime_type: string
+          original_name: string
+          owner_id?: string | null
+          papa_id?: string | null
+          program_id?: string | null
+          size_bytes: number
+          status?: string
+          storage_key: string
+          team?: string | null
+          verified_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          deleted_at?: string | null
+          id?: string
+          message_id?: string | null
+          mime_type?: string
+          original_name?: string
+          owner_id?: string | null
+          papa_id?: string | null
+          program_id?: string | null
+          size_bytes?: number
+          status?: string
+          storage_key?: string
+          team?: string | null
+          verified_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "chat_documents_owner_id_fkey"
+            columns: ["owner_id"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       chat_messages: {
         Row: {
           attachments: Json | null
@@ -10278,6 +10337,10 @@ export type Database = {
       replace_journey_duty_officers: {
         Args: { assignments: Json; target_journey_id: string }
         Returns: undefined
+      }
+      reserve_chat_document: {
+        Args: { p_mime: string; p_name: string; p_owner: string; p_papa: string | null; p_program: string | null; p_size: number; p_team: string | null }
+        Returns: { document_id: string; document_key: string }[]
       }
       revoke_user_sessions: { Args: { target_user: string }; Returns: number }
       send_mission_availability_request: {

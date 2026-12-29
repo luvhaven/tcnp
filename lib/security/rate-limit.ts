@@ -124,3 +124,22 @@ export async function checkRateLimit(
 
     return (await sharedRateLimit(key, limit, windowMs)) ?? local;
 }
+
+/**
+ * Rate-limits a signed-in officer rather than an address, for actions where
+ * many officers share one network or one officer may move between several.
+ * Pass the id from a verified session, never one sent by the client.
+ */
+export async function checkUserRateLimit(
+    userId: string,
+    endpointName: string,
+    limit: number,
+    windowMs: number
+): Promise<RateLimitResult> {
+    const key = `${endpointName}:user:${userId}`;
+
+    const local = rateLimit(key, limit, windowMs);
+    if (!local.success) return local;
+
+    return (await sharedRateLimit(key, limit, windowMs)) ?? local;
+}

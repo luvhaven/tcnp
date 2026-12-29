@@ -5,6 +5,7 @@ import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { isChatTeamValue, MUSIC_CHAT_TEAM, oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { getHeadedUnitSlugs } from '@/lib/chat-oscar-rooms'
+import { cleanUpDocumentsLater } from '@/lib/documents/store'
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 type Scope = { programId: string | null; papaId: string | null; team: string | null; messageId: string | null; all: boolean }
@@ -100,6 +101,8 @@ export async function DELETE(request: Request) {
       })
       if (audit.error) console.warn('[admin-chat-delete] Audit record could not be saved')
     }
+    // The database has hidden the documents these messages carried; remove their files.
+    cleanUpDocumentsLater(db)
     return NextResponse.json({ success: true, count: ids.length })
   } catch (error) {
     console.error('[admin-chat-delete] Failed:', error)
@@ -159,6 +162,7 @@ export async function POST(request: Request) {
       const deletedAt = message.deleted_at || new Date().toISOString()
       const { error } = await db.from('chat_messages').update({ deleted_at: deletedAt, deleted_by_admin: !isAuthor }).eq('id', messageId)
       if (error) throw error
+      cleanUpDocumentsLater(db)
       return NextResponse.json({ success: true, deleted_at: deletedAt, deleted_by_admin: !isAuthor })
     }
     if (action === 'unflag' && !platformAdmin && !isTeamModerator && message.flagged_by !== user.id) {
