@@ -7,7 +7,7 @@ import { buildCity, buildPerson, CAR_GAP, FLIGHT, HALL, PLANE_STAND, ROUTE, WELC
 import { DEPARTURE, mix, smooth, type Scene, type Shot } from './director'
 import { MAT, Mesh, Path, STRIDE, type V3 } from './mesh'
 import { lightAt, type Light } from './palette'
-import { GLOW_FS, GLOW_VS, LENS_FS, LENS_VS, LINE_FS, LINE_VS, MODEL_FS, MODEL_VS, SHADOW_FS, SHADOW_VS, SKY_FS, TITLE_FS, TITLE_VS } from './shaders'
+import { GLOW_FS, GLOW_VS, LENS_FS, LENS_VS, LINE_FS, LINE_VS, modelFs, MODEL_VS, SHADOW_FS, SHADOW_VS, SKY_FS, TITLE_FS, TITLE_VS } from './shaders'
 
 const CARS = 5
 const FOV = 28 * Math.PI / 180
@@ -36,6 +36,8 @@ export interface Picture {
 
 export interface World {
   draw: (picture: Picture) => void
+  /** Milliseconds this picture takes from start to finish. Waits for the graphics chip, so only while nobody is watching. */
+  time: (picture: Picture) => number
   resize: (width: number, height: number, ratio: number) => void
   /** Where a point of the city falls on the canvas, in CSS pixels; null when behind the camera. */
   locate: (point: V3) => [number, number] | null
@@ -66,7 +68,7 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     return { id, u: {} }
   }
   const programs = {
-    model: compile(MODEL_VS, MODEL_FS), shadow: compile(SHADOW_VS, SHADOW_FS), line: compile(LINE_VS, LINE_FS),
+    model: compile(MODEL_VS, modelFs(false)), mirror: compile(MODEL_VS, modelFs(true)), shadow: compile(SHADOW_VS, SHADOW_FS), line: compile(LINE_VS, LINE_FS),
     glow: compile(GLOW_VS, GLOW_FS), lens: compile(LENS_VS, LENS_FS), title: compile(TITLE_VS, TITLE_FS), sky: compile(LENS_VS, SKY_FS),
   }
   for (const program of Object.values(programs)) {
@@ -166,7 +168,7 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
   gl.bindFramebuffer(gl.FRAMEBUFFER, null)
 
   // ── The lens: drawn to a picture first, then through glass ─
-  let lens = detail === 'high'
+  let lens = detail === 'high', edges = 4
   const lensTarget = gl.createFramebuffer(), lensResolve = gl.createFramebuffer()
   const lensColor = gl.createRenderbuffer(), lensDepth = gl.createRenderbuffer()
   let lensTexture: WebGLTexture | null = null
@@ -190,7 +192,7 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, mirrorDepth)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     if (detail !== 'high') return
-    const samples = Math.min(4, gl.getParameter(gl.MAX_SAMPLES) as number)
+    const samples = Math.min(edges, gl.getParameter(gl.MAX_SAMPLES) as number)
     gl.bindRenderbuffer(gl.RENDERBUFFER, lensColor); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, pw, ph)
     gl.bindRenderbuffer(gl.RENDERBUFFER, lensDepth); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, pw, ph)
     gl.bindFramebuffer(gl.FRAMEBUFFER, lensTarget)
@@ -210,6 +212,8 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
   const view = new Float32Array(16), under = new Float32Array(16), sunView = new Float32Array(16)
   const carData = new Float32Array(CARS * 8), teamData = new Float32Array((WELCOME.length + POSTS.length + 1) * 8), crowdData = new Float32Array(seatCount * 8)
   let crowdShown = -1
+  /** The view the shadow map was last drawn for. It stays right for everything that stands still. */
+  const cast = { fresh: false, x: 0, z: 0, d: 1, time: 0, roof: 0, reach: 1 }
   let lead: V3 = [0, 0, 0], jet: V3 = [0, 0, 0]
 
   const models = (program: Program, planeAt: Float32Array, roofAt: Float32Array | null, near: boolean) => {
@@ -314,21 +318,28 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     camera(view, eye, [shot.x, shot.y, shot.z], p0, p1, shot.ox, shot.oy, Math.max(2, shot.d * 0.06), shot.d + 900)
 
     // The sun's own view, wide enough for what the camera can see
-    const reach = Math.min(270, Math.max(48, shot.d * 0.92))
+    // Every second frame is enough while the camera glides: only the cars and the jet move, and by less than a shadow's edge.
+    const jumped = Math.hypot(shot.x - cast.x, shot.z - cast.z) > cast.d * 0.08 || Math.abs(shot.d / cast.d - 1) > 0.08 || Math.abs(scene.time - cast.time) > 0.05 || Math.abs(scene.roof - cast.roof) > 0.05
+    const recast = !cast.fresh || jumped
+    cast.fresh = recast
+    if (recast) Object.assign(cast, { x: shot.x, z: shot.z, d: shot.d, time: scene.time, roof: scene.roof, reach: Math.min(270, Math.max(48, shot.d * 0.92)) })
+    const { reach } = cast
     const back = Math.min(1, 60 / shot.d)
-    sunCamera(sunView, light.sun, [shot.x + (shot.x - eye[0]) * back * 0.4, 0, shot.z + (shot.z - eye[2]) * back * 0.4], reach, MAP)
+    if (recast) sunCamera(sunView, light.sun, [shot.x + (shot.x - eye[0]) * back * 0.4, 0, shot.z + (shot.z - eye[2]) * back * 0.4], reach, MAP)
 
     // ── Shadows ─────────────────────────────────────────────
     const near = scene.roof > 0.02
     gl.disable(gl.BLEND); gl.enable(gl.DEPTH_TEST); gl.depthMask(true)
     gl.disable(gl.SCISSOR_TEST)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, shadowTarget)
-    gl.viewport(0, 0, MAP, MAP); gl.clear(gl.DEPTH_BUFFER_BIT)
-    gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3)
-    gl.useProgram(programs.shadow.id)
-    gl.uniformMatrix4fv(programs.shadow.u.uSunView, false, sunView)
-    models(programs.shadow, planeAt, roofAt, near)
-    gl.disable(gl.POLYGON_OFFSET_FILL)
+    if (recast) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, shadowTarget)
+      gl.viewport(0, 0, MAP, MAP); gl.clear(gl.DEPTH_BUFFER_BIT)
+      gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(1.6, 3)
+      gl.useProgram(programs.shadow.id)
+      gl.uniformMatrix4fv(programs.shadow.u.uSunView, false, sunView)
+      models(programs.shadow, planeAt, roofAt, near)
+      gl.disable(gl.POLYGON_OFFSET_FILL)
+    }
 
     // ── Lights ──────────────────────────────────────────────
     const alarm = picture.alarm >= 0 ? picture.alarm : -1
@@ -388,8 +399,8 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
       gl.bindVertexArray(lensVao); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
       gl.enable(gl.DEPTH_TEST)
 
-      const { u } = programs.model
-      gl.useProgram(programs.model.id)
+      const program = mirrored ? programs.mirror : programs.model, { u } = program
+      gl.useProgram(program.id)
       gl.uniformMatrix4fv(u.uView, false, from); gl.uniformMatrix4fv(u.uSunView, false, sunView)
       gl.uniform3fv(u.uPaint, light.paint.flat())
       gl.uniform3fv(u.uEye, eye); gl.uniform3fv(u.uSun, light.sun); gl.uniform3fv(u.uShade, light.shade); gl.uniform3fv(u.uSky, light.sky)
@@ -404,7 +415,10 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, shadowTexture); gl.uniform1i(u.uShadow, 0)
       gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, aoTexture); gl.uniform1i(u.uAo, 1)
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, mirrored ? aoTexture : mirrorTexture); gl.uniform1i(u.uMirror, 2)
-      models(programs.model, planeAt, roofAt, near)
+      // The far side of a wall is never seen, and no seat shows in the water
+      gl.enable(gl.CULL_FACE); gl.frontFace(mirrored ? gl.CW : gl.CCW)
+      models(program, planeAt, roofAt, near && !mirrored)
+      gl.disable(gl.CULL_FACE)
 
       gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE)
       if (words.on && scene.sink < 0.995 && picture.departure < 0 && whole) {
@@ -485,8 +499,18 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     gl.bindVertexArray(null); gl.depthMask(true)
   }
 
+  const pixel = new Uint8Array(4)
+  const time = (picture: Picture) => {
+    const finish = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel)
+    let best = Infinity
+    finish()
+    // The quickest of three pairs, one with shadows and one without: anything slower was the page doing something else
+    for (let i = 0; i < 3; i++) { const from = performance.now(); draw(picture); draw(picture); finish(); best = Math.min(best, (performance.now() - from) / 2) }
+    return best
+  }
+
   return {
-    draw, headline,
+    draw, headline, time,
     resize(width, height, density) { W = width; H = height; ratio = density; allocate() },
     locate([x, y, z]) {
       const w = view[3] * x + view[7] * y + view[11] * z + view[15]
@@ -498,13 +522,18 @@ export function createWorld(canvas: HTMLCanvasElement, detail: 'high' | 'low'): 
     aircraft: () => jet,
     lighten() {
       if (lens) { lens = false; return true }
-      // The wet runway is the picture: draw its reflection less often, then give up sharpness that nobody would miss, before losing it
-      if (mirrors && mirrorEvery === 1) { mirrorEvery = 3; return true }
-      if (mirrors && scale * ratio <= 1.3) { mirrors = false; return true }
-      // Never below what still looks clean on this screen
-      const least = Math.min(1, (mirrors ? 1.3 : 0.85) / ratio)
-      if (scale <= least) return false
-      scale = Math.max(least, scale - 0.18); allocate(); return true
+      if (detail === 'high' && edges > 2) { edges = 2; allocate(); return true }
+      // Sharpness goes a little at a time, and never below what still looks clean. The wet runway is the picture, so its reflection goes last.
+      const soften = (dots: number) => {
+        if (scale * ratio < dots + 0.01) return false
+        scale = Math.max(dots / ratio, scale - 0.18); allocate(); return true
+      }
+      if (soften(1.3)) return true
+      if (mirrors && mirrorEvery === 1) { mirrorEvery = 2; return true }
+      if (soften(0.85)) return true
+      if (!mirrors) return false
+      mirrors = false
+      return true
     },
     dispose() { gl.getExtension('WEBGL_lose_context')?.loseContext() },
   }

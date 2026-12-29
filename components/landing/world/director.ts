@@ -69,11 +69,23 @@ const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v))
 export const smooth = (v: number) => { const k = clamp(v); return k * k * (3 - 2 * k) }
 export const mix = (a: number, b: number, k: number) => a + (b - a) * k
 
-/** A value that eases from one mark to the next. */
-function marks(t: number, keys: Key<number>[]) {
+/** How fast a curve is going as it passes a mark, limited so it never overshoots one. */
+const passing = (before: number, after: number) => before * after <= 0 ? 0
+  : Math.sign(after) * Math.min(Math.abs(before + after) / 2, 3 * Math.abs(before), 3 * Math.abs(after))
+
+/** One curve through every mark: it slows for a mark but only stops where the value holds. */
+export function marks(t: number, keys: Key<number>[], ends: 'rest' | 'run' = 'rest') {
+  const n = keys.length
   if (t <= keys[0][0]) return keys[0][1]
-  for (let i = 1; i < keys.length; i++) if (t < keys[i][0]) return mix(keys[i - 1][1], keys[i][1], smooth((t - keys[i - 1][0]) / (keys[i][0] - keys[i - 1][0])))
-  return keys[keys.length - 1][1]
+  if (t >= keys[n - 1][0]) return keys[n - 1][1]
+  let i = 1
+  while (keys[i][0] <= t) i++
+  const slope = (j: number) => (keys[j][1] - keys[j - 1][1]) / (keys[j][0] - keys[j - 1][0])
+  if (keys[i][1] === keys[i - 1][1]) return keys[i][1]
+  const [ta, a] = keys[i - 1], [tb, b] = keys[i], span = tb - ta, k = (t - ta) / span, k2 = k * k, k3 = k2 * k
+  const ma = i > 1 ? passing(slope(i - 1), slope(i)) : ends === 'run' ? slope(i) : 0
+  const mb = i < n - 1 ? passing(slope(i), slope(i + 1)) : ends === 'run' ? slope(i) : 0
+  return (2 * k3 - 3 * k2 + 1) * a + (k3 - 2 * k2 + k) * span * ma + (-2 * k3 + 3 * k2) * b + (k3 - k2) * span * mb
 }
 
 /** The camera never stops dead: a curve through every shot. */
@@ -87,11 +99,9 @@ function track(t: number, keys: Key<Shot>[]): Shot {
   const before = keys[i - 2], after = keys[i + 1]
   const out = {} as Shot
   for (const f of FIELDS) {
-    // Tangents limited so the camera never overshoots a shot.
     const slope = (b[f] - a[f]) / span
-    const limit = (other: number) => other * slope <= 0 ? 0 : Math.sign(slope) * Math.min(Math.abs(other + slope) / 2, 3 * Math.abs(slope), 3 * Math.abs(other))
-    const ma = before ? limit((a[f] - before[1][f]) / (ta - before[0])) : 0
-    const mb = after ? limit((after[1][f] - b[f]) / (after[0] - tb)) : 0
+    const ma = before ? passing((a[f] - before[1][f]) / (ta - before[0]), slope) : 0
+    const mb = after ? passing(slope, (after[1][f] - b[f]) / (after[0] - tb)) : 0
     const k2 = k * k, k3 = k2 * k
     out[f] = (2 * k3 - 3 * k2 + 1) * a[f] + (k3 - 2 * k2 + k) * span * ma + (-2 * k3 + 3 * k2) * b[f] + (k3 - k2) * span * mb
   }
@@ -162,6 +172,13 @@ export function closingScene(k: number, wide: boolean, aspect = 1.8): Scene {
 
 /** Follow towards a goal at the same speed on every screen. */
 export const chase = (from: number, to: number, dt: number, rate: number) => to + (from - to) * Math.exp(-dt * rate)
+
+/** A value with weight: it gathers speed and settles, so a jump in its goal is never felt as a jolt. */
+export interface Weight { at: number; speed: number }
+export function follow(from: Weight, goal: number, dt: number, rate: number): Weight {
+  const gap = from.at - goal, pull = (from.speed + rate * gap) * dt, fade = Math.exp(-rate * dt)
+  return { at: goal + (gap + pull) * fade, speed: (from.speed - rate * pull) * fade }
+}
 
 export function chaseShot(from: Shot, to: Shot, dt: number, rate: number): Shot {
   const out = {} as Shot

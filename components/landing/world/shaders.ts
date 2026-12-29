@@ -50,7 +50,9 @@ void main() {
 }
 `
 
-export const MODEL_FS = /* glsl */ `#version 300 es
+/** `mirrored` is the half-size picture under the water: fewer looks at the shadows, and nothing below the surface. */
+export const modelFs = (mirrored: boolean) => /* glsl */ `#version 300 es
+#define TAPS ${mirrored ? 2 : 8}
 precision highp float;
 precision highp sampler2DShadow;
 in vec3 vPos;
@@ -91,17 +93,17 @@ float sunlight(float ndl) {
   float z = vSun.z - mix(0.0016, 0.0005, clamp(ndl, 0.0, 1.0));
   float a = hash(vec3(gl_FragCoord.xy, 1.0)) * 6.2832;
   float sum = 0.0;
-  // Eight taps on a turning spiral: soft edges without visible steps.
-  for (int i = 0; i < 8; i++) {
-    float r = sqrt((float(i) + 0.5) / 8.0) * uSoft * uTexel;
+  // Taps on a turning spiral: soft edges without visible steps.
+  for (int i = 0; i < TAPS; i++) {
+    float r = sqrt((float(i) + 0.5) / float(TAPS)) * uSoft * uTexel;
     float t = a + float(i) * 2.39996;
     sum += texture(uShadow, vec3(vSun.xy + vec2(cos(t), sin(t)) * r, z));
   }
-  return sum / 8.0;
+  return sum / float(TAPS);
 }
 
 void main() {
-  if (vPos.y < uFloor) discard;
+  ${mirrored ? 'if (vPos.y < uFloor) discard;' : ''}
   vec3 n = normalize(vNor);
   float ndl = dot(n, uSun);
   float lit = clamp(ndl / max(uSun.y, 0.35), 0.0, 1.22) * sunlight(ndl);
@@ -152,7 +154,7 @@ void main() {
   // What stands above it, seen in wet tarmac or in the lagoon
   bool field = mat < 0.5 && vPos.x < -92.0, road = (mat > 4.5 && mat < 6.5) || field, water = mat > 0.5 && mat < 1.5;
   float gloss = field ? uWet * 0.8 : road ? uWet : water ? uWater : 0.0;
-  if (gloss > 0.01 && n.y > 0.9) {
+  if (${mirrored ? 'false' : 'gloss > 0.01 && n.y > 0.9'}) {
     vec2 uv = gl_FragCoord.xy / uScreen;
     float near = 60.0 / max(far, 12.0);
     float ripple = water ? sin(vPos.x * 1.7 + vPos.z * 0.9) * sin(vPos.z * 1.3) : hash(vec3(floor(vPos.xz * 5.0), 2.0)) - 0.5;
