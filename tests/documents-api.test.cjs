@@ -5,8 +5,9 @@ const { loadTs, ooxml, samples } = require('./helpers/documents.cjs')
 
 const ORIGIN = 'https://tcnp.example'
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
-const [ADA, BEN, ADMIN, DORMANT] = [1, 2, 3, 4].map(uuid)
+const [ADA, BEN, ADMIN, DORMANT, HOP, OFFICER] = [1, 2, 3, 4, 5, 6].map(uuid)
 const PROGRAM = uuid(50)
+const OTHER_PROGRAM = uuid(52)
 const ROOM = { programId: PROGRAM }
 const MB = 1024 * 1024
 
@@ -16,10 +17,11 @@ const MB = 1024 * 1024
  * check permission themselves. RLS is tested in documents-postgres.test.cjs.
  */
 function setup() {
-  const state = { user: null, documents: [], files: new Map(), audit: [], hits: new Map(), after: [], storageDown: false, chunksRead: 0, members: new Set([ADA, BEN, DORMANT]), messages: new Map() }
+  const state = { user: null, documents: [], files: new Map(), audit: [], hits: new Map(), after: [], storageDown: false, chunksRead: 0, members: new Set([ADA, BEN, DORMANT, HOP, OFFICER]), messages: new Map() }
   const users = [
-    { id: ADA, role: 'alpha_oscar', full_name: 'Ada' }, { id: BEN, role: 'tango_oscar', full_name: 'Ben' },
-    { id: ADMIN, role: 'admin', full_name: 'Admin' }, { id: DORMANT, role: 'alpha_oscar', is_active: false },
+    { id: ADA, role: 'captain', full_name: 'Ada' }, { id: BEN, role: 'tango_oscar', has_admin_access: true, full_name: 'Ben' },
+    { id: ADMIN, role: 'admin', full_name: 'Admin' }, { id: DORMANT, role: 'admin', is_active: false },
+    { id: HOP, role: 'alpha_oscar', full_name: 'Hope' }, { id: OFFICER, role: 'alpha_oscar', full_name: 'Ordinary' },
   ].map(user => ({ has_admin_access: false, activation_status: 'active', is_active: true, ...user }))
   const tables = { users, chat_documents: state.documents, audit_logs: state.audit }
 
@@ -96,7 +98,8 @@ function setup() {
   const session = {
     from,
     rpc: async (name, args) => {
-      if (name === 'can_access_chat_room') return { data: args.target_program_id === PROGRAM && state.members.has(state.user), error: null }
+      if (name === 'can_access_chat_room') return { data: (args.target_program_id === PROGRAM || args.target_program_id === OTHER_PROGRAM || args.target_team === 'swift') && state.members.has(state.user), error: null }
+      if (name === 'is_programme_head') return { data: state.user === HOP && args.target_program === PROGRAM, error: null }
       assert.equal(name, 'can_access_chat_message')
       const readers = state.messages.get(args.target_message_id)
       return { data: Boolean(readers) && state.members.has(state.user) && (readers === 'everyone' || readers.includes(state.user)), error: null }
@@ -276,6 +279,43 @@ test('documents can only be uploaded for a chat the officer can open', async t =
   assert.equal((await api.reserve([{ name: 'a.pdf', size: 10 }], ORIGIN, {})).status, 403)
   assert.equal((await api.reserve([{ name: 'a.pdf', size: 10 }], ORIGIN, null)).status, 400)
   assert.equal(state.documents.length, 0)
+})
+
+test('only admins, HOPs and executives can send documents; everyone in the chat can open them', async t => {
+  quiet(t)
+  const { state, api } = setup()
+  const file = [{ name: 'a.pdf', size: 10 }]
+  const attempt = async (user, room) => { state.user = user; return (await api.reserve(file, ORIGIN, room)).status }
+
+  // An ordinary officer, in a chat they are in.
+  state.user = OFFICER
+  const refused = await api.reserve(file)
+  assert.equal(refused.status, 403)
+  assert.equal((await refused.json()).error, 'Only admins, HOPs and executives can send documents')
+  assert.equal(await attempt(OFFICER, { team: 'swift' }), 403)
+  assert.equal(state.documents.length, 0)
+
+  // A programme's HOP: that programme's chats (its Papa rooms too), and no others.
+  assert.equal(await attempt(HOP, ROOM), 200)
+  assert.equal(await attempt(HOP, { programId: PROGRAM, papaId: uuid(60) }), 200)
+  assert.equal(await attempt(HOP, { programId: OTHER_PROGRAM }), 403)
+  assert.equal(await attempt(HOP, { team: 'swift' }), 403)
+  // Executives, and officers given admin access, in any chat they can open.
+  for (const user of [ADA, BEN]) for (const room of [ROOM, { programId: OTHER_PROGRAM }, { team: 'swift' }]) assert.equal(await attempt(user, room), 200)
+
+  state.user = HOP
+  const { id } = await api.upload('plan.pdf', samples.pdf)
+  api.send(id)
+  state.user = OFFICER
+  assert.equal((await api.download(id)).status, 200)
+})
+
+test('which accounts may send documents in every chat', () => {
+  const { canSendDocumentsAnywhere } = loadTs('lib/documents/rules.ts')
+  for (const role of ['super_admin', 'dev_admin', 'admin', 'captain', 'vice_captain', 'head_of_operations', 'hop']) assert.equal(canSendDocumentsAnywhere({ role }), true, role)
+  for (const role of ['head_of_command', 'command', 'hod', 'alpha_oscar', 'head_alpha_oscar', 'prof', null]) assert.equal(canSendDocumentsAnywhere({ role }), false, String(role))
+  assert.equal(canSendDocumentsAnywhere({ role: 'alpha_oscar', has_admin_access: true }), true)
+  assert.equal(canSendDocumentsAnywhere(null), false)
 })
 
 test('8. a name like ../../etc/passwd.pdf is stored safely and shown clean', async t => {
