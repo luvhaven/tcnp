@@ -538,6 +538,10 @@ function ui(options = {}) {
     '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     './MessageBubble': { MessageBubble: 'MessageBubble' },
+    './ChatDocumentTray': { ChatDocumentTray: 'ChatDocumentTray' },
+    '@/lib/chat-documents': { CHAT_DOCUMENT_PLACEHOLDER: 'Document' },
+    '@/lib/documents/client': { deleteDocument: async () => {} },
+    '@/hooks/useChatDocumentUploads': { useChatDocumentUploads: () => ({ items: [], ready: [], busy: false, message: '', add: () => null, retry() {}, dismiss() {}, sent() {} }) },
     './SeenByDialog': { SeenByDialog: () => null },
     '@/lib/chat-seen': { canSeeWhoSaw: () => false },
     // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.

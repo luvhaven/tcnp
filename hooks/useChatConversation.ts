@@ -10,6 +10,7 @@ import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
 import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
 import { announceChatRoomRead, chatUnreadRoomsSettled, restoreChatUnread } from '@/hooks/useChatUnreadRooms'
+import type { ChatDocument } from '@/lib/chat-documents'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
 type WireMessage = Message & { program_id: string | null; papa_id: string | null; team: string | null }
@@ -18,6 +19,8 @@ export type OutgoingChatMessage = {
   id: string; content: string; mentions: string[]; isPrivate: boolean; replyId: string | null
   /** Already uploaded; team chats only (lib/chat-photos). */
   photo?: { path: string; width: number; height: number }
+  /** Already uploaded and checked (lib/chat-documents). */
+  documents?: ChatDocument[]
 }
 export class ChatRoomError extends Error {
   constructor(message: string, public status: number) { super(message); this.name = 'ChatRoomError' }
@@ -488,6 +491,7 @@ export function useChatConversation(scope: ConversationScope) {
         program_id: programId || null, papa_id: papaId || null, team: team || null, reply_to_id: draft.replyId,
         // Named only when there is a photo, so ordinary messages are sent exactly as before.
         ...(draft.photo ? { attachments: [{ type: 'image', path: draft.photo.path, width: draft.photo.width, height: draft.photo.height }] } : {}),
+        ...(draft.documents?.length ? { attachments: draft.documents.map(document => ({ type: 'document', ...document })) } : {}),
       }
       // The sender sees the message at once, marked as sending; the server's
       // answer replaces it. It is placed after everything on screen, whatever
