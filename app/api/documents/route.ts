@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
+import { callerHeadsProgramme } from '@/lib/programme-head'
 import { checkUserRateLimit } from '@/lib/security/rate-limit'
 import { reportServerError } from '@/lib/monitoring/report-server-error'
 import { checkDocumentRequest, DOCUMENT_LIMITS, DOCUMENT_MESSAGES } from '@/lib/documents/rules'
@@ -18,9 +19,11 @@ const reserveSchema = z.object({
 })
 
 /**
- * Step 1 of sending a document in a chat: checks that the officer can open the
- * chat, checks each file's name and size and reserves a random
- * storage key for it. The browser then sends the file straight to the private
+ * Step 1 of sending a document in a chat: checks that the officer may send
+ * documents (admins, HOPs and executives) and can open the chat, checks each
+ * file's name and size and reserves a random storage key for it. Nothing can be
+ * uploaded or attached to a message without that reservation, so this is where
+ * the rule on who may send is enforced. The browser then sends the file straight to the private
  * bucket, because Vercel refuses request bodies over 4.5 MB, and calls
  * /api/documents/<id>/verify. The message that carries it is sent last.
  */
@@ -34,6 +37,9 @@ export async function POST(request: Request) {
 
     const { admin, userId } = caller
     const { room } = parsed.data
+    if (!caller.canSendAnywhere && !(await callerHeadsProgramme(caller.auth, room.programId))) {
+      return documentError(DOCUMENT_MESSAGES.notAllowed, 403)
+    }
     const { data: canOpen, error: roomError } = await caller.auth.rpc('can_access_chat_room', {
       target_program_id: room.programId ?? undefined, target_papa_id: room.papaId ?? undefined, target_team: room.team ?? undefined,
     })

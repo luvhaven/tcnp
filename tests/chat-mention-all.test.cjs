@@ -41,7 +41,7 @@ test('the composer offers @all, explains it, and keeps it out of restricted mess
   // Offered for "@", never for "@@", and only when there is somebody else in the room.
   assert.match(composer, /const everyone = !restrictedToken && others\.length > 0 && everyoneOptionMatches\(mentionQuery\)/)
   assert.match(composer, /Mention everyone in this chat \(\{othersInRoom\}\)/)
-  assert.match(composer, /Mention someone with @, or everyone with @all/)
+  assert.match(read('components/chat/ChatWorkspace.tsx'), /or @all to alert everyone in the room/)
   assert.match(composer, /Everyone in this chat will be mentioned/)
   assert.match(composer, /if \(everyone && activeMentions\.some\(mention => mention\.restricted\)\) \{\n\s+toast\.error\('A restricted message is only for the people named with @@\./)
   // The stored list is built from the room's members at the moment of sending.

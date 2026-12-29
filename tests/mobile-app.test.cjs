@@ -108,7 +108,10 @@ test('chat and the live map take the whole phone screen above the tab bar', () =
   assert.match(layout, /data-immersive=\{immersive \? "" : undefined\}/)
   const css = fs.readFileSync('app/globals.css', 'utf8')
   assert.match(css, /@media \(max-width: 859px\) \{[^{]*:is\(\[data-immersive\], \[data-headerless\]\) \.app-header \{\s*height: 0;/, 'phones only: desktop keeps its header')
-  assert.match(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), /<div className="hidden items-center gap-3 nav:flex">/)
+  // Chat has no title block on any screen: the list and the conversation are the page.
+  assert.match(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), /<h1 className="sr-only">Chat<\/h1>/)
+  assert.match(layout, /data-chat-page=/)
+  assert.match(css, /:is\(\.chat-keyboard-open, \.chat-conversation-open\) \.bottom-nav \{ display: none; \}/)
 
   // Only chat and the live map go without the header: every other page keeps
   // the header and its own title. The opt-in styles stay for later use.

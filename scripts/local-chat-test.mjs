@@ -29,10 +29,10 @@ const APP_ORIGIN = `http://localhost:${APP_PORT}`
 const PASSWORD = 'practice-1234'
 const SECRET = randomBytes(32)
 const PEOPLE = [
-  { n: 1, name: 'Ada', role: 'alpha_oscar', team: 'swift', about: 'Team Swift and the programme chat' },
-  { n: 2, name: 'Dee', role: 'tango_oscar', team: 'swift', about: 'Team Swift only' },
-  { n: 3, name: 'Ben', role: 'alpha_oscar', team: 'wisdom', about: 'Team Wisdom and the programme chat' },
-  { n: 4, name: 'Admin', role: 'admin', team: 'swift', about: 'sees every chat' },
+  { n: 1, name: 'Ada', role: 'alpha_oscar', team: 'swift', about: 'HOP of the programme: can send documents in its chat, not in Team Swift' },
+  { n: 2, name: 'Dee', role: 'tango_oscar', team: 'swift', about: 'Team Swift only; cannot send documents' },
+  { n: 3, name: 'Ben', role: 'alpha_oscar', team: 'wisdom', about: 'Team Wisdom and the programme chat; cannot send documents' },
+  { n: 4, name: 'Admin', role: 'admin', team: 'swift', about: 'sees every chat and can send documents in all of them' },
 ].map(person => ({ ...person, id: `00000000-0000-4000-8000-00000000000${person.n}`, email: `${person.name.toLowerCase()}@example.com` }))
 const PROGRAMME = '00000000-0000-4000-8000-0000000000aa'
 
@@ -62,7 +62,7 @@ await db.exec(`
     activation_status text DEFAULT 'active', is_directory_hidden boolean DEFAULT false, team text, is_team_head boolean DEFAULT false, phone text, job_title text, bio text, date_of_birth date, gender text,
     address text, local_government_area text, state text, nearest_bus_stop_landmark text, city text, profile_completed_at timestamptz, must_change_password boolean DEFAULT false, is_online boolean, last_seen timestamptz, created_at timestamptz DEFAULT now());
   CREATE TABLE public.audit_logs(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, action text, target_type text, target_id text, description text, metadata jsonb, changes jsonb, created_at timestamptz DEFAULT now());
-  CREATE TABLE public.programs(id uuid PRIMARY KEY, name text, status text, created_at timestamptz DEFAULT now());
+  CREATE TABLE public.programs(id uuid PRIMARY KEY, name text, status text, hop_user_id uuid, created_at timestamptz DEFAULT now());
   CREATE TABLE public.papas(id uuid PRIMARY KEY, full_name text, title text, program_id uuid, is_deleted boolean DEFAULT false, is_music_minister boolean DEFAULT false);
   CREATE TABLE public.chat_room_memberships(user_id uuid, program_id uuid, papa_id uuid);
   CREATE TABLE public.current_title_assignments(id uuid DEFAULT gen_random_uuid(), user_id uuid, program_id uuid, is_active boolean);
@@ -81,6 +81,8 @@ await db.exec(`
     SELECT public.is_active_member() AND (target_program_id IS NOT NULL OR target_team IS NOT NULL) AND (public.is_platform_admin()
       OR (target_program_id IS NULL AND EXISTS (SELECT 1 FROM public.users u WHERE u.id = auth.uid() AND u.team = target_team))
       OR (target_team IS NULL AND EXISTS (SELECT 1 FROM public.chat_room_memberships m WHERE m.user_id = auth.uid() AND m.program_id = target_program_id AND m.papa_id IS NOT DISTINCT FROM target_papa_id))) $$;
+  CREATE FUNCTION public.is_programme_head(target_program uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER AS $$
+    SELECT public.is_active_member() AND EXISTS (SELECT 1 FROM public.programs p WHERE p.id = target_program AND p.hop_user_id = auth.uid() AND p.status IN ('planning', 'active')) $$;
   CREATE FUNCTION public.can_post_chat_photo(target_team text) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
   CREATE FUNCTION public.can_post_program_chat_photo(target_program uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
   CREATE FUNCTION public.get_chat_message_reads(message_ids uuid[]) RETURNS TABLE(message_id uuid, user_id uuid) LANGUAGE sql AS $$ SELECT NULL::uuid, NULL::uuid WHERE false $$;
@@ -108,7 +110,7 @@ await db.exec(`
   CREATE POLICY chat_read ON public.chat_messages FOR SELECT TO authenticated USING (public.can_access_chat_room(program_id, papa_id, team)
     AND (public.is_platform_admin() OR NOT is_private OR sender_id = auth.uid() OR mentions ? auth.uid()::text));
   CREATE POLICY chat_post ON public.chat_messages FOR INSERT TO authenticated WITH CHECK (sender_id = auth.uid() AND public.can_access_chat_room(program_id, papa_id, team));
-  INSERT INTO public.programs(id, name, status) VALUES ('${PROGRAMME}', 'Practice programme', 'active');
+  INSERT INTO public.programs(id, name, status, hop_user_id) VALUES ('${PROGRAMME}', 'Practice programme', 'active', '${PEOPLE[0].id}');
   INSERT INTO public.chat_room_memberships(user_id, program_id) VALUES ('${PEOPLE[0].id}', '${PROGRAMME}'), ('${PEOPLE[2].id}', '${PROGRAMME}');
 `)
 for (const person of PEOPLE) {
