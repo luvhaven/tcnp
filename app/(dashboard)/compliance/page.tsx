@@ -41,6 +41,7 @@ import { resolveComplianceTab, summarizeInspections, type ComplianceTab } from "
 import { splitOutfits, uploadOnce } from "@/components/compliance/post-logic"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
+import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, type UnitWorkTabValue } from "@/components/units/unit-work-tabs"
 import {
   Shirt, Plus, Trash2, Pencil, Sparkles, Scissors, CheckCircle2, ImageIcon, CalendarDays, ClipboardCheck, Trophy, ClipboardList, Target, Users, X,
@@ -491,7 +492,8 @@ function ComplianceContent() {
             <TabsContent value="tasks">
               <UnitTasks unitSlug="compliance" />
             </TabsContent>
-            <TabsContent value="team">
+            <TabsContent value="team" className="space-y-6">
+              <UnitTeam unitSlug="compliance" />
               <UnitProgrammeTeam unitSlug="compliance" />
             </TabsContent>
           </>

@@ -65,7 +65,7 @@ async function screen(t, { user, answer, mocks = {}, width = 390, address = '/' 
 
   const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
   const { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
-  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { gcTime: Infinity } } }) // no clean-up timer to hold the run open
   const db = fakeDatabase(answer)
   const toasts = []
   const toast = Object.assign((title, more) => toasts.push(['plain', title, more]), Object.fromEntries(['success', 'error', 'info', 'warning'].map(kind => [kind, (title, more) => toasts.push([kind, title, more])])))
