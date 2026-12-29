@@ -17,7 +17,8 @@ const shot = (x: number, y: number, z: number, d: number, az: number, el: number
 
 /** Wide screens: words on the left, subject on the right. */
 const WIDE: Key<Shot>[] = [
-  [0, shot(-108, 10, -16, 118, -58, 12, 0.46, -0.06)],
+  [0, shot(-150, 15, -40, 92, -87, 5.5, 0, 0.1)],
+  [0.22, shot(-146, 13, -36, 100, -70, 8, 0.05, 0.05)],
   [0.62, shot(-132, 6, -8, 104, 8, 20, 0.3, -0.1)],
   [1, shot(-143, 3, 0, 84, 24, 18, 0.42, -0.1)],
   [1.35, shot(-136, 2, 3, 70, 46, 17, 0.42, -0.08)],
@@ -34,7 +35,8 @@ const WIDE: Key<Shot>[] = [
 
 /** Tall screens: words on top, subject below. */
 const TALL: Key<Shot>[] = [
-  [0, shot(-116, 10, -14, 206, -54, 16, 0.16, -0.4)],
+  [0, shot(-150, 15, -40, 140, -87.5, 5.5, 0, 0.2)],
+  [0.22, shot(-146, 13, -34, 150, -70, 9, 0, 0)],
   [0.62, shot(-134, 4, -6, 170, 12, 24, 0, -0.36)],
   [1.35, shot(-134, 2, 4, 112, 48, 21, 0, -0.38)],
   [1.7, shot(-22, 5, 6, 190, 50, 22, 0, -0.38)],
@@ -98,7 +100,7 @@ function track(t: number, keys: Key<Shot>[]): Shot {
 
 const onRoad = (x: number, z: number) => ROUTE.nearest(x, z)
 const BRIDGE = onRoad(-12, 6), BRIDGE_END = onRoad(24, 6), PORCH = onRoad(68, 6), DOORS = onRoad(146, 19)
-const OVERHEAD = FLIGHT.nearest(-108, -41), TOUCHDOWN = FLIGHT.nearest(-170, -40)
+const OVERHEAD = FLIGHT.nearest(-105, -41), TOUCHDOWN = FLIGHT.nearest(-170, -40)
 
 /** Out again at first light, once the day is done. */
 export const DEPARTURE = new Path([[-300, 2.55, -40], [-190, 2.55, -40], [-140, 3.2, -40], [-90, 14, -38], [-20, 38, -30], [90, 76, -10]])
@@ -120,6 +122,9 @@ export interface Scene {
   soft: number
   /** How far this has become a map. */
   map: number
+  /** Rain on the runway, and how far the headline has sunk into it. */
+  wet: number
+  sink: number
 }
 
 /** The shots are framed for a 16:9 window. On a squarer one, step back and further right, clear of the words. */
@@ -132,7 +137,7 @@ function fit(shot: Shot, aspect: number, how = 1): Shot {
 export function sceneAt(t: number, wide: boolean, aspect = 1.8): Scene {
   return {
     shot: wide ? fit(track(t, WIDE), aspect, clamp(6 - t)) : track(t, TALL),
-    time: marks(t, [[2.4, 0], [2.85, 1], [3.45, 1], [3.8, 2], [4.4, 2], [4.75, 3]]),
+    time: marks(t, [[0.12, 3], [0.8, 0], [2.4, 0], [2.85, 1], [3.45, 1], [3.8, 2], [4.4, 2], [4.75, 3]]),
     lead: marks(t, [[1.42, LEAD_START], [2, BRIDGE], [2.45, BRIDGE_END], [2.95, PORCH], [3.4, PORCH], [4, DOORS]]),
     flight: marks(t, [[0, OVERHEAD], [0.36, TOUCHDOWN], [0.86, FLIGHT.length]]),
     walk: marks(t, [[0.95, 0], [1.4, 1]]),
@@ -141,16 +146,17 @@ export function sceneAt(t: number, wide: boolean, aspect = 1.8): Scene {
     crowd: marks(t, [[3.8, 0], [4.18, 1]]),
     line: marks(t, [[4.4, 0.34], [5, 1.5], [5.4, 1.5], [6, 2.6]]),
     soft: marks(t, [[2.4, 1], [2.9, 0.4], [3.4, 0.4], [3.9, 0.8], [4.4, 0.8], [5, 0.5], [6, 0]]),
+    wet: marks(t, [[0.45, 1], [0.85, 0]]), sink: marks(t, [[0.1, 0], [0.42, 1]]),
     map: marks(t, [[4.6, 0], [5, 0.6], [5.4, 0.6], [6, 1]]),
   }
 }
 
-/** The last picture: the guest leaves, on time. */
+/** The last picture answers the first: the same runway, and the jet climbing away from you. */
 export function closingScene(k: number, wide: boolean, aspect = 1.8): Scene {
   const end = sceneAt(4.3, wide, aspect)
   return {
-    ...end, roof: 0, crowd: 0, line: 0.34, map: 0, soft: 0.7, time: 0, hotel: 0.05, walk: 1, lead: LEAD_START, flight: 0,
-    shot: wide ? shot(-66, 20, -20, 178, mix(38, 22, k), mix(8, 12, k), 0.16, -0.1) : shot(-52, 18, -20, 270, mix(38, 26, k), mix(10, 14, k), -0.1, -0.24),
+    ...end, roof: 0, crowd: 0, line: 0.34, map: 0, soft: 0.7, time: mix(3, 2.92, k), hotel: 0.5, wet: 1, sink: 1, walk: 1, lead: LEAD_START, flight: 0,
+    shot: wide ? shot(-150, 17, -40, mix(96, 106, k), mix(-84, -92, k), mix(8, 5, k), 0.16, -0.1) : shot(-150, 17, -40, mix(150, 170, k), mix(-86, -91, k), mix(8, 5, k), 0, -0.1),
   }
 }
 

@@ -1,17 +1,17 @@
 /*
  * The public site. Every rule sits under a .landing class, so nothing here can
- * reach the signed-in app. Orange, black and white only.
+ * reach the signed-in app. Black, white and grey; orange only for what matters.
  */
 .landing-page,
 .landing-page body {
   overflow-x: visible;
-  background: #ff7426;
+  background: #060708;
 }
 
 .landing {
-  --ink: #17100c;
-  --orange: #ff7426;
-  --night: #0d0908;
+  --ink: #0b0b0c;
+  --orange: #ff5a00;
+  --night: #060708;
   --paper: #ffffff;
   --fg: var(--ink);
   --bg: var(--paper);
@@ -19,7 +19,7 @@
   --display: var(--font-display), 'Arial Black', sans-serif;
   position: relative;
   min-height: 100vh;
-  background: var(--orange);
+  background: var(--night);
   color: var(--ink);
   font-family: var(--font-text), system-ui, sans-serif;
   font-size: 1.125rem;
@@ -92,8 +92,13 @@
   transition: color 0.35s, background-color 0.35s;
 }
 
-.landing[data-ground='orange'] .landing-bar {
-  background: var(--orange);
+.landing[data-ground='dark'] {
+  --fg: #ffffff;
+  --bg: var(--ink);
+}
+
+.landing[data-ground='dark'] .landing-bar {
+  background: var(--night);
 }
 
 .landing[data-ground='paper'] .landing-bar {
@@ -102,7 +107,8 @@
 
 /* Still pictures only: nothing tells the bar what is behind it */
 .landing[data-world='off'] .landing-bar {
-  background: var(--orange);
+  background: var(--night);
+  color: #ffffff;
 }
 
 .landing-brand {
@@ -191,7 +197,7 @@
   left: -1px;
   width: 2px;
   height: 2.5rem;
-  background: #ffffff;
+  background: var(--fg);
 }
 
 .landing-sign b {
@@ -200,8 +206,8 @@
   left: -1px;
   padding: 0.375rem 0.75rem 0.3rem;
   border-radius: 0.5rem 0.5rem 0.5rem 0;
-  background: #ffffff;
-  color: var(--ink);
+  background: var(--fg);
+  color: var(--bg);
   font-size: 0.9375rem;
   font-weight: 800;
   line-height: 1.2;
@@ -211,6 +217,16 @@
 .landing-sign[data-alarm='true']::before,
 .landing-sign[data-alarm='true'] b {
   background: var(--orange);
+  color: var(--ink);
+}
+
+/* Dark behind the clock, whatever the hour in the city */
+.landing-phone::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto;
+  height: 5rem;
+  background: linear-gradient(rgb(6 7 8 / 0.8), rgb(6 7 8 / 0));
 }
 
 /* The phone the city shrinks into */
@@ -224,7 +240,7 @@
   overflow: hidden;
   color: #ffffff;
   opacity: 0;
-  box-shadow: inset 0 0 0 3px #2b1f19;
+  box-shadow: inset 0 0 0 3px #3b3c40;
   transform: translate(-50%, -50%);
 }
 
@@ -240,6 +256,7 @@
 }
 
 .landing-phone-top {
+  position: relative;
   display: flex;
   justify-content: space-between;
   padding: 0.8rem 1.75rem;
@@ -272,12 +289,12 @@
 }
 
 .landing-phone-card b {
-  color: #d9ccc4;
+  color: #c9cacd;
   font-weight: 700;
 }
 
 .landing-phone-card b[data-done='true'] {
-  color: #ff8a45;
+  color: #ff7a2e;
 }
 
 @keyframes landing-card {
@@ -325,19 +342,19 @@
   position: absolute;
   inset: 0 34% 0 0;
   background: linear-gradient(90deg, rgb(var(--haze)) 0%, rgb(var(--haze) / 0.86) 45%, rgb(var(--haze) / 0) 100%);
-  opacity: calc(var(--show, 1) * 0.9);
+  opacity: calc(var(--show, 1) * 0.78);
 }
 
 .landing-scene {
-  --haze: 255 112 34;
+  --haze: 236 234 231;
 }
 
 .landing-late {
-  --haze: 138 44 12;
+  --haze: 38 35 33;
 }
 
 .landing-late[data-scene='5'] {
-  --haze: 22 14 11;
+  --haze: 9 10 11;
 }
 
 .landing-scene .landing-words {
@@ -354,8 +371,59 @@
   text-wrap: pretty;
 }
 
-.landing-hero .landing-words {
-  max-width: 60%;
+/* The headline: these words until the world is ready, then real letters on the runway in the same place */
+.landing .landing-hero h1 {
+  position: absolute;
+  top: 37%;
+  left: 50%;
+  width: max-content;
+  max-width: 7.6em;
+  color: #ffffff;
+  font-size: min(10.4vw, 19.5vh);
+  line-height: 0.94;
+  text-align: center;
+  opacity: var(--show, 1);
+  transform: translateX(-50%);
+}
+
+.landing[data-title='standing'] .landing-hero h1 {
+  opacity: 0;
+}
+
+.landing-hero .landing-frame {
+  align-items: flex-end;
+}
+
+.landing-hero .landing-frame::before {
+  inset: 58% 0 0;
+  background: linear-gradient(rgb(6 7 8 / 0), rgb(6 7 8 / 0.82) 70%);
+}
+
+.landing-hero .landing-lead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 0 3rem;
+  width: 100%;
+  max-width: none;
+  /* Clear of the pause button */
+  padding-right: 4.5rem;
+  color: #ffffff;
+}
+
+.landing-lead > p:first-child {
+  max-width: 31rem;
+}
+
+.landing-lead > .landing-small {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.landing-lead > .landing-actions {
+  grid-row: 1 / 3;
+  grid-column: 2;
+  align-self: center;
 }
 
 .landing-late .landing-words {
@@ -378,8 +446,8 @@
   min-height: 3.75rem;
   padding: 0 1.75rem;
   border-radius: 1rem;
-  background: var(--ink);
-  color: #ffffff;
+  background: var(--orange);
+  color: var(--ink);
   font-size: 1.1875rem;
   font-weight: 800;
   transition: transform 0.25s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.2s;
@@ -460,7 +528,7 @@
   height: 1.125rem;
   border: 3px solid var(--ink);
   border-radius: 50%;
-  background: var(--orange);
+  background: #ffffff;
   transition: background-color 0.3s;
 }
 
@@ -475,7 +543,8 @@
 }
 
 .landing-steps li[data-done='true']::before {
-  background: var(--ink);
+  border-color: var(--orange);
+  background: var(--orange);
 }
 
 /* Press and hold */
@@ -538,6 +607,7 @@
   align-items: center;
   gap: clamp(2rem, 5vw, 6rem);
   min-height: 100vh;
+  color: #ffffff;
   padding: 5.5rem var(--gutter) 3rem;
   scroll-margin-top: 0;
 }
@@ -552,7 +622,7 @@
 .landing-slot img {
   width: 100%;
   height: 100%;
-  border: 3px solid #2b1f19;
+  border: 3px solid #3b3c40;
   border-radius: 3.25rem;
   object-fit: cover;
 }
@@ -580,7 +650,7 @@
   min-height: 3rem;
   padding: 0 1.125rem;
   border-radius: 0.875rem;
-  box-shadow: inset 0 0 0 2px var(--ink);
+  box-shadow: inset 0 0 0 2px #55565a;
   font-size: 1.125rem;
   font-weight: 700;
   white-space: nowrap;
@@ -588,8 +658,9 @@
 }
 
 .landing-picker button[aria-pressed='true'] {
-  background: var(--ink);
-  color: #ffffff;
+  box-shadow: none;
+  background: var(--orange);
+  color: var(--ink);
 }
 
 .landing-pick > .landing-unit-line {
@@ -634,7 +705,7 @@
 .landing .landing-note {
   max-width: 34rem;
   margin: 1rem 0 0;
-  color: #5c4a40;
+  color: #55565a;
   font-size: 1rem;
   line-height: 1.45;
 }
@@ -646,7 +717,7 @@
 .landing-code svg {
   width: 100%;
   border-radius: 1rem;
-  background: var(--orange);
+  background: #ffffff;
   color: var(--ink);
 }
 
@@ -753,6 +824,7 @@
 .landing-closing {
   position: relative;
   isolation: isolate;
+  color: #ffffff;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -809,7 +881,11 @@
     transform: translateY(-2px);
   }
 
-  .landing-picker button:hover,
+  .landing-picker button:not([aria-pressed='true']):hover {
+    background: #ffffff;
+    color: var(--ink);
+  }
+
   .landing-devices button:hover,
   .landing-pair a:hover {
     background: var(--ink);
@@ -830,8 +906,7 @@
     padding-top: calc(env(safe-area-inset-top) + 5.5rem);
   }
 
-  .landing-words,
-  .landing-hero .landing-words {
+  .landing-words {
     max-width: 38rem;
   }
 
@@ -845,6 +920,32 @@
 
   .landing-words > p {
     margin-top: 1rem;
+  }
+
+  .landing .landing-hero h1 {
+    top: 39%;
+    max-width: 6.5em;
+    font-size: min(14.6vw, 11.5vh);
+  }
+
+  .landing-hero .landing-frame {
+    align-items: flex-end;
+    padding-bottom: calc(env(safe-area-inset-bottom) + 1.25rem);
+  }
+
+  .landing-hero .landing-lead {
+    display: block;
+    padding-right: 0;
+  }
+
+  .landing-hero .landing-go {
+    width: 100%;
+  }
+
+  /* Beside the pause button */
+  .landing-lead > .landing-small {
+    max-width: calc(100% - 4rem);
+    margin-top: 0.5rem;
   }
 
   /* Already in the bar above, and the jet needs the room */
@@ -864,6 +965,11 @@
   .landing-scene .landing-frame::before {
     inset: 0 0 42%;
     background: linear-gradient(rgb(var(--haze)) 0%, rgb(var(--haze) / 0.86) 60%, rgb(var(--haze) / 0) 100%);
+  }
+
+  .landing-hero .landing-frame::before {
+    inset: 55% 0 0;
+    background: linear-gradient(rgb(6 7 8 / 0), rgb(6 7 8 / 0.9) 45%);
   }
 
   .landing-units {

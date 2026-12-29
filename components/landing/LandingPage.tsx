@@ -200,7 +200,7 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
   )
 
   return (
-    <div className="landing" data-world={world} data-tone="day" data-ground="film">
+    <div className="landing" data-world={world} data-tone="night" data-ground="film">
       <a href="#download" className="landing-skip">Skip to downloads</a>
 
       <header className="landing-bar">
@@ -223,10 +223,10 @@ export function LandingPage({ androidUrl, iosUrl, windowsUrl, macUrl, version }:
           <div className="landing-frame">
             <picture>
               <source media="(min-aspect-ratio: 1/1) and (min-width: 700px)" srcSet="/noprecache/site/wide-0.webp" />
-              <img src="/noprecache/site/tall-0.webp" alt="A miniature city in orange: a white jet comes in to land while five black cars and a welcome team wait beside the runway." fetchPriority="high" className="landing-still" />
+              <img src="/noprecache/site/tall-0.webp" alt="Before dawn, a jet with its lights blazing comes in over a wet runway. One orange line leads the way." fetchPriority="high" className="landing-still" />
             </picture>
-            <div className="landing-words">
-              <h1>Make it look effortless.</h1>
+            <h1>Make it look effortless.</h1>
+            <div className="landing-words landing-lead">
               <p>TCNP Central runs the programme day for The Covenant Nation Protocol team: flights, cars, rooms, seats and reports.</p>
               <div className="landing-actions">
                 {primary('hero')}

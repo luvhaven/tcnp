@@ -20,7 +20,6 @@ interface Props {
 
 /** Small signs that stand in the city and stay with the thing they name. */
 const SIGNS: { scene: number; text: string; at: (world: World) => V3; alarm?: boolean }[] = [
-  { scene: 0, text: 'On approach', at: world => { const [x, y, z] = world.aircraft(); return [x, y + 2, z] } },
   { scene: 1, text: 'Landed', at: world => { const [x, y, z] = world.aircraft(); return [x - 12, y + 5, z] } },
   { scene: 1, text: 'Cars in place', at: world => { const [x, y, z] = world.leadCar(); return [x - 25, y + 2.6, z] } },
   { scene: 2, text: 'On the way, 8 min', at: world => { const [x, y, z] = world.leadCar(); return [x, y + 2.6, z] } },
@@ -59,6 +58,45 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
     let cues: [number, number][] = [[0, 0]]
     let slotBox = { x: 0, y: 0, w: 1, h: 1 }, coverTop = 0, closingTop = 0, pageHeight = 0
     const pointer = { x: 0, y: 0 }, tilt = { x: 0, y: 0 }
+    const title = root.querySelector<HTMLElement>('h1')
+    let fontReady = false
+    /** Stand the headline on the runway, exactly over its own words on the page. */
+    const standTitle = () => {
+      const frameBox = title?.parentElement?.getBoundingClientRect()
+      if (!world || !title || !frameBox || !fontReady || !W || !H) return
+      const style = getComputedStyle(title), size = parseFloat(style.fontSize), heading = title.getBoundingClientRect()
+      // A long word can be wider than the heading it is in, so measure the words themselves
+      const inside = document.createRange()
+      inside.selectNodeContents(title)
+      const lines = inside.getBoundingClientRect(), left = Math.min(heading.left, lines.left), right = Math.max(heading.right, lines.right)
+      const around = new DOMRect(left, heading.top, right - left, heading.height)
+      const box = { x: around.left - frameBox.left, y: around.top - frameBox.top, w: around.width, h: around.height }
+      const sharp = Math.min(3, 2048 / box.w), drawing = document.createElement('canvas'), pen = drawing.getContext('2d')
+      if (!pen) return
+      drawing.width = Math.round(box.w * sharp); drawing.height = Math.round(box.h * sharp)
+      pen.fillStyle = '#000'; pen.fillRect(0, 0, drawing.width, drawing.height)
+      pen.scale(sharp, sharp); pen.fillStyle = '#fff'; pen.font = `${size}px ${style.fontFamily}`
+      let foot = 0
+      const words = document.createTreeWalker(title, NodeFilter.SHOW_TEXT)
+      while (words.nextNode()) {
+        const node = words.currentNode as Text
+        for (const match of node.data.matchAll(/\S+/g)) {
+          const range = document.createRange()
+          range.setStart(node, match.index); range.setEnd(node, match.index + match[0].length)
+          const place = range.getBoundingClientRect(), measured = pen.measureText(match[0])
+          const line = place.top - around.top + (place.height + measured.fontBoundingBoxAscent - measured.fontBoundingBoxDescent) / 2
+          pen.save(); pen.translate(place.left - around.left, line); pen.scale((place.width) / measured.width, 1)
+          pen.fillText(match[0], 0, 0); pen.restore()
+          foot = Math.max(foot, line)
+        }
+      }
+      // The letters stand on their baseline, so nothing below it may show
+      const tall = Math.min(box.h, foot + size * 0.03), cut = document.createElement('canvas')
+      cut.width = drawing.width; cut.height = Math.round(tall * sharp)
+      cut.getContext('2d')?.drawImage(drawing, 0, 0)
+      world.headline(cut, { ...box, h: tall }, sceneAt(0, wide, W / H).shot)
+      root.dataset.title = 'standing'
+    }
     const query = window.matchMedia('(min-aspect-ratio: 1/1) and (min-width: 700px)')
 
     const measure = () => {
@@ -70,6 +108,7 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       if (world && w && h && (w !== W || h !== H)) {
         W = w; H = h
         world.resize(W, H, Math.min(window.devicePixelRatio || 1, highDetail ? 2 : 1.75))
+        standTitle()
       } else { W = w; H = h }
       // Each scene drifts slowly while its words are pinned, and travels between them.
       cues = sections.flatMap((section, i) => {
@@ -121,11 +160,11 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
 
       // Words fade with the scene they belong to, not with their place on the page
       for (let i = 0; i < sections.length; i++) {
-        const gap = Math.abs(goal - i)
-        sections[i].style.setProperty('--show', String(Math.round(smooth((0.485 - gap) / 0.12) * 100) / 100))
+        const gap = Math.abs(goal - i), until = i ? 0.485 : 0.34
+        sections[i].style.setProperty('--show', String(Math.round(smooth((until - gap) / 0.12) * 100) / 100))
       }
-      const nextTone = !leaving && dock < 0.45 && film > 3.55 ? 'night' : 'day'
-      const nextGround = y + 2 > coverTop && y + 64 < closingTop ? 'paper' : leaving ? 'film' : dock > 0.45 ? 'orange' : 'film'
+      const nextTone = !leaving && dock < 0.45 && (film > 3.55 || film < 0.4) ? 'night' : leaving ? 'night' : 'day'
+      const nextGround = y + 2 > coverTop && y + 64 < closingTop ? 'paper' : leaving ? 'film' : dock > 0.45 ? 'dark' : 'film'
       if (tone !== nextTone + nextGround) { tone = nextTone + nextGround; root.dataset.tone = nextTone; root.dataset.ground = nextGround }
 
       root.style.setProperty('--docked', String(leaving || covered ? 1 : Math.round(smooth((dock - 0.7) / 0.28) * 100) / 100))
@@ -184,7 +223,7 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       const settled = now - lastMove > 1200
       const due = !move ? dirty : !settled || now - lastDraw > 30
       if (inView && due) {
-        const alarm = raised && film > 4.4 && dock < 0.5 ? (now - raised) / 1000 : -1
+        const alarm = raised && film > 4.4 && dock < 0.5 && !leaving ? (now - raised) / 1000 : -1
         const started = performance.now()
         world.draw({ scene, width: w, height: h, clock, departure, alarm: alarm < 7.8 ? alarm : -1, tiltX: tilt.x, tiltY: tilt.y })
         dirty = false
@@ -231,6 +270,12 @@ export function WorldStage({ unit, units, alarmAt, moving, onReady }: Props) {
       document.addEventListener('visibilitychange', onVisible)
       canvas.addEventListener('webglcontextlost', () => { if (!stopped) { stopped = true; live.current.onReady(false) } })
       last = performance.now(); frame(last)
+      if (title) {
+        const family = getComputedStyle(title).fontFamily
+        await document.fonts?.load(`100px ${family}`, 'Make it look').catch(() => [])
+        if (stopped) return
+        fontReady = true; standTitle(); dirty = true
+      }
       setOn(true); live.current.onReady(true)
     }
     // Words and the still picture first; the model is built once the page has settled.

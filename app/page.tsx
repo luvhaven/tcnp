@@ -10,7 +10,7 @@ import './landing.css'
 const display = Special_Gothic_Expanded_One({ weight: '400', subsets: ['latin'], display: 'swap', adjustFontFallback: false, variable: '--font-display' })
 const text = Overpass({ subsets: ['latin'], display: 'swap', variable: '--font-text' })
 
-export const viewport: Viewport = { themeColor: '#ff7426' }
+export const viewport: Viewport = { themeColor: '#060708' }
 
 export const metadata: Metadata = {
   title: { absolute: 'TCNP Central: the central app for The Covenant Nation Protocol team' },

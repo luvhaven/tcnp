@@ -44,7 +44,7 @@ export const ROUTE = new Path([
 
 /** In over the lagoon, down, around, and on to the stand. */
 export const FLIGHT = new Path([
-  [150, 84, -50], [40, 56, -46], [-40, 35, -43], [-92, 21, -41], [-136, 7.5, -40], [-162, 2.55, -40], [-180, 2.55, -40], [-196, 2.55, -36], [-203, 2.55, -23],
+  [150, 84, -50], [40, 56, -46], [-40, 41, -43], [-92, 27, -41], [-136, 9.5, -40], [-162, 2.55, -40], [-180, 2.55, -40], [-196, 2.55, -36], [-203, 2.55, -23],
   [-194, 2.55, -10], [-172, 2.55, -5], PLANE_STAND,
 ])
 
@@ -98,7 +98,8 @@ export function buildCity(detail: 'high' | 'low'): City {
   g.paint(MAT.blockB).cyl(-70, 0, -62, 3.2, 2.1, 27, 16)
   g.paint(MAT.glass).cyl(-70, 27, -62, 3.6, 5, 3.4, 16)
   g.paint(MAT.blockA).cyl(-70, 30.4, -62, 5.6, 5.2, 1.1, 16)
-  g.paint(MAT.accent).bar([-70, 31.5, -62], [-70, 38, -62], 0.14)
+  g.paint(MAT.team).bar([-70, 31.5, -62], [-70, 38, -62], 0.14)
+  g.paint(MAT.accent).box(-70, 38, -62, 0.7, 0.7, 0.7)
   stand(-70, -62, 7, 7)
   // Hangars
   for (const [x, z] of [[-212, -76], [-244, -76], [-276, -76]]) {
@@ -233,7 +234,7 @@ export function buildCity(detail: 'high' | 'low'): City {
   g.paint(MAT.white).box(vx, 10.2, front, HX * 2 + 3, 0.5, 2.1)
   g.paint(MAT.roof)
   for (let i = 0; i < 15; i++) g.box(vx - HX + 1 + i * 3.86, 0.35, front + 0.55, 0.14, 6, 0.14)
-  g.paint(MAT.accent)
+  g.paint(MAT.lamp)
   lettering(g, 'THE COVENANT * PLACE', vx + 2.4, 7.2, front + 0.86, 2.05)
   const porch = 6.2, wide = 19.5
   g.paint(MAT.white)
