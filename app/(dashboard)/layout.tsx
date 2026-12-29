@@ -31,7 +31,7 @@ import { FloatingStack } from '@/components/layout/FloatingStack'
 // Dynamically import ALL potentially problematic components with SSR disabled
 const Sidebar = dynamic(
   () => import("@/components/layout/sidebar").then((m) => m.Sidebar),
-  { ssr: false, loading: () => <div className="h-full w-[248px] bg-background animate-pulse" /> }
+  { ssr: false, loading: () => <div className="h-full w-[min(15.5rem,30vw)] bg-background animate-pulse" /> }
 )
 
 const LocationTracker = dynamic(
@@ -227,7 +227,7 @@ export default function DashboardLayout({
         {/* Desktop Sidebar — push layout from nav (860px) up */}
         <div className="relative hidden h-full min-h-0 overflow-visible nav:flex">
           <ErrorBoundary>
-            <Suspense fallback={<div className="h-full w-[248px] bg-background animate-pulse" />}>
+            <Suspense fallback={<div className="h-full w-[min(15.5rem,30vw)] bg-background animate-pulse" />}>
               <Sidebar />
             </Suspense>
           </ErrorBoundary>
@@ -259,7 +259,7 @@ export default function DashboardLayout({
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
                 transition={{ type: "tween", duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
-                className="relative z-50 h-full w-72 max-w-[85%] shadow-2xl"
+                className="relative z-50 h-full w-72 max-w-[85%] large-text:max-w-[calc(100%-62px)] shadow-2xl"
               >
                 {/* Beside the panel, on the dimmed page: the menu covers the button that opened it. */}
                 <button

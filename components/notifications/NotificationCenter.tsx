@@ -419,21 +419,21 @@ export default function NotificationCenter() {
                 // Mobile: fixed so it never overflows. Fixed to the header, whose
                 // backdrop filter confines it, and which is taller by the notch
                 // in the installed app; without that the panel covered the bell.
-                "notification-panel fixed right-2 top-[calc(var(--safe-top)+68px)] z-50",
+                "notification-panel fixed right-2 top-[calc(var(--safe-top)+4.25rem)] z-50",
                 // sm+: back to absolute anchored to the bell button
                 "sm:absolute sm:right-0 sm:top-[calc(100%+8px)]",
                 // Responsive width: fills the screen on mobile, capped at 380px on desktop
-                "w-[calc(100vw-1rem)] max-w-[380px] sm:w-[380px] overflow-hidden",
+                "w-[calc(100vw-1rem)] max-w-[23.75rem] sm:w-[min(23.75rem,calc(100vw-2rem))] overflow-hidden",
                 "rounded-xl border bg-popover shadow-2xl shadow-black/15 ring-1 ring-border/50",
                 // dvh, not vh: iOS Safari's 100vh includes the area behind its toolbar.
                 // Also clear the bottom nav and the home-indicator inset.
-                "flex flex-col max-h-[calc(100dvh_-_80px_-_var(--safe-top)_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))] sm:max-h-[520px]",
+                "flex flex-col max-h-[calc(100dvh_-_5rem_-_var(--safe-top)_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))] sm:max-h-[520px]",
                 // The offline strip pushes the header down, and this panel with it.
-                "max-sm:[.offline-strip~*_&]:max-h-[calc(100dvh_-_180px_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))]"
+                "max-sm:[.offline-strip~*_&]:max-h-[calc(100dvh_-_11.25rem_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))]"
               )}
             >
               {/* Header */}
-              <div className="flex items-center justify-between border-b bg-card/80 px-4 py-3 backdrop-blur-sm">
+              <div className="flex items-center justify-between large-text:flex-wrap large-text:gap-y-1 border-b bg-card/80 px-4 py-3 backdrop-blur-sm">
                 <div className="flex items-center gap-2">
                   <Bell className="h-4 w-4 text-primary" />
                   <h3 className="text-sm font-semibold">Notifications</h3>
@@ -443,7 +443,7 @@ export default function NotificationCenter() {
                     </span>
                   )}
                 </div>
-                <div className="flex items-center gap-1">
+                <div className="flex items-center gap-1 large-text:ml-auto">
                   {unreadCount > 0 && (
                     <Button
                       variant="ghost"

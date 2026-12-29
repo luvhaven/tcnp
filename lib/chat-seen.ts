@@ -10,6 +10,7 @@ export type SeenMember = {
   full_name: string | null
   role: string | null
   oscar: string | null
+  photo_url?: string | null
   is_online: boolean
   accessType: string
   removed?: boolean

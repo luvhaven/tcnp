@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { TextSizeControl } from '@/components/theme/TextSizeControl'
 import { useTheme, type AppTheme } from '@/components/theme/ThemeProvider'
 import { DeviceNotificationControl } from '@/components/notifications/DeviceNotificationControl'
 import { LocationSharingControl } from '@/components/tracking/LocationSharingControl'
@@ -39,6 +40,7 @@ export default function SettingsPage() {
             ))}
           </div>
           <p className="mt-3 text-xs text-muted-foreground">Saved automatically on this device. Follow device updates when your device changes between light and dark mode.</p>
+          <TextSizeControl className="mt-5 border-t pt-5" />
         </CardContent>
       </Card>
       <Card>

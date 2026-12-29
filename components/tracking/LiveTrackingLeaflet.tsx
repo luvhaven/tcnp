@@ -72,21 +72,21 @@ const buildPopupContent = (
   // their own unit or Oscar is.
   const titleDisplay = papaName ? `${name} - ${papaName}` : name
   const papaLine = papaName
-    ? `<p style="font-size:11px;color:#2563EB;font-weight:600;margin:2px 0 6px">DO for ${papaName}</p>`
+    ? `<p style="font-size:max(11px,.6875rem);color:#2563EB;font-weight:600;margin:2px 0 6px">DO for ${papaName}</p>`
     : ''
 
   const speedLine =
     location.speed !== null && location.speed !== undefined
-      ? `<p style="font-size:11px;color:#666;margin:4px 0 0">Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
-      : `<p style="font-size:11px;color:#999;margin:4px 0 0">Speed: N/A</p>`
+      ? `<p style="font-size:max(11px,.6875rem);color:#666;margin:4px 0 0">Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
+      : `<p style="font-size:max(11px,.6875rem);color:#999;margin:4px 0 0">Speed: N/A</p>`
 
   let batteryLine = ''
   if (location.battery_level !== null && location.battery_level !== undefined) {
     const lvl = location.battery_level
     const col = lvl <= 20 ? '#EF4444' : lvl <= 50 ? '#F59E0B' : '#22C55E'
-    batteryLine = `<p style="font-size:12px;font-weight:600;color:${col};margin:6px 0 0">Battery: ${lvl}%</p>`
+    batteryLine = `<p style="font-size:.75rem;font-weight:600;color:${col};margin:6px 0 0">Battery: ${lvl}%</p>`
   } else {
-    batteryLine = `<p style="font-size:11px;color:#999;margin:6px 0 0">Battery: N/A</p>`
+    batteryLine = `<p style="font-size:max(11px,.6875rem);color:#999;margin:6px 0 0">Battery: N/A</p>`
   }
 
   const latNum = Number(location.latitude)
@@ -97,16 +97,16 @@ const buildPopupContent = (
 
   return `
     <div style="min-width:220px">
-      <p style="font-weight:700;font-size:14px;margin-bottom:2px">${titleDisplay}</p>
-      <p style="font-size:12px;color:#444;margin:0 0 4px">${oscar}</p>
+      <p style="font-weight:700;font-size:.875rem;margin-bottom:2px">${titleDisplay}</p>
+      <p style="font-size:.75rem;color:#444;margin:0 0 4px">${oscar}</p>
       ${papaLine}
-      ${inEmergency ? '<p style="font-size:12px;font-weight:700;color:#b91c1c;margin:0 0 6px">Broken Arrow</p>' : ''}
-      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${roleDisplay.color};margin-right:4px;margin-bottom:6px">${roleLabel}</span>
-      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:10px;font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
+      ${inEmergency ? '<p style="font-size:.75rem;font-weight:700;color:#b91c1c;margin:0 0 6px">Broken Arrow</p>' : ''}
+      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:max(10px,.625rem);font-weight:600;color:#fff;background:${roleDisplay.color};margin-right:4px;margin-bottom:6px">${roleLabel}</span>
+      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:max(10px,.625rem);font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
       ${batteryLine}
       ${speedLine}
-      <p style="font-size:11px;color:${status.fresh ? '#666' : '#b91c1c'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
-      <p style="font-size:10px;color:#999;margin:4px 0 0">${latDisplay}, ${lngDisplay}</p>
+      <p style="font-size:max(11px,.6875rem);color:${status.fresh ? '#666' : '#b91c1c'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
+      <p style="font-size:max(10px,.625rem);color:#999;margin:4px 0 0">${latDisplay}, ${lngDisplay}</p>
     </div>`
 }
 

@@ -500,13 +500,13 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
       {/* Filters */}
       <div className="flex flex-wrap items-center gap-2">
         <Select value={filterProgram} onValueChange={setPickedProgram}>
-          <SelectTrigger aria-label="Show arrangements for" className="w-[200px] h-9"><SelectValue placeholder="Programme" /></SelectTrigger>
+          <SelectTrigger aria-label="Show arrangements for" className="w-[12.5rem] h-9"><SelectValue placeholder="Programme" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All programmes</SelectItem>
             {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Input type="date" aria-label="Show one date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="h-9 w-[160px]" />
+        <Input type="date" aria-label="Show one date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="h-9 w-[10rem]" />
         {filterDate && (
           <Button variant="ghost" size="sm" onClick={() => setFilterDate("")}>Clear date</Button>
         )}

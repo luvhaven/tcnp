@@ -157,8 +157,9 @@ function hook(options = {}) {
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
     '@/hooks/useChatUnreadRooms': store,
+    '@/lib/chat-pins': { chatPinsKey: (userId, roomKey) => ['chat-pins', userId, roomKey] },
     '@/lib/realtime/topic': { uniqueTopic: input => input },
-    '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint) => { feed.rooms.push(roomKey); feed.hint = onHint; return () => { feed.stopped += 1 } } },
+    '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
   }, { ...browser, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
@@ -634,6 +635,27 @@ test('a linked message is paged back to, within a limit', async () => {
   far.runner.unmount()
 })
 
+test('a second look back waits for the page on its way, and the first one stops', async () => {
+  const rows = many(400)
+  const app = hook({ rows, paged: true })
+  await app.runner.flush()
+  let first = true
+  const one = app.runner.current.loadBackTo(rows[20].id, 8, () => first)
+  const two = app.runner.current.loadBackTo(rows[320].id, 8)
+  first = false
+  assert.equal(await two, 'shown', 'not turned away because a page was already loading')
+  assert.equal(await one, 'further')
+  await app.runner.flush()
+  assert.ok(app.runner.current.messages.some(message => message.id === rows[320].id))
+  assert.equal(chatReads(app).length, 2, 'one page serves both')
+  // Nor by one the officer asked for.
+  const page = app.runner.current.loadEarlier()
+  assert.equal(await app.runner.current.loadBackTo(rows[270].id), 'shown')
+  await page
+  assert.equal(chatReads(app).length, 3)
+  app.runner.unmount()
+})
+
 test('socket resubscription and foreground consistency checks remove rows hidden by RLS', async () => {
   const app = hook()
   await app.runner.flush()
@@ -718,12 +740,15 @@ function ui(options = {}) {
     async loadBackTo() { return 'gone' }, refreshes: 0,
     ...options.chat,
   }
+  // Both keep their identity between renders, as the real ones do.
+  const confirm = async question => { asked.push(question); return options.confirm ?? true }
+  const pinStore = { pins: options.pins ?? [], ready: options.pinsReady !== false, async setPinned(pin, on) { pinned.push([pin.message_id, on]); if (options.failPin) throw new Error('Offline') } }
   const jsx = (type, props) => ({ type, props })
   const componentModule = load('components/chat/ChatSystem.tsx', {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
     'next/navigation': { useSearchParams: () => new URLSearchParams(options.search ?? '') },
     'lucide-react': new Proxy({}, { get: (_target, name) => name }),
-    sonner: { toast: { error(message) { errors.push(message) }, info(message) { infos.push(message) } } },
+    sonner: { toast: { error(message) { errors.push(message) }, info(message) { infos.push(message) }, success(message, extra) { done.push({ message, action: extra?.action }) } } },
     '@/hooks/useChatConversation': { useChatConversation: () => chat },
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
@@ -741,9 +766,12 @@ function ui(options = {}) {
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },
     '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),
-    '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
+    '@/components/providers/ConfirmProvider': { useConfirm: () => confirm },
     './MessageBubble': { MessageBubble: 'MessageBubble' },
     './ChatDocumentTray': { ChatDocumentTray: 'ChatDocumentTray' },
+    './ChatPersonAvatar': { ChatPersonAvatar: 'ChatPersonAvatar' }, './ChatPinnedBar': { ChatPinnedBar: 'ChatPinnedBar' },
+    '@/lib/chat-pins': load('lib/chat-pins.ts', { '@/lib/chat-documents': { CHAT_DOCUMENT_PLACEHOLDER: 'Document', chatDocumentsOf: () => [] } }),
+    '@/hooks/useChatPins': { useChatPins: () => pinStore },
     '@/lib/chat-documents': { CHAT_DOCUMENT_PLACEHOLDER: 'Document' },
     '@/lib/documents/client': { deleteDocument: async () => {} },
     '@/hooks/useChatDocumentUploads': { useChatDocumentUploads: () => ({ items: [], ready: [], busy: false, message: '', add: () => null, retry() {}, dismiss() {}, sent() {} }) },
@@ -754,14 +782,14 @@ function ui(options = {}) {
     '@/lib/chat-mention-all': load('lib/chat-mention-all.ts'),
     '@/lib/chat-mention-text': load('lib/chat-mention-text.ts'),
   }, { ...browser, ResizeObserver: class { constructor(fn) { resized.push(fn) } observe() {} disconnect() {} }, requestAnimationFrame: fn => fn(), URL: { revokeObjectURL: url => released.push(url) } })
-  const released = [], resized = []
+  const released = [], resized = [], pinned = [], done = [], asked = []
   function elements(node) {
     if (!node || typeof node !== 'object') return []
     if (Array.isArray(node)) return node.flatMap(elements)
     return [node, ...elements(node.props?.children)]
   }
   return {
-    chat, browser, markCalls, sends, edits, errors, infos, announced, onScreen, released, resized,
+    chat, browser, markCalls, sends, edits, errors, infos, announced, onScreen, released, resized, pinned, done, asked,
     mount(props = {}) {
       const runner = lifecycle()
       runner.setRender(() => { activeRunner = runner; return componentModule.default({ programId: PROGRAM, ...props }) })
@@ -787,6 +815,140 @@ test('the documents button is offered only to officers who may send documents', 
   }
   assert.deepEqual(await shown({ documents: true }), [true, true, true])
   assert.deepEqual(await shown({ documents: false }), [false, false, false])
+})
+
+const pinOf = (id, extra = {}) => ({ message_id: id, sender_id: MEMBER, content: `Pinned ${id}`, attachments: [], created_at: '', pinned_by: null, pinned_at: '', ...extra })
+
+test('leaders may pin from the message and unpin from the bar; others only see the bar', async () => {
+  const app = ui({ pins: [pinOf(MESSAGE)] })
+  const runner = app.mount()
+  await runner.flush()
+  const bubble = () => runner.find(node => node.type === 'MessageBubble').props
+  const bar = () => runner.find(node => node.type === 'ChatPinnedBar').props
+  assert.equal(bubble().isPinned, true)
+  bubble().togglePin(app.chat.messages[0], false)
+  await runner.flush()
+  assert.deepEqual(app.pinned, [[MESSAGE, false]])
+  app.done[0].action.onClick()
+  await runner.flush()
+  assert.deepEqual(app.pinned.at(-1), [MESSAGE, true], 'Undo pins it again')
+  bar().onUnpin(bar().pins[0])
+  await runner.flush()
+  assert.deepEqual(app.pinned.at(-1), [MESSAGE, false])
+  runner.unmount()
+
+  for (const options of [{ documents: false }, { pinsReady: false }, { chat: { messages: [row(MESSAGE, { is_private: true, read_by: [ME] })] } }]) {
+    const other = ui({ pins: [pinOf(MESSAGE)], ...options }).mount()
+    await other.flush()
+    assert.equal(other.find(node => node.type === 'MessageBubble').props.togglePin, undefined, JSON.stringify(options))
+    if (!options.chat) assert.equal(other.find(node => node.type === 'ChatPinnedBar').props.onUnpin, undefined)
+    other.unmount()
+  }
+})
+
+test('a fourth pin asks before it takes the place of the oldest, and a refusal is said', async () => {
+  const pins = [pinOf(uuid(91)), pinOf(uuid(92)), pinOf(uuid(93))]
+  const no = ui({ pins, confirm: false }), first = no.mount()
+  await first.flush()
+  first.find(node => node.type === 'MessageBubble').props.togglePin(no.chat.messages[0], true)
+  await first.flush()
+  assert.match(no.asked[0].message, new RegExp(`Pinned ${uuid(93)}`))
+  assert.deepEqual(no.pinned, [])
+  first.unmount()
+  const failing = ui({ failPin: true }), second = failing.mount()
+  await second.flush()
+  second.find(node => node.type === 'MessageBubble').props.togglePin(failing.chat.messages[0], true)
+  await second.flush()
+  assert.equal(failing.asked.length, 0)
+  assert.match(failing.errors[0], /could not be pinned/)
+  assert.equal(failing.done.length, 0)
+  second.unmount()
+})
+
+test('a tap on a pin looks back for a message that is not loaded, and says when it is gone', async () => {
+  const asked = []
+  const answers = ['gone', 'further']
+  const app = ui({ pins: [pinOf(uuid(95))], chat: { hasMore: true, async loadBackTo(id, pages) { asked.push([id, pages]); return answers.shift() } } })
+  const runner = app.mount()
+  await runner.flush()
+  const bar = () => runner.find(node => node.type === 'ChatPinnedBar').props
+  bar().onOpen(uuid(95))
+  await runner.flush()
+  assert.deepEqual(asked, [[uuid(95), 8]])
+  assert.deepEqual(app.infos, ['That message is no longer in this chat.'])
+  assert.equal(bar().findingId, null)
+  const further = () => runner.find(node => node.props?.['aria-label'] === 'Stop looking for that message')
+  assert.ok(!further())
+  bar().onOpen(uuid(95))
+  await runner.flush()
+  assert.ok(further(), 'older than that: the officer is asked')
+  further().props.onClick()
+  await runner.flush()
+  assert.ok(!further())
+  // One already on the page is not fetched.
+  runner.find(node => node.type === 'MessageBubble').props.showMessage(MESSAGE)
+  await runner.flush()
+  assert.equal(asked.length, 2)
+  runner.unmount()
+})
+
+test('only the latest jump counts: what an earlier one ends with is not said or shown', async () => {
+  const waiting = []
+  const app = ui({ chat: { hasMore: true, loadBackTo: (id, _pages, wanted) => new Promise(answer => waiting.push({ id, wanted, answer })) } })
+  const runner = app.mount()
+  await runner.flush()
+  const bar = () => runner.find(node => node.type === 'ChatPinnedBar').props
+  const further = () => runner.find(node => node.props?.['aria-label'] === 'Stop looking for that message')
+  bar().onOpen(uuid(95))
+  await runner.flush()
+  bar().onOpen(uuid(96))
+  await runner.flush()
+  assert.deepEqual(waiting.map(item => item.wanted()), [false, true])
+  waiting[0].answer('gone')
+  await runner.flush()
+  assert.deepEqual(app.infos, [])
+  assert.equal(bar().findingId, uuid(96))
+  waiting[1].answer('further')
+  await runner.flush()
+  assert.equal(bar().findingId, null)
+  assert.ok(further())
+  runner.unmount()
+})
+
+test('earlier messages are added above the place being read, page after page', async () => {
+  const newest = row(MESSAGE, { read_by: [ME] })
+  const app = ui({ chat: { messages: [newest] } }), runner = app.mount()
+  await runner.flush()
+  const log = () => runner.find(node => node.props?.role === 'log').props
+  const pane = { scrollHeight: 3000, scrollTop: 1000, clientHeight: 500, getBoundingClientRect: () => ({ top: 0, bottom: 500 }) }
+  log().ref.current = pane
+  log().onScroll()
+  const draw = async (messages, height) => { app.chat.messages = messages; pane.scrollHeight = height; await runner.rerender() }
+  const older = n => row(uuid(n), { read_by: [ME], created_at: `2026-10-2${n % 10}T08:00:00.000+00:00` })
+  await draw([older(803), newest], 8000)
+  assert.equal(pane.scrollTop, 6000)
+  await draw([older(802), older(803), newest], 13000)
+  assert.equal(pane.scrollTop, 11000, 'the last page as well as the first')
+  await draw([older(802), older(803), newest, row(uuid(850), { read_by: [ME], created_at: '2026-10-29T08:00:00.000+00:00' })], 13100)
+  assert.equal(pane.scrollTop, 11000, 'a new message below moves nothing')
+  runner.unmount()
+})
+
+test('the room hears when its pins change, and when a pinned message is edited or removed', async () => {
+  const app = hook({ rows: [row()] })
+  await app.runner.flush()
+  const refreshed = () => app.invalidations.filter(item => item.queryKey[0] === 'chat-pins').length
+  assert.equal(refreshed(), 0)
+  app.feed.pins()
+  assert.equal(refreshed(), 1)
+  app.cache.set(['chat-pins', ME, `program:${PROGRAM}`].join('|'), [{ message_id: MESSAGE }])
+  app.feed.hint({ messageId: uuid(77), op: 'DELETE' })
+  assert.equal(refreshed(), 1, 'another message leaves the pins alone')
+  app.feed.hint({ messageId: MESSAGE, op: 'DELETE' })
+  assert.equal(refreshed(), 2)
+  app.runner.unmount()
+  app.feed.pins()
+  assert.equal(refreshed(), 2)
 })
 
 test('the header says where you are, searches on request, and shows Back only where there is a list to go back to', async () => {

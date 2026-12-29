@@ -183,7 +183,7 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
             </section>
 
             {averages.count > 0 && (
-              <section className="grid grid-cols-3 gap-2 text-center">
+              <section className="grid grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2 text-center">
                 {([["Safety", averages.safety], ["Punctuality", averages.punctuality], ["Cleanliness", averages.cleanliness]] as const).map(([label, value]) => (
                   <div key={label} className="rounded-xl border p-3">
                     <p className="text-xs text-muted-foreground">{label}</p>

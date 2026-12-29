@@ -16,6 +16,7 @@
   --fg: var(--ink);
   --bg: var(--paper);
   --gutter: clamp(1.25rem, 4.6vw, 5rem);
+  --screen: 100vh;
   --display: var(--font-display), 'Arial Black', sans-serif;
   position: relative;
   min-height: 100vh;
@@ -26,6 +27,12 @@
   line-height: 1.5;
   /* Not "hidden": that would stop the captions from pinning. */
   overflow-x: clip;
+}
+
+@supports (height: 1svh) {
+  .landing {
+    --screen: 100svh;
+  }
 }
 
 .landing[data-tone='night'] {
@@ -122,6 +129,7 @@
 }
 
 .landing-brand img {
+  flex: none;
   width: 2.5rem;
   height: 2.5rem;
 }
@@ -333,6 +341,7 @@
 
 .landing-words {
   position: relative;
+  min-width: 0;
   max-width: 47%;
 }
 
@@ -373,9 +382,9 @@
 
 /* The headline: these words until the world is ready, then real letters on the runway in the same place */
 .landing .landing-hero h1 {
-  position: absolute;
-  top: 37%;
-  left: 50%;
+  position: relative;
+  flex: none;
+  align-self: center;
   width: max-content;
   max-width: 7.6em;
   color: #ffffff;
@@ -383,7 +392,6 @@
   line-height: 0.94;
   text-align: center;
   opacity: var(--show, 1);
-  transform: translateX(-50%);
 }
 
 /* Like the still, it waits until the city has finished fading in */
@@ -392,8 +400,25 @@
   transition: opacity 0.2s 0.7s;
 }
 
+/* The headline keeps its height on the screen while there is room. The space
+   above it gives way first, so larger text lifts it and never runs into it. */
 .landing-hero .landing-frame {
-  align-items: flex-end;
+  --headline-top: calc(var(--screen) * 0.37);
+  --bar: calc(env(safe-area-inset-top) + 4.25rem);
+  flex-direction: column;
+  align-items: stretch;
+  padding-top: var(--bar);
+}
+
+.landing-hero .landing-frame::after {
+  content: '';
+  order: -1;
+  flex: 0 1 calc(var(--headline-top) - var(--bar));
+}
+
+.landing-hero .landing-lead {
+  flex: none;
+  margin-top: auto;
 }
 
 .landing-hero .landing-frame::before {
@@ -557,7 +582,7 @@
 .landing-hold button {
   position: relative;
   overflow: hidden;
-  min-width: 16.5rem;
+  min-width: min(16.5rem, 100%);
   min-height: 4.5rem;
   padding: 0 2rem;
   border-radius: 1.25rem;
@@ -917,21 +942,21 @@
   }
 
   .landing h2 {
-    font-size: clamp(1.75rem, 8.8vw, 4.25rem);
+    font-size: min(8.8vw, 4.25rem);
   }
 
   .landing-words > p {
     margin-top: 1rem;
+    font-size: clamp(1rem, min(1.125rem, 6vw), 1.4375rem);
   }
 
   .landing .landing-hero h1 {
-    top: 39%;
     max-width: 6.5em;
     font-size: min(14.6vw, 11.5vh);
   }
 
   .landing-hero .landing-frame {
-    align-items: flex-end;
+    --headline-top: calc(var(--screen) * 0.39);
     padding-bottom: calc(env(safe-area-inset-bottom) + 1.25rem);
   }
 
@@ -940,8 +965,14 @@
     padding-right: 0;
   }
 
+  .landing-hero .landing-lead > p:first-child {
+    font-size: min(1.125rem, 5.4vw);
+  }
+
   .landing-hero .landing-go {
     width: 100%;
+    padding: 0 1rem;
+    font-size: min(1.1875rem, 5.9vw);
   }
 
   /* Beside the pause button */
@@ -1039,6 +1070,30 @@
     display: none;
   }
 
+  /* Large text: the bar still fits across a small phone */
+  .landing-bar nav {
+    font-size: min(1.125rem, 5.6vw);
+  }
+
+  .landing-brand img {
+    width: min(2.5rem, 40px);
+    height: min(2.5rem, 40px);
+  }
+
+  .landing-bar nav .landing-bar-get {
+    padding: 0 min(1.125rem, 5vw);
+  }
+
+  /* Large text: two rows of two stops */
+  .landing-steps:is([data-large-text] *) {
+    grid-template-columns: repeat(2, auto);
+    row-gap: 0.75rem;
+  }
+
+  .landing .landing-steps:is([data-large-text] *) li:nth-child(2)::after {
+    display: none;
+  }
+
   .landing-devices li {
     grid-template-columns: 1.875rem minmax(0, 1fr);
     align-items: start;
@@ -1058,6 +1113,10 @@
   .landing-pair {
     grid-column: 2;
     justify-self: start;
+  }
+
+  .landing-devices li > button {
+    white-space: normal;
   }
 
   .landing-pair {
@@ -1086,9 +1145,17 @@
     padding-bottom: 1rem;
   }
 
+  .landing h2 {
+    font-size: min(4.9vw, 9.6vh);
+  }
+
   .landing-words > p {
     margin-top: 0.625rem;
-    font-size: 1rem;
+    font-size: min(1rem, 5vh);
+  }
+
+  .landing-hold button {
+    min-height: min(4.5rem, 20vh);
   }
 
   .landing-actions,
@@ -1110,12 +1177,18 @@
 /* A phone held sideways: the headline and what to press, nothing on top of each other */
 @media (max-height: 540px) and (min-aspect-ratio: 1/1) {
   .landing .landing-hero h1 {
-    top: 35%;
+    max-width: 7.6em;
     font-size: min(9.4vw, 17vh);
   }
 
   .landing-hero .landing-lead {
+    display: grid;
     align-items: center;
+    padding-right: 4.5rem;
+  }
+
+  .landing-lead > .landing-small {
+    max-width: none;
   }
 
   .landing-lead > p:first-child {
@@ -1123,6 +1196,7 @@
   }
 
   .landing-hero .landing-frame {
+    --headline-top: calc(var(--screen) * 0.35);
     padding-bottom: 1.25rem;
   }
 }

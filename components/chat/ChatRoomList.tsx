@@ -30,7 +30,15 @@ export function ChatRoomList({ rooms, openId, unread, onSelect, onHelp }: Props)
   const [recent, setRecent] = useState<readonly string[]>(() => bumpChatRooms([], {}, unread))
   if (counted !== unread) {
     setCounted(unread)
-    setRecent(bumpChatRooms(recent, counted, unread))
+    // News in a room puts the list in order again. Reading one does not.
+    if (Object.keys(unread).some(id => unread[id].unread > (counted[id]?.unread ?? 0))) setRecent(bumpChatRooms(recent, counted, unread))
+  }
+  // A phone hides the list behind the conversation: on the way back, what was
+  // read there makes room for what is still waiting.
+  const [wasOpen, setWasOpen] = useState(openId)
+  if (wasOpen !== openId) {
+    setWasOpen(openId)
+    if (openId === null) setRecent(current => bumpChatRooms(current, unread, unread))
   }
   const ordered = useMemo(() => orderChatRooms(rooms, recent), [rooms, recent])
   const filters = chatListFilters(rooms)

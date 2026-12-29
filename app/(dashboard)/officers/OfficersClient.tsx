@@ -1057,7 +1057,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
               setFilterStatus(status)
               selectTab(status === 'pending' ? 'pending' : activeTab === 'pending' ? 'directory' : activeTab, status)
             }}>
-              <SelectTrigger className="w-[120px] h-9" aria-label="Filter by account status">
+              <SelectTrigger className="w-[7.5rem] h-9" aria-label="Filter by account status">
                 <SelectValue placeholder="Status" />
               </SelectTrigger>
               <SelectContent>
@@ -1075,7 +1075,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
               </SelectContent>
             </Select>
             <Select value={filterRole} onValueChange={setFilterRole}>
-              <SelectTrigger className="w-[160px] h-9" aria-label="Filter by role">
+              <SelectTrigger className="w-[10rem] h-9" aria-label="Filter by role">
                 <SelectValue placeholder="Role" />
               </SelectTrigger>
               <SelectContent>
@@ -1086,7 +1086,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
               </SelectContent>
             </Select>
             <Select value={filterTeam} onValueChange={setFilterTeam}>
-              <SelectTrigger className="w-[140px] h-9" aria-label="Filter by team">
+              <SelectTrigger className="w-[8.75rem] h-9" aria-label="Filter by team">
                 <SelectValue placeholder="Team" />
               </SelectTrigger>
               <SelectContent>

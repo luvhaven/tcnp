@@ -29,7 +29,8 @@ function ThemedToaster() {
             closeButton
             theme={theme === 'auto' ? 'system' : theme}
             toastOptions={{
-                style: { boxShadow: 'var(--shadow-lg)' },
+                // rem, so toasts follow the officer's text size; Sonner's own is 13px.
+                style: { boxShadow: 'var(--shadow-lg)', fontSize: '0.8125rem' },
                 className: 'rounded-xl',
             }}
         />

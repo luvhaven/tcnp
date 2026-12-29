@@ -74,3 +74,11 @@ test('the headline is never missing: the page keeps its own words until the city
   assert.match(css, /\[data-title='standing'\]\[data-world='on'\] \.landing-hero h1 \{\s*opacity: 0;\s*transition: opacity 0\.2s 0\.7s;/)
   assert.match(css, /\.landing-stage\[data-on='true'\] \{\s*opacity: 1;\s*transition: opacity 0\.7s;/)
 })
+
+test('larger text lifts the headline instead of running into it', () => {
+  const css = fs.readFileSync('app/landing.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+  // Pinned to a height on the screen, it sat on top of the words at 130% text on a small phone.
+  for (const [, rule] of css.matchAll(/\.landing \.landing-hero h1 \{([^}]*)\}/g)) assert.doesNotMatch(rule, /position: absolute|\btop:/)
+  assert.match(css, /\.landing-hero \.landing-frame::after \{[^}]*order: -1;[^}]*flex: 0 1 calc\(var\(--headline-top\)/)
+  assert.match(css, /\.landing-hero \.landing-lead \{\s*flex: none;\s*margin-top: auto;/)
+})

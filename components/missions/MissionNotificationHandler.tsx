@@ -186,9 +186,9 @@ export default function MissionNotificationHandler() {
                             animate={{ opacity: 1, y: 0, scale: 1 }}
                             exit={{ opacity: 0, scale: 0.95 }}
                             key={assignment.id}
-                            className="mission-assignment-alert relative flex shrink-0 flex-col overflow-hidden rounded-xl border border-l-4 border-primary bg-card text-card-foreground shadow-elevation-xl"
+                            className="mission-assignment-alert relative flex max-h-[calc(var(--app-h)*0.6)] shrink-0 flex-col overflow-hidden rounded-xl border border-l-4 border-primary bg-card text-card-foreground shadow-elevation-xl"
                         >
-                            <div className="p-4">
+                            <div className="min-h-0 overflow-y-auto p-4">
                                 <h3 className="flex items-center gap-2 text-base font-semibold">
                                     <ShieldAlert className="h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
                                     New duty assignment
@@ -204,7 +204,7 @@ export default function MissionNotificationHandler() {
                             </div>
 
                             {/* Apart from each other, so a thumb aimed at one does not land on the other. */}
-                            <div className="flex items-center justify-between gap-4 border-t bg-muted/40 p-3">
+                            <div className="flex shrink-0 items-center justify-between gap-4 border-t bg-muted/40 p-3">
                                 <Button
                                     variant="outline"
                                     onClick={() => void decline(assignment.id)}

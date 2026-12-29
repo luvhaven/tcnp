@@ -206,7 +206,7 @@ export default function PapaFormTabs({
     <form onSubmit={handleSubmit} className="space-y-6">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
         {/* Three columns on phones (two rows) so Speaking and Entourage stay visible at 360px. */}
-        <TabsList className="grid h-auto w-full grid-cols-3 gap-1 sm:grid-cols-5">
+        <TabsList className="grid h-auto w-full grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-1 sm:grid-cols-5">
           <TabsTrigger value="basic" className={PHONE_TAB}>Basic Info</TabsTrigger>
           <TabsTrigger value="presentation" className={PHONE_TAB}>{isMusicMinister ? 'Stage' : 'Presentation'}</TabsTrigger>
           <TabsTrigger value="preferences" className={PHONE_TAB}>Preferences</TabsTrigger>

@@ -557,7 +557,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
             <h2 id="training-operations-heading" className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">Build capable teams, then prove readiness.</h2>
             <p className="mt-2 max-w-[62ch] text-sm leading-6 text-muted-foreground">Unit-specific courses, attendance and structured evaluations in one accountable learning record.</p>
           </div>
-          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-2xl bg-border/70">
+          <div className="grid grid-cols-3 gap-px large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] overflow-hidden rounded-2xl bg-border/70">
             {[
               [courseStats.published, "live courses"],
               [courseStats.totalLessons, "lessons"],

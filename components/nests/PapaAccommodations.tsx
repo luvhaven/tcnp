@@ -344,7 +344,7 @@ export default function PapaAccommodations({ canEdit, canDelete = canEdit, selec
                 <Input id="stay-form-room" value={form.room_info} onChange={(e) => setForm({ ...form, room_info: e.target.value })} placeholder="Suite 1204 (Cave)" />
               </div>
             </div>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-2 large-text:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
               <div className="space-y-2">
                 <Label htmlFor="stay-form-check-in">Check-in</Label>
                 <Input id="stay-form-check-in" type="date" value={form.check_in} onChange={(e) => setForm({ ...form, check_in: e.target.value })} />

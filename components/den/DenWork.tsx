@@ -354,8 +354,8 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                 const mine = task.assigned_to === currentUserId
                 const editable = canCoordinate || mine
                 return (
-                  <li key={task.id} className="flex items-start gap-2 p-3 sm:items-center sm:gap-3">
-                    <div className="min-w-0 flex-1">
+                  <li key={task.id} className="flex items-start gap-2 p-3 large-text:flex-wrap sm:items-center sm:gap-3">
+                    <div className="min-w-0 flex-1 large-text:basis-24">
                       <p className={cn("text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>{task.title}</p>
                       <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
                         <span>{nameOf(task.assigned_to)}</span>
@@ -370,7 +370,7 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
                     </div>
                     {editable ? (
                       <Select value={task.status} disabled={setStatus.isPending} onValueChange={(value) => setStatus.mutate({ task, status: value as DenTaskStatus })}>
-                        <SelectTrigger className="h-9 w-[124px] shrink-0 sm:w-[140px]" aria-label={`Status of ${task.title}`}><SelectValue /></SelectTrigger>
+                        <SelectTrigger className="h-9 w-[7.75rem] shrink-0 sm:w-[8.75rem]" aria-label={`Status of ${task.title}`}><SelectValue /></SelectTrigger>
                         <SelectContent>
                           {DEN_MY_TASK_STATUSES.map(status => <SelectItem key={status} value={status}>{DEN_TASK_STATUS_LABEL[status]}</SelectItem>)}
                         </SelectContent>

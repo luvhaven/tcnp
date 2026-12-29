@@ -281,7 +281,7 @@ export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
                   const total = roleData.find((d) => d.role === entry.role)?.count ?? 0
                   const max = Math.max(...roleData.map((d) => d.count), 1)
                   return (
-                    <li key={entry.role} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2rem] items-center gap-2 text-xs">
+                    <li key={entry.role} className="grid grid-cols-[minmax(0,9.5rem)_1fr_2rem] large-text:grid-cols-[minmax(0,min(9.5rem,45%))_1fr_2rem] items-center gap-2 text-xs">
                       <span className="truncate text-muted-foreground" title={formatRoleLabel(entry.role)}>{formatRoleLabel(entry.role)}</span>
                       <span className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
                         <span className="block h-full rounded-full" style={{ width: `${Math.max((entry.count / max) * 100, total > 0 ? 3 : 0)}%`, backgroundColor: CHART_COLORS.primary }} />

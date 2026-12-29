@@ -125,7 +125,7 @@ export default function JourneyStatusTable() {
     const [wide, setWide] = useState(false)
     useLayoutEffect(() => {
         if (!frame) return
-        const measure = () => setWide(frame.getBoundingClientRect().width >= TABLE_WIDTH)
+        const measure = () => setWide(frame.getBoundingClientRect().width >= TABLE_WIDTH * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16)
         measure()
         if (typeof ResizeObserver === 'undefined') return
         const observer = new ResizeObserver(measure)

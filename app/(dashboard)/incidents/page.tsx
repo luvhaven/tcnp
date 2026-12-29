@@ -848,7 +848,7 @@ function IncidentsContent() {
                   aria-pressed={statusFilter === option.value}
                   onClick={() => setFilter('status', option.value)}
                   className={cn(
-                    'h-9 flex-1 whitespace-nowrap rounded px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none',
+                    'h-9 flex-1 whitespace-nowrap rounded px-3 large-text:max-sm:px-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none',
                     statusFilter === option.value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted'
                   )}
                 >

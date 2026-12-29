@@ -760,7 +760,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                                                             onClick={() => { void toggleTick(item, isDone) }}
                                                             aria-pressed={isDone}
                                                             aria-label={`${isDone ? 'Untick' : 'Tick'}: ${item.label}`}
-                                                            className="flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-60"
+                                                            className="flex min-h-11 min-w-[44px] shrink-0 items-center justify-center rounded-md disabled:cursor-not-allowed disabled:opacity-60"
                                                         >
                                                             {isDone
                                                                 ? <CheckCircle2 className="h-5 w-5 text-green-500" aria-hidden="true" />
@@ -790,7 +790,7 @@ function TimelineDetailView({ papa, programmeId, now, canTick, canEdit, blockRea
                                                             <Button
                                                                 variant="ghost"
                                                                 size="sm"
-                                                                className="min-h-11 min-w-11 shrink-0"
+                                                                className="min-h-11 min-w-[44px] shrink-0"
                                                                 onClick={() => { setNoteFor(item.id); setNoteDraft(item.note ?? '') }}
                                                                 aria-label={`${item.note ? 'Edit the note' : 'Add a note'} on: ${item.label}`}
                                                             >

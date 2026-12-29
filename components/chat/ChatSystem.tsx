@@ -16,13 +16,16 @@ import { stageChatPhoto, uploadChatPhoto, type StagedChatPhoto } from '@/hooks/u
 import { CHAT_DOCUMENT_PLACEHOLDER } from '@/lib/chat-documents'
 import { useChatDocumentUploads } from '@/hooks/useChatDocumentUploads'
 import { useCanSendDocuments } from '@/hooks/useCanSendDocuments'
+import { useChatPins } from '@/hooks/useChatPins'
+import { MAX_CHAT_PINS, pinOf, pinPreview, type ChatPin } from '@/lib/chat-pins'
 import { deleteDocument } from '@/lib/documents/client'
 import { ChatDocumentTray } from './ChatDocumentTray'
+import { ChatPersonAvatar } from './ChatPersonAvatar'
+import { ChatPinnedBar } from './ChatPinnedBar'
 import { compareChatMessages, conversationKey, newChatMessageId } from '@/lib/chat-conversation'
 import { cn, isPlatformAdministrator, privilegedAccessLabel } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { MessageBubble, type Message, type Reaction } from './MessageBubble'
@@ -45,6 +48,8 @@ type SavedConversationDraft = SetAside & {
 const NO_DRAFT: SavedConversationDraft = { draft: '', mentions: [], replyTo: null, editingMessage: null, setAside: null, photo: null, failedMessage: null }
 // One shared empty list, so a message without reactions is not drawn again on every key press.
 const NO_REACTIONS: Reaction[] = []
+// How many earlier pages a tap on a pin or a quoted message looks through.
+const JUMP_PAGES = 8
 const releasePhoto = (photo: StagedChatPhoto | null | undefined) => { if (photo) URL.revokeObjectURL(photo.previewUrl) }
 
 // Keep unsent work across room switches without persisting private content to disk.
@@ -66,10 +71,6 @@ type Props = {
   membersLabel?: string
   /** Further room actions, at the end of the header. */
   actions?: React.ReactNode
-}
-
-function initials(name: string | null) {
-  return (name || 'Officer').trim().split(/\s+/).map(part => part[0]).slice(0, 2).join('').toUpperCase()
 }
 
 function mentionPattern(mention: Mention) {
@@ -133,6 +134,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // are chosen; a message carries a photo or documents, not both.
   const maySendDocuments = useCanSendDocuments(chat.me, programId)
   const uploads = useChatDocumentUploads(scope)
+  // Pinned messages. The same officers pin as send documents: admins,
+  // executives, the Head of Command, HOPs (the database checks again).
+  const { pins, ready: pinsReady, setPinned } = useChatPins(scope, chat.me?.id, chat.allowed)
+  const mayPin = maySendDocuments && pinsReady && chat.connection !== 'offline'
+  // A message asked for by a tap on a pin or a quote, until it is on screen.
+  const [jumpId, setJumpId] = useState<string | null>(null)
+  const [finding, setFinding] = useState<string | null>(null)
   const [trayOpen, setTrayOpen] = useState(false)
   const [refusal, setRefusal] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -161,7 +169,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const previousIds = useRef(new Set<string>())
   const previousNewest = useRef<{ id: string; created_at: string } | null>(null)
   const previousRoom = useRef(roomKey)
-  const prependAnchor = useRef<{ height: number; top: number } | null>(null)
+  // How far above the end of the list the officer is reading, and the oldest
+  // message drawn: earlier messages are added above that place, not over it.
+  const fromEnd = useRef(0)
+  const oldestDrawn = useRef<string | null>(null)
   const marked = useRef(new Set<string>())
   const highlightDone = useRef(false)
   // The message a notification linked to is picked out for a moment, then
@@ -223,6 +234,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const unreadLineIndex = unreadLine ? visibleMessages.findIndex(message => message.id === unreadLine.id) : -1
   const onlineCount = chat.members.filter(member => member.is_online).length
   const memberNames = useMemo(() => new Map(chat.members.filter(member => member.full_name).map(member => [member.id, member.full_name as string])), [chat.members])
+  const memberPhotos = useMemo(() => new Map(chat.members.map(member => [member.id, member.photo_url])), [chat.members])
+  const pinnedIds = useMemo(() => new Set(pins.map(pin => pin.message_id)), [pins])
   const messageMap = useMemo(() => new Map(chat.messages.map(message => [message.id, message])), [chat.messages])
   const activeMentions = mentions.filter(mention => mentionPattern(mention).test(draft))
   const restricted = editingMessage ? Boolean(editingMessage.is_private) : activeMentions.some(mention => mention.restricted)
@@ -263,6 +276,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     viewing.current = false; readThrough.current = null
     lookedBack.current = false
     setAtBottom(true); setUnreadCount(0); setUnreadLine(null); setFlashId(null); setFurtherBack(false)
+    setJumpId(null); setFinding(null)
     stickToBottom.current = true
   }, [roomKey])
 
@@ -305,12 +319,13 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }, [])
 
   useLayoutEffect(() => {
+    const before = oldestDrawn.current
+    oldestDrawn.current = chat.messages[0]?.id ?? null
     const pane = paneRef.current
     if (!pane) return
-    if (prependAnchor.current) {
-      pane.scrollTop = prependAnchor.current.top + pane.scrollHeight - prependAnchor.current.height
-      prependAnchor.current = null
-    } else if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+    if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+    else if (before && before !== oldestDrawn.current && chat.messages.some(message => message.id === before)) pane.scrollTop = pane.scrollHeight - fromEnd.current
+    fromEnd.current = pane.scrollHeight - pane.scrollTop
     measureLine()
   }, [chat.messages, chat.loading, unreadLine, measureLine])
 
@@ -322,7 +337,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     const pane = paneRef.current
     if (!pane || !list || typeof ResizeObserver === 'undefined') return
     const observer = new ResizeObserver(() => {
-      if (stickToBottom.current && !prependAnchor.current) pane.scrollTop = pane.scrollHeight
+      if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+      fromEnd.current = pane.scrollHeight - pane.scrollTop
       measureLine()
     })
     observer.observe(pane)
@@ -406,22 +422,59 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     }, () => setFurtherBack(true))
   }, [highlightId, chat.loading, chat.allowed, chat.error, linkedLoaded, loadBackTo])
 
+  /** Scrolls to a message and picks it out for a moment; false when it is not on the page. */
+  const revealMessage = useCallback((id: string) => {
+    const element = document.getElementById(`msg-${id}`)
+    const pane = paneRef.current
+    if (!element || !pane) return false
+    pane.scrollTop += element.getBoundingClientRect().top - pane.getBoundingClientRect().top - 60
+    // The linked message is often the newest one. Then this is still the
+    // bottom of the room: what arrives next is followed and read as usual.
+    const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
+    stickToBottom.current = bottom
+    fromEnd.current = pane.scrollHeight - pane.scrollTop
+    setFurtherBack(false)
+    setAtBottom(bottom)
+    setFlashId(id)
+    return true
+  }, [])
+
   useEffect(() => {
     if (!highlightId || chat.loading || highlightDone.current) return
-    const element = document.getElementById(`msg-${highlightId}`)
-    const pane = paneRef.current
-    if (element && pane) {
-      pane.scrollTop += element.getBoundingClientRect().top - pane.getBoundingClientRect().top - 60
-      // The linked message is often the newest one. Then this is still the
-      // bottom of the room: what arrives next is followed and read as usual.
-      const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
-      stickToBottom.current = bottom
-      highlightDone.current = true
-      setFurtherBack(false)
-      setAtBottom(bottom)
-      setFlashId(highlightId)
-    }
-  }, [highlightId, chat.loading, chat.messages])
+    if (revealMessage(highlightId)) highlightDone.current = true
+  }, [highlightId, chat.loading, chat.messages, revealMessage])
+
+  // A tap on a pin or a quoted message. One that is not on the page yet is
+  // fetched first, and shown as soon as it arrives.
+  useEffect(() => {
+    if (jumpId && !chat.loading && revealMessage(jumpId)) setJumpId(null)
+  }, [jumpId, chat.loading, visibleMessages, revealMessage])
+  const loadedMessages = useRef(messageMap)
+  useLayoutEffect(() => { loadedMessages.current = messageMap })
+  const lookup = useRef(0)
+  const showMessage = useCallback((id: string) => {
+    // Only the latest tap counts: an earlier one still being looked for stops.
+    const mine = ++lookup.current
+    const wanted = () => lookup.current === mine
+    // A search hides the messages that do not match it.
+    setSearch(''); setSearchOpen(false)
+    setFurtherBack(false)
+    setJumpId(id)
+    if (loadedMessages.current.has(id)) { setFinding(null); return }
+    setFinding(id)
+    loadBackTo(id, JUMP_PAGES, wanted).then(result => {
+      if (!wanted()) return
+      setFinding(null)
+      if (result === 'further') setFurtherBack(true)
+      if (result !== 'gone') return
+      setJumpId(null)
+      toast.info('That message is no longer in this chat.')
+    }, () => {
+      if (!wanted()) return
+      setFinding(null); setJumpId(null)
+      toast.error('That message could not load. Please retry.')
+    })
+  }, [loadBackTo])
 
   useEffect(() => {
     if (!flashId) return
@@ -432,7 +485,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   useLayoutEffect(() => {
     if (!textareaRef.current) return
     textareaRef.current.style.height = 'auto'
-    textareaRef.current.style.height = `${Math.min(textareaRef.current.scrollHeight, 144)}px`
+    textareaRef.current.style.height = `${textareaRef.current.scrollHeight}px`
   }, [draft])
 
   const scrollLatest = () => {
@@ -603,6 +656,23 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     try { await toggleReaction(id, emoji) }
     catch { toast.error('The reaction could not be saved. Please retry.') }
   }, [toggleReaction])
+  const pinned = useRef(pins)
+  useLayoutEffect(() => { pinned.current = pins })
+  const changePin = useCallback(async (pin: ChatPin, on: boolean) => {
+    try { await setPinned(pin, on); return true }
+    catch { toast.error(on ? 'This message could not be pinned. Please retry.' : 'This message could not be unpinned. Please retry.'); return false }
+  }, [setPinned])
+  const unpin = useCallback(async (pin: ChatPin) => {
+    if (await changePin(pin, false)) toast.success('Unpinned for everyone', { action: { label: 'Undo', onClick: () => { void changePin(pin, true) } } })
+  }, [changePin])
+  const meId = chat.me?.id
+  const togglePin = useCallback(async (message: Message, on: boolean) => {
+    const pin = pinOf(message, meId ?? null)
+    if (!on) { await unpin(pin); return }
+    const oldest = pinned.current.length >= MAX_CHAT_PINS ? pinned.current.at(-1) : undefined
+    if (oldest && !await confirm({ title: 'Replace the oldest pin?', message: `A chat keeps ${MAX_CHAT_PINS} pinned messages. This one will take the place of “${pinPreview(oldest).slice(0, 80)}”.`, confirmText: 'Replace' })) return
+    if (await changePin(pin, true)) toast.success('Pinned for everyone in this chat')
+  }, [meId, confirm, changePin, unpin])
   // The box is about to hold something else: what was queued waits for a new tap on Send.
   const unqueue = () => { sendNextRef.current = false; setQueued(false) }
   const startReply = useCallback((message: Message) => {
@@ -621,12 +691,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     textareaRef.current?.focus()
   }, [])
   const loadEarlier = async () => {
-    if (paneRef.current) prependAnchor.current = { height: paneRef.current.scrollHeight, top: paneRef.current.scrollTop }
-    try {
-      // Nothing came (the history was being read again): do not hold the scroll position for it.
-      if (!await chat.loadEarlier()) prependAnchor.current = null
-    }
-    catch { prependAnchor.current = null; toast.error('Earlier messages could not load. Please retry.') }
+    try { await chat.loadEarlier() }
+    catch { toast.error('Earlier messages could not load. Please retry.') }
   }
 
   return (
@@ -657,10 +723,12 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         <Button variant="ghost" className="h-10 rounded-full px-3" onClick={closeSearch}>Cancel</Button>
       </div>}
 
+      {!chat.loading && <ChatPinnedBar pins={pins} names={memberNames} findingId={finding} onOpen={showMessage} onUnpin={mayPin ? pin => void unpin(pin) : undefined} />}
+
       {chat.connection === 'offline' && <div role="status" className="border-b bg-amber-500/5 px-4 py-2 text-xs text-amber-800 dark:text-amber-300">You’re offline. Your draft stays here while you reconnect.</div>}
 
       {chat.behind && !chat.updating && chat.connection !== 'offline' && <div role="status" className="flex flex-none items-center justify-between gap-3 border-b bg-warning/10 px-4 py-1.5 text-xs"><span>The newest messages could not load. These may be out of date.</span><Button variant="outline" size="sm" className="shrink-0" onClick={chat.retry}>Retry</Button></div>}
-      {furtherBack && <div role="status" className="flex flex-none items-center gap-2 border-b bg-muted/40 px-4 py-1.5 text-xs"><span className="min-w-0 flex-1">That message is further back.</span>{chat.hasMore && <Button variant="outline" size="sm" className="shrink-0" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier</Button>}<button type="button" aria-label="Stop looking for that message" onClick={() => { highlightDone.current = true; setFurtherBack(false) }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-4 w-4" aria-hidden="true" /></button></div>}
+      {furtherBack && <div role="status" className="flex flex-none items-center gap-2 border-b bg-muted/40 px-4 py-1.5 text-xs"><span className="min-w-0 flex-1">That message is further back.</span>{chat.hasMore && <Button variant="outline" size="sm" className="shrink-0" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier</Button>}<button type="button" aria-label="Stop looking for that message" onClick={() => { highlightDone.current = true; setJumpId(null); setFurtherBack(false) }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-4 w-4" aria-hidden="true" /></button></div>}
 
       {/* The pane and its "Jump to latest" button share a frame, so the button
           always sits just above the composer, however tall the composer gets
@@ -671,6 +739,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         if (!pane) return
         const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
         stickToBottom.current = bottom; setAtBottom(bottom)
+        fromEnd.current = pane.scrollHeight - pane.scrollTop
         if (bottom) setUnreadCount(0)
         measureLine()
       }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-muted/40 px-3 py-4 sm:px-6">
@@ -688,17 +757,15 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
             {visibleMessages.map((message, index) => {
               const unreadStart = !searchTerm && index === unreadLineIndex
               const previous = visibleMessages[index - 1]
-              const next = visibleMessages[index + 1]
               const dateChange = !previous || !isSameDay(new Date(previous.created_at), new Date(message.created_at))
               const first = dateChange || previous.sender_id !== message.sender_id || Date.parse(message.created_at) - Date.parse(previous.created_at) > 300_000
-              const last = !next || next.sender_id !== message.sender_id || Date.parse(next.created_at) - Date.parse(message.created_at) > 300_000
               return (
                 <div key={message.id}>
-                  {unreadStart && unreadLine && <div ref={lineRef} data-line={unreadLine.id} role="separator" aria-label={`${unreadLine.count} unread ${unreadLine.count === 1 ? 'message' : 'messages'}`} className="my-4 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadLine.count} unread {unreadLine.count === 1 ? 'message' : 'messages'}{unreadLine.more ? ', more above' : ''}</span><span className="h-px flex-1 bg-primary/40" /></div>}
-                  {dateChange && <div className="my-5 flex items-center justify-center"><span className="rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs">{dayLabel(message.created_at)}</span></div>}
-                  <MessageBubble msg={message} isFirst={first} isLast={last} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
+                  {unreadStart && unreadLine && <div ref={lineRef} data-line={unreadLine.id} role="separator" aria-label={`${unreadLine.count} unread ${unreadLine.count === 1 ? 'message' : 'messages'}`} className="mb-4 mt-5 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadLine.count} unread {unreadLine.count === 1 ? 'message' : 'messages'}{unreadLine.more ? ', more above' : ''}</span><span className="h-px flex-1 bg-primary/40" /></div>}
+                  {dateChange && <div className="mb-4 mt-6 flex items-center justify-center"><span className="rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs">{dayLabel(message.created_at)}</span></div>}
+                  <MessageBubble msg={message} isFirst={first} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} photoUrl={memberPhotos.get(message.sender_id)} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || NO_REACTIONS} isHighlighted={message.id === flashId} isPickerOpen={pickerId === message.id} searchQuery={searchTerm} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
-                    setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} handleReply={startReply} handleEdit={startEdit} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
+                    setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} isPinned={pinnedIds.has(message.id)} togglePin={mayPin && !message.is_private && !message.deleted_at ? togglePin : undefined} showMessage={showMessage} handleReply={startReply} handleEdit={startEdit} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
                 </div>
               )
             })}
@@ -765,14 +832,14 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               className={cn('block max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 pr-3 text-base leading-6 outline-none focus-visible:outline-none placeholder:text-muted-foreground disabled:opacity-50 sm:text-sm', (maySendDocuments || canPhoto) && !editingMessage ? 'pl-1' : 'pl-3.5')} />
             </div>
             <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !((photo || uploads.ready.length > 0) && !editingMessage)) || (uploads.busy && !editingMessage) || (sending && Boolean(editingMessage)) || stagingPhoto || Boolean(failedMessage) || chat.connection === 'offline'} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-full p-0 shadow-sm transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" onClick={() => void send()}>{queued || (sending && editingMessage) ? <Loader2 className="h-5 w-5 animate-spin" /> : editingMessage ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5 -translate-x-px translate-y-px" />}</Button>
-            {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : 'hover:bg-muted/50')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Users aria-hidden="true" className="h-4 w-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">@all</span><span className="block text-xs text-muted-foreground">Mention everyone in this chat ({othersInRoom})</span></span></> : <><Avatar className="h-8 w-8"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
+            {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : 'hover:bg-muted/50')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Users aria-hidden="true" className="h-4 w-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">@all</span><span className="block text-xs text-muted-foreground">Mention everyone in this chat ({othersInRoom})</span></span></> : <><ChatPersonAvatar name={member.full_name} photo={member.photo_url} /><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
           <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground"><span aria-live="polite" className={cn('mt-1.5 min-w-0 empty:mt-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : queued ? 'This goes as soon as the message before it has gone.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3 w-3" />Everyone in this chat will be mentioned</> : null}</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
         </div>
       </div>
 
       <SeenByDialog message={seenId ? messageMap.get(seenId) ?? null : null} isOwn={Boolean(seenId) && messageMap.get(seenId as string)?.sender_id === chat.me?.id} members={chat.members} onClose={() => setSeenId(null)} />
-      <Dialog open={membersOpen} onOpenChange={setMembersOpen}><DialogContent showClose={false} className="max-w-md"><button type="button" onClick={() => setMembersOpen(false)} aria-label="Close members and return to the chat" className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-5 w-5" aria-hidden="true" /></button><DialogHeader className="px-9 sm:pl-0 sm:pr-10"><DialogTitle>Room members</DialogTitle><DialogDescription>Executives and admins have access automatically. Other participants belong to this room.</DialogDescription></DialogHeader><div className="max-h-96 space-y-3 overflow-y-auto">{chat.members.map(member => <div key={member.id} className="flex items-center gap-3"><Avatar className="h-9 w-9"><AvatarFallback className="text-xs">{initials(member.full_name)}</AvatarFallback></Avatar><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.full_name || 'Officer'}</p><p className="text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : member.is_online ? 'Online' : 'Room member'}</p></div>{member.is_online && <Check className="h-4 w-4 text-emerald-600" />}</div>)}</div><Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setMembersOpen(false)}>Back to chat</Button></DialogContent></Dialog>
+      <Dialog open={membersOpen} onOpenChange={setMembersOpen}><DialogContent showClose={false} className="max-w-md"><button type="button" onClick={() => setMembersOpen(false)} aria-label="Close members and return to the chat" className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-5 w-5" aria-hidden="true" /></button><DialogHeader className="px-9 sm:pl-0 sm:pr-10"><DialogTitle>Room members</DialogTitle><DialogDescription>Executives and admins have access automatically. Other participants belong to this room.</DialogDescription></DialogHeader><div className="max-h-96 space-y-3 overflow-y-auto">{chat.members.map(member => <div key={member.id} className="flex items-center gap-3"><ChatPersonAvatar name={member.full_name} photo={member.photo_url} className="h-9 w-9" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.full_name || 'Officer'}</p><p className="text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : member.is_online ? 'Online' : 'Room member'}</p></div>{member.is_online && <Check className="h-4 w-4 text-emerald-600" />}</div>)}</div><Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setMembersOpen(false)}>Back to chat</Button></DialogContent></Dialog>
     </div>
   )
 }

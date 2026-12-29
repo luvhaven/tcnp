@@ -78,7 +78,7 @@ export function NativeLocationTracker() {
   if (!status.running || hidden) return null
   return (
     <div className="pointer-events-none flex justify-center sm:justify-end">
-      <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600 px-3 py-2 text-xs text-white shadow-lg sm:text-sm whitespace-nowrap">
+      <div className="pointer-events-auto flex items-center gap-2 rounded-full bg-emerald-600 px-3 py-2 text-xs text-white shadow-lg sm:text-sm whitespace-nowrap large-text:max-sm:max-w-full large-text:max-sm:rounded-2xl large-text:max-sm:whitespace-normal [&>button]:shrink-0">
         <span className="inline-flex h-2 w-2 rounded-full bg-emerald-300 animate-pulse" />
         <span>Sharing your location, even when locked.</span>
         <button type="button" onClick={() => setHidden(true)} className="ml-1 text-xs font-medium text-emerald-100 hover:text-white">Hide</button>

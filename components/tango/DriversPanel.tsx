@@ -672,8 +672,8 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
             const licence = licenceByDriver.get(driver.id)
             return (
               <li key={driver.id} className="min-w-0 rounded-xl border bg-card p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex min-w-0 items-start gap-3">
+                <div className="flex items-start justify-between gap-3 large-text:flex-wrap">
+                  <div className="flex min-w-0 items-start gap-3 large-text:flex-1 large-text:basis-44">
                   {summaries.data?.photoById.get(driver.id)
                     ? <img src={summaries.data.photoById.get(driver.id)} alt="" className="h-11 w-11 shrink-0 rounded-full border object-cover" />
                     : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true">{driver.full_name.slice(0, 1)}</span>}
@@ -775,7 +775,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     </Select>
                   </div>
                   <Button type="submit" disabled={addAssignment.isPending} className="gap-2">{addAssignment.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}Add to roster</Button>
-                  <div className="grid grid-cols-2 gap-3 sm:col-span-2 lg:col-span-4 lg:max-w-md">
+                  <div className="grid grid-cols-2 large-text:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3 sm:col-span-2 lg:col-span-4 lg:max-w-md">
                     <div className="space-y-2"><Label htmlFor="roster-starts">From (optional)</Label><Input id="roster-starts" type="date" value={assignmentForm.starts_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, starts_on: event.target.value }))} className="h-11 sm:h-9" /></div>
                     <div className="space-y-2"><Label htmlFor="roster-ends">To (optional)</Label><Input id="roster-ends" type="date" value={assignmentForm.ends_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, ends_on: event.target.value }))} className="h-11 sm:h-9" /></div>
                   </div>
