@@ -55,6 +55,19 @@ function storagePathFromUrl(url: string | null): string | null {
   return index === -1 ? null : decodeURIComponent(url.slice(index + marker.length))
 }
 
+/**
+ * The stored file behind a photo that was just replaced or removed, or null
+ * when it must stay: a Papa used again on another programme has the same photo
+ * on both records (lib/papa-reuse.ts). When that cannot be checked it stays too;
+ * a spare file is better than a missing face.
+ */
+async function unusedPhotoPath(adminClient: ReturnType<typeof createAdminClient>, url: string | null): Promise<string | null> {
+  const path = storagePathFromUrl(url)
+  if (!url || !path) return null
+  const { data, error } = await adminClient.from('papas').select('id').eq('profile_photo_url', url).limit(1)
+  return error || !data || data.length > 0 ? null : path
+}
+
 /** A stored photo and, when it has one, its small copy. */
 function withThumb(path: string): string[] {
   const thumb = photoThumbOf(path)
@@ -110,7 +123,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       throw updateError
     }
 
-    const previous = storagePathFromUrl(papa.profile_photo_url)
+    const previous = await unusedPhotoPath(adminClient, papa.profile_photo_url)
     if (previous) await adminClient.storage.from(BUCKET).remove(withThumb(previous))
 
     return NextResponse.json({ profile_photo_url: publicUrl })
@@ -133,7 +146,7 @@ export async function DELETE(_req: NextRequest, { params }: { params: Promise<{ 
     const { error } = await adminClient.from('papas').update({ profile_photo_url: null }).eq('id', papaId)
     if (error) throw error
 
-    const previous = storagePathFromUrl(papa.profile_photo_url)
+    const previous = await unusedPhotoPath(adminClient, papa.profile_photo_url)
     if (previous) await adminClient.storage.from(BUCKET).remove(withThumb(previous))
 
     return NextResponse.json({ profile_photo_url: null })

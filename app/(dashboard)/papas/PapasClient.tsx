@@ -10,7 +10,7 @@ import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ErrorState } from "@/components/ui/error-state"
@@ -37,6 +37,7 @@ import {
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import PapaFormTabs from "@/components/papas/PapaFormTabs"
+import KnownPapaPicker from "@/components/papas/KnownPapaPicker"
 import { papaColumns, withMusicMinisterMark } from "@/lib/music-ministers"
 import { withoutSpeakerDetails } from "@/lib/constants/papaBriefingFields"
 import { fromLocalInputValue } from "@/lib/den-work"
@@ -99,6 +100,9 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingPapa, setEditingPapa] = useState<Papa | null>(null)
+  // Adding starts from the Papas already on record; the empty form is for someone new.
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [newPapaStart, setNewPapaStart] = useState<{ full_name: string; event_id: string } | undefined>()
   const [search, setSearch] = useState('')
   // The programme and the arrivals quick filter live in the address bar so a
   // shared link or a refresh lands on the same view.
@@ -159,7 +163,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
   const { data: programs = [] } = useQuery({
     queryKey: ['programs', 'lite'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('programs').select('id, name').order('name')
+      const { data, error } = await supabase.from('programs').select('id, name, status').order('name')
       if (error) throw error
       return data || []
     }
@@ -370,9 +374,32 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
     )
   }
 
-  const openCreateDialog = () => {
+  const openCreateDialog = (start?: { full_name: string; event_id: string }) => {
+    setPickerOpen(false)
     setEditingPapa(null)
+    setNewPapaStart(start)
     setDialogOpen(true)
+  }
+
+  const openAddDialog = () => {
+    // With nobody on record there is nothing to choose from.
+    if (papas.length === 0) return openCreateDialog()
+    setPickerOpen(true)
+    // A programme may have been created or completed since the page loaded.
+    void queryClient.invalidateQueries({ queryKey: ['programs', 'lite'] })
+  }
+
+  const handleKnownPapasAdded = (created: Papa[], programmeId: string) => {
+    setPickerOpen(false)
+    queryClient.setQueryData(['papas'], (old: Papa[] | undefined) =>
+      [...(old || []).filter(papa => !created.some(added => added.id === papa.id)), ...created].sort((a, b) => a.full_name.localeCompare(b.full_name)))
+    void queryClient.invalidateQueries({ queryKey: ['papas'] })
+    // One Papa opens, ready for his flight; several are listed on their programme.
+    if (created.length === 1) setViewer({ papaId: created[0].id, step: 'details' })
+    else {
+      clearFilters()
+      selectProgramme(programmeId)
+    }
   }
 
   return (
@@ -383,7 +410,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         title="Papas & Guest Ministers"
         description="VIP registry, personal protocols, stage requirements, and flight coordination."
         actions={canManage && (
-          <Button onClick={openCreateDialog}>
+          <Button onClick={openAddDialog}>
             <Plus aria-hidden="true" />
             Add Papa
           </Button>
@@ -492,7 +519,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                     : 'Register guest ministers to track flights, stage preferences, and hotel nests.'}
               </p>
               {canManage && !hasFilters && (
-                <Button className="mt-4 gap-1.5 text-xs font-semibold" size="sm" onClick={openCreateDialog}>
+                <Button className="mt-4 gap-1.5 text-xs font-semibold" size="sm" onClick={openAddDialog}>
                   <Plus className="h-3.5 w-3.5" />
                   Add First Papa
                 </Button>
@@ -648,6 +675,24 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
         </CardContent>
       </Card>
 
+      {/* Add: the Papas already on record first */}
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-bold">Add Papas</DialogTitle>
+            <DialogDescription>Tick anyone who has been with us before, or create a new Papa.</DialogDescription>
+          </DialogHeader>
+          <KnownPapaPicker
+            papas={papas}
+            programmes={programs}
+            startProgrammeId={programmeFilter}
+            copyPassports={canEditPassport}
+            onAdded={handleKnownPapasAdded}
+            onCreateNew={openCreateDialog}
+          />
+        </DialogContent>
+      </Dialog>
+
       {/* Edit / Create Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
         <DialogContent className="max-w-5xl max-h-[90vh] overflow-y-auto">
@@ -669,7 +714,7 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
                 ...editingPapa,
                 ...(editPrivateData ?? {}),
                 event_id: editingPapa.event_id || editingPapa.program_id || '',
-              } as any : undefined}
+              } as any : newPapaStart}
               events={programs}
               onSubmit={handleSubmit}
               onCancel={() => {

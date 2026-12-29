@@ -7,6 +7,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
+import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
@@ -162,7 +163,7 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
   const { data: papas = [] } = useQuery({
     queryKey: ["papas-lite-seating"],
     queryFn: async () => {
-      const { data } = await supabase.from("papas").select("id, title, full_name").order("full_name")
+      const { data } = await supabase.from("papas").select("id, title, full_name, program_id").order("full_name")
       return data ?? []
     },
   })
@@ -664,10 +665,12 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
                     <Select value={seatForm.papaId} onValueChange={(v) => setSeatForm({ ...seatForm, papaId: v })}>
                       <SelectTrigger id="seat-papa"><SelectValue placeholder="Choose a Papa…" /></SelectTrigger>
                       <SelectContent>
-                        {papas.map((pp: any) => (
-                          <SelectItem key={pp.id} value={pp.id}>
-                            {pp.title ? `${pp.title} ` : ""}{pp.full_name}
-                          </SelectItem>
+                        {papaChoices(papas as any[], {
+                          programId: arrangements.find((a: any) => a.id === seatTarget.arrangementId)?.program_id,
+                          selectedId: seatForm.papaId,
+                          programmes: programs as any[],
+                        }).map((pp) => (
+                          <SelectItem key={pp.id} value={pp.id}>{pp.label}</SelectItem>
                         ))}
                       </SelectContent>
                     </Select>

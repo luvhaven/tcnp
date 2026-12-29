@@ -44,6 +44,7 @@ import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { format, formatDistanceToNow, isValid } from "date-fns"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { papaChoices } from '@/lib/papa-reuse'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
@@ -327,6 +328,11 @@ export default function JourneysClient({
   // A finished programme takes no new journeys. The edit form keeps the full
   // list, so a journey already on one still shows its programme.
   const openPrograms = plannablePrograms.filter((program: any) => !['completed', 'archived'].includes(program.status))
+  // A Papa used again has a record on each programme: only the one on the chosen programme is offered.
+  const papaOptions = useMemo(
+    () => papaChoices(papas, { programId: formData.program_id, selectedId: formData.papa_id, programmes: programs }),
+    [papas, programs, formData.program_id, formData.papa_id],
+  )
 
   // Fetch officers eligible for the SELECTED program only — eligible means
   // formally title-assigned to it, or having responded "available" to a
@@ -1604,9 +1610,9 @@ export default function JourneysClient({
                   onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
                 >
                   <option value="">Select Papa</option>
-                  {papas.map((papa) => (
+                  {papaOptions.map((papa) => (
                     <option key={papa.id} value={papa.id}>
-                      {papa.title} {papa.full_name}
+                      {papa.label}
                     </option>
                   ))}
                 </select>
@@ -1763,9 +1769,9 @@ export default function JourneysClient({
                   onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
                 >
                   <option value="">Select Principal</option>
-                  {papas.map((papa) => (
+                  {papaOptions.map((papa) => (
                     <option key={papa.id} value={papa.id}>
-                      {papa.title} {papa.full_name}
+                      {papa.label}
                     </option>
                   ))}
                 </select>
