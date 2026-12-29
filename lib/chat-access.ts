@@ -87,7 +87,9 @@ export function isChatProgramOpen(program: {
   is_deleted?: boolean | null
   is_test?: boolean | null
 }): boolean {
-  return program.status?.trim().toLowerCase() !== 'archived'
+  // The same rule as can_access_chat_room() in the database. Nothing is deleted:
+  // a programme set back to active has its chats again.
+  return !['completed', 'archived'].includes(program.status?.trim().toLowerCase() ?? '')
     && program.is_archived !== true
     && program.is_deleted !== true
     // A Super Admin test programme has no chat room: administrators can read

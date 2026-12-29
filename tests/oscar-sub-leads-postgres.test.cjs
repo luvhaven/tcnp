@@ -253,4 +253,16 @@ test('actual PostgreSQL: sub-leads in every Oscar, and leads everywhere', { skip
     await db.exec(`INSERT INTO chat_room_removals VALUES ('${ALPHA_LEAD}','${RETREAT}',NULL), ('${ALPHA_LEAD}','${RETREAT}','${TOLU}'); INSERT INTO chat_music_room_members VALUES ('${RETREAT}','${ALPHA_LEAD}',false)`)
     for (const room of [[RETREAT], [RETREAT, TOLU], [RETREAT, null, 'music_ministers']]) assert.equal(await opens(ALPHA_LEAD, ...room), false, room.join())
   })
+
+  await t.test("a completed programme's chats close to everyone, and open again with it", async () => {
+    await db.exec(read('20261229180000_completed_programme_chats_hidden'))
+    await db.exec(read('20261229180000_completed_programme_chats_hidden')) // repeatable
+    const state = status => db.query('UPDATE programs SET status = $1 WHERE id = $2', [status, RETREAT])
+    const rooms = [[RETREAT], [RETREAT, TOLU], [RETREAT, null, 'music_ministers']]
+    for (const [status, open] of [['active', true], ['completed', false], [' Completed ', false], ['archived', false], ['planning', true]]) {
+      await state(status)
+      for (const room of rooms) for (const who of [ADMIN, TANGO_LEAD]) assert.equal(await opens(who, ...room), open, `${status} ${room}`)
+      assert.equal(await opens(TANGO_A, null, null, 'swift'), true, 'team rooms belong to no programme')
+    }
+  })
 })
