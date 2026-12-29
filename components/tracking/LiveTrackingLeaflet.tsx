@@ -273,8 +273,9 @@ export default function LiveTrackingLeaflet({
       zoomControl: false, // custom-positioned below
     })
 
-    L.control.zoom({ position: 'bottomright' }).addTo(map)
+    // Bottom left: the four buttons need the whole right edge of a short map.
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map)
+    L.control.zoom({ position: 'bottomleft' }).addTo(map)
 
     // The basemap effect below attaches the tiles; doing it here as well
     // asked for the first screen of the map twice.
@@ -578,8 +579,9 @@ export default function LiveTrackingLeaflet({
         </div>
       )}
 
-      {/* Top-right control cluster: layers, locate, fit-all, fullscreen */}
-      <div className="absolute right-2.5 top-2.5 z-[500] flex flex-col items-end gap-1.5">
+      {/* Top-right control cluster: layers, locate, fit-all, fullscreen.
+          On a map too short for one column, the last ones start a second beside it. */}
+      <div className="absolute right-2.5 top-2.5 z-[500] flex max-h-[calc(100%-1.25rem)] flex-col flex-wrap-reverse gap-1.5">
         <div className="relative" ref={layerMenuRef}>
           <Button
             type="button"
