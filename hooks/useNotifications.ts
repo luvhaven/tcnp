@@ -5,6 +5,7 @@ import { uniqueTopic } from '@/lib/realtime/topic'
 import { useRouter } from 'next/navigation'
 import { presentNotification } from '@/lib/notification-presentation'
 import { resolveNotificationRoute, type AppNotification } from '@/lib/notification-route'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 
 export type { NotificationType, AppNotification } from '@/lib/notification-route'
 export { resolveNotificationRoute } from '@/lib/notification-route'
@@ -22,6 +23,8 @@ function resolveChimeKey(n: AppNotification): string {
   const kind = n.metadata?.kind
   if (kind === 'password_reset_request') return 'warning'
   if (kind === 'food_ready' || kind === 'mission_request' || kind === 'mention') return kind
+  // A duty waiting for an answer sounds like a request, not like any other update.
+  if (kind === 'do_assignment' || n.type === 'assignment') return 'mission_request'
   if (kind === 'birthday_0700' || n.type === 'birthday_reminder') return 'success'
   if (n.type === 'announcement' || n.type === 'reminder') return 'info'
   if (n.type === 'alert') return 'warning'
@@ -35,7 +38,10 @@ export function useNotifications() {
   const router = useRouter()
   const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [loading, setLoading] = useState(true)
-  const [userId, setUserId] = useState<string | null>(null)
+  // The shared identity, not a question of our own: asked once on opening, a
+  // slow answer left the bell empty and deaf until the page was reloaded.
+  const { data: currentUser, isError: identityFailed, refetch: refetchIdentity } = useCurrentUser()
+  const userId = currentUser?.id ?? null
   const [loadError, setLoadError] = useState(false)
   // The list holds only the newest page; the badge needs the true unread total.
   const [unreadTotal, setUnreadTotal] = useState(0)
@@ -92,39 +98,32 @@ export function useNotifications() {
 
   // Bootstrap
   useEffect(() => {
+    if (!userId) return
     let cancelled = false
     let subscribedOnce = false
 
     const init = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
-        if (cancelled) return
-        if (!user) {
-          setLoading(false)
-          return
-        }
-
-        setUserId(user.id)
-        await loadNotifications(user.id)
+        await loadNotifications(userId)
         // Unmounted while loading: creating the channel now would leak it.
         if (cancelled) return
 
         // Real-time subscription
         const channel = supabase
-          .channel(uniqueTopic(`notifications:${user.id}`))
+          .channel(uniqueTopic(`notifications:${userId}`))
           .on(
             'postgres_changes',
             {
               event: 'INSERT',
               schema: 'public',
               table: 'notifications',
-              filter: `user_id=eq.${user.id}`,
+              filter: `user_id=eq.${userId}`,
             },
             (payload) => {
               if (cancelled) return
               const incoming = payload.new as AppNotification
-              receiveNotification(incoming, user.id)
-              void refreshUnreadTotal(user.id)
+              receiveNotification(incoming, userId)
+              void refreshUnreadTotal(userId)
             }
           )
           .on(
@@ -133,7 +132,7 @@ export function useNotifications() {
               event: 'UPDATE',
               schema: 'public',
               table: 'notifications',
-              filter: `user_id=eq.${user.id}`,
+              filter: `user_id=eq.${userId}`,
             },
             (payload) => {
               if (cancelled) return
@@ -141,13 +140,13 @@ export function useNotifications() {
               setNotifications((prev) =>
                 prev.map((n) => (n.id === updated.id ? { ...n, ...updated } : n))
               )
-              void refreshUnreadTotal(user.id)
+              void refreshUnreadTotal(userId)
             }
           )
           .subscribe((status) => {
             // Catch up on anything missed while the socket was down.
             if (status === 'SUBSCRIBED') {
-              if (subscribedOnce && !cancelled) void loadNotifications(user.id)
+              if (subscribedOnce && !cancelled) void loadNotifications(userId)
               subscribedOnce = true
             }
           })
@@ -172,7 +171,7 @@ export function useNotifications() {
         channelRef.current = null
       }
     }
-  }, [supabase, loadNotifications, receiveNotification, refreshUnreadTotal])
+  }, [supabase, userId, loadNotifications, receiveNotification, refreshUnreadTotal])
 
   // A push can arrive while realtime reconnects. Read the row with this user's
   // session rather than putting private message text in the push payload.
@@ -280,13 +279,15 @@ export function useNotifications() {
   return {
     notifications,
     unreadCount,
-    loading,
-    error: loadError,
+    // Not knowing who this is counts as "could not load", never as "no
+    // notifications". A signed-out answer (null) has nothing to wait for.
+    loading: userId ? loading : currentUser === undefined && !identityFailed,
+    error: userId ? loadError : identityFailed,
     userId,
     markAsRead,
     markAllAsRead,
     deleteNotification,
     dismissAll,
-    reload: () => userId ? loadNotifications(userId) : undefined,
+    reload: () => userId ? loadNotifications(userId) : void refetchIdentity(),
   }
 }

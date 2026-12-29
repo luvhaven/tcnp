@@ -132,7 +132,9 @@ test('the alarm, the mission card and the assignment notice are wired to the rec
   assert.doesNotMatch(alarm, /Acknowledge &amp; Dismiss/)
   // An update to a journey whose alarm is already showing must not restart it
   // (tests/broken-arrow-alarm.test.cjs runs the component).
-  assert.ok(alarm.indexOf('showing.declaredAt === declaredAt') < alarm.indexOf('audioManager.setMuted(false)'))
+  assert.ok(alarm.indexOf('showing.declaredAt === declaredAt') < alarm.indexOf('updateAlerts(current => [...current.filter('))
+  // The alarm has its own mute; the officer's App sounds setting is not its to change.
+  assert.doesNotMatch(alarm, /setMuted|toggleMute/)
 
   const card = fs.readFileSync('components/operations/CurrentMissionCard.tsx', 'utf8')
   assert.match(card, /fetchEmergencyStatus\(journey\.id\)/)

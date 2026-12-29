@@ -5,7 +5,7 @@ import Link from "next/link"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
-import { notifyError, UserFacingError } from '@/lib/notify'
+import { friendlyErrorMessage, notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
@@ -21,7 +21,10 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import TrainingOperations from "@/components/training/TrainingOperations"
+import TrainingOperations, { type TrainingFocus } from "@/components/training/TrainingOperations"
+import TrainingForYou from "@/components/training/TrainingForYou"
+import { sessionDay } from "@/components/training/training-logic"
+import { useTrainingSessions, type TrainingSession } from "@/components/training/training-queries"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
@@ -35,25 +38,11 @@ import { ErrorState } from "@/components/ui/error-state"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
-import { todayInLagos } from "@/lib/lagos-date"
+import { formatLagosDateTime, todayInLagos } from "@/lib/lagos-date"
+import { mustSave } from "@/lib/save-check"
 
 // ─── Singleton client ───
 const supabase = createClient()
-
-type Training = {
-  id: string
-  topic: string
-  description: string | null
-  location: string | null
-  session_date: string
-  start_time: string | null
-  end_time: string | null
-  speakers: string[]
-  visibility: string
-  target_unit_id: string | null
-  session_type: string
-  created_at: string
-}
 
 type TrainingUnit = { id: string; name: string; slug: string }
 
@@ -117,7 +106,9 @@ function TrainingContent() {
   const [pageTab, selectPageTab] = useAddressTab(canSeeWork ? ["training", "tasks", "team"] : ["training"])
 
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [editing, setEditing] = useState<Training | null>(null)
+  const [editing, setEditing] = useState<TrainingSession | null>(null)
+  // What "For you" asked the course section further down to open.
+  const [focus, setFocus] = useState<TrainingFocus | null>(null)
   const [form, setForm] = useState({
     topic: "",
     description: "",
@@ -141,20 +132,8 @@ function TrainingContent() {
     content: ""
   })
 
-  const { data: sessions = [], isLoading, isError: listFailed, refetch: refetchList, isRefetching: listRetrying } = useQuery({
-    queryKey: ["training-schedules"],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from("training_schedules")
-        .select("*")
-        .order("session_date", { ascending: true })
-      if (error) throw error
-      return (data ?? []).map((s: any) => ({
-        ...s,
-        speakers: Array.isArray(s.speakers) ? s.speakers : [],
-      })) as Training[]
-    },
-  })
+  const { data, isLoading, isError: listFailed, refetch: refetchList, isRefetching: listRetrying } = useTrainingSessions()
+  const sessions = useMemo(() => data ?? [], [data])
 
   const { data: units = [] } = useQuery({
     queryKey: ["units-lite", "training-schedules"],
@@ -203,8 +182,7 @@ function TrainingContent() {
       }
       if (form.visibility === "target_unit" && !form.target_unit_id) throw new UserFacingError("Choose the unit this session is for")
       if (editing) {
-        const { error } = await (supabase as any).from("training_schedules").update(payload).eq("id", editing.id)
-        if (error) throw error
+        await mustSave((supabase as any).from("training_schedules").update(payload).eq("id", editing.id).select("id"))
       } else {
         const { error } = await (supabase as any).from("training_schedules").insert({ ...payload, created_by: currentUser?.id ?? null })
         if (error) throw error
@@ -222,8 +200,7 @@ function TrainingContent() {
 
   const deleteMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await supabase.from("training_schedules").delete().eq("id", id)
-      if (error) throw error
+      await mustSave(supabase.from("training_schedules").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       deleteDocMutation.reset()
@@ -239,7 +216,7 @@ function TrainingContent() {
     setDialogOpen(true)
   }
 
-  const openEdit = (s: Training) => {
+  const openEdit = (s: TrainingSession) => {
     setEditing(s)
     setForm({
       topic: s.topic,
@@ -263,8 +240,7 @@ function TrainingContent() {
       if (!docForm.content.trim()) throw new UserFacingError("Content is required")
       const payload = { ...docForm, managed_by_training: true }
       if (editingDoc) {
-        const { error } = await (supabase as any).from("oscar_documents").update(payload).eq("id", editingDoc.id)
-        if (error) throw error
+        await mustSave((supabase as any).from("oscar_documents").update(payload).eq("id", editingDoc.id).select("id"))
       } else {
         const { error } = await (supabase as any).from("oscar_documents").insert({ ...payload, created_by: currentUser?.id ?? null })
         if (error) throw error
@@ -281,8 +257,7 @@ function TrainingContent() {
 
   const deleteDocMutation = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("oscar_documents").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("oscar_documents").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       deleteMutation.reset()
@@ -297,7 +272,32 @@ function TrainingContent() {
     deleteMutation.reset()
     deleteDocMutation.reset()
   }
-  const deleteFailed = deleteMutation.isError || deleteDocMutation.isError
+  const deleteError = deleteMutation.error ?? deleteDocMutation.error
+
+  // The database keeps any session with a broadcast, attendance or an
+  // evaluation. Find that out before asking "are you sure?", not after.
+  const [checkingDelete, setCheckingDelete] = useState<string | null>(null)
+  const askToDelete = async (s: TrainingSession) => {
+    setCheckingDelete(s.id)
+    try {
+      const [attendance, evaluations] = await Promise.all([
+        (supabase as any).from("training_attendance").select("id").eq("training_schedule_id", s.id).limit(1),
+        (supabase as any).from("training_evaluations").select("id").eq("training_schedule_id", s.id).limit(1),
+      ])
+      if (attendance.error) throw attendance.error
+      if (evaluations.error) throw evaluations.error
+      if (attendance.data?.length || evaluations.data?.length) {
+        toast.error(`"${s.topic}" stays on record because it already has ${attendance.data?.length ? "attendance" : "an evaluation"}. You can still edit it.`)
+        return
+      }
+      const ok = await confirm({ title: "Delete training session?", message: `"${s.topic}" will be removed from the schedule.`, confirmText: "Delete session", variant: "destructive" })
+      if (ok) deleteMutation.mutate(s.id)
+    } catch (error) {
+      notifyError(error, "Could not check this session")
+    } finally {
+      setCheckingDelete(null)
+    }
+  }
 
   const openDocCreate = () => {
     setEditingDoc(null)
@@ -311,15 +311,17 @@ function TrainingContent() {
     setDocDialogOpen(true)
   }
 
-  const SessionCard = ({ s, muted = false }: { s: Training; muted?: boolean }) => (
-    <Card className={`card-hover h-full ${muted ? "opacity-70" : ""}`}>
+  // A plain function, not a component made on every render: that remounted every
+  // card whenever anything on the page changed.
+  const sessionCard = (s: TrainingSession, muted = false) => (
+    <Card key={s.id} className={`card-hover h-full ${muted ? "opacity-70" : ""}`}>
       <CardHeader className="pb-2">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <CardTitle className="text-base">{s.topic}</CardTitle>
             <div className="mt-1 flex flex-wrap gap-1.5"><Badge variant="outline" className="text-[11px] capitalize">{(s.session_type || "training").replaceAll("_", " ")}</Badge>{(s.visibility || "all_members") !== "all_members" && <Badge variant="secondary" className="text-[11px]">{s.visibility === "training_unit" ? "Training Unit only" : units.find((unit) => unit.id === s.target_unit_id)?.name || "Target unit"}</Badge>}</div>
             <CardDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> {s.session_date}</span>
+              <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> {sessionDay(s.session_date, today)}</span>
               {(s.start_time || s.end_time) && (
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3 w-3" /> {fmtTime(s.start_time)}{s.end_time ? ` – ${fmtTime(s.end_time)}` : ""}
@@ -330,16 +332,16 @@ function TrainingContent() {
           </div>
           {canEdit && (
             <div className="flex shrink-0 gap-1">
-              <Button aria-label="Edit training session" variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(s)}><Pencil className="h-3.5 w-3.5" /></Button>
-              <Button aria-label="Delete training session"
-                variant="ghost" size="icon" className="h-7 w-7 text-red-500"
-                onClick={async () => {
-                  const ok = await confirm({ title: "Delete training session?", message: `"${s.topic}" will be removed from the schedule.` })
-                  if (ok) deleteMutation.mutate(s.id)
-                }}
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </Button>
+              <Button aria-label={`Edit training session: ${s.topic}`} variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(s)}><Pencil className="h-3.5 w-3.5" /></Button>
+              {!s.broadcast_sent_at && (
+                <Button aria-label={`Delete training session: ${s.topic}`}
+                  variant="ghost" size="icon" className="h-7 w-7 text-destructive"
+                  disabled={checkingDelete !== null || deleteMutation.isPending}
+                  onClick={() => { void askToDelete(s) }}
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -352,6 +354,7 @@ function TrainingContent() {
             {s.speakers.join(" · ")}
           </p>
         )}
+        {canEdit && s.broadcast_sent_at && <p className="text-xs text-muted-foreground">Announced {formatLagosDateTime(s.broadcast_sent_at)}. Kept on record, so it cannot be deleted.</p>}
       </CardContent>
     </Card>
   )
@@ -381,9 +384,9 @@ function TrainingContent() {
         />
       )}
 
-      {deleteFailed && (
+      {deleteError && (
         <div role="alert" className="flex min-w-0 items-start gap-3 rounded-lg border border-destructive/30 p-4 text-sm">
-          <p className="min-w-0 flex-1">The record could not be deleted. It has not been removed from this view. Refresh and try again, or contact an administrator.</p>
+          <p className="min-w-0 flex-1">{friendlyErrorMessage(deleteError, "The record could not be deleted. Nothing was removed.")}</p>
           <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Dismiss delete error" onClick={clearDeleteErrors}><X className="h-4 w-4" aria-hidden="true" /></Button>
         </div>
       )}
@@ -398,6 +401,14 @@ function TrainingContent() {
         )}
 
         <TabsContent value="training" className="space-y-6">
+      <TrainingForYou
+        userId={currentUser?.id}
+        canManage={canEdit}
+        nextSession={upcoming[0] ?? null}
+        onOpenCourse={(courseId) => setFocus({ courseId })}
+        onOpenReflection={(evaluationId) => setFocus({ evaluationId })}
+      />
+
       {/* Upcoming */}
       <div>
         <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Upcoming Sessions</p>
@@ -418,7 +429,7 @@ function TrainingContent() {
             <AnimatePresence>
               {upcoming.map(s => (
                 <motion.div key={s.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                  <SessionCard s={s} />
+                  {sessionCard(s)}
                 </motion.div>
               ))}
             </AnimatePresence>
@@ -431,7 +442,7 @@ function TrainingContent() {
         <div>
           <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past Sessions</p>
           <div id="training-past-sessions" className="grid gap-4 md:grid-cols-2">
-            {(showAllPast ? past : past.slice(0, 6)).map(s => <SessionCard key={s.id} s={s} muted />)}
+            {(showAllPast ? past : past.slice(0, 6)).map(s => sessionCard(s, true))}
           </div>
           {past.length > 6 && (
             <Button
@@ -489,8 +500,8 @@ function TrainingContent() {
                     </div>
                     <div className="flex shrink-0 gap-1 self-end sm:self-auto">
                       <Button variant="ghost" size="sm" aria-label={`Edit ${d.title}`} onClick={() => openDocEdit(d)}>Edit</Button>
-                      <Button variant="ghost" size="sm" className="text-red-500" aria-label={`Delete ${d.title}`} onClick={async () => {
-                        const ok = await confirm({ title: "Delete document?", message: `"${d.title}" will be permanently removed.` })
+                      <Button variant="ghost" size="sm" className="text-destructive" aria-label={`Delete ${d.title}`} onClick={async () => {
+                        const ok = await confirm({ title: "Delete document?", message: `"${d.title}" will be permanently removed.`, confirmText: "Delete document", variant: "destructive" })
                         if (ok) deleteDocMutation.mutate(d.id)
                       }}>Delete</Button>
                     </div>
@@ -503,7 +514,7 @@ function TrainingContent() {
       )}
       {/* Courses and the manual follow the sessions: what is on next is what
           an officer opens this page to see. */}
-      <TrainingOperations />
+      <TrainingOperations focus={focus} />
 
       {/* SOP manual entry */}
       <Link href="/sop" className="block">
@@ -542,7 +553,7 @@ function TrainingContent() {
             <DialogDescription>Set the session type, audience, timing and speakers.</DialogDescription>
           </DialogHeader>
           <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }} className="mt-2 space-y-4">
-            {saveMutation.isError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">Could not save this session. Your entries are retained. {(saveMutation.error as Error)?.message}</p>}
+            {saveMutation.isError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">Could not save this session. Your entries are retained. {friendlyErrorMessage(saveMutation.error, "")}</p>}
             <div className="space-y-2">
               <Label htmlFor="training-field-1">Topic *</Label>
               <Input id="training-field-1" value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Advanced Convoy Protocol" required />
@@ -623,7 +634,7 @@ function TrainingContent() {
       {/* Doc Create / Edit Dialog */}
       <Dialog open={docDialogOpen} onOpenChange={setDocDialogOpen}>
         <DialogContent className="max-w-xl max-h-[90vh] flex flex-col">
-          {saveDocMutation.isError && <p role="alert" className="rounded-lg border p-3 text-sm">Document not saved. Your entries are retained. {(saveDocMutation.error as Error)?.message}</p>}
+          {saveDocMutation.isError && <p role="alert" className="rounded-lg border p-3 text-sm">Document not saved. Your entries are retained. {friendlyErrorMessage(saveDocMutation.error, "")}</p>}
           <DialogHeader>
             <DialogTitle>{editingDoc ? "Edit Unit Document" : "Add Unit Document"}</DialogTitle>
             <DialogDescription>Assign a specialized SOP or Code of Conduct to an Oscar.</DialogDescription>

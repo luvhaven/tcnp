@@ -8,7 +8,7 @@ import { unreadAcross, unreadLabel, type UnreadRooms } from '@/lib/chat-unread-r
 import { cn } from '@/lib/utils'
 import { ChatRoomAvatar } from './ChatRoomAvatar'
 
-const FILTER_LABELS: Record<ChatListFilter, string> = { all: 'All', unread: 'Unread', program: 'Programs', team: 'Teams', oscar: 'Oscars' }
+const FILTER_LABELS: Record<ChatListFilter, string> = { all: 'All', unread: 'Unread', program: 'Programmes', team: 'Teams', oscar: 'Oscars' }
 
 type Props = {
   /** The rooms this officer may open. Nothing else is ever listed. */

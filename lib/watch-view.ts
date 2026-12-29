@@ -17,6 +17,14 @@ export function parseWatchView(value: unknown, canViewMap = true): WatchView {
   return view === 'monitor' || view === 'map' ? view : 'split'
 }
 
+/**
+ * The view that fits. Two panes on a phone leave about 130px each, too little
+ * for the map to appear at all, so a narrow screen shows one at a time.
+ */
+export function fitWatchView(view: WatchView, wide: boolean): WatchView {
+  return view === 'split' && !wide ? 'monitor' : view
+}
+
 /** Where the officer opened the screen from, so closing it returns them there. */
 export function parseWatchOrigin(value: unknown): WatchOrigin | null {
   const origin = first(value)

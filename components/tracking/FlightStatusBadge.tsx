@@ -1,9 +1,10 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { Badge } from '@/components/ui/badge'
-import { PlaneTakeoff, Plane, PlaneLanding, HelpCircle, Loader2 } from 'lucide-react'
+import { Plane, PlaneTakeoff } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { flightBadge, flightSignalFrom, flightSignalKey, shouldAskForFlight, type FlightSignal } from '@/components/tracking/flight-badge'
 import {
     Tooltip,
     TooltipContent,
@@ -11,126 +12,66 @@ import {
     TooltipTrigger,
 } from '@/components/ui/tooltip'
 
-interface FlightState {
-    icao24: string
-    callsign: string
-    onGround: boolean
-    velocity: number
-    altitude: number | null
-}
+const REFRESH_MS = 3 * 60_000
 
-export default function FlightStatusBadge({ flightNumber, departureTime, arrivalTime }: { flightNumber: string | undefined | null, departureTime?: string | null, arrivalTime?: string | null }) {
-    const [status, setStatus] = useState<'loading' | 'not_taken_off' | 'in_air' | 'landed' | 'unknown'>('unknown')
-    const [flightData, setFlightData] = useState<FlightState | null>(null)
+const TONES = {
+    live: { Icon: Plane, className: 'border-info/30 bg-info/10 text-info' },
+    schedule: { Icon: PlaneTakeoff, className: 'border-border bg-muted text-muted-foreground' },
+} as const
 
-    useEffect(() => {
-        if (!flightNumber) {
-            setStatus('unknown')
-            return
-        }
+export default function FlightStatusBadge({ flightNumber, departureTime, arrivalTime, now }: {
+    flightNumber: string | undefined | null
+    departureTime?: string | null
+    arrivalTime?: string | null
+    /** The page's clock, so the wording moves on without a request. */
+    now: number
+}) {
+    const times = { departureTime, arrivalTime }
+    // Outside the flight's window an aircraft under this number is another
+    // day's flight, so nothing is asked.
+    const inWindow = Boolean(flightNumber) && shouldAskForFlight(times, now)
 
-        const fetchStatus = async () => {
-            setStatus('loading')
-            try {
-                const res = await fetch(`/api/flights?callsign=${encodeURIComponent(flightNumber)}`)
-                if (!res.ok) throw new Error('API Error')
-
-                const data = await res.json()
-                const now = new Date()
-
-                if (data.states && data.states.length > 0) {
-                    // OpenSky data format: [0: icao24, 1: callsign, 2: origin, 3: time, 4: last_contact, 5: lng, 6: lat, 7: baro_alt, 8: on_ground, 9: velocity]
-                    const state = data.states[0]
-                    const onGround = state[8]
-                    const velocity = state[9]
-
-                    setFlightData({
-                        icao24: state[0],
-                        callsign: state[1],
-                        onGround,
-                        velocity,
-                        altitude: state[7]
-                    })
-
-                    if (onGround) {
-                        // Re-check scheduled arrival to see if it landed or hasn't left
-                        if (departureTime && new Date(departureTime) > now) {
-                            setStatus('not_taken_off')
-                        } else {
-                            setStatus('landed')
-                        }
-                    } else {
-                        setStatus('in_air')
-                    }
-                } else {
-                    // Fallback to schedule if no live data (out of range or disabled transponder)
-                    if (departureTime && new Date(departureTime) > now) {
-                        setStatus('not_taken_off')
-                    } else if (arrivalTime && new Date(arrivalTime) < now) {
-                        setStatus('landed')
-                    } else if (departureTime && arrivalTime && new Date(departureTime) <= now && new Date(arrivalTime) >= now) {
-                        setStatus('in_air') // Assume in air by schedule tracking
-                    } else {
-                        setStatus('unknown')
-                    }
-                }
-            } catch (err) {
-                console.warn('Silent failure on flight API, falling back to schedule', err)
-                // Fallback gracefully
-                const now = new Date()
-                if (departureTime && new Date(departureTime) > now) setStatus('not_taken_off')
-                else if (arrivalTime && new Date(arrivalTime) < now) setStatus('landed')
-                else setStatus('unknown')
-            }
-        }
-
-        fetchStatus()
-        // Poll every 3 minutes so we don't blow up OpenSky rate limits
-        // Skip polls while the tab is hidden; each call runs a server function.
-        const interval = setInterval(() => { if (document.visibilityState === 'visible') fetchStatus() }, 180000)
-        return () => clearInterval(interval)
-    }, [flightNumber, departureTime, arrivalTime])
+    // Shared per flight number: two badges for one flight make one request, and
+    // the last answer stays up while it refreshes. Hidden tabs do not refresh.
+    const { data, isFetched } = useQuery({
+        queryKey: flightSignalKey(flightNumber),
+        enabled: inWindow,
+        queryFn: async (): Promise<FlightSignal | null> => {
+            const response = await fetch(`/api/flights?callsign=${encodeURIComponent(flightNumber!)}`)
+            if (!response.ok) throw new Error(`Flight lookup failed (${response.status})`)
+            const body = await response.json()
+            return flightSignalFrom(body.states?.[0])
+        },
+        staleTime: REFRESH_MS - 30_000,
+        refetchInterval: REFRESH_MS,
+        // A refused lookup (30 a minute) waits for the next turn.
+        retry: false,
+    })
 
     if (!flightNumber) return null
 
-    // Render logic based on status
-    const getBadgeContent = () => {
-        switch (status) {
-            case 'loading':
-                return { icon: <Loader2 className="h-3 w-3 animate-spin mr-1" />, label: 'Checking Flight', color: 'bg-muted text-muted-foreground' }
-            case 'not_taken_off':
-                return { icon: <PlaneTakeoff className="h-3 w-3 mr-1 text-orange-500" />, label: 'Not Taken Off', color: 'bg-orange-500/10 text-orange-600 border border-orange-500/20' }
-            case 'in_air':
-                return { icon: <Plane className="h-3 w-3 mr-1 text-blue-500 animate-pulse" />, label: 'In Air', color: 'bg-blue-500/10 text-blue-600 border border-blue-500/20' }
-            case 'landed':
-                return { icon: <PlaneLanding className="h-3 w-3 mr-1 text-emerald-500" />, label: 'Landed', color: 'bg-emerald-500/10 text-emerald-600 border border-emerald-500/20' }
-            default:
-                return { icon: <HelpCircle className="h-3 w-3 mr-1 text-gray-500" />, label: 'Offline / Unknown', color: 'bg-gray-100 text-gray-600 dark:bg-gray-800 dark:text-gray-400 border border-gray-200' }
-        }
-    }
-
-    const { icon, label, color } = getBadgeContent()
-    const displayLabel = status !== 'loading' ? `${flightNumber} - ${label}` : label
+    const { tone, label, signal } = flightBadge(times, data ?? null, isFetched, now)
+    const { Icon, className } = TONES[tone]
 
     return (
         <TooltipProvider>
             <Tooltip>
                 <TooltipTrigger asChild>
-                    <Badge variant="outline" className={cn("px-2 py-0.5 mt-1 cursor-default text-xs", color)}>
-                        {icon} {displayLabel}
+                    <Badge variant="outline" className={cn('mt-1 max-w-full cursor-default whitespace-normal px-2 py-0.5 text-left text-xs', className)}>
+                        <Icon className="mr-1 h-3 w-3 shrink-0" aria-hidden="true" />
+                        <span>{label ? `${flightNumber} · ${label}` : flightNumber}</span>
                     </Badge>
                 </TooltipTrigger>
                 <TooltipContent>
-                    <div className="text-xs space-y-1">
-                        <p className="font-semibold border-b pb-1 mb-1">Live Flight Tracking</p>
-                        {flightData ? (
+                    <div className="space-y-1 text-xs">
+                        {signal ? (
                             <>
-                                <p>Speed: {Math.round(flightData.velocity * 3.6)} km/h</p>
-                                <p>Altitude: {flightData.altitude ? `${Math.round(flightData.altitude)} m` : 'N/A'}</p>
-                                <p>Status: {flightData.onGround ? 'On Ground' : 'Airborne'}</p>
+                                <p className="font-semibold">Live signal from the aircraft</p>
+                                {signal.speedMps !== null && <p>Speed: {Math.round(signal.speedMps * 3.6)} km/h</p>}
+                                {signal.altitudeM !== null && <p>Altitude: {Math.round(signal.altitudeM)} m</p>}
                             </>
                         ) : (
-                            <p>Tracking via derived schedule logic (Live ADS-B unavailable).</p>
+                            <p>{label ? 'From the schedule. No live signal from the aircraft.' : 'No flight times on record.'}</p>
                         )}
                     </div>
                 </TooltipContent>

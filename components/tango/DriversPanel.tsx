@@ -7,16 +7,18 @@ import { createClient } from "@/lib/supabase/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from "@/lib/notify"
+import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import DriverProfileDialog, { Stars, useDriverProfileSummaries } from "@/components/tango/DriverProfileDialog"
 
 // ─── Pure helpers (mirrored by supabase/migrations/20261116193000_tango_drivers.sql) ───
@@ -287,6 +289,17 @@ export function validateDriverForm(form: DriverForm, options: { withLicence: boo
   return { driver, licence: { licence_number: number, licence_class: form.licence_class.trim() || null, issued_on: issued, expires_on: expires } }
 }
 
+/** The dialog's licence fields for a driver, blank when none is on record. */
+export function licenceFields(licence: any): Pick<DriverForm, "licence_number" | "licence_class" | "issued_on" | "expires_on" | "licence_verified"> {
+  return {
+    licence_number: licence?.licence_number || "",
+    licence_class: licence?.licence_class || "",
+    issued_on: licence?.issued_on || "",
+    expires_on: licence?.expires_on || "",
+    licence_verified: Boolean(licence?.verified_at),
+  }
+}
+
 // ─── Data ─────────────────────────────────────────────────────────────────
 
 export const tangoDriverRosterKey = ["tango-driver-roster"] as const
@@ -345,6 +358,14 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [form, setForm] = useState<DriverForm>(emptyDriverForm)
+  /** The form as it opened, to know whether closing would lose something. */
+  const [openedForm, setOpenedForm] = useState<DriverForm>(emptyDriverForm)
+  /**
+   * The licence fields hold what is on record. False while editing a driver
+   * whose licence has not loaded: blank fields then mean "not known", and
+   * saving them used to delete the licence.
+   */
+  const [licenceReady, setLicenceReady] = useState(true)
   const [programId, setProgramId] = useState<string>("")
   const [assignmentForm, setAssignmentForm] = useState<AssignmentForm>(emptyAssignment)
 
@@ -404,13 +425,12 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
   const saveDriver = useMutation({
     mutationFn: async (): Promise<{ created: boolean }> => {
       if (!userId) throw new UserFacingError("Sign in again before saving a driver")
-      const result = validateDriverForm(form, { withLicence: canSeeLicences })
+      const result = validateDriverForm(form, { withLicence: canSeeLicences && licenceReady })
       if ("error" in result) throw new UserFacingError(result.error)
       let driverId = editingId
       const created = !editingId
       if (editingId) {
-        const { error } = await (supabase as any).from("tango_drivers").update(result.driver).eq("id", editingId)
-        if (error) throw error
+        await mustSave((supabase as any).from("tango_drivers").update(result.driver).eq("id", editingId).select("id"))
       } else {
         const { data, error } = await (supabase as any).from("tango_drivers").insert({ ...result.driver, created_by: userId }).select("id").single()
         if (error) throw error
@@ -424,8 +444,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       try {
         if (result.licence === "clear") {
           if (existing) {
-            const { error } = await (supabase as any).from("tango_driver_licences").delete().eq("driver_id", driverId)
-            if (error) throw error
+            await mustSave((supabase as any).from("tango_driver_licences").delete().eq("driver_id", driverId).select("driver_id"))
           }
           return { created }
         }
@@ -455,8 +474,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
 
   const deleteDriver = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("tango_drivers").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("tango_drivers").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Driver removed")
@@ -497,8 +515,9 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
 
   const updateAssignment = useMutation({
     mutationFn: async ({ id, status }: { id: string; status: string }) => {
-      const { error } = await (supabase as any).from("tango_driver_assignments").update({ status }).eq("id", id)
+      const { data, error } = await (supabase as any).from("tango_driver_assignments").update({ status }).eq("id", id).select("id")
       if (error) rethrowDriverError(error)
+      if (!data?.length) throw new UserFacingError(NOTHING_SAVED)
     },
     onSuccess: () => {
       toast.success("Roster updated")
@@ -509,8 +528,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
 
   const removeAssignment = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("tango_driver_assignments").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("tango_driver_assignments").delete().eq("id", id).select("id"))
     },
     onSuccess: () => {
       toast.success("Removed from the programme roster")
@@ -522,13 +540,14 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
   const openCreate = () => {
     setEditingId(null)
     setForm(emptyDriverForm)
+    setOpenedForm(emptyDriverForm)
+    setLicenceReady(true)
     setDialogOpen(true)
   }
 
   const openEdit = (driver: RosterDriver) => {
-    const licence = licenceByDriver.get(driver.id)
     setEditingId(driver.id)
-    setForm({
+    const opened: DriverForm = {
       full_name: driver.full_name || "",
       phone: driver.phone || "",
       alt_phone: driver.alt_phone || "",
@@ -536,18 +555,35 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       partner_id: driver.partner_id || "",
       status: driver.status || "available",
       notes: driver.notes || "",
-      licence_number: licence?.licence_number || "",
-      licence_class: licence?.licence_class || "",
-      issued_on: licence?.issued_on || "",
-      expires_on: licence?.expires_on || "",
-      licence_verified: Boolean(licence?.verified_at),
-    })
+      ...licenceFields(licenceByDriver.get(driver.id)),
+    }
+    setForm(opened)
+    setOpenedForm(opened)
+    // Also not ready for someone who may not see licences: their access can
+    // still arrive while the dialog is open.
+    setLicenceReady(licencesQuery.data !== undefined)
     setDialogOpen(true)
   }
 
-  const handleDriverSubmit = (event: FormEvent) => {
+  // The licences arrived after the dialog opened: fill the (still locked)
+  // licence fields and leave everything else the officer has typed.
+  if (dialogOpen && !licenceReady && licencesQuery.data !== undefined) {
+    const fields = licenceFields(editingId ? licenceByDriver.get(editingId) : null)
+    setForm((current) => ({ ...current, ...fields }))
+    setOpenedForm((current) => ({ ...current, ...fields }))
+    setLicenceReady(true)
+  }
+
+  const handleDriverSubmit = async (event: FormEvent) => {
     event.preventDefault()
-    if (!saveDriver.isPending) saveDriver.mutate()
+    if (saveDriver.isPending) return
+    // Emptying the fields removes the stored licence, so ask before doing it.
+    const result = validateDriverForm(form, { withLicence: canSeeLicences && licenceReady })
+    if ("licence" in result && result.licence === "clear" && editingId && licenceByDriver.get(editingId)) {
+      const sure = await confirm({ title: "Remove the licence?", message: `The licence on record for ${form.full_name.trim()} will be deleted, because its fields are empty.`, confirmText: "Remove licence", variant: "destructive" })
+      if (!sure) return
+    }
+    saveDriver.mutate()
   }
 
   const handleAssignmentSubmit = (event: FormEvent) => {
@@ -593,7 +629,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center sm:justify-between">
         <div className="col-span-2 flex flex-wrap items-center gap-2 text-sm">
-          <Badge variant="outline">{roster.length} driver{roster.length === 1 ? "" : "s"}</Badge>
+          {rosterQuery.data !== undefined && <Badge variant="outline">{roster.length} driver{roster.length === 1 ? "" : "s"}</Badge>}
           {licenceIssues > 0 && (
             <Badge variant="warning" className="gap-1"><ShieldAlert className="h-3 w-3" aria-hidden="true" />{licenceIssues} licence issue{licenceIssues === 1 ? "" : "s"}</Badge>
           )}
@@ -613,19 +649,18 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
         </p>
       )}
 
-      {rosterQuery.isError ? (
-        <ErrorState title="Drivers could not be loaded" onRetry={() => void rosterQuery.refetch()} retrying={rosterQuery.isFetching} className="rounded-xl border" />
-      ) : rosterQuery.isLoading ? (
-        <div className="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="Loading drivers">
-          {[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-28 rounded-xl" />)}
-        </div>
-      ) : roster.length === 0 ? (
-        <div className="rounded-xl border border-dashed py-12 text-center">
+      <ListState
+        query={rosterQuery}
+        isEmpty={roster.length === 0}
+        errorTitle="Drivers could not be loaded"
+        skeleton={<div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-28 rounded-xl" />)}</div>}
+        empty={<div className="rounded-xl border border-dashed py-12 text-center">
           <UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
           <p className="mt-3 text-sm font-medium">No drivers recorded</p>
           <p className="mt-1 text-xs text-muted-foreground">{canAdd ? "Add drivers so they can be rostered and allocated to journeys." : "The Tango head and sub-leads add drivers here."}</p>
-        </div>
-      ) : filtered.length === 0 ? (
+        </div>}
+      >
+      {filtered.length === 0 ? (
         <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No driver matches &ldquo;{search.trim()}&rdquo;.</p>
       ) : (
         <ul className="grid gap-3 sm:grid-cols-2" aria-label="Drivers">
@@ -644,7 +679,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true">{driver.full_name.slice(0, 1)}</span>}
                   <div className="min-w-0">
                     <p className="truncate font-semibold">{driver.full_name}</p>
-                    <a href={`tel:${driver.phone}`} className="mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 text-sm text-emerald-700 underline-offset-2 hover:underline dark:text-emerald-400 sm:min-h-0" aria-label={`Call ${driver.full_name}`}>
+                    <a href={`tel:${driver.phone}`} className="mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 text-sm text-success underline-offset-2 hover:underline sm:min-h-0" aria-label={`Call ${driver.full_name}`}>
                       <Phone className="h-3.5 w-3.5" aria-hidden="true" />{driver.phone}
                     </a>
                     <div className="mt-1 flex flex-wrap items-center gap-2">
@@ -657,7 +692,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     <div className="flex shrink-0 gap-1">
                       <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${driver.full_name}`} onClick={() => openEdit(driver)}><Edit3 className="h-4 w-4" /></Button>
                       <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${driver.full_name}`} onClick={async () => {
-                        if (await confirm({ message: `Remove ${driver.full_name}? Their programme roster rows go too. Journeys keep the name and phone they were driven with. To keep the record, set the status to Inactive instead.`, variant: "destructive" })) deleteDriver.mutate(driver.id)
+                        if (await confirm({ message: `Remove ${driver.full_name}? Their programme roster rows go too. Journeys keep the name and phone they were driven with. To keep the record, set the status to Inactive instead.`, confirmText: "Remove driver", variant: "destructive" })) deleteDriver.mutate(driver.id)
                       }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                     </div>
                   )}
@@ -679,6 +714,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
           })}
         </ul>
       )}
+      </ListState>
 
       <Card>
         <CardHeader className="space-y-3">
@@ -749,13 +785,13 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                 </form>
               )}
 
-              {assignmentsQuery.isError ? (
-                <ErrorState title="The roster could not be loaded" onRetry={() => void assignmentsQuery.refetch()} retrying={assignmentsQuery.isFetching} className="rounded-xl border py-8" />
-              ) : assignmentsQuery.isLoading ? (
-                <Skeleton className="h-20 rounded-xl" />
-              ) : programAssignments.length === 0 ? (
-                <p className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">No drivers rostered for {selectedProgram?.name ?? "this programme"} yet.</p>
-              ) : (
+              <ListState
+                query={assignmentsQuery}
+                isEmpty={programAssignments.length === 0}
+                errorTitle="The roster could not be loaded"
+                skeleton={<Skeleton className="h-20 rounded-xl" />}
+                empty={<p className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">No drivers rostered for {selectedProgram?.name ?? "this programme"} yet.</p>}
+              >
                 <ul className="space-y-2" aria-label="Programme roster">
                   {programAssignments.map((assignment: any) => {
                     const driver = driverById.get(assignment.driver_id)
@@ -789,7 +825,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                           )}
                           {canEdit && (
                             <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${driver?.full_name ?? "driver"} from the roster`} onClick={async () => {
-                              if (await confirm({ message: "Remove this driver from the programme roster?", variant: "destructive" })) removeAssignment.mutate(assignment.id)
+                              if (await confirm({ title: "Remove from the roster?", message: `${driver?.full_name ?? "This driver"} will be taken off the ${selectedProgram?.name ?? "programme"} roster.`, confirmText: "Remove", variant: "destructive" })) removeAssignment.mutate(assignment.id)
                             }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
                           )}
                         </div>
@@ -797,13 +833,13 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     )
                   })}
                 </ul>
-              )}
+              </ListState>
             </>
           )}
         </CardContent>
       </Card>
 
-      <Dialog open={dialogOpen} onOpenChange={(open) => { setDialogOpen(open); if (!open) { setEditingId(null); setForm(emptyDriverForm) } }}>
+      <Dialog open={dialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)} onOpenChange={(open) => { setDialogOpen(open); if (!open) { setEditingId(null); setForm(emptyDriverForm) } }}>
         <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit driver" : "Add driver"}</DialogTitle>
@@ -841,9 +877,15 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
             <div className="space-y-2"><Label htmlFor="driver-notes">Notes</Label><Textarea id="driver-notes" value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} placeholder="Languages, routes they know, availability…" /></div>
 
             {canSeeLicences ? (
-              <fieldset className="space-y-3 rounded-xl border p-3">
+              <>
+              <fieldset disabled={!licenceReady} className="space-y-3 rounded-xl border p-3">
                 <legend className="px-1 text-sm font-semibold">Driving licence</legend>
                 <p className="text-xs text-muted-foreground">Only the Tango head and sub-leads see the licence number. Others see whether it is valid.</p>
+                {!licenceReady && (licencesQuery.isError ? (
+                  <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The licence could not be loaded, so it will be left as it is. You can still save the other details.</p>
+                ) : (
+                  <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Loading the licence on record…</p>
+                ))}
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="space-y-2"><Label htmlFor="licence-number">Licence number</Label><Input id="licence-number" autoComplete="off" value={form.licence_number} onChange={(event) => setLicenceIdentity("licence_number", event.target.value)} /></div>
                   <div className="space-y-2"><Label htmlFor="licence-class">Class</Label><Input id="licence-class" autoComplete="off" value={form.licence_class} onChange={(event) => setForm((current) => ({ ...current, licence_class: event.target.value }))} placeholder="e.g. E" /></div>
@@ -858,12 +900,14 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                   <p className="text-xs text-muted-foreground">Changing the number or expiry date clears the verification. Tick it again once you have seen the new card.</p>
                 )}
               </fieldset>
+              {!licenceReady && licencesQuery.isError && <Button type="button" variant="outline" size="sm" pending={licencesQuery.isFetching} onClick={() => void licencesQuery.refetch()}>Load the licence again</Button>}
+              </>
             ) : (
               <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo;, but can still be assigned.</p>
             )}
 
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <Button type="button" variant="outline" onClick={() => setDialogOpen(false)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={saveDriver.isPending}>{editingId ? "Save driver" : "Add driver"}</Button>
             </div>
           </form>

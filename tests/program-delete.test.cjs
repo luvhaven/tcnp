@@ -16,7 +16,8 @@ test('a programme is deleted through the server route, its titles removed first'
   assert.ok(titles > 0 && programme > titles, 'title assignments are removed before the programme')
   // The programme itself is deleted with the caller's session, so RLS still decides
   assert.match(route, /await supabase\.from\('programs'\)\.delete/)
-  assert.match(route, /isAdmin\(profile\.role, profile\.has_admin_access\)/)
+  // ... and the route asks for the same people that policy admits, before any title goes.
+  assert.match(route, /!isCommandAuthority\(profile\.role, profile\.has_admin_access\)/)
 })
 
 test('PostgreSQL: deleting a programme clashed with a permanent title until its titles go first', { skip: !PGlite }, async t => {

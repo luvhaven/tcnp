@@ -26,7 +26,9 @@ function ChatContent() {
   // `isError` is not the same as no user: it means the profile read never
   // got an answer, so telling this officer to sign in would be a lie about
   // a session they still have.
-  const { data: me, isLoading: userLoading, isError: userUnavailable, refetch: refetchUser } = useCurrentUser()
+  const { data: me, isLoading: userLoading, isError: userFailed, refetch: refetchUser } = useCurrentUser()
+  // A failed refresh of a profile already held changes nothing on screen.
+  const userUnavailable = userFailed && !me
   const params = useSearchParams()
   const unread = useChatUnreadRooms()
   // Below this the list of chats and the conversation take turns, and the
@@ -43,7 +45,7 @@ function ChatContent() {
     queryFn: async ({ signal }) => {
       const response = await fetch('/api/chat/rooms', { signal, cache: 'no-store' })
       const body = await response.json()
-      if (!response.ok) throw new Error(body.error || 'Conversations could not load.')
+      if (!response.ok) throw Object.assign(new Error(body.error || 'Conversations could not load.'), { status: response.status })
       return body
     },
     // The list changes rarely, and room, membership and deletion events refresh
@@ -51,7 +53,12 @@ function ChatContent() {
     // server, so the timer is only a slow safety net.
     enabled: Boolean(me), staleTime: 30_000, refetchInterval: 60_000, retry: 1,
   })
-  const rooms = query.isError ? [] : query.data?.rooms ?? []
+  // Refused is not the same as unreachable. A refusal hides the rooms at once;
+  // a check that got no answer on weak signal keeps them, and the open
+  // conversation with whatever is being typed in it.
+  const refused = query.isError && [401, 403].includes((query.error as { status?: number } | null)?.status ?? 0)
+  const roomsUnavailable = query.isError && (refused || !query.data)
+  const rooms = roomsUnavailable ? [] : query.data?.rooms ?? []
   const requestedProgram = params.get('programId') || params.get('program')
   const requestedPapa = params.get('papaId') || params.get('papa')
   const requestedTeam = params.get('team')
@@ -114,11 +121,11 @@ function ChatContent() {
 
   return <div className="min-w-0">
     <h1 className="sr-only">Chat</h1>
-    {!loading && !query.isError && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="border-b bg-muted/30 px-4 py-3 text-sm text-muted-foreground">This conversation is unavailable. It may be archived, or you may need an invitation. Choose another chat from the list.</p>}
+    {!loading && !roomsUnavailable && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="border-b bg-muted/30 px-4 py-3 text-sm text-muted-foreground">This conversation is unavailable. It may be archived, or you may need an invitation. Choose another chat from the list.</p>}
     {!loading && me && !me.team && !platform && (wide || !showConversation) && <details className="border-b bg-card px-4 py-3"><summary className="cursor-pointer text-sm font-medium">Choose your team</summary><div className="pt-3"><TeamChatRoom joinOnly /></div></details>}
     <ChatWorkspace key={`${me?.id}:${workspaceKey}`} rooms={rooms} selectedRoomId={active?.id ?? null} loading={loading}
       error={userUnavailable ? 'Your account could not be loaded. Check your connection and retry.'
-        : query.isError ? 'Conversations could not load. Check your connection and retry.'
+        : roomsUnavailable ? 'Conversations could not load. Check your connection and retry.'
         : !me && !userLoading ? 'Sign in to load your conversations.' : null}
       wide={wide} showConversation={showConversation} unread={unread}
       onSelectRoom={selectRoom} onRetry={() => { void (userUnavailable ? refetchUser() : query.refetch()) }}>

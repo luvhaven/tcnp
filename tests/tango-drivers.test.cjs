@@ -255,6 +255,8 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
 
   const calls = []
   let licenceError = null
+  let licencesLoaded = true
+  let answer = true
   const supabase = {
     from(table) {
       let op = 'select'
@@ -265,7 +267,8 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
         delete() { op = 'delete'; calls.push({ table, op: 'delete' }); return q },
         select() { return q }, eq() { return q }, order() { return q }, limit() { return q },
         single: async () => ({ data: { id: 'new-driver' }, error: null }),
-        then(resolve) { resolve({ data: [], error: table === 'tango_driver_licences' && op === 'upsert' ? licenceError : null }) },
+        // One row back: an update or delete that changed nothing is now a failed save.
+        then(resolve) { resolve({ data: op === 'select' ? [] : [{ id: 'row' }], error: table === 'tango_driver_licences' && op === 'upsert' ? licenceError : null }) },
       }
       return q
     },
@@ -287,13 +290,15 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     '@/lib/supabase/client': { createClient: () => supabase },
     '@/lib/notify': { notifyError: (error, message) => calls.push({ op: 'error', message, error }), UserFacingError },
     sonner: { toast: { success: message => calls.push({ op: 'toast', message }) } },
-    '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
+    '@/components/providers/ConfirmProvider': { useConfirm: () => async options => { calls.push({ op: 'confirm', options }); return answer } },
     '@/components/tango/DriverProfileDialog': { __esModule: true, default: () => null, Stars: () => null, useDriverProfileSummaries: () => ({ data: undefined }) },
     '@/components/ui/select': selectAPI,
     '@/components/ui/badge': { Badge: passthrough('span') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label, className }) => h('button', { onClick, type, disabled, 'aria-label': label, className }, children) },
     '@/components/ui/card': { Card: passthrough('section'), CardHeader: passthrough('div'), CardContent: passthrough('div'), CardTitle: passthrough('h3'), CardDescription: passthrough('p') },
-    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: passthrough('div'), DialogHeader: passthrough('div'), DialogTitle: passthrough('h2'), DialogDescription: passthrough('p') },
+    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: passthrough('div'), DialogHeader: passthrough('div'), DialogTitle: passthrough('h2'), DialogDescription: passthrough('p'), DialogClose: ({ children }) => h('button', { type: 'button' }, children) },
+    '@/components/ui/list-state': { ListState: ({ query, isEmpty, empty, errorTitle, children }) => query.data === undefined ? h('div', { role: 'alert' }, query.isError ? errorTitle : 'Loading') : isEmpty ? empty : children },
+    '@/lib/save-check': compile('lib/save-check.ts', { '@/lib/notify': { UserFacingError, databaseRefusal: () => null } }),
     '@/components/ui/error-state': { ErrorState: ({ title, onRetry }) => h('div', { role: 'alert' }, title, onRetry ? h('button', { type: 'button', onClick: onRetry }, 'Retry') : null) },
     '@/components/ui/input': { Input: props => h('input', props) },
     '@/components/ui/label': { Label: ({ children, htmlFor }) => h('label', { htmlFor }, children) },
@@ -305,7 +310,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
       useQuery: options => {
         if (options.enabled === false) return { data: undefined, isLoading: false, isError: false }
         const key = options.queryKey[0]
-        const data = key === 'tango-driver-roster' ? roster : key === 'tango-driver-licences' ? licences : key === 'tango-driver-assignments' ? assignments : []
+        const data = key === 'tango-driver-roster' ? roster : key === 'tango-driver-licences' ? (licencesLoaded ? licences : undefined) : key === 'tango-driver-assignments' ? assignments : []
         return { data, isLoading: false, isError: false, isFetching: false, refetch() {} }
       },
       useMutation: options => {
@@ -423,6 +428,26 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     await act(async () => [...dialog().querySelectorAll('button')].find(node => node.textContent.trim() === 'Save driver').click())
     const upsert = calls.find(call => call.op === 'upsert')
     assert.equal(upsert.payload.verified_at, licences[0].verified_at, 'same card, ticked again: the stored verification is kept')
+  })
+
+  await t.test('while the licence is still loading it cannot be edited, and saving does not delete it', async () => {
+    licencesLoaded = false
+    try {
+      await render({ canEdit: true, canSeeLicences: true })
+      await act(async () => button('Edit Driver One').click())
+      assert.equal(document.getElementById('licence-number').matches(':disabled'), true, 'an empty box would look like no licence')
+      await type(document.getElementById('driver-phone'), '0801')
+      calls.length = 0
+      await act(async () => [...dialog().querySelectorAll('button')].find(node => node.textContent.trim() === 'Save driver').click())
+      assert.deepEqual(calls.filter(call => call.table).map(call => `${call.table}:${call.op}`), ['tango_drivers:update'], 'the stored licence is left alone')
+    } finally { licencesLoaded = true }
+  })
+
+  await t.test('access that arrives while the dialog is open brings the licence with it', async () => {
+    await render({ canEdit: true, canSeeLicences: false })
+    await act(async () => button('Edit Driver One').click())
+    await render({ canEdit: true, canSeeLicences: true })
+    assert.equal(document.getElementById('licence-number').value, licences[0].licence_number, 'blank fields here would be saved as "remove the licence"')
   })
 
   await t.test('roster pickers grey out choices a unique index would refuse', async () => {

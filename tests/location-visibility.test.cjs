@@ -51,7 +51,7 @@ test('actual Live Tracking removes the self marker immediately and cannot restor
  let serverRows = original
  const db = {
   rpc: async () => { if (holdNext) { holdNext = false; const snapshot = [...serverRows]; return new Promise(resolve => { staleResolve = () => resolve({ data: snapshot }) }) } return { data: [...serverRows] } },
-  from: () => ({ select: () => ({ not: async () => ({ data: [] }), order: async () => ({ data: [] }) }) }),
+  from: () => ({ select: () => ({ not: () => Object.assign(Promise.resolve({ data: [] }), { or: async () => ({ data: [] }) }), order: async () => ({ data: [] }) }) }),
   channel: () => ({ on(_, filter, callback) { if (filter.table === 'user_locations') callbacks.push(callback); return this }, subscribe() { return this } }), removeChannel: async () => {},
  }
  const primitive = tag => ({ children, ...props }) => React.createElement(tag, props, children)

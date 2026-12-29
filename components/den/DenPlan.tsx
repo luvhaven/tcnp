@@ -11,9 +11,9 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatCard } from "@/components/ui/stat-card"
@@ -30,7 +30,7 @@ import {
   type DenPlanStatus,
   type DenProgrammeSummary,
 } from "@/lib/den-plan"
-import { notifyError } from "@/lib/notify"
+import { friendlyErrorMessage, notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -94,25 +94,28 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
     queryFn: async () => {
       const { data, error } = await db.rpc("den_programme_summary", { target_program: selectedProgram })
       if (error) throw error
-      if (!data) throw new Error("You do not have access to this programme's Den plan.")
+      if (!data) throw new UserFacingError("You do not have access to this programme's Den plan.")
       return data as DenProgrammeSummary
     },
   })
 
   const plan = summary.data?.plan ?? null
-  // Form state follows the saved plan until the user starts typing.
-  const [draft, setDraft] = useState<{ for: string; status: DenPlanStatus; expected: string; budget: string; notes: string } | null>(null)
+  // Form state follows the saved plan until the user starts typing. From then on
+  // their text stays, even if a colleague saves the plan underneath it.
+  const [draft, setDraft] = useState<{ programme: string; basedOn: string; status: DenPlanStatus; expected: string; budget: string; notes: string } | null>(null)
   const [printing, setPrinting] = useState(false)
-  const planStamp = `${selectedProgram}:${plan?.updated_at ?? "none"}`
-  const form = draft && draft.for === planStamp
+  const planStamp = plan?.updated_at ?? "none"
+  const dirty = draft?.programme === selectedProgram
+  const changedByOthers = dirty && draft.basedOn !== planStamp
+  const form = dirty
     ? draft
-    : { for: planStamp, status: plan?.status ?? "planning", expected: plan?.expected_guests?.toString() ?? "", budget: plan?.budget != null ? String(Number(plan.budget)) : "", notes: plan?.service_notes ?? "" }
+    : { programme: selectedProgram, basedOn: planStamp, status: plan?.status ?? "planning", expected: plan?.expected_guests?.toString() ?? "", budget: plan?.budget != null ? String(Number(plan.budget)) : "", notes: plan?.service_notes ?? "" }
 
   const savePlan = useMutation({
     mutationFn: async () => {
       const expected = form.expected.trim() === "" ? null : Math.max(0, parseInt(form.expected, 10) || 0)
       const budget = form.budget.trim() === "" ? null : parseAmount(form.budget, { allowZero: true })
-      if (form.budget.trim() !== "" && budget == null) throw new Error("The budget must be an amount in naira, such as 250000.")
+      if (form.budget.trim() !== "" && budget == null) throw new UserFacingError("The budget must be an amount in naira, such as 250000.")
       const values = {
         status: form.status, expected_guests: expected, service_notes: form.notes.trim() || null, updated_by: currentUserId,
         // Only sent once the plan has the column, so saving still works on an older database.
@@ -121,7 +124,7 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
       if (plan) {
         const { data, error } = await db.from("den_operations").update(values).eq("id", plan.id).select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this Den plan.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this Den plan.")
       } else {
         const { error } = await db.from("den_operations").insert([{ ...values, program_id: selectedProgram, created_by: currentUserId }])
         if (error) throw error
@@ -145,22 +148,27 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
       </Card>
     )
   }
-  if (summary.isLoading) {
+  // Only when there is no plan to show: a refresh that fails must not take away the form being filled in.
+  if (!summary.data) {
     return (
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Skeleton className="h-64 rounded-2xl lg:col-span-2" />
-        <Skeleton className="h-64 rounded-2xl" />
-      </div>
+      <ListState
+        query={summary}
+        isEmpty={false}
+        empty={null}
+        errorTitle={friendlyErrorMessage(summary.error, "Could not load the Den plan")}
+        skeleton={
+          <div className="grid gap-4 lg:grid-cols-3" aria-hidden="true">
+            <Skeleton className="h-64 rounded-2xl lg:col-span-2" />
+            <Skeleton className="h-64 rounded-2xl" />
+          </div>
+        }
+      >{null}</ListState>
     )
-  }
-  if (summary.isError || !summary.data) {
-    return <Card><CardContent><ErrorState title="Could not load the Den plan" onRetry={() => summary.refetch()} /></CardContent></Card>
   }
 
   const checks = readinessChecks(summary.data)
   const score = readinessScore(checks)
   const outstanding = checks.filter(check => check.progress < 1).length
-  const dirty = Boolean(draft && draft.for === planStamp)
   const budgetState = budgetStatus(plan?.budget, summary.data.spend)
   const hasBudgetColumn = Boolean(plan && "budget" in plan)
 
@@ -340,6 +348,11 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
                   onChange={(event) => setDraft({ ...form, notes: event.target.value })}
                 />
               </div>
+              {changedByOthers && (
+                <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
+                  Someone else saved this plan while you were typing. Your text is kept here: saving it replaces theirs, and discarding it shows theirs.
+                </p>
+              )}
               {canCoordinate && (
                 <div className="flex justify-end gap-2">
                   {dirty && <Button type="button" variant="outline" onClick={() => setDraft(null)}>Discard changes</Button>}

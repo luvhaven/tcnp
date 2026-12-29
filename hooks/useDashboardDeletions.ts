@@ -22,8 +22,8 @@ const queryFamiliesByTable: Record<string, readonly string[]> = {
     'alpha-arrival-board', 'alpha-arrival-timeline',
   ],
   cheetahs: ['cheetahs', 'journey-cheetahs', 'tango-journeys-board'],
-  nests: ['nests', 'nests-lite', 'myNestId', 'noscar_assignments', 'papa-accommodations', 'nest-rooms', 'nest-room-stays'],
-  noscar_assignments: ['noscar_assignments', 'myNestId'],
+  nests: ['nests', 'nests-lite', 'noscar_assignments', 'papa-accommodations', 'nest-rooms', 'nest-room-stays'],
+  noscar_assignments: ['noscar_assignments'],
   users: [
     'officers', 'officer-details', 'chat-rooms', 'chat-room-members', 'welfare-officer-directory',
     'welfare-birthdays-today', 'training-officers', 'active-officers-lite', 'tango-people-lite',

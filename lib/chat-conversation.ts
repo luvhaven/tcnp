@@ -60,6 +60,30 @@ export function compareChatMessages(a: { created_at: string; id: string }, b: { 
   return a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id)
 }
 
+/**
+ * The conversation after its newest page was read again (the signal came
+ * back). The page is the truth for everything it covers, so an edit or a
+ * deletion made meanwhile shows. Kept from what was on screen: receipts,
+ * messages still being sent, messages that arrived while the page was on its
+ * way, and earlier pages when the new page joins up with them (otherwise there
+ * would be a silent gap, so they go and can be loaded again).
+ */
+export function refreshedHistory<T extends { id: string; created_at: string; read_by: string[]; pending?: boolean }>(
+  held: readonly T[], heldBefore: ReadonlySet<string>, page: readonly T[], full: boolean,
+): { messages: T[]; keptEarlier: T[] } {
+  const inPage = new Set(page.map(message => message.id))
+  const joinsUp = full && held.some(message => inPage.has(message.id))
+  const keptEarlier = joinsUp ? held.filter(message => !message.pending && !inPage.has(message.id) && compareChatMessages(message, page[0]) < 0) : []
+  const receipts = new Map(held.map(message => [message.id, message.read_by]))
+  const next = new Map(keptEarlier.map(message => [message.id, message]))
+  for (const message of page) {
+    const seen = receipts.get(message.id)
+    next.set(message.id, seen ? { ...message, read_by: [...new Set([...message.read_by, ...seen])] } : message)
+  }
+  for (const message of held) if (!next.has(message.id) && (message.pending || !heldBefore.has(message.id))) next.set(message.id, message)
+  return { messages: [...next.values()].sort(compareChatMessages), keptEarlier }
+}
+
 export function newChatMessageId(): string {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID()
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, letter => {

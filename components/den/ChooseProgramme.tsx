@@ -5,15 +5,19 @@ import type { LucideIcon } from "lucide-react"
 import { Calendar } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorState } from "@/components/ui/error-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { cn } from "@/lib/utils"
 
-type ProgrammeChoice = { id: string; name: string; status: string }
+type ProgrammeChoice = { id: string; name: string; status: string | null }
 
 type DenProgrammeContextValue = {
   programs: ProgrammeChoice[]
   /** False until the programme list has arrived. */
   loaded: boolean
+  /** The list could not be read; `retry` asks for it again. */
+  failed?: boolean
+  retry?: () => void
   select: (programId: string) => void
 }
 
@@ -30,13 +34,16 @@ const OPEN_STATUSES = new Set(["planning", "active"])
  * for the filter at the top of the page.
  */
 export default function ChooseProgramme({ icon, description, className }: { icon: LucideIcon; description: string; className?: string }) {
-  const { programs, loaded, select } = useContext(DenProgrammeContext)
+  const { programs, loaded, failed, retry, select } = useContext(DenProgrammeContext)
+  if (!loaded && failed) {
+    return <ErrorState title="We couldn't load the programmes" onRetry={retry} className={className} />
+  }
   // Not knowing yet is different from there being none: never say "no
   // programmes" (or ask for a choice the page is about to make) while loading.
   if (!loaded) return <Skeleton className={cn("mx-auto my-8 h-40 w-full max-w-xl rounded-2xl", className)} />
   // Programmes being planned or running come first: they are what is being worked on.
   const ordered = [...programs].sort((a, b) =>
-    Number(OPEN_STATUSES.has(b.status)) - Number(OPEN_STATUSES.has(a.status)) || a.name.localeCompare(b.name))
+    Number(OPEN_STATUSES.has(b.status ?? "")) - Number(OPEN_STATUSES.has(a.status ?? "")) || a.name.localeCompare(b.name))
 
   return (
     <EmptyState

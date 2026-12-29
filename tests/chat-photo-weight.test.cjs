@@ -111,7 +111,7 @@ test('the prepared chat photo is named and typed for what the browser made', asy
 })
 
 test('the small copy sits beside the photo, in a place the storage rules already allow', () => {
-  const utils = load('lib/utils.ts', { clsx: { clsx: () => '' }, 'tailwind-merge': { twMerge: value => value } })
+  const utils = load('lib/utils.ts', { clsx: { clsx: () => '' }, 'tailwind-merge': { extendTailwindMerge: () => value => value } })
   const photos = load('lib/chat-photos.ts', { '@/lib/utils': utils })
   const me = '11111111-1111-4111-8111-111111111111', message = '22222222-2222-4222-8222-222222222222', program = '33333333-3333-4333-8333-333333333333'
   assert.equal(photos.chatPhotoThumbPath(`swift/${me}/${message}.webp`), `swift/${me}/${message}.thumb`)

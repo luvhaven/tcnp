@@ -47,7 +47,7 @@ export default function SettingsPage() {
           <DeviceNotificationControl compact />
           <div className="flex items-start justify-between gap-4 border-t pt-5">
             <div className="space-y-1"><Label htmlFor="app-sounds">App sounds</Label>
-              <p id="app-sounds-description" className="text-sm text-muted-foreground">{muted ? 'Off' : 'On'} — applies to all in-app sounds, including chat alerts and emergency alarms. Device notification sounds follow your device’s own settings.</p></div>
+              <p id="app-sounds-description" className="text-sm text-muted-foreground">{muted ? 'Off' : 'On'}. Covers chat, alert and assignment sounds while the app is open. The Broken Arrow alarm sounds even when this is off. Device notification sounds follow your device’s own settings.</p></div>
             <Switch id="app-sounds" checked={!muted} onCheckedChange={enabled => audioManager.setMuted(!enabled)} aria-describedby="app-sounds-description" />
           </div>
           <NotificationFeedbackControl />

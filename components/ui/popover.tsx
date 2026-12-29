@@ -18,6 +18,8 @@ const PopoverContent = React.forwardRef<
   <PopoverPrimitive.Portal>
     <PopoverPrimitive.Content
       ref={ref}
+      // Lets the Calendar drop its own page background inside a popover.
+      data-slot="popover-content"
       align={align}
       sideOffset={sideOffset}
       className={cn(

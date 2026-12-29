@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { ShieldCheck, Lock, Loader2, KeyRound, ArrowLeft, Eye, EyeOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { PageHeader } from "@/components/ui/page-header"
@@ -8,13 +8,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { toast } from "sonner"
-import { notifyError } from '@/lib/notify'
+import { notifyError, UserFacingError } from '@/lib/notify'
 import { useRouter } from "next/navigation"
 import { startForgotPasswordFlow } from '@/lib/password-reset-handoff'
+import { useConfirm } from '@/components/providers/ConfirmProvider'
+import { PASSWORD_HINT, passwordProblem } from '@/app/api/auth/password-rule'
 
 /** A password input with a lock icon and a show/hide toggle. */
 function PasswordField({
-    id, label, value, onChange, autoComplete, placeholder, describedBy, invalid, labelAction,
+    id, label, value, onChange, autoComplete, placeholder, hint, error, labelAction, inputRef,
 }: {
     id: string
     label: string
@@ -22,9 +24,11 @@ function PasswordField({
     onChange: (value: string) => void
     autoComplete: string
     placeholder?: string
-    describedBy?: string
-    invalid?: boolean
+    hint?: string
+    /** Replaces the hint while there is something to correct. */
+    error?: string
     labelAction?: React.ReactNode
+    inputRef?: React.Ref<HTMLInputElement>
 }) {
     const [visible, setVisible] = useState(false)
     return (
@@ -36,15 +40,16 @@ function PasswordField({
             <div className="relative">
                 <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
                 <Input
+                    ref={inputRef}
                     id={id}
                     type={visible ? "text" : "password"}
                     autoComplete={autoComplete}
                     value={value}
                     onChange={(e) => onChange(e.target.value)}
-                    className="h-10 pl-9 pr-11"
+                    className="pl-9 pr-11"
                     placeholder={placeholder}
-                    aria-describedby={describedBy}
-                    aria-invalid={invalid || undefined}
+                    aria-describedby={error || hint ? `${id}-note` : undefined}
+                    aria-invalid={error ? true : undefined}
                     required
                 />
                 <button
@@ -53,23 +58,32 @@ function PasswordField({
                     aria-label={visible ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
                     aria-pressed={visible}
                     aria-controls={id}
-                    className="absolute right-0.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                    className="absolute right-0 top-1/2 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                 >
                     {visible ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
             </div>
+            {(error || hint) && (
+                <p id={`${id}-note`} role={error ? "alert" : undefined} className={error ? "text-sm text-destructive" : "text-sm text-muted-foreground"}>
+                    {error || hint}
+                </p>
+            )}
         </div>
     )
 }
 
 export default function ChangePasswordPage() {
     const router = useRouter()
+    const confirm = useConfirm()
     const [loading, setLoading] = useState(false)
+    const [askingForReset, setAskingForReset] = useState(false)
+    const [currentError, setCurrentError] = useState("")
+    const currentRef = useRef<HTMLInputElement>(null)
     const [currentPassword, setCurrentPassword] = useState("")
     const [password, setPassword] = useState("")
     const [confirmPassword, setConfirmPassword] = useState("")
 
-    const tooShort = password.length > 0 && password.length < 8
+    const weak = password ? passwordProblem(password) : null
     const mismatch = Boolean(password && confirmPassword && password !== confirmPassword)
 
     // Opened directly (a bookmark, a new tab) there is nothing to go back to,
@@ -87,8 +101,9 @@ export default function ChangePasswordPage() {
             return
         }
 
-        if (password.length < 8) {
-            toast.error("Password must be at least 8 characters long")
+        const problem = passwordProblem(password)
+        if (problem) {
+            toast.error(problem)
             return
         }
 
@@ -98,6 +113,7 @@ export default function ChangePasswordPage() {
         }
 
         setLoading(true)
+        setCurrentError("")
 
         try {
             const res = await fetch("/api/auth/change-password", {
@@ -106,17 +122,29 @@ export default function ChangePasswordPage() {
                 body: JSON.stringify({ current_password: currentPassword, new_password: password })
             })
             const data = await res.json().catch(() => ({}))
-            if (!res.ok) throw new Error(data.error || "Failed to update password")
+            // The route's replies are written for the officer: a wrong password, too
+            // many tries and a weak password are three different things to do next.
+            if (!res.ok) throw data.error ? new UserFacingError(data.error) : new Error("Password change failed")
 
-            toast.success("Password updated successfully! You are still logged in.")
+            toast.success("Password updated. You are still signed in.")
             setCurrentPassword("")
             setPassword("")
             setConfirmPassword("")
-        } catch (error: any) {
-            notifyError(error, "Failed to update password")
+        } catch (error) {
+            const message = notifyError(error, "Your password could not be updated. Please try again.")
+            if (message === "Current password is incorrect") {
+                setCurrentError(message)
+                currentRef.current?.focus()
+            }
         } finally {
             setLoading(false)
         }
+    }
+
+    const forgotPassword = async () => {
+        setAskingForReset(true)
+        // True means the sign-in page is on its way: keep the button off until then.
+        if (!await startForgotPasswordFlow(confirm).catch(error => { notifyError(error, "Your request could not be sent. Please try again."); return false })) setAskingForReset(false)
     }
 
     return (
@@ -138,7 +166,7 @@ export default function ChangePasswordPage() {
                         Set New Password
                     </CardTitle>
                     <CardDescription>
-                        Enter a new secure password below. You will stay logged in after updating.
+                        You stay signed in on this device after changing it.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -147,13 +175,16 @@ export default function ChangePasswordPage() {
                             id="current-password"
                             label="Current Password"
                             value={currentPassword}
-                            onChange={setCurrentPassword}
+                            onChange={value => { setCurrentPassword(value); setCurrentError("") }}
+                            error={currentError || undefined}
+                            inputRef={currentRef}
                             autoComplete="current-password"
                             labelAction={
                                 <button
                                     type="button"
-                                    onClick={() => { void startForgotPasswordFlow() }}
-                                    className="-mr-2 inline-flex h-9 items-center rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                                    disabled={askingForReset}
+                                    onClick={() => void forgotPassword()}
+                                    className="-mr-2 inline-flex min-h-11 items-center rounded-md px-2 text-sm font-medium text-primary underline-offset-4 hover:underline disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
                                 >
                                     Forgot password?
                                 </button>
@@ -166,9 +197,8 @@ export default function ChangePasswordPage() {
                             value={password}
                             onChange={setPassword}
                             autoComplete="new-password"
-                            placeholder="Minimum 8 characters"
-                            describedBy={tooShort ? "new-password-error" : undefined}
-                            invalid={tooShort}
+                            hint={PASSWORD_HINT}
+                            error={weak ?? undefined}
                         />
 
                         <PasswordField
@@ -178,20 +208,12 @@ export default function ChangePasswordPage() {
                             onChange={setConfirmPassword}
                             autoComplete="new-password"
                             placeholder="Re-type your new password"
-                            describedBy={mismatch ? "confirm-password-error" : undefined}
-                            invalid={mismatch}
+                            error={mismatch ? "Passwords do not match" : undefined}
                         />
-
-                        {mismatch && (
-                            <p id="confirm-password-error" className="text-sm text-destructive dark:text-red-400">Passwords do not match</p>
-                        )}
-                        {tooShort && (
-                            <p id="new-password-error" className="text-sm text-destructive dark:text-red-400">Password must be at least 8 characters</p>
-                        )}
 
                         <Button
                             type="submit"
-                            disabled={loading || !currentPassword || !password || !confirmPassword || password !== confirmPassword || password.length < 8}
+                            disabled={loading || !currentPassword || !password || !confirmPassword || password !== confirmPassword || !!weak}
                             className="w-full"
                         >
                             {loading ? (

@@ -32,6 +32,8 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
   const papaFields = [...new Set([
     'id', 'program_id', 'title', 'full_name', 'profile_photo_url', 'organization', 'position', 'is_music_minister',
     ...((config?.viewFields ?? []).map((field) => field.key)),
+    // One entourage figure is shown from either column (see entourageOf).
+    ...(config?.viewFields.some((field) => field.key.startsWith('entourage_')) ? ['entourage_count', 'entourage_size'] : []),
   ])]
   const { data: papas = [], isLoading, isError, refetch } = useQuery<PapaBriefingPapa[]>({
     queryKey: ['papa-briefings', providedUserId || 'session-user', role],
@@ -109,13 +111,13 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
         </div>
         {canEdit && (
           <span className="w-fit basis-full text-xs sm:ml-auto sm:basis-auto bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
-            Team Lead — Edit enabled
+            You can edit these briefings
           </span>
         )}
       </div>
 
       {/* Papa cards */}
-      {isError ? (
+      {isError && papas.length === 0 ? (
         <Card role="alert">
           <CardContent className="flex flex-wrap items-center justify-between gap-3 py-6 text-sm">
             <span>Unable to load Papa briefings. Please try again.</span>
@@ -128,12 +130,12 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
             <BookOpen className="h-8 w-8 mx-auto mb-3 opacity-30" />
-            <p>No Papas assigned to your program yet.</p>
+            <p>No Papas on your Programme yet.</p>
             <p className="text-xs mt-1">Briefings will appear here once Papas are added.</p>
           </CardContent>
         </Card>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {papas.map((papa) => (
             <PapaBriefingCard
               key={papa.id}
@@ -149,6 +151,7 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
               } : undefined}
               canEditPassport={passportEditable}
               onPassportSaved={(details) => savePassport(papa.id, details)}
+              onSaved={() => { void queryClient.invalidateQueries({ queryKey: ['papa-briefings'] }) }}
             />
           ))}
         </div>

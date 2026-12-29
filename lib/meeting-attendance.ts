@@ -345,13 +345,41 @@ export const REGISTER_FILTERS: { value: RegisterFilter; label: string }[] = [
   { value: 'none', label: 'Not yet' },
 ]
 
-/** The register narrowed by status and by a name search. */
-export function filterRegister(officers: readonly RegisterOfficer[], filter: RegisterFilter, search = ''): RegisterOfficer[] {
+/**
+ * The register narrowed by status and by a name search. `keep` holds officers
+ * marked just now: they stay in their place under a status filter, so the next
+ * row does not slide under the thumb.
+ */
+export function filterRegister(officers: readonly RegisterOfficer[], filter: RegisterFilter, search = '', keep?: ReadonlySet<string>): RegisterOfficer[] {
   const term = search.trim().toLowerCase()
   return officers.filter(officer => {
+    if (keep?.has(officer.user_id)) return true
     if (filter === 'none' ? officer.attendance !== null : filter !== 'all' && officer.attendance?.status !== filter) return false
     return !term || (officer.full_name ?? '').toLowerCase().includes(term)
   })
+}
+
+/** A mark the organiser made that the database has not answered yet. */
+export type PendingMark = { mark: AttendanceMark; channel: AttendanceChannel | null; at: string }
+
+/** The register as it will be once the marks still being saved are in. */
+export function withPendingMarks(register: MeetingRegister, pending: Readonly<Record<string, PendingMark>>): MeetingRegister {
+  if (!Object.keys(pending).length) return register
+  const counts = { ...register.counts }
+  const officers = register.officers.map(officer => {
+    const change = pending[officer.user_id]
+    if (!change) return officer
+    const before = officer.attendance?.status, after = change.mark === 'remove' ? undefined : change.mark
+    if (before) counts[before] -= 1
+    else if (officer.expected) counts.absent -= 1
+    if (after) counts[after] += 1
+    else if (officer.expected) counts.absent += 1
+    return {
+      ...officer,
+      attendance: after ? { status: after, channel: change.channel, method: 'marked' as const, checked_in_at: officer.attendance?.checked_in_at || change.at } : null,
+    }
+  })
+  return { ...register, counts, officers }
 }
 
 /** How many people each filter would show. */

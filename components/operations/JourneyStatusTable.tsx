@@ -2,7 +2,7 @@
 
 import { saveFile, saveFileError } from '@/lib/save-file'
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
-import { useState, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { audioManager } from '@/lib/audio/AudioManager'
 import FlightStatusBadge from '@/components/tracking/FlightStatusBadge'
@@ -20,13 +20,14 @@ import { Input } from "@/components/ui/input"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import {
     Dialog,
+    DialogClose,
     DialogContent,
     DialogDescription,
     DialogHeader,
     DialogTitle,
 } from "@/components/ui/dialog"
-import { format, formatDistanceToNow } from 'date-fns'
-import { Search, Radio, Clock, Loader2, ChevronDown, Download, AlertTriangle } from 'lucide-react'
+import { format, formatDistance } from 'date-fns'
+import { Search, Radio, Clock, ChevronDown, Download, AlertTriangle, Phone, SlidersHorizontal, Star } from 'lucide-react'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { CALL_SIGNS, getCallSignLabel, SITREP_CODES } from '@/lib/constants/call-signs'
@@ -36,6 +37,13 @@ import { cn, isAdmin } from '@/lib/utils'
 import { OfficerProfileDialog, type OfficerProfileData } from '@/components/officers/OfficerProfileDialog'
 import { acknowledgeEmergency, canReportOnJourney, fetchReportHealth, isReportableCallSign, receiptTime, sendJourneyReport } from '@/lib/journey-report'
 import { fetchOpsSnapshot, snapshotAge } from '@/lib/ops-monitor'
+import { friendlyErrorMessage, notifyError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
+import { useProgrammes } from '@/lib/use-programmes'
+import { isCommandAuthority } from '@/lib/unit-access'
+import { StatCard, StatGrid } from '@/components/ui/stat-card'
+import { useCallOfficer } from '@/components/command/useCallOfficer'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { sitrepAge, sitrepHealth, sitrepReturning } from '@/lib/sitrep'
 import { travelFromRow, travelStage } from '@/lib/duty-workflow'
 import { isPositionCallSign, positionStands } from '@/lib/do-position'
@@ -52,6 +60,8 @@ interface LiveBroadcast {
     kind: 'status' | 'broadcast' | 'position' | 'emergency'
     at: string
     notes: string | null
+    /** Set when it arrived live, on this device's clock. */
+    heardAt?: number
 }
 // The last report of a journey: a call sign or an "All normal" check-in.
 interface LastReport {
@@ -99,8 +109,29 @@ interface Journey {
     duty_officers?: DutyOfficerRow[]
 }
 
+/** Below this width seven columns do not fit, so each journey is a card. */
+const TABLE_WIDTH = 700
+
+const MOVING = new Set(['cocktail', 'first_course', 'dessert', 're_order'])
+/** Traffic and route call signs are reports on a journey, never its status. */
+const STATUS_FILTERS = ['first_course', 'cocktail', 'chapman', 'dessert', 'broken_arrow']
+const statusOf = (journey: Pick<Journey, 'status' | 'current_call_sign'>) => journey.status || journey.current_call_sign
+
 export default function JourneyStatusTable() {
     const supabase = createClient()
+    // The room this list has, not the window's: beside the map it gets half a
+    // laptop screen. Only the layout that fits is drawn.
+    const [frame, setFrame] = useState<HTMLDivElement | null>(null)
+    const [wide, setWide] = useState(false)
+    useLayoutEffect(() => {
+        if (!frame) return
+        const measure = () => setWide(frame.getBoundingClientRect().width >= TABLE_WIDTH)
+        measure()
+        if (typeof ResizeObserver === 'undefined') return
+        const observer = new ResizeObserver(measure)
+        observer.observe(frame)
+        return () => observer.disconnect()
+    }, [frame])
     const [journeys, setJourneys] = useState<Journey[]>([])
     const [broadcasts, setBroadcasts] = useState<Record<string, LiveBroadcast>>({})
     // Last report per journey, for SITREP health. Loaded with the journeys and
@@ -118,6 +149,9 @@ export default function JourneyStatusTable() {
     const [sitrepsLive, setSitrepsLive] = useState(false)
     // A local clock so "3m ago" and the amber/red states age without requests.
     const [now, setNow] = useState(() => Date.now())
+    // Report times are the server's, so their age is counted on its clock.
+    const [clockOffsetMs, setClockOffsetMs] = useState(0)
+    const serverNow = now + clockOffsetMs
     const journeysRef = useRef<Journey[]>([])
     const [loading, setLoading] = useState(true)
     // The last load failed. With no journeys on screen this shows an error
@@ -125,29 +159,30 @@ export default function JourneyStatusTable() {
     const [loadFailed, setLoadFailed] = useState(false)
     const [retrying, setRetrying] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
+    const [filtersOpen, setFiltersOpen] = useState(false)
     const [statusFilter, setStatusFilter] = useState<string>('all')
-    const [programs, setPrograms] = useState<any[]>([])
+    const { programmes } = useProgrammes()
     const [selectedProgram, setSelectedProgram] = useState<string>('all')
     const [selectedJourney, setSelectedJourney] = useState<Journey | null>(null)
     const [callSignDialogOpen, setCallSignDialogOpen] = useState(false)
-    const [currentUser, setCurrentUser] = useState<any>(null)
+    // Remembered and retried in one place: a failed check is not "nobody".
+    const { data: currentUser } = useCurrentUser()
+    const { call: callOfficer, callingId } = useCallOfficer()
     const headedProgrammes = useHeadedProgrammes()
-    const [canUpdateCallSigns, setCanUpdateCallSigns] = useState(false)
     const [setTimesDialogOpen, setSetTimesDialogOpen] = useState(false)
     const [selectedJourneyForTimes, setSelectedJourneyForTimes] = useState<Journey | null>(null)
     const [timesForm, setTimesForm] = useState({ eta: '', etd: '' })
     const [savingTimes, setSavingTimes] = useState(false)
     const [selectedOfficer, setSelectedOfficer] = useState<OfficerProfileData | null>(null)
-    // Realtime connection status for the status dot in the footer
     const [realtimeStatus, setRealtimeStatus] = useState<'connecting' | 'connected' | 'disconnected'>('connecting')
+    // For the poll and the return to the app, which run outside a render.
+    const live = useRef(false)
+    const lastConfirmed = useRef(0)
     // Stable per-tab channel name — prevents multi-tab subscription collision
     const loadSeqRef = useRef(0)
     const channelName = useRef(`journey-monitor-${Math.random().toString(36).slice(2)}`).current
     // Debounce timer for INSERT-triggered full reloads
     const insertDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-    // True once the profile read succeeds; until then the poll and retry try again,
-    // so a one-off failed read doesn't hide Set Times for the whole visit
-    const currentUserLoadedRef = useRef(false)
 
     const noteReport = (journeyId: string, at: string | null | undefined, label: string | null, userId?: string | null) => {
         const when = at || new Date().toISOString()
@@ -164,8 +199,6 @@ export default function JourneyStatusTable() {
     useEffect(() => {
         let mounted = true
 
-        loadCurrentUser()
-        loadPrograms()
         loadActiveJourneys()
 
         // Unique channel per tab — prevents multi-admin-tab subscription conflicts
@@ -216,8 +249,7 @@ export default function JourneyStatusTable() {
                         if (mounted) loadActiveJourneys()
                     }, 500)
 
-                    // Flash effect for visual feedback (the phone card and the
-                    // table row both carry the id; only one is visible)
+                    // Flash effect for visual feedback
                     document.querySelectorAll(`[data-journey-id="${payload.new?.id}"]`).forEach(element => {
                         element.classList.add('animate-pulse', 'bg-primary/10')
                         setTimeout(() => {
@@ -298,6 +330,7 @@ export default function JourneyStatusTable() {
                             kind: meta.kind,
                             at: row.triggered_at || row.created_at || new Date().toISOString(),
                             notes: row.description ?? null,
+                            heardAt: Date.now(),
                         }
                     }))
                     // Flash the affected row + audible cue for traffic / emergency
@@ -319,6 +352,7 @@ export default function JourneyStatusTable() {
                 }
             )
             .subscribe((status, err) => {
+                live.current = status === 'SUBSCRIBED'
                 if (status === 'SUBSCRIBED') {
                     if (mounted) setRealtimeStatus('connected')
                 } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT') {
@@ -332,14 +366,25 @@ export default function JourneyStatusTable() {
         // Reduced polling to 60 seconds as fallback (realtime is primary)
         const pollInterval = setInterval(() => {
             if (!mounted) return
-            if (!currentUserLoadedRef.current) loadCurrentUser()
+            // A hidden monitor still chimes for an overdue journey. While live
+            // updates arrive it needs no poll for that; without them it does.
+            if (document.visibilityState === 'hidden' && live.current) return
             loadActiveJourneys()
         }, 60000)
+
+        // Back on screen after more than a moment away: read again at once.
+        const onVisible = () => {
+            if (document.visibilityState !== 'visible') return
+            setNow(Date.now())
+            if (Date.now() - lastConfirmed.current > 15_000) loadActiveJourneys()
+        }
+        document.addEventListener('visibilitychange', onVisible)
 
         return () => {
             mounted = false
             if (insertDebounceRef.current) clearTimeout(insertDebounceRef.current)
             clearInterval(pollInterval)
+            document.removeEventListener('visibilitychange', onVisible)
             supabase.removeChannel(channel)
         }
     }, [])
@@ -365,45 +410,15 @@ export default function JourneyStatusTable() {
         return () => { supabase.removeChannel(channel) }
     }, [sitrepsLive])
 
-    const loadCurrentUser = async () => {
-        try {
-            const { data: { user } } = await supabase.auth.getUser()
-            if (!user) return
-
-            const { data: userData } = await supabase
-                .from('users')
-                .select('id, full_name, role, oscar, has_admin_access')
-                .eq('id', user.id)
-                .single()
-
-            if (!userData) return
-            currentUserLoadedRef.current = true
-            setCurrentUser(userData)
-
-            // Check if user can update call signs (DO or admin). Leadership comes
-            // from the role or the admin grant only; the Oscar is a display label.
-            const userRole = (userData as any)?.role as string | undefined
-            const canUpdate = userRole && (isAdmin(userRole, (userData as any)?.has_admin_access) || userRole === 'delta_oscar')
-            setCanUpdateCallSigns(Boolean(canUpdate))
-        } catch (error) {
-            console.error('Error loading current user:', error)
-        }
-    }
-
     useReloadOnDeletion(['programs', 'journeys', 'papas', 'cheetahs', 'nests', 'eagle_squares', 'users'], () => {
-        void loadPrograms()
         void loadActiveJourneys()
     })
-
-    const loadPrograms = async () => {
-        const { data } = await supabase.from('programs').select('id, name').eq('status', 'active')
-        if (data) setPrograms(data)
-    }
 
     const loadActiveJourneys = async () => {
         // Overlapping loads (poll, realtime, post-save) must not let an older
         // response overwrite a newer one.
         const seq = ++loadSeqRef.current
+        const startedAt = Date.now()
         try {
             // One bounded request for the whole picture. Null only before the
             // snapshot migration is applied; the previous reads follow below.
@@ -423,7 +438,11 @@ export default function JourneyStatusTable() {
                 }
                 const ids = new Set(snapshot.journeys.map(row => row.id))
                 setJourneys(snapshot.journeys as unknown as Journey[])
-                setBroadcasts(seeded)
+                // A position heard while this load was in flight is newer than its answer.
+                setBroadcasts(prev => {
+                    const heard = Object.entries(prev).filter(([id, known]) => ids.has(id) && (known.heardAt ?? 0) >= startedAt)
+                    return { ...seeded, ...Object.fromEntries(heard) }
+                })
                 setEmergencies(acks)
                 // Keep anything realtime delivered while this load was in flight.
                 setReports(prev => {
@@ -434,7 +453,10 @@ export default function JourneyStatusTable() {
                     return merged
                 })
                 setTruncated(snapshot.truncated)
+                setClockOffsetMs(snapshot.clockOffsetMs)
                 setConfirmedAt(Date.now())
+                lastConfirmed.current = Date.now()
+                setNow(Date.now())
                 setLoadFailed(false)
                 if (ids.size > 0) setSitrepsLive(true)
                 return
@@ -478,6 +500,7 @@ export default function JourneyStatusTable() {
             setJourneys(rawJourneys.map(j => ({ ...j, duty_officers: doMap[j.id] || [] })))
             setLoadFailed(false)
             setConfirmedAt(Date.now())
+            lastConfirmed.current = Date.now()
 
             // The last report and the latest live broadcast (traffic / route /
             // emergency) per journey, in one bounded request, so a monitor opened
@@ -556,32 +579,35 @@ export default function JourneyStatusTable() {
         setSetTimesDialogOpen(true)
     }
 
+    const timesChanged = Boolean(selectedJourneyForTimes) && (
+        timesForm.eta !== toLocalInput(selectedJourneyForTimes!.eta) || timesForm.etd !== toLocalInput(selectedJourneyForTimes!.etd)
+    )
+
     const handleSaveTimes = async () => {
         if (!selectedJourneyForTimes) return
+        if (timesForm.eta && timesForm.etd && new Date(timesForm.eta) < new Date(timesForm.etd)) {
+            toast.error('The ETA is before the ETD', { description: 'A journey cannot arrive before it leaves. Check both times.' })
+            return
+        }
         setSavingTimes(true)
         try {
             // new Date('yyyy-MM-ddTHH:mm') parses as local time, so this is the
             // exact inverse of toLocalInput above.
-            const { data: updated, error } = await (supabase as any)
+            // Row-level security refuses silently (no error, no rows).
+            await mustSave((supabase as any)
                 .from('journeys')
                 .update({
                     eta: timesForm.eta ? new Date(timesForm.eta).toISOString() : null,
                     etd: timesForm.etd ? new Date(timesForm.etd).toISOString() : null,
                 })
                 .eq('id', selectedJourneyForTimes.id)
-                .select('id')
-            if (error) throw error
-            // Row-level security refuses silently (no error, no rows), which used
-            // to report "updated" for a change that never happened.
-            if (!updated || updated.length === 0) {
-                throw new Error('These times were not saved. Only leadership or the journey\'s assigned DO can change them.')
-            }
+                .select('id'), 'These times were not saved. Only leadership or the journey\'s assigned duty officer can change them.')
             toast.success('Journey times updated')
             setSetTimesDialogOpen(false)
             setSelectedJourneyForTimes(null)
             loadActiveJourneys()
-        } catch (error: any) {
-            toast.error(error.message || 'Failed to update times')
+        } catch (error) {
+            notifyError(error, 'The times could not be saved. Try again.')
         } finally {
             setSavingTimes(false)
         }
@@ -615,6 +641,7 @@ export default function JourneyStatusTable() {
             title: 'Declare Broken Arrow?',
             message: `This declares an emergency on ${journey.papas?.full_name ?? 'this Papa'}'s journey, opens a critical incident and alerts Command.`,
             confirmText: 'Declare Broken Arrow',
+            variant: 'destructive',
         })) return
         sendingRef.current = true
         setSendingCallSign(true)
@@ -641,7 +668,7 @@ export default function JourneyStatusTable() {
             console.error('Error updating call sign:', error)
             toast.error(error?.code === '42501'
                 ? 'You can no longer send call signs for this journey.'
-                : error?.message || 'The call sign was not sent. Try again.')
+                : friendlyErrorMessage(error, 'The call sign was not sent. Try again.'))
         } finally {
             sendingRef.current = false
             setSendingCallSign(false)
@@ -654,6 +681,8 @@ export default function JourneyStatusTable() {
     // and have been removed rather than re-synced, so there is only one source.
 
     const isLeadership = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
+    // The same check the officer details route makes before it gives out a number.
+    const canCall = Boolean(currentUser && isCommandAuthority(currentUser.role, currentUser.has_admin_access))
     // Leadership, or the HOP of this journey's programme.
     const managesJourney = (journey: Journey) => isLeadership || headedProgrammes.has((journey as any).program_id ?? '')
 
@@ -688,8 +717,16 @@ export default function JourneyStatusTable() {
         travelling: travelStage(travelFromRow(journey)) === 'travelling',
         arrived: standingOf(journey)?.key === 'arrived',
         lastReportAt: reports[journey.id]?.at ?? journey.status_updated_at ?? null,
-        now,
+        now: serverNow,
     })
+
+    /** Who to call about a journey: the lead, or whoever on the team has accepted. */
+    const leadOf = (journey: Journey): { id: string; name: string | null } | null => {
+        const team = (journey.duty_officers ?? []).filter(d => d.status !== 'rejected')
+        const lead = team.find(d => d.is_lead) ?? team.find(d => d.status === 'acknowledged') ?? team[0]
+        if (lead) return { id: lead.user_id, name: lead.users?.full_name ?? null }
+        return journey.assigned_duty_officer_id ? { id: journey.assigned_duty_officer_id, name: journey.assigned_do?.full_name ?? null } : null
+    }
 
     // Tell Command once when a journey misses its second SITREP in a row. Local
     // only: no request, and nothing for journeys already overdue when the
@@ -706,9 +743,12 @@ export default function JourneyStatusTable() {
         if (fresh.length === 0) return
         const names = fresh.map(id => journeysRef.current.find(j => j.id === id)?.papas?.full_name || 'A journey')
         try { audioManager.playChime('warning') } catch { /* ignore */ }
+        const only = fresh.length === 1 ? journeysRef.current.find(j => j.id === fresh[0]) : undefined
+        const lead = only && leadOf(only)
         toast.warning('SITREP overdue', {
             description: `${names.join(', ')}: no report for over 6 minutes. Call the duty officer.`,
             duration: 15000,
+            action: canCall && lead ? { label: 'Call', onClick: () => { void callOfficer(lead.id, lead.name) } } : undefined,
         })
     }, [overdueKey, loading])
 
@@ -732,7 +772,7 @@ export default function JourneyStatusTable() {
             (journey.cheetahs?.call_sign ?? '').toLowerCase().includes(query) ||
             (journey.cheetahs?.registration_number ?? '').toLowerCase().includes(query)
 
-        const matchesStatus = statusFilter === 'all' || journey.current_call_sign === statusFilter || journey.status === statusFilter
+        const matchesStatus = statusFilter === 'all' || (statusFilter === 'moving' ? MOVING.has(statusOf(journey)) : statusOf(journey) === statusFilter)
         const matchesProgram = selectedProgram === 'all' || journey.program_id === selectedProgram
 
         return matchesSearch && matchesStatus && matchesProgram
@@ -763,9 +803,19 @@ export default function JourneyStatusTable() {
     // Stats
     const stats = {
         total: journeys.length,
-        inTransit: journeys.filter(j => ['cocktail', 'first_course', 'dessert', 're_order'].includes(j.status)).length,
-        brokenArrow: journeys.filter(j => j.status === 'broken_arrow').length,
-        planned: journeys.filter(j => j.status === 'planned').length,
+        inTransit: journeys.filter(j => MOVING.has(statusOf(j))).length,
+        brokenArrow: journeys.filter(j => statusOf(j) === 'broken_arrow').length,
+        planned: journeys.filter(j => statusOf(j) === 'planned').length,
+    }
+    // A tile shows its journeys; tapping it again shows them all.
+    const filterBy = (status: string) => setStatusFilter(current => current === status ? 'all' : status)
+    // Running programmes, and any other that still has a journey on screen.
+    const programmeChoices = programmes.filter(p => p.status === 'active' || journeys.some(j => j.program_id === p.id))
+
+    /** "3 minutes ago", counted on the server's clock and never in the future. */
+    const ago = (iso: string) => {
+        const at = new Date(iso)
+        return Number.isNaN(at.getTime()) ? '' : formatDistance(at, Math.max(serverNow, at.getTime()), { addSuffix: true })
     }
 
     // 24-hour time with the day, so a 01:30 ETA tomorrow can't be read as today.
@@ -788,8 +838,8 @@ export default function JourneyStatusTable() {
             } else {
                 toast.warning('Not recorded', { description: 'There is no open emergency to acknowledge, or acknowledgements are not switched on yet.' })
             }
-        } catch (error: any) {
-            toast.error('Not acknowledged', { description: error?.message ? String(error.message).slice(0, 160) : 'Check your connection and try again.' })
+        } catch (error) {
+            toast.error('Not acknowledged', { description: friendlyErrorMessage(error, 'Check your connection and try again.') })
         } finally {
             setAcknowledgingId(null)
         }
@@ -797,7 +847,6 @@ export default function JourneyStatusTable() {
 
     const retryLoad = () => {
         setRetrying(true)
-        if (!currentUserLoadedRef.current) void loadCurrentUser()
         void loadActiveJourneys().finally(() => setRetrying(false))
     }
 
@@ -839,7 +888,7 @@ export default function JourneyStatusTable() {
                 {/* A Broken Arrow pulses its own badge, not the whole row: a
                     pulsing row is hard to read and drowns out the rest of the table. */}
                 {callSign === 'broken_arrow' && (
-                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-white motion-safe:animate-pulse">
+                    <span className="mt-1.5 inline-flex items-center gap-1 rounded-full bg-destructive px-2 py-0.5 text-[11px] font-semibold text-destructive-foreground motion-safe:animate-pulse">
                         <AlertTriangle className="h-3 w-3" aria-hidden="true" />
                         Emergency
                     </span>
@@ -884,7 +933,7 @@ export default function JourneyStatusTable() {
                             label={broadcast.key === 'arrived' && broadcast.notes ? `Arrived · ${broadcast.notes.replace(/^the /i, '')}` : undefined}
                         />
                         <span className="whitespace-nowrap text-[10px] tabular-nums text-muted-foreground">
-                            {formatDistanceToNow(new Date(broadcast.at), { addSuffix: true })}
+                            {ago(broadcast.at)}
                         </span>
                     </div>
                 )}
@@ -919,9 +968,9 @@ export default function JourneyStatusTable() {
                 title={detail}
                 className={cn(
                     'mt-1.5 inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-0.5 text-[11px] font-semibold tabular-nums',
-                    health.state === 'on_time' && 'border-emerald-600/30 bg-emerald-600/10 text-emerald-800 dark:text-emerald-300',
-                    health.state === 'late' && 'border-amber-500/40 bg-amber-500/15 text-amber-900 dark:text-amber-200',
-                    health.state === 'overdue' && 'border-destructive/50 bg-destructive/15 text-destructive',
+                    health.state === 'on_time' && 'border-success/30 bg-success/10 text-success',
+                    health.state === 'late' && 'border-warning/40 bg-warning/10 text-warning',
+                    health.state === 'overdue' && 'border-destructive/50 bg-destructive/10 text-destructive',
                 )}
             >
                 <Radio className="h-3 w-3" aria-hidden="true" />
@@ -932,6 +981,26 @@ export default function JourneyStatusTable() {
                 </span>
             </p>
             </>
+        )
+    }
+
+    /** Call the lead, on a journey in trouble only. */
+    const renderCall = (journey: Journey) => {
+        const lead = leadOf(journey)
+        if (!canCall || !lead || urgency(journey) === 2) return null
+        return (
+            <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="mt-1.5 h-9 text-xs"
+                pending={callingId === lead.id}
+                onClick={() => void callOfficer(lead.id, lead.name)}
+                aria-label={`Call ${lead.name ?? 'the duty officer'}, duty officer for ${journey.papas?.full_name ?? 'this journey'}`}
+            >
+                {callingId !== lead.id && <Phone className="h-3 w-3" aria-hidden="true" />}
+                Call duty officer
+            </Button>
         )
     }
 
@@ -963,9 +1032,9 @@ export default function JourneyStatusTable() {
                         title="View Officer Full Profile"
                         aria-label={`View profile of ${d.users?.full_name ?? 'this officer'}${d.is_lead ? ', team lead' : ''}`}
                     >
-                        {d.is_lead && <span className="text-yellow-500" aria-hidden="true">⭐</span>}
+                        {d.is_lead && <Star className="h-3 w-3 shrink-0 fill-current text-primary" aria-hidden="true" />}
                         <span className={cn('truncate group-hover:underline', d.is_lead && 'font-semibold')}>{d.users?.full_name ?? '—'}</span>
-                        <Badge variant={d.status === 'rejected' ? 'destructive' : d.status === 'acknowledged' ? 'secondary' : 'outline'} className="ml-1 h-4 shrink-0 px-1 text-[9px] leading-none">
+                        <Badge variant={d.status === 'rejected' ? 'destructive' : d.status === 'acknowledged' ? 'secondary' : 'outline'} className="ml-1 shrink-0 px-1.5 py-0 text-[11px]">
                             {d.status === 'rejected' ? 'Declined' : d.status === 'acknowledged' ? 'Accepted' : 'Pending'}
                         </Badge>
                     </button>
@@ -989,9 +1058,9 @@ export default function JourneyStatusTable() {
 
     if (loading) {
         return (
-            <div className="space-y-4" role="status" aria-label="Loading active journeys">
+            <div ref={setFrame} className="space-y-4" role="status" aria-label="Loading active journeys">
                 {/* Stats strip skeleton */}
-                <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                <div className={cn('grid gap-3', wide ? 'grid-cols-4' : 'grid-cols-2')}>
                     {[...Array(4)].map((_, i) => (
                         <div key={i} className="rounded-lg border bg-card px-4 py-3 flex items-center justify-between">
                             <div className="space-y-2">
@@ -1010,7 +1079,7 @@ export default function JourneyStatusTable() {
                     <div className="h-10 w-full rounded-md skeleton sm:w-24" />
                 </div>
                 {/* Card skeleton (phones) */}
-                <div className="space-y-3 sm:hidden">
+                {!wide && <div className="space-y-3">
                     {[...Array(3)].map((_, i) => (
                         <div key={i} className="space-y-3 rounded-lg border p-3">
                             <div className="flex items-center justify-between gap-2">
@@ -1024,9 +1093,9 @@ export default function JourneyStatusTable() {
                             </div>
                         </div>
                     ))}
-                </div>
+                </div>}
                 {/* Table skeleton */}
-                <div className="hidden border rounded-lg overflow-hidden sm:block">
+                {wide && <div className="border rounded-lg overflow-hidden">
                     <div className="bg-muted/50 px-4 py-3 border-b flex gap-4">
                         {['w-24', 'w-28', 'w-20', 'w-16', 'w-16', 'w-20', 'w-16'].map((w, i) => (
                             <div key={i} className={`h-3 ${w} rounded skeleton`} />
@@ -1046,80 +1115,80 @@ export default function JourneyStatusTable() {
                             <div className="h-7 w-20 rounded skeleton" />
                         </div>
                     ))}
-                </div>
+                </div>}
             </div>
         )
     }
 
+    const age = confirmedAt === null ? null : snapshotAge(confirmedAt, now)
+    const feed = loadFailed || realtimeStatus === 'disconnected'
+        ? { dot: 'bg-destructive', label: loadFailed ? 'Not updating' : 'Live updates are off. Checking every minute' }
+        : realtimeStatus === 'connected' ? { dot: 'bg-success', label: 'Live' } : { dot: 'bg-warning', label: 'Connecting' }
+
     return (
-        <div className="space-y-4">
+        <div ref={setFrame} className="space-y-4">
+            {/* First, so the officer knows whether to trust the list before reading it. */}
+            <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+                <span className={cn('h-2 w-2 shrink-0 rounded-full', feed.dot)} aria-hidden="true" />
+                <span className="font-medium text-foreground">{feed.label}</span>
+                {age && <span className={cn(age.stale && 'font-semibold text-warning')}>Confirmed {age.label}</span>}
+            </p>
 
             {/* ─── Live Stats Strip ────────────────────────────────────── */}
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                <div className="rounded-lg border bg-card px-4 py-3 flex items-center justify-between">
-                    <div>
-                        <p className="text-xs text-muted-foreground">Total Active</p>
-                        <p className="text-2xl font-bold">{stats.total}</p>
-                    </div>
-                    <Radio className="h-6 w-6 text-primary opacity-50" />
-                </div>
-                <div className="rounded-lg border bg-card px-4 py-3 flex items-center justify-between">
-                    <div>
-                        <p className="text-xs text-muted-foreground">In Transit</p>
-                        <p className="text-2xl font-bold text-emerald-600">{stats.inTransit}</p>
-                    </div>
-                    <Radio className="h-6 w-6 text-emerald-500 animate-pulse" />
-                </div>
-                <div className="rounded-lg border bg-card px-4 py-3 flex items-center justify-between">
-                    <div>
-                        <p className="text-xs text-muted-foreground">Planned</p>
-                        <p className="text-2xl font-bold text-blue-600">{stats.planned}</p>
-                    </div>
-                    <Clock className="h-6 w-6 text-blue-400" />
-                </div>
-                <div className={cn(
-                    "rounded-lg border px-4 py-3 flex items-center justify-between",
-                    stats.brokenArrow > 0 ? "border-destructive bg-destructive/10 animate-pulse" : "bg-card"
-                )}>
-                    <div>
-                        <p className="text-xs text-muted-foreground">Broken Arrow</p>
-                        <p className={cn("text-2xl font-bold", stats.brokenArrow > 0 ? "text-destructive" : "")}>{stats.brokenArrow}</p>
-                    </div>
-                    <Radio className={cn("h-6 w-6", stats.brokenArrow > 0 ? "text-destructive" : "text-muted-foreground/30")} />
-                </div>
-            </div>
+            <StatGrid className={cn('gap-3 sm:gap-3', wide ? 'grid-cols-4' : 'nav:grid-cols-2')}>
+                <StatCard className="p-3 sm:p-4" label="All active" value={stats.total} selected={statusFilter === 'all'} onClick={() => setStatusFilter('all')} />
+                <StatCard className="p-3 sm:p-4" label="In transit" value={stats.inTransit} tone="success" selected={statusFilter === 'moving'} onClick={() => filterBy('moving')} />
+                <StatCard className="p-3 sm:p-4" label="Planned" value={stats.planned} tone="info" selected={statusFilter === 'planned'} onClick={() => filterBy('planned')} />
+                <StatCard
+                    className={cn('p-3 sm:p-4', stats.brokenArrow > 0 && 'border-destructive bg-destructive/10')}
+                    label="Broken Arrow"
+                    value={stats.brokenArrow}
+                    tone={stats.brokenArrow > 0 ? 'destructive' : 'neutral'}
+                    selected={statusFilter === 'broken_arrow'}
+                    onClick={() => filterBy('broken_arrow')}
+                />
+            </StatGrid>
+
             {/* Filters + Export */}
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap">
-                <div className="relative min-w-0 flex-1 sm:min-w-[220px]">
+            <div className="flex flex-wrap gap-3">
+                <div className="relative min-w-0 flex-1 basis-40 sm:min-w-[220px]">
                     <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
                     <Input
-                        placeholder="Search Papa, DO, or Cheetah..."
+                        placeholder="Search Papa, DO or Cheetah"
                         aria-label="Search journeys by Papa, DO or Cheetah"
                         value={searchQuery}
                         onChange={(e) => setSearchQuery(e.target.value)}
                         className="pl-10"
                     />
                 </div>
+                {/* On a phone these three would push the first journey off the screen. */}
+                {!wide && (
+                    <Button variant="outline" aria-expanded={filtersOpen} onClick={() => setFiltersOpen(open => !open)} className="shrink-0">
+                        <SlidersHorizontal aria-hidden="true" />
+                        Filter{statusFilter !== 'all' || selectedProgram !== 'all' ? ' (on)' : ''}
+                    </Button>
+                )}
+                {(wide || filtersOpen) && <>
                 <Select value={statusFilter} onValueChange={setStatusFilter}>
                     <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by status">
                         <SelectValue placeholder="Filter by Status" />
                     </SelectTrigger>
                     <SelectContent>
                         <SelectItem value="all">All Statuses</SelectItem>
-                        {CALL_SIGNS.filter(cs => cs.category === 'movement').map(cs => (
-                            <SelectItem key={cs.key} value={cs.key}>
-                                {cs.label}
-                            </SelectItem>
+                        <SelectItem value="planned">Planned</SelectItem>
+                        <SelectItem value="moving">In transit (any)</SelectItem>
+                        {STATUS_FILTERS.map(key => (
+                            <SelectItem key={key} value={key}>{getCallSignLabel(key)}</SelectItem>
                         ))}
                     </SelectContent>
                 </Select>
                 <Select value={selectedProgram} onValueChange={setSelectedProgram}>
-                    <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by program">
-                        <SelectValue placeholder="Filter by Program" />
+                    <SelectTrigger className="w-full sm:w-[180px]" aria-label="Filter by programme">
+                        <SelectValue placeholder="Filter by programme" />
                     </SelectTrigger>
                     <SelectContent>
-                        <SelectItem value="all">All Programs</SelectItem>
-                        {programs.map(program => (
+                        <SelectItem value="all">All programmes</SelectItem>
+                        {programmeChoices.map(program => (
                             <SelectItem key={program.id} value={program.id}>
                                 {program.name}
                             </SelectItem>
@@ -1137,11 +1206,12 @@ export default function JourneyStatusTable() {
                     <Download className="h-4 w-4 mr-2" />
                     Export
                 </Button>
+                </>}
             </div>
 
             {/* A refresh failed: the last confirmed picture stays, clearly dated. */}
             {loadFailed && journeys.length > 0 && (
-                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-sm text-amber-900 dark:text-amber-100">
+                <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
                     <span className="flex items-center gap-2">
                         <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
                         Could not refresh. Showing what was confirmed
@@ -1154,7 +1224,7 @@ export default function JourneyStatusTable() {
             )}
             {truncated && (
                 <p role="status" className="rounded-lg border px-3 py-2 text-sm text-muted-foreground">
-                    Showing the 200 newest active journeys. Filter by programme to narrow the list.
+                    Showing the 200 newest active journeys.
                 </p>
             )}
 
@@ -1178,8 +1248,8 @@ export default function JourneyStatusTable() {
                 )
             ) : (
                 <>
-                    {/* Phones: one card per journey. Seven columns don't fit. */}
-                    <ul className="space-y-3 sm:hidden" aria-label="Active journeys">
+                    {/* Phones and half-width panes: one card per journey. */}
+                    {!wide && <ul className="space-y-3" aria-label="Active journeys">
                         {filteredJourneys.map((journey) => {
                             const isBroken = (journey.status || journey.current_call_sign) === 'broken_arrow'
                             const eta = formatWhen(journey.eta)
@@ -1194,15 +1264,16 @@ export default function JourneyStatusTable() {
                                     )}
                                 >
                                     <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
-                                        <div className="min-w-0 flex-1">
-                                            <p className="truncate font-medium">{journey.papas?.full_name || 'Unknown Papa'}</p>
+                                        {/* A long call sign goes under the name rather than squeezing it. */}
+                                        <div className="min-w-[60%] flex-1">
+                                            <p className="break-words font-medium">{journey.papas?.full_name || 'Unknown Papa'}</p>
                                             {(journey.papas?.title || journey.cheetahs?.call_sign) && (
                                                 <p className="truncate text-xs text-muted-foreground">
-                                                    {[journey.papas?.title, journey.cheetahs?.call_sign && `Cheetah ${journey.cheetahs.call_sign}`].filter(Boolean).join(' · ')}
+                                                    {[journey.papas?.title, journey.cheetahs?.call_sign && (/^cheetah/i.test(journey.cheetahs.call_sign) ? journey.cheetahs.call_sign : `Cheetah ${journey.cheetahs.call_sign}`)].filter(Boolean).join(' · ')}
                                                 </p>
                                             )}
                                         </div>
-                                        <div className="max-w-full shrink-0">{renderStatus(journey)}{renderSitrep(journey)}</div>
+                                        <div className="flex max-w-full shrink-0 flex-col items-start">{renderStatus(journey)}{renderSitrep(journey)}{renderCall(journey)}</div>
                                     </div>
                                     {journey.papas?.flight_number && (
                                         <div className="mt-1">
@@ -1210,6 +1281,7 @@ export default function JourneyStatusTable() {
                                                 flightNumber={journey.papas.flight_number}
                                                 departureTime={journey.papas.flight_departure_time}
                                                 arrivalTime={journey.papas.flight_arrival_time}
+                                                now={serverNow}
                                             />
                                         </div>
                                     )}
@@ -1230,7 +1302,7 @@ export default function JourneyStatusTable() {
                                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                                         <span className="text-xs text-muted-foreground">
                                             {journey.status_updated_at
-                                                ? `Updated ${formatDistanceToNow(new Date(journey.status_updated_at), { addSuffix: true })}`
+                                                ? `Updated ${ago(journey.status_updated_at)}`
                                                 : 'No status update yet'}
                                         </span>
                                         {renderTimesButton(journey)}
@@ -1238,10 +1310,9 @@ export default function JourneyStatusTable() {
                                 </li>
                             )
                         })}
-                    </ul>
+                    </ul>}
 
-                    {/* Journey Table (sm and up) */}
-                    <div className="table-scroll-wrapper hidden border rounded-lg sm:block">
+                    {wide && <div className="table-scroll-wrapper border rounded-lg">
                         <Table>
                             <TableHeader>
                                 <TableRow className="bg-muted/50">
@@ -1277,12 +1348,13 @@ export default function JourneyStatusTable() {
                                                             flightNumber={journey.papas.flight_number}
                                                             departureTime={journey.papas.flight_departure_time}
                                                             arrivalTime={journey.papas.flight_arrival_time}
+                                                            now={serverNow}
                                                         />
                                                     )}
                                                 </div>
                                             </TableCell>
                                             <TableCell>{renderDOTeam(journey)}</TableCell>
-                                            <TableCell>{renderStatus(journey)}{renderSitrep(journey)}</TableCell>
+                                            <TableCell><div className="flex flex-col items-start">{renderStatus(journey)}{renderSitrep(journey)}{renderCall(journey)}</div></TableCell>
                                             <TableCell>
                                                 {eta ? (
                                                     <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">
@@ -1302,7 +1374,7 @@ export default function JourneyStatusTable() {
                                             <TableCell>
                                                 {journey.status_updated_at ? (
                                                     <span className="text-xs text-muted-foreground">
-                                                        {formatDistanceToNow(new Date(journey.status_updated_at), { addSuffix: true })}
+                                                        {ago(journey.status_updated_at)}
                                                     </span>
                                                 ) : <span className="text-xs text-muted-foreground">—</span>}
                                             </TableCell>
@@ -1314,36 +1386,13 @@ export default function JourneyStatusTable() {
                                 })}
                             </TableBody>
                         </Table>
-                    </div>
+                    </div>}
                 </>
             )}
 
-            {/* Summary Stats + Realtime Status */}
-            <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground border-t pt-4">
-                <span>
-                    Showing {filteredJourneys.length} of {journeys.length} active {journeys.length === 1 ? 'journey' : 'journeys'}
-                    {confirmedAt !== null && (() => {
-                        const age = snapshotAge(confirmedAt, now)
-                        return (
-                            <span className={cn('ml-2', age.stale && 'font-semibold text-amber-700 dark:text-amber-300')}>
-                                · Confirmed {age.label}
-                            </span>
-                        )
-                    })()}
-                </span>
-                <span className="flex items-center gap-2">
-                    <span
-                        className={cn(
-                            "h-2.5 w-2.5 rounded-full inline-block transition-colors duration-500",
-                            realtimeStatus === 'connected' && "bg-green-500 animate-pulse",
-                            realtimeStatus === 'connecting' && "bg-amber-400 animate-pulse",
-                            realtimeStatus === 'disconnected' && "bg-red-500"
-                        )}
-                        title={realtimeStatus === 'connected' ? 'Live updates active' : realtimeStatus === 'connecting' ? 'Connecting...' : 'Realtime disconnected — data may be stale'}
-                    />
-                    {realtimeStatus === 'connected' ? 'Live' : realtimeStatus === 'connecting' ? 'Connecting...' : '⚠ Disconnected'}
-                </span>
-            </div>
+            <p className="border-t pt-4 text-sm text-muted-foreground">
+                Showing {filteredJourneys.length} of {journeys.length} active {journeys.length === 1 ? 'journey' : 'journeys'}
+            </p>
 
             {/* Call Sign Update Dialog */}
             <Dialog open={callSignDialogOpen} onOpenChange={setCallSignDialogOpen}>
@@ -1359,22 +1408,21 @@ export default function JourneyStatusTable() {
                     <div className="space-y-4 py-4">
                         <div>
                             <h4 className="text-sm font-semibold mb-3 text-muted-foreground">Movement Updates</h4>
-                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                                 {CALL_SIGNS.filter(cs => cs.category === 'movement').map((callSign) => (
                                     <button
                                         key={callSign.key}
                                         type="button"
                                         disabled={sendingCallSign}
                                         onClick={() => handleUpdateCallSign(callSign.key)}
+                                        aria-current={selectedJourney?.status === callSign.key ? 'true' : undefined}
                                         className={cn(
-                                            "p-3 rounded-lg border-2 transition-all hover:scale-105 flex flex-col items-center text-center disabled:cursor-wait disabled:opacity-60",
-                                            callSign.color,
-                                            "text-white hover:opacity-90",
+                                            "flex flex-col items-start gap-1.5 rounded-lg border p-3 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-wait disabled:opacity-60",
                                             selectedJourney?.status === callSign.key && "ring-2 ring-primary ring-offset-2"
                                         )}
                                     >
-                                        <div className="w-3 h-3 rounded-full bg-white/30 mb-2" />
-                                        <span className="font-semibold text-sm">{callSign.label}</span>
+                                        <CallSignChip callSign={callSign.key} variant="soft" />
+                                        <span className="text-xs text-muted-foreground">{callSign.description}</span>
                                     </button>
                                 ))}
                             </div>
@@ -1399,7 +1447,7 @@ export default function JourneyStatusTable() {
                                         <div className="w-3 h-3 rounded-full bg-destructive" />
                                         <div className="text-left">
                                             <span className="font-semibold text-sm block">{callSign.label}</span>
-                                            <span className="text-xs opacity-75">{callSign.description}</span>
+                                            <span className="text-xs">{callSign.description}</span>
                                         </div>
                                     </button>
                                 ))}
@@ -1410,7 +1458,7 @@ export default function JourneyStatusTable() {
             </Dialog>
 
             {/* Set Times Dialog */}
-            <Dialog open={setTimesDialogOpen} onOpenChange={setSetTimesDialogOpen}>
+            <Dialog open={setTimesDialogOpen} onOpenChange={setSetTimesDialogOpen} dirty={timesChanged}>
                 <DialogContent className="sm:max-w-[420px]">
                     <DialogHeader>
                         <DialogTitle>Set Journey Times</DialogTitle>
@@ -1441,9 +1489,8 @@ export default function JourneyStatusTable() {
                         </div>
                     </div>
                     <div className="flex gap-2 justify-end">
-                        <Button type="button" variant="outline" onClick={() => setSetTimesDialogOpen(false)}>Cancel</Button>
-                        <Button type="button" onClick={handleSaveTimes} disabled={savingTimes}>
-                            {savingTimes && <Loader2 className="h-4 w-4 animate-spin mr-2" />}
+                        <DialogClose>Cancel</DialogClose>
+                        <Button type="button" onClick={handleSaveTimes} pending={savingTimes}>
                             Save Times
                         </Button>
                     </div>

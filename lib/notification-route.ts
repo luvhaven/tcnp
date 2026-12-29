@@ -119,11 +119,11 @@ export function isMyOpsWorkNotification(n: { type?: string | null; metadata?: un
 
 /**
  * Journey progress alerts (call signs, return escort, completion, acceptance,
- * Broken Arrow) sent by /api/journeys/notify. Each recipient's row carries the
+ * Broken Arrow, Vanguard / Arrived positions) sent by /api/journeys/notify. Each recipient's row carries the
  * screen that fits their part: Command the Ops Monitor, a duty officer My
  * Operations, a unit its own page.
  */
-export const JOURNEY_UPDATE_KINDS = new Set(['journey_call_sign', 'journey_return', 'journey_travel', 'journey_completed', 'journey_accepted', 'journey_broken_arrow'])
+export const JOURNEY_UPDATE_KINDS = new Set(['journey_call_sign', 'journey_return', 'journey_travel', 'journey_completed', 'journey_accepted', 'journey_cancelled', 'journey_broken_arrow', 'journey_position'])
 const JOURNEY_UPDATE_ROUTES = new Set(['/operations-monitor', '/my-operations', '/alpha', '/nests', '/victor', '/incidents', '/tracking/live'])
 
 /** Unit task and programme-team notifications, which carry metadata.unit_slug. */
@@ -192,6 +192,9 @@ export function resolveNotificationRoute(n: AppNotification): string | null {
     if (category === 'birthday' || category === 'wedding' || category === 'welfare') return '/welfare'
     return '/dashboard'
   }
+  // Departure and arrival reminders carry no kind and go to the officer whose
+  // own journey it is; the My Ops badge counts them. /journeys is for planning.
+  if (n.type === 'reminder' && !kind) return '/my-operations'
   if (n.journey_id) return `/journeys?highlight=${n.journey_id}`
   if (n.type === 'chat') return '/chat'
   if (n.type === 'broken_arrow') return '/incidents'
@@ -262,6 +265,7 @@ export function describeNotificationForDevice(
   if (kind === 'journey_completed') return { title: 'Duty complete', body: `${officer} has closed a Papa's journey. Open TCNP to see the timeline.` }
   if (kind === 'journey_accepted') return { title: 'Duty accepted', body: `${officer} has accepted a journey assignment. Open TCNP to follow it.` }
   if (kind === 'journey_declined') return { title: 'Duty declined', body: `${officer} has declined a journey assignment. Open TCNP to assign another duty officer.` }
+  if (kind === 'journey_cancelled') return { title: 'Journey cancelled', body: `${officer} has cancelled a Papa's journey. Open TCNP before you act on it.` }
   if (kind === 'journey_position') return { title: 'Duty officer position', body: `${officer} has reported where they are. Open TCNP to follow the journey.` }
   if (kind === 'journey_return') return { title: 'Return escort under way', body: `${officer} is escorting a Papa back. Open TCNP to follow the journey.` }
   if (kind === 'journey_travel') return { title: 'Travelling with a Papa', body: `${officer} has reported travel to another city with a Papa. Open TCNP to follow the journey.` }
@@ -293,6 +297,8 @@ export function describeNotificationForDevice(
   }
   if ((typeof url === 'string' && url.startsWith('/chat?')) || n.type === 'chat') return { title: 'Chat update', body: 'There is new activity in one of your conversations. Open it to read and reply.' }
   if (n.type === 'call_sign') return { title: 'Journey call sign', body: 'A journey has reported a new status. Open Operations Monitor to follow it.' }
+  // Before the journey line: a reminder says something is due, not that it changed.
+  if (n.type === 'reminder' && !kind) return { title: 'Reminder', body: n.journey_id ? 'One of your journeys is due. Open My Operations to see what needs doing.' : 'Something on your schedule is due. Open TCNP to see what needs doing.' }
   if (n.journey_id) return { title: 'Journey update', body: 'A journey you are part of has changed. Open it to review the details and act.' }
   if (n.type === 'reminder') return { title: 'Reminder', body: 'Something on your schedule is due. Open TCNP to see what needs doing.' }
   if (n.type === 'alert' || n.type === 'warning' || n.type === 'error') return { title: 'Action needed', body: 'An alert needs your attention. Open TCNP to review it and respond.' }

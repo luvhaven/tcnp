@@ -14,14 +14,16 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { notifyError, UserFacingError } from "@/lib/notify"
+import { mustSave } from "@/lib/save-check"
 import { cn } from "@/lib/utils"
+import { RecognitionLoadError } from "@/components/recognition/RecognitionLoadError"
+import { leaders } from "@/components/recognition/recognition-logic"
 
 export type AwardCategory = { id: string; year: number; name: string; description: string | null; status: "nominating" | "voting" | "closed"; winner_user_id: string | null }
 type Nominee = { id: string; category_id: string; user_id: string; reason: string | null; evidence: any }
 type Person = { id: string; full_name: string | null; oscar: string | null; photo_url: string | null }
 
 export const AWARD_STATUS_LABEL: Record<AwardCategory["status"], string> = { nominating: "Nominations open", voting: "Voting open", closed: "Closed" }
-export const NOT_READY = "Awards are not switched on yet: the database update for them has not been applied."
 
 export function useAwardCategories(year: number) {
   const supabase = createClient()
@@ -53,18 +55,24 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
       if (nominees.error) throw nominees.error
       if (votes.error) throw votes.error
       const ids = [...new Set((nominees.data ?? []).map((n: Nominee) => n.user_id))]
-      const people = ids.length ? await (supabase as any).from("users").select("id, full_name, oscar, photo_url").in("id", ids) : { data: [] }
       // Tallies: leadership any time, everyone once closed (the database decides).
       const tallies: Record<string, Record<string, number>> = {}
       const turnout: Record<string, number> = {}
-      for (const category of categories.data ?? []) {
-        const [results, count] = await Promise.all([
-          (supabase as any).rpc("award_results", { target_category: category.id }),
-          (supabase as any).rpc("award_turnout", { target_category: category.id }),
-        ])
-        tallies[category.id] = Object.fromEntries((results.data ?? []).map((r: any) => [r.nominee_user_id, Number(r.votes)]))
-        turnout[category.id] = Number(count.data ?? 0)
-      }
+      const [people] = await Promise.all([
+        ids.length ? (supabase as any).from("users").select("id, full_name, oscar, photo_url").in("id", ids) : { data: [], error: null },
+        ...categoryIds.map(async (id) => {
+          const [results, count] = await Promise.all([
+            (supabase as any).rpc("award_results", { target_category: id }),
+            (supabase as any).rpc("award_turnout", { target_category: id }),
+          ])
+          // A failed count must not read as "0 votes" on a real ballot.
+          if (results.error) throw results.error
+          if (count.error) throw count.error
+          tallies[id] = Object.fromEntries((results.data ?? []).map((r: any) => [r.nominee_user_id, Number(r.votes)]))
+          turnout[id] = Number(count.data ?? 0)
+        }),
+      ])
+      if (people.error) throw people.error
       return {
         nominees: (nominees.data ?? []) as Nominee[],
         myVotes: new Map<string, string>((votes.data ?? []).map((v: any) => [v.category_id, v.nominee_user_id])),
@@ -108,8 +116,7 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
     mutationFn: async ({ category, status, winner }: { category: AwardCategory; status: AwardCategory["status"]; winner?: string | null }) => {
       const patch: Record<string, unknown> = { status, updated_at: new Date().toISOString() }
       if (winner !== undefined) patch.winner_user_id = winner
-      const { error } = await (supabase as any).from("award_categories").update(patch).eq("id", category.id)
-      if (error) throw error
+      await mustSave((supabase as any).from("award_categories").update(patch).eq("id", category.id).select("id"))
     },
     onSuccess: () => refresh(),
     onError: (error) => notifyError(error, "The award could not be updated"),
@@ -121,11 +128,9 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
   const deleteCategory = useMutation({
     mutationFn: async (category: AwardCategory) => {
       if (category.winner_user_id) {
-        const { error: clearError } = await (supabase as any).from("award_categories").update({ winner_user_id: null }).eq("id", category.id)
-        if (clearError) throw clearError
+        await mustSave((supabase as any).from("award_categories").update({ winner_user_id: null }).eq("id", category.id).select("id"))
       }
-      const { error } = await (supabase as any).from("award_categories").delete().eq("id", category.id)
-      if (error) throw error
+      await mustSave((supabase as any).from("award_categories").delete().eq("id", category.id).select("id"))
     },
     onSuccess: () => { toast.success("Award deleted"); refresh() },
     onError: (error) => notifyError(error, "The award could not be deleted"),
@@ -133,15 +138,27 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
 
   const removeNominee = useMutation({
     mutationFn: async (id: string) => {
-      const { error } = await (supabase as any).from("award_nominees").delete().eq("id", id)
-      if (error) throw error
+      await mustSave((supabase as any).from("award_nominees").delete().eq("id", id).select("id"))
     },
     onSuccess: () => { toast.success("Nomination removed"); refresh() },
     onError: (error) => notifyError(error, "The nomination could not be removed"),
   })
 
+  const declare = async (category: AwardCategory, nominee: Nominee, votes: number, tied: boolean) => {
+    const name = details.data?.people.get(nominee.user_id)?.full_name ?? "this officer"
+    const count = `${votes} vote${votes === 1 ? "" : "s"}`
+    const ok = await confirm({
+      title: `Declare ${name} the winner?`,
+      message: tied
+        ? `${category.name} ended in a tie on ${count}. Declaring ${name} settles it, and every officer will see the result.`
+        : `${name} wins ${category.name} with ${count}. Every officer will see the result.`,
+      confirmText: "Declare winner",
+    })
+    if (ok) setStatus.mutate({ category, status: "closed", winner: nominee.user_id })
+  }
+
   if (categories.isPending) return <div className="space-y-3"><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>
-  if (categories.isError) return <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{NOT_READY}</p>
+  if (categories.isError && !categories.data) return <RecognitionLoadError query={categories} title="Could not load the awards" />
 
   const onCreate = (event: FormEvent) => { event.preventDefault(); createCategory.mutate() }
 
@@ -171,7 +188,8 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
         const tally = details.data?.tallies[category.id] ?? {}
         const hasTally = Object.keys(tally).length > 0
         const ranked = [...nominees].sort((a, b) => (tally[b.user_id] ?? 0) - (tally[a.user_id] ?? 0))
-        const top = ranked[0]
+        const front = leaders(nominees, tally)
+        const topVotes = front[0] ? tally[front[0].user_id] ?? 0 : 0
         const winner = category.winner_user_id ? details.data?.people.get(category.winner_user_id) : null
         return (
           <Card key={category.id}>
@@ -183,17 +201,19 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant={category.status === "voting" ? "default" : "outline"}>{AWARD_STATUS_LABEL[category.status]}</Badge>
-                  {category.status !== "nominating" && <Badge variant="secondary">{details.data?.turnout[category.id] ?? 0} voted</Badge>}
+                  {category.status !== "nominating" && details.data && <Badge variant="secondary">{details.data.turnout[category.id] ?? 0} voted</Badge>}
                 </div>
               </div>
             </CardHeader>
             <CardContent className="space-y-3">
-              {winner && (
+              {category.winner_user_id && details.data && (
                 <p className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-medium">
-                  <Crown className="h-4 w-4 text-amber-500" aria-hidden="true" />Winner: {winner.full_name}{winner.oscar ? ` · ${winner.oscar}` : ""}
+                  <Crown className="h-4 w-4 text-amber-500" aria-hidden="true" />Winner: {winner?.full_name ?? "An officer whose profile is no longer listed"}{winner?.oscar ? ` · ${winner.oscar}` : ""}
                 </p>
               )}
-              {details.isPending ? <Skeleton className="h-20 w-full" /> : nominees.length === 0 ? (
+              {!details.data ? (
+                details.isError ? <RecognitionLoadError query={details} title="Could not load the nominees and votes" /> : <Skeleton className="h-20 w-full" />
+              ) : nominees.length === 0 ? (
                 <p className="text-sm text-muted-foreground">No nominees yet.</p>
               ) : (
                 <ul className="space-y-2" aria-label={`${category.name} nominees`}>
@@ -225,8 +245,8 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
                                 : <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={castVote.isPending} onClick={() => castVote.mutate({ categoryId: category.id, nomineeId: nominee.user_id })}><Vote className="h-4 w-4" aria-hidden="true" />{myVote ? "Change vote" : "Vote"}</Button>
                           )}
                           {canManage && category.status === "nominating" && (
-                            <Button type="button" size="sm" variant="ghost" onClick={async () => {
-                              if (await confirm({ message: `Remove ${person?.full_name ?? "this officer"} from ${category.name}?`, variant: "destructive" })) removeNominee.mutate(nominee.id)
+                            <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${person?.full_name ?? "this officer"}`} onClick={async () => {
+                              if (await confirm({ title: "Remove this nomination?", message: `Remove ${person?.full_name ?? "this officer"} from ${category.name}?`, confirmText: "Remove", variant: "destructive" })) removeNominee.mutate(nominee.id)
                             }}>Remove</Button>
                           )}
                         </div>
@@ -238,23 +258,32 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
 
               {canManage && (
                 <div className="flex flex-wrap gap-2 border-t pt-3">
-                  {category.status === "nominating" && (
+                  {category.status === "nominating" && details.data && (
                     <Button type="button" size="sm" disabled={nominees.length < 2 || setStatus.isPending} onClick={async () => {
-                      if (await confirm({ message: `Open voting for ${category.name}? Nominations close and every officer can vote once.` })) setStatus.mutate({ category, status: "voting" })
+                      if (await confirm({ title: "Open voting?", message: `Nominations for ${category.name} close and every officer can vote once.`, confirmText: "Open voting" })) setStatus.mutate({ category, status: "voting" })
                     }}>{nominees.length < 2 ? "Needs two nominees to open voting" : "Open voting"}</Button>
                   )}
                   {category.status === "voting" && (
                     <Button type="button" size="sm" disabled={setStatus.isPending} onClick={async () => {
-                      if (await confirm({ message: `Close voting for ${category.name}? No more votes can be cast or changed.` })) setStatus.mutate({ category, status: "closed" })
+                      if (await confirm({ title: "Close voting?", message: `No more votes for ${category.name} can be cast or changed.`, confirmText: "Close voting" })) setStatus.mutate({ category, status: "closed" })
                     }}>Close voting</Button>
                   )}
-                  {category.status === "closed" && !category.winner_user_id && top && (
-                    <Button type="button" size="sm" className="gap-1.5" disabled={setStatus.isPending} onClick={async () => {
-                      const name = details.data?.people.get(top.user_id)?.full_name ?? "the top nominee"
-                      const tied = ranked.filter((n) => (tally[n.user_id] ?? 0) === (tally[top.user_id] ?? 0)).length > 1
-                      if (tied) { toast.error("The top nominees are tied. Settle the tie before declaring a winner."); return }
-                      if (await confirm({ message: `Declare ${name} the winner of ${category.name} with ${tally[top.user_id] ?? 0} votes?` })) setStatus.mutate({ category, status: "closed", winner: top.user_id })
-                    }}><Crown className="h-4 w-4" aria-hidden="true" />Declare the winner from the votes</Button>
+                  {category.status === "closed" && !category.winner_user_id && hasTally && front.length === 1 && (
+                    <Button type="button" size="sm" className="gap-1.5" disabled={setStatus.isPending} onClick={() => { void declare(category, front[0], topVotes, false) }}>
+                      <Crown className="h-4 w-4" aria-hidden="true" />Declare the winner from the votes
+                    </Button>
+                  )}
+                  {category.status === "closed" && !category.winner_user_id && hasTally && front.length > 1 && (
+                    <div role="group" aria-label={`Settle the tie for ${category.name}`} className="w-full space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
+                      <p className="text-sm">{front.length} nominees are tied on {topVotes} vote{topVotes === 1 ? "" : "s"}. Choose the winner.</p>
+                      <div className="flex flex-wrap gap-2">
+                        {front.map((nominee) => (
+                          <Button key={nominee.id} type="button" size="sm" variant="outline" className="h-auto min-h-10 whitespace-normal sm:min-h-8" disabled={setStatus.isPending} onClick={() => { void declare(category, nominee, topVotes, true) }}>
+                            <Crown className="h-4 w-4" aria-hidden="true" />{details.data?.people.get(nominee.user_id)?.full_name ?? "Officer"}
+                          </Button>
+                        ))}
+                      </div>
+                    </div>
                   )}
                   <Button type="button" size="sm" variant="ghost" className="ml-auto text-destructive" disabled={deleteCategory.isPending} onClick={async () => {
                     if (await confirm({ title: "Delete this award?", message: `${category.name} and all its nominees and votes will be removed. This cannot be undone.`, confirmText: "Delete award", variant: "destructive" })) deleteCategory.mutate(category)

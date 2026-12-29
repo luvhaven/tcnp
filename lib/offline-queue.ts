@@ -2,6 +2,7 @@
 // Stores form submissions when offline and syncs when online
 
 import { createClient } from '@/lib/supabase/client'
+import { sessionCookieUserId } from '@/lib/remembered-user'
 
 const DB_NAME = 'tcnp_offline_queue'
 const DB_VERSION = 1
@@ -15,6 +16,18 @@ export interface QueuedSubmission {
     timestamp: number
     retries: number
     ownerId?: string
+    /** Who and where it is about ("Pastor Ade: Nest → Theatre"), so the Outbox can say so without a connection. */
+    about?: string
+    /** Set when the server answered and said no: it is kept, but sent again only when the officer asks. */
+    refused?: { reason: string; at: number }
+}
+
+/** The phone could not tell whose saved reports to show. They are still there. */
+export class OutboxOwnerUnknownError extends Error {
+    constructor() {
+        super('TCNP could not check who is signed in on this phone.')
+        this.name = 'OutboxOwnerUnknownError'
+    }
 }
 
 class OfflineQueueManager {
@@ -87,11 +100,24 @@ class OfflineQueueManager {
         })
     }
 
-    async addToQueue(type: QueuedSubmission['type'], data: any): Promise<string> {
+    /**
+     * The officer signed in on this phone, or null. Read from the session kept
+     * on the phone, without renewing it: a renewal needs the connection, and
+     * asking for one is what made a Broken Arrow saved in a dead zone fail with
+     * "Sign in before saving" once the hourly session had run out.
+     */
+    private async currentOwner(): Promise<string | null> {
+        const stored = typeof document === 'undefined' ? null : sessionCookieUserId(document.cookie)
+        if (stored) return stored
+        const { data: { session } } = await createClient().auth.getSession()
+        return session?.user.id ?? null
+    }
+
+    async addToQueue(type: QueuedSubmission['type'], data: any, about?: string): Promise<string> {
         if (!this.db) await this.init()
         if (!this.db) throw new Error('Offline storage is unavailable. Keep this form open and retry when connected.')
-        const { data: { session } } = await createClient().auth.getSession()
-        if (!session) throw new Error('Sign in before saving an offline submission.')
+        const ownerId = await this.currentOwner()
+        if (!ownerId) throw new Error('Sign in before saving an offline submission.')
 
         const isEmergency = data?.isEmergency || data?.status === 'broken_arrow' || data?.type === 'BROKEN ARROW' || data?.updates?.status === 'broken_arrow';
         const { isEmergency: _queueOnlyFlag, ...record } = data
@@ -100,7 +126,8 @@ class OfflineQueueManager {
             id: `${type}_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`,
             type,
             data: type === 'journey_update' ? record : { ...record, id: record.id || crypto.randomUUID() },
-            ownerId: session.user.id,
+            ownerId,
+            ...(about ? { about } : {}),
             isEmergency,
             timestamp: Date.now(),
             retries: 0
@@ -131,15 +158,17 @@ class OfflineQueueManager {
     async getAllPending(): Promise<QueuedSubmission[]> {
         if (!this.db) await this.init()
         if (!this.db) return []
-        const { data: { session } } = await createClient().auth.getSession()
-        if (!session) return []
+        // Never answer "nothing waiting" when the phone cannot tell: a saved
+        // emergency would look as if it had been sent.
+        const ownerId = await this.currentOwner()
+        if (!ownerId) throw new OutboxOwnerUnknownError()
 
         return new Promise((resolve, reject) => {
             const transaction = this.db!.transaction([STORE_NAME], 'readonly')
             const store = transaction.objectStore(STORE_NAME)
             const request = store.getAll()
 
-            request.onsuccess = () => resolve(request.result.filter((entry: QueuedSubmission) => entry.ownerId === session.user.id))
+            request.onsuccess = () => resolve(request.result.filter((entry: QueuedSubmission) => entry.ownerId === ownerId))
             request.onerror = () => reject(request.error)
         })
     }
@@ -160,7 +189,31 @@ class OfflineQueueManager {
         })
     }
 
+    /**
+     * Another failed attempt that is worth repeating. An entry refused before,
+     * which the officer has asked to send again, goes back to waiting: he tapped
+     * Send, and it was the connection that failed this time, not the server's answer.
+     */
     async incrementRetry(id: string): Promise<void> {
+        let wasRefused = false
+        await this.changeEntry(id, submission => {
+            submission.retries += 1
+            wasRefused = Boolean(submission.refused)
+            delete submission.refused
+        })
+        if (wasRefused) this.notifyChange()
+    }
+
+    /** The server said no. Kept with the reason; see QueuedSubmission.refused. */
+    async markRefused(id: string, reason: string): Promise<void> {
+        await this.changeEntry(id, submission => {
+            submission.retries += 1
+            submission.refused = { reason, at: Date.now() }
+        })
+        this.notifyChange()
+    }
+
+    private async changeEntry(id: string, change: (submission: QueuedSubmission) => void): Promise<void> {
         if (!this.db) await this.init()
 
         return new Promise((resolve, reject) => {
@@ -171,7 +224,7 @@ class OfflineQueueManager {
             getRequest.onsuccess = () => {
                 const submission = getRequest.result
                 if (submission) {
-                    submission.retries += 1
+                    change(submission)
                     const putRequest = store.put(submission)
                     putRequest.onsuccess = () => resolve()
                     putRequest.onerror = () => reject(putRequest.error)

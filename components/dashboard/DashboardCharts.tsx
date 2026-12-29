@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { createClient } from "@/lib/supabase/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ErrorState } from "@/components/ui/error-state";
@@ -19,6 +20,8 @@ import {
   Tooltip,
 } from "recharts";
 import { officerRoleLabel } from "@/lib/officer-directory";
+import { getCallSignLabel } from "@/lib/constants/tncpCallSigns";
+import { todayInLagos } from "@/lib/lagos-date";
 
 type JourneyStatusDatum = {
   status: string;
@@ -41,16 +44,48 @@ type TimeSeriesDatum = {
   count: number;
 };
 
-const JOURNEY_STATUS_LABELS: Record<string, string> = {
-  planned: "Planned",
-  in_progress: "In Progress",
-  first_course: "First Course",
-  chapman: "Chapman",
-  dessert: "Dessert",
-  completed: "Completed",
-  cancelled: "Cancelled",
-  broken_arrow: "Broken Arrow",
-};
+// The order of a journey, then how it ended.
+const STATUS_ORDER = ["planned", "planning", "scheduled", "first_course", "cocktail", "chapman", "dessert", "broken_arrow", "completed", "cancelled"];
+
+/** The call sign as it is said everywhere else; other statuses in plain words. */
+export const journeyStatusLabel = (status: string) =>
+  getCallSignLabel(status) ?? status.replace(/_/g, " ").replace(/^\w/, (first) => first.toUpperCase());
+
+const PAGE_SIZE = 1000;
+
+/**
+ * Every row of a read, a page at a time. The API cuts one answer off at its row
+ * limit without a word, which made the counts wrong once a table outgrew it.
+ */
+export async function readAllRows<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.length, rows.length + PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...(data ?? []));
+    if ((data ?? []).length < PAGE_SIZE) return rows;
+  }
+}
+
+export function countBy(values: ReadonlyArray<string | null | undefined>): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const value of values) if (value) counts.set(value, (counts.get(value) ?? 0) + 1);
+  return counts;
+}
+
+/** The last seven Lagos days, today last, with how many of `dates` fall on each. */
+export function lastSevenDays(dates: ReadonlyArray<string | null>, now: Date = new Date()): TimeSeriesDatum[] {
+  const perDay = countBy(dates.map((date) => {
+    const at = new Date(date ?? "");
+    return Number.isNaN(at.getTime()) ? null : todayInLagos(at);
+  }));
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(now.getTime() - (6 - index) * 24 * 60 * 60 * 1000);
+    const date = todayInLagos(day);
+    const label = day.toLocaleDateString("en-GB", { timeZone: "Africa/Lagos", day: "numeric", month: "short" });
+    return { date, label, count: perDay.get(date) ?? 0 };
+  });
+}
 
 const INCIDENT_SEVERITY_LABELS: Record<string, string> = {
   low: "Low",
@@ -73,243 +108,35 @@ const CHART_COLORS = {
   slate: "#64748B",
 };
 
-export function DashboardCharts() {
+/** `refreshKey` changes when the officer taps Refresh; otherwise an answer is good for five minutes. */
+export function DashboardCharts({ refreshKey = 0 }: { refreshKey?: number }) {
   const supabase = createClient();
-
-  const [journeyStatusData, setJourneyStatusData] = useState<JourneyStatusDatum[]>([]);
-  const [incidentSeverityData, setIncidentSeverityData] = useState<IncidentSeverityDatum[]>([]);
-  const [roleData, setRoleData] = useState<RoleDatum[]>([]);
-  const [journeyTrendData, setJourneyTrendData] = useState<TimeSeriesDatum[]>([]);
-  const [incidentTrendData, setIncidentTrendData] = useState<TimeSeriesDatum[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  // Bumped by "Try again" to run the loader once more.
-  const [reloadToken, setReloadToken] = useState(0);
-
-  const containerRef = useRef<HTMLDivElement | null>(null);
-  const [animationKey, setAnimationKey] = useState(0);
-  const animationFrameRef = useRef<number | null>(null);
-  const [animationProgress, setAnimationProgress] = useState(0);
-
-  const startValueAnimation = () => {
-    if (animationFrameRef.current != null) {
-      cancelAnimationFrame(animationFrameRef.current);
-    }
-
-    setAnimationProgress(0);
-
-    const duration = 700;
-    const start = performance.now();
-
-    const animate = (time: number) => {
-      const t = Math.min((time - start) / duration, 1);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setAnimationProgress(eased);
-      if (t < 1) {
-        animationFrameRef.current = requestAnimationFrame(animate);
-      }
-    };
-
-    animationFrameRef.current = requestAnimationFrame(animate);
-  };
-
-  useEffect(
-    () => () => {
-      if (animationFrameRef.current != null) {
-        cancelAnimationFrame(animationFrameRef.current);
-      }
+  const analytics = useQuery({
+    queryKey: ["dashboard-analytics", refreshKey],
+    staleTime: 5 * 60 * 1000,
+    placeholderData: (previous) => previous,
+    queryFn: async () => {
+      const [journeys, incidents, users] = await Promise.all([
+        readAllRows<{ status: string | null; created_at: string | null }>((from, to) => supabase.from("journeys").select("status, created_at")
+          .or("is_deleted.is.null,is_deleted.eq.false").order("id").range(from, to)),
+        readAllRows<{ severity: string | null; created_at: string | null }>((from, to) => supabase.from("incidents").select("severity, created_at").order("id").range(from, to)),
+        readAllRows<{ role: string | null }>((from, to) => supabase.from("users").select("role").order("id").range(from, to)),
+      ]);
+      const place = (status: string) => { const at = STATUS_ORDER.indexOf(status); return at === -1 ? STATUS_ORDER.length : at; };
+      return {
+        journeyStatus: [...countBy(journeys.map((row) => row.status))].map(([status, count]): JourneyStatusDatum => ({ status, count }))
+          .sort((a, b) => place(a.status) - place(b.status) || a.status.localeCompare(b.status)),
+        incidentSeverity: [...countBy(incidents.map((row) => row.severity))].map(([severity, count]): IncidentSeverityDatum => ({ severity, count })),
+        roles: [...countBy(users.map((row) => row.role || "unknown"))].map(([role, count]): RoleDatum => ({ role, count })),
+        journeyTrend: lastSevenDays(journeys.map((row) => row.created_at)),
+        incidentTrend: lastSevenDays(incidents.map((row) => row.created_at)),
+      };
     },
-    [],
-  );
+  });
+  // The chart library's own animation, unless the phone asks for less motion.
+  const animate = useMemo(() => typeof window !== "undefined" && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches, []);
 
-  // Trigger animation when the analytics section enters the viewport
-  useEffect(() => {
-    if (loading) return;
-
-    const target = containerRef.current;
-    if (!target) return;
-
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry.isIntersecting) {
-          setAnimationKey((prev) => prev + 1);
-          startValueAnimation();
-        }
-      },
-      { threshold: 0.25 },
-    );
-
-    observer.observe(target);
-
-    return () => {
-      observer.disconnect();
-    };
-  }, [loading]);
-
-  // Ensure a one-time animation from zero after data loads, even on reload
-  useEffect(() => {
-    if (loading) return;
-
-    // On the client, delay to the next tick so charts first paint, then animate
-    if (typeof window === "undefined") {
-      setAnimationKey((prev) => prev + 1);
-      startValueAnimation();
-      return;
-    }
-
-    const id = window.setTimeout(() => {
-      setAnimationKey((prev) => prev + 1);
-      startValueAnimation();
-    }, 80);
-
-    return () => window.clearTimeout(id);
-  }, [loading]);
-
-  useEffect(() => {
-    const load = async () => {
-      try {
-        const [{ data: journeys }, { data: incidents }, { data: users }] = await Promise.all([
-          supabase.from("journeys").select("status, created_at"),
-          supabase.from("incidents").select("severity, created_at"),
-          supabase.from("users").select("role"),
-        ]);
-
-        const journeysArr = journeys ?? [];
-        const incidentsArr = incidents ?? [];
-        const usersArr = users ?? [];
-
-        const journeyCounts = new Map<string, number>();
-        journeysArr.forEach((j: any) => {
-          if (!j.status) return;
-          journeyCounts.set(j.status, (journeyCounts.get(j.status) ?? 0) + 1);
-        });
-
-        const orderedStatuses = [
-          "planned",
-          "in_progress",
-          "first_course",
-          "chapman",
-          "dessert",
-          "completed",
-          "cancelled",
-          "broken_arrow",
-        ];
-
-        const unsortedJourneyData = Array.from(journeyCounts.entries()).map(([status, count]) => ({
-          status,
-          count,
-        }));
-
-        const sortedJourneyData = unsortedJourneyData
-          .slice()
-          .sort((a, b) => {
-            const ai = orderedStatuses.indexOf(a.status);
-            const bi = orderedStatuses.indexOf(b.status);
-            if (ai === -1 && bi === -1) return a.status.localeCompare(b.status);
-            if (ai === -1) return 1;
-            if (bi === -1) return -1;
-            return ai - bi;
-          });
-
-        setJourneyStatusData(sortedJourneyData);
-
-        const incidentCounts = new Map<string, number>();
-        incidentsArr.forEach((i: any) => {
-          if (!i.severity) return;
-          incidentCounts.set(i.severity, (incidentCounts.get(i.severity) ?? 0) + 1);
-        });
-
-        const incidentData = Array.from(incidentCounts.entries()).map(([severity, count]) => ({
-          severity,
-          count,
-        }));
-        setIncidentSeverityData(incidentData);
-
-        const roleCounts = new Map<string, number>();
-        usersArr.forEach((u: any) => {
-          const role = u.role || "unknown";
-          roleCounts.set(role, (roleCounts.get(role) ?? 0) + 1);
-        });
-
-        const roleDataArr = Array.from(roleCounts.entries()).map(([role, count]) => ({
-          role,
-          count,
-        }));
-        setRoleData(roleDataArr);
-
-        const safeDate = (dateStr: string | null | undefined): Date | null => {
-          if (!dateStr) return null;
-          try {
-            const d = new Date(dateStr);
-            return isNaN(d.getTime()) ? null : d;
-          } catch {
-            return null;
-          }
-        };
-
-        const now = new Date();
-        const start = new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000);
-
-        const makeKey = (d: Date) => d.toISOString().slice(0, 10);
-
-        const buildBaseSeries = (): TimeSeriesDatum[] => {
-          const series: TimeSeriesDatum[] = [];
-          for (let i = 6; i >= 0; i--) {
-            const d = new Date(now.getTime() - i * 24 * 60 * 60 * 1000);
-            const date = makeKey(d);
-            const label = d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-            series.push({ date, label, count: 0 });
-          }
-          return series;
-        };
-
-        const journeySeries = buildBaseSeries();
-        const journeyIndex = new Map(journeySeries.map((pt, idx) => [pt.date, idx]));
-
-        journeysArr.forEach((j: any) => {
-          const d = safeDate(j.created_at);
-          if (!d) return;
-          if (d < start || d > now) return;
-          const key = makeKey(d);
-          const idx = journeyIndex.get(key);
-          if (idx === undefined) return;
-          journeySeries[idx].count += 1;
-        });
-
-        setJourneyTrendData(journeySeries);
-
-        const incidentSeries = buildBaseSeries();
-        const incidentIndex = new Map(incidentSeries.map((pt, idx) => [pt.date, idx]));
-
-        incidentsArr.forEach((i: any) => {
-          const d = safeDate(i.created_at);
-          if (!d) return;
-          if (d < start || d > now) return;
-          const key = makeKey(d);
-          const idx = incidentIndex.get(key);
-          if (idx === undefined) return;
-          incidentSeries[idx].count += 1;
-        });
-
-        setIncidentTrendData(incidentSeries);
-      } catch (err) {
-        console.error("Error loading dashboard analytics:", err);
-        setError("Unable to load analytics right now.");
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    load();
-  }, [supabase, reloadToken]);
-
-  const retry = () => {
-    setError(null);
-    setLoading(true);
-    setReloadToken((token) => token + 1);
-  };
-
-  if (loading) {
+  if (!analytics.data && !analytics.isError) {
     return (
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
         <div className="h-56 rounded-xl skeleton" />
@@ -319,56 +146,33 @@ export function DashboardCharts() {
     );
   }
 
-  if (error) {
+  if (!analytics.data) {
     return (
       <Card>
         <CardHeader>
           <CardTitle>Operational Analytics</CardTitle>
         </CardHeader>
         <CardContent>
-          <ErrorState className="py-6" title={error} onRetry={retry} />
+          <ErrorState className="py-6" title="Could not load the analytics" onRetry={() => void analytics.refetch()} retrying={analytics.isFetching} />
         </CardContent>
       </Card>
     );
   }
 
-  const progress = animationProgress;
-
-  const animatedJourneyStatusData =
-    progress === 0
-      ? journeyStatusData.map((d) => ({ ...d, count: 0 }))
-      : journeyStatusData.map((d) => ({ ...d, count: d.count * progress }));
-
-  const animatedIncidentSeverityData =
-    progress === 0
-      ? incidentSeverityData.map((d) => ({ ...d, count: 0 }))
-      : incidentSeverityData.map((d) => ({ ...d, count: d.count * progress }));
-
-  const animatedRoleData =
-    progress === 0
-      ? roleData.map((d) => ({ ...d, count: 0 }))
-      : roleData.map((d) => ({ ...d, count: d.count * progress }));
-
-  const animatedJourneyTrendData =
-    progress === 0
-      ? journeyTrendData.map((d) => ({ ...d, count: 0 }))
-      : journeyTrendData.map((d) => ({ ...d, count: d.count * progress }));
-
-  const animatedIncidentTrendData =
-    progress === 0
-      ? incidentTrendData.map((d) => ({ ...d, count: 0 }))
-      : incidentTrendData.map((d) => ({ ...d, count: d.count * progress }));
+  const {
+    journeyStatus: journeyStatusData, incidentSeverity: incidentSeverityData, roles: roleData,
+    journeyTrend: journeyTrendData, incidentTrend: incidentTrendData,
+  } = analytics.data;
 
   return (
     <div
-      ref={containerRef}
       className="space-y-6 rounded-2xl border border-orange-100/60 bg-card/95 p-4 shadow-sm backdrop-blur-sm animate-fade-in dark:border-orange-500/20"
     >
       <div className="flex flex-col gap-1 md:flex-row md:items-center md:justify-between">
         <div>
           <h2 className="text-lg font-semibold tracking-tight">Operational Analytics</h2>
           <p className="text-xs text-muted-foreground">
-            Live overview of journeys, incidents, and officers across TCNP operations.
+            Journeys, incidents and officers across TCNP operations.{analytics.isError && " Could not refresh: these are the last figures loaded."}
           </p>
         </div>
       </div>
@@ -384,11 +188,11 @@ export function DashboardCharts() {
               <p className="text-xs text-muted-foreground">No journeys yet.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart key={animationKey} data={animatedJourneyStatusData}>
+                <BarChart data={journeyStatusData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
                   <XAxis
                     dataKey="status"
-                    tickFormatter={(v) => JOURNEY_STATUS_LABELS[v] ?? v}
+                    tickFormatter={journeyStatusLabel}
                     tick={{ fontSize: 11 }}
                     axisLine={false}
                     tickLine={false}
@@ -397,13 +201,13 @@ export function DashboardCharts() {
                   <Tooltip
                     cursor={{ fill: "rgba(148, 163, 184, 0.15)" }}
                     formatter={(value: any) => [value, "Journeys"]}
-                    labelFormatter={(label) => JOURNEY_STATUS_LABELS[label] ?? label}
+                    labelFormatter={(label) => journeyStatusLabel(String(label))}
                   />
                   <Bar
                     dataKey="count"
                     fill={CHART_COLORS.primary}
                     radius={[6, 6, 0, 0]}
-                    isAnimationActive={true}
+                    isAnimationActive={animate}
                     animationDuration={700}
                     animationEasing="ease-out"
                   />
@@ -423,15 +227,15 @@ export function DashboardCharts() {
               <p className="text-xs text-muted-foreground">No incidents recorded yet.</p>
             ) : (
               <ResponsiveContainer width="100%" height="100%">
-                <PieChart key={animationKey}>
+                <PieChart>
                   <Pie
-                    data={animatedIncidentSeverityData}
+                    data={incidentSeverityData}
                     dataKey="count"
                     nameKey="severity"
                     innerRadius={50}
                     outerRadius={80}
                     paddingAngle={4}
-                    isAnimationActive={true}
+                    isAnimationActive={animate}
                     animationDuration={800}
                     animationEasing="ease-out"
                   >
@@ -473,7 +277,7 @@ export function DashboardCharts() {
               // between them, and two dozen slanted axis labels overlapped
               // into an unreadable band.
               <ul className="h-full space-y-1.5 overflow-y-auto pr-1" aria-label="Officers by role">
-                {[...animatedRoleData].sort((x, y) => y.count - x.count).map((entry) => {
+                {[...roleData].sort((x, y) => y.count - x.count).map((entry) => {
                   const total = roleData.find((d) => d.role === entry.role)?.count ?? 0
                   const max = Math.max(...roleData.map((d) => d.count), 1)
                   return (
@@ -504,7 +308,7 @@ export function DashboardCharts() {
                 <p className="text-xs text-muted-foreground">No journeys in the last 7 days.</p>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart key={animationKey} data={animatedJourneyTrendData}>
+                  <LineChart data={journeyTrendData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -516,7 +320,7 @@ export function DashboardCharts() {
                       strokeWidth={2}
                       dot={{ r: 3, strokeWidth: 1, stroke: "#ffffff" }}
                       activeDot={{ r: 5 }}
-                      isAnimationActive={true}
+                      isAnimationActive={animate}
                       animationDuration={700}
                       animationEasing="ease-out"
                     />
@@ -536,7 +340,7 @@ export function DashboardCharts() {
                 <p className="text-xs text-muted-foreground">No incidents in the last 7 days.</p>
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart key={animationKey} data={animatedIncidentTrendData}>
+                  <BarChart data={incidentTrendData}>
                     <CartesianGrid strokeDasharray="3 3" stroke="rgba(148, 163, 184, 0.3)" />
                     <XAxis dataKey="label" tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
                     <YAxis allowDecimals={false} tick={{ fontSize: 11 }} axisLine={false} tickLine={false} />
@@ -545,7 +349,7 @@ export function DashboardCharts() {
                       dataKey="count"
                       fill={CHART_COLORS.red}
                       radius={[6, 6, 0, 0]}
-                      isAnimationActive={true}
+                      isAnimationActive={animate}
                       animationDuration={700}
                       animationEasing="ease-out"
                     />

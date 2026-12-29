@@ -12,13 +12,26 @@ import { Badge } from "@/components/ui/badge"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
 import { uploadErrorForUser } from '@/lib/headshot-image'
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from '@/lib/photo-upload'
 import { PHOTO_INPUT_ACCEPT } from '@/lib/security/upload-validation'
-import { ShieldCheck, Loader2, Search, Plus, Edit, Trash2, User, Upload, Eye, X, RotateCw } from "lucide-react"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { ShieldCheck, Search, Plus, Edit, Trash2, User, X, RotateCw } from "lucide-react"
+import { ListState } from "@/components/ui/list-state"
+import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import Image from "next/image"
+
+const BLANK_ACCESS = {
+    full_name: '',
+    title: '',
+    access_level: 'standard',
+    notes: '',
+    organization: '',
+    contact_info: '',
+    photo_url: '',
+}
+const levelLabel = (level: string | null | undefined) => level === 'vvip' ? 'VVIP' : level === 'vip' ? 'VIP' : 'Standard'
 
 // Defaults to false so a caller that omits it gets read-only, not an open door.
 export default function VIPManagementPanel({ canManage: legacyCanManage = false, theatreId = null }: { canManage?: boolean; theatreId?: string | null }) {
@@ -34,15 +47,8 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
     const [editingVIP, setEditingVIP] = useState<any>(null)
     const [uploading, setUploading] = useState(false)
     const [saving, setSaving] = useState(false)
-    const [formData, setFormData] = useState({
-        full_name: '',
-        title: '',
-        access_level: 'standard',
-        notes: '',
-        organization: '',
-        contact_info: '',
-        photo_url: ''
-    })
+    const [formData, setFormData] = useState(BLANK_ACCESS)
+    const [openedForm, setOpenedForm] = useState(BLANK_ACCESS)
 
     const {
         data: programs = [],
@@ -65,9 +71,9 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
     const effectiveProgramId = selectedProgramId || programs.find((program: any) => program.status === 'active')?.id || programs[0]?.id || ''
     const {
-        data: vips = [],
-        isLoading: vipsLoading,
+        data: loadedVips,
         isError: vipsError,
+        fetchStatus: vipsFetchStatus,
         refetch: refetchVIPs,
     } = useQuery<any[]>({
         queryKey: ['victor', 'vip-access', effectiveProgramId, theatreId],
@@ -86,6 +92,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         retry: 1,
     })
 
+    const vips = useMemo(() => loadedVips ?? [], [loadedVips])
     const filteredVips = useMemo(() => {
         const query = searchQuery.trim().toLocaleLowerCase()
         if (!query) return vips
@@ -95,7 +102,6 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             vip.organization?.toLocaleLowerCase().includes(query)
         )
     }, [searchQuery, vips])
-    const loading = vipsLoading
     const reloadVIPs = () => queryClient.invalidateQueries({ queryKey: ['victor', 'vip-access', effectiveProgramId, theatreId] })
 
     const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -127,9 +133,9 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                 .getPublicUrl(filePath)
 
             setFormData((current) => ({ ...current, photo_url: publicUrl }))
-            toast.success("Photo uploaded successfully")
+            toast.success("Photo added. Save to keep it.")
         } catch (error: any) {
-            notifyError(error, "Failed to upload photo")
+            notifyError(error, "The photo could not be uploaded")
         } finally {
             setUploading(false)
         }
@@ -144,27 +150,27 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         }
 
         if (!effectiveProgramId) {
-            toast.error("Please select a program")
+            toast.error("Choose a programme first")
             return
         }
 
+        if (saving) return
         setSaving(true)
         try {
             if (editingVIP) {
-                const { error } = await (supabase as any)
+                await mustSave((supabase as any)
                     .from('theatre_vips')
                     .update(formData)
                     .eq('id', editingVIP.id)
-
-                if (error) throw error
-                toast.success("VIP updated successfully")
+                    .select('id'))
+                toast.success(`${formData.full_name} updated`)
             } else {
                 const { error } = await (supabase as any)
                     .from('theatre_vips')
                     .insert([{ ...formData, program_id: effectiveProgramId, theatre_id: theatreId }])
 
                 if (error) throw error
-                toast.success("VIP added successfully")
+                toast.success(`${formData.full_name} added`)
             }
 
             setAddDialogOpen(false)
@@ -173,7 +179,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             reloadVIPs()
         } catch (error: any) {
             console.error("Error saving VIP:", error)
-            notifyError(error, "Failed to save VIP")
+            notifyError(error, "The access record could not be saved")
         } finally {
             setSaving(false)
         }
@@ -185,7 +191,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             return
         }
         setEditingVIP(vip)
-        setFormData({
+        const opened = {
             full_name: vip.full_name || '',
             title: vip.title || '',
             access_level: vip.access_level || 'standard',
@@ -193,7 +199,9 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             organization: vip.organization || '',
             contact_info: vip.contact_info || '',
             photo_url: vip.photo_url || ''
-        })
+        }
+        setFormData(opened)
+        setOpenedForm(opened)
         setAddDialogOpen(true)
     }
 
@@ -202,38 +210,30 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         setDetailDialogOpen(true)
     }
 
-    const handleDelete = async (id: string) => {
+    const handleDelete = async (vip: any) => {
         if (!canManage) {
             toast.error('Only Victor Oscar and leadership can remove a senior minister.')
             return
         }
-        if (!await confirm({ message: 'Are you sure you want to remove this VIP?', variant: 'destructive' })) return
+        if (!await confirm({ title: `Remove ${vip.full_name}?`, message: 'They will no longer be on the access list for this programme. This cannot be undone.', confirmText: 'Remove', variant: 'destructive' })) return
 
         try {
-            const { error } = await (supabase as any)
+            await mustSave((supabase as any)
                 .from('theatre_vips')
                 .delete()
-                .eq('id', id)
-
-            if (error) throw error
-            toast.success("VIP removed successfully")
+                .eq('id', vip.id)
+                .select('id'))
+            toast.success(`${vip.full_name} removed`)
             reloadVIPs()
         } catch (error: any) {
             console.error("Error deleting VIP:", error)
-            notifyError(error, "Failed to remove VIP")
+            notifyError(error, "The access record could not be removed")
         }
     }
 
     const resetForm = () => {
-        setFormData({
-            full_name: '',
-            title: '',
-            access_level: 'standard',
-            notes: '',
-            organization: '',
-            contact_info: '',
-            photo_url: ''
-        })
+        setFormData(BLANK_ACCESS)
+        setOpenedForm(BLANK_ACCESS)
     }
 
     const openAddDialog = () => {
@@ -258,13 +258,15 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         <div className="space-y-6">
             <Card>
                 <CardHeader>
-                    <CardTitle>Senior Minister Access</CardTitle>
-                    <CardDescription>Choose a program to view its theatre access directory</CardDescription>
+                    <CardTitle>Senior ministers&apos; access</CardTitle>
+                    <CardDescription>
+                        The access list for one programme at this theatre. Badges, seats and arrivals are kept separately under Victor Operations, in Guests &amp; slides. A name added there does not appear here, so check both before turning anyone away.
+                    </CardDescription>
                 </CardHeader>
                 <CardContent>
                     <Select value={effectiveProgramId} onValueChange={setSelectedProgramId}>
-                        <SelectTrigger id="vip-program" aria-label="Select program" className="w-full">
-                            <SelectValue placeholder={programsLoading ? "Loading programs…" : "Select a program..."} />
+                        <SelectTrigger id="vip-program" aria-label="Programme" className="w-full">
+                            <SelectValue placeholder={programsLoading ? "Loading programmes…" : "Choose a programme"} />
                         </SelectTrigger>
                         <SelectContent>
                             {programs.map((program: any) => (
@@ -274,22 +276,22 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                             ))}
                         </SelectContent>
                     </Select>
-                    {programsError && <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"><span>Programs could not be loaded.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchPrograms()}><RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry</Button></div>}
-                    {!programsLoading && !programsError && programs.length === 0 && <p className="mt-3 text-sm text-muted-foreground">No programs are available yet.</p>}
+                    {programsError && programs.length === 0 && <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"><span>The programmes could not be loaded.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchPrograms()}><RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry</Button></div>}
+                    {!programsLoading && !programsError && programs.length === 0 && <p className="mt-3 text-sm text-muted-foreground">There are no programmes yet.</p>}
                 </CardContent>
             </Card>
 
             {effectiveProgramId && (
                 <Card>
                     <CardHeader>
-                        <div className="flex items-center justify-between">
+                        <div className="flex flex-wrap items-center justify-between gap-3">
                             <div>
                                 <CardTitle className="flex items-center gap-2">
-                                    <ShieldCheck className="h-5 w-5" />
-                                    VIP Directory
+                                    <ShieldCheck className="h-5 w-5" aria-hidden="true" />
+                                    Access list
                                 </CardTitle>
                                 <CardDescription>
-                                    Manage authorized personnel for this program
+                                    Senior ministers and guests allowed in for this programme
                                 </CardDescription>
                             </div>
                             {canManage && <Button onClick={openAddDialog}>
@@ -299,12 +301,12 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                         </div>
                     </CardHeader>
                     <CardContent className="space-y-4">
-                        {vipsError && <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm"><span>Senior minister access could not be loaded.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchVIPs()}><RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry</Button></div>}
                         {/* Search Bar */}
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             <Input
-                                placeholder="Search by name, title, or organization..."
+                                aria-label="Search the access list"
+                                placeholder="Search by name, title or organisation"
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="pl-10"
@@ -312,33 +314,34 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                         </div>
 
                         {/* VIP List */}
-                        {loading ? (
-                            <div className="flex items-center justify-center py-12">
-                                <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                            </div>
-                        ) : vipsError ? null : filteredVips.length === 0 ? (
-                            <div className="text-center py-12">
-                                <User className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" />
-                                <p className="text-muted-foreground mb-4">
-                                    {searchQuery ? 'No senior ministers match your search.' : 'No senior ministers are registered for this program and theatre.'}
-                                </p>
-                                {!searchQuery && canManage && (
-                                    <Button variant="outline" onClick={openAddDialog}>
-                                        <Plus className="mr-2 h-4 w-4" />
-                                        Add First VIP
-                                    </Button>
-                                )}
-                            </div>
-                        ) : (
+                        <ListState
+                            query={{ data: loadedVips, isError: vipsError, fetchStatus: vipsFetchStatus, refetch: refetchVIPs }}
+                            isEmpty={filteredVips.length === 0}
+                            errorTitle="The access list could not be loaded"
+                            empty={(
+                                <div className="text-center py-12">
+                                    <User className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" aria-hidden="true" />
+                                    <p className="text-muted-foreground mb-4">
+                                        {searchQuery ? 'Nobody on this list matches your search.' : 'Nobody is on the access list for this programme and theatre yet.'}
+                                    </p>
+                                    {!searchQuery && canManage && (
+                                        <Button variant="outline" onClick={openAddDialog}>
+                                            <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
+                                            Add the first person
+                                        </Button>
+                                    )}
+                                </div>
+                            )}
+                        >
                             <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
                                 {filteredVips.map((vip) => (
                                     <div
                                         key={vip.id}
-                                        className="group relative min-w-0 rounded-lg border bg-card p-4 transition-colors hover:border-primary/30 hover:bg-accent/40"
+                                        className="flex min-w-0 flex-col justify-between rounded-lg border bg-card p-4 transition-colors hover:border-primary/30 hover:bg-accent/40"
                                     >
                                         <button
                                             type="button"
-                                            className={`flex w-full min-w-0 gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 ${canManage ? 'pr-20 sm:pr-24' : ''}`}
+                                            className="flex w-full min-w-0 gap-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                                             aria-label={`View access details for ${vip.full_name}`}
                                             onClick={() => handleViewDetails(vip)}
                                         >
@@ -362,12 +365,10 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
                                             {/* Info */}
                                             <div className="min-w-0 flex-1">
-                                                <div className="flex items-start justify-between gap-2 mb-1">
-                                                    <h4 className="font-semibold truncate">{vip.full_name}</h4>
-                                                    <Badge variant={getAccessLevelColor(vip.access_level)} className="shrink-0 text-xs">
-                                                        {vip.access_level?.toUpperCase()}
-                                                    </Badge>
-                                                </div>
+                                                <p className="line-clamp-2 break-words font-semibold">{vip.full_name}</p>
+                                                <Badge variant={getAccessLevelColor(vip.access_level)} className="my-1 text-xs">
+                                                    {levelLabel(vip.access_level)}
+                                                </Badge>
                                                 {vip.title && (
                                                     <p className="text-sm text-muted-foreground truncate">{vip.title}</p>
                                                 )}
@@ -380,42 +381,38 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                         </button>
 
                                         {/* Action Buttons */}
-                                        {canManage && <div className="absolute right-2 top-2 flex gap-1 rounded-md bg-card/95 p-0.5 opacity-100 shadow-sm transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
+                                        {canManage && <div className="mt-3 flex gap-2 border-t pt-3">
                                             <Button
-                                                variant="ghost"
-                                                size="icon"
+                                                variant="outline"
+                                                size="sm"
                                                 aria-label={`Edit access for ${vip.full_name}`}
-                                                className="h-8 w-8"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    handleEdit(vip)
-                                                }}
+                                                className="flex-1"
+                                                onClick={() => handleEdit(vip)}
                                             >
-                                                <Edit className="h-3 w-3" />
+                                                <Edit className="h-3.5 w-3.5" aria-hidden="true" />
+                                                Edit
                                             </Button>
                                             <Button
-                                                variant="ghost"
-                                                size="icon"
+                                                variant="outline"
+                                                size="sm"
                                                 aria-label={`Remove access for ${vip.full_name}`}
-                                                className="h-8 w-8 text-destructive hover:text-destructive"
-                                                onClick={(e) => {
-                                                    e.stopPropagation()
-                                                    handleDelete(vip.id)
-                                                }}
+                                                className="flex-1 text-destructive hover:text-destructive"
+                                                onClick={() => void handleDelete(vip)}
                                             >
-                                                <Trash2 className="h-3 w-3" />
+                                                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                                                Remove
                                             </Button>
                                         </div>}
                                     </div>
                                 ))}
                             </div>
-                        )}
+                        </ListState>
 
                         {/* Stats */}
-                        {!loading && vips.length > 0 && (
+                        {vips.length > 0 && (
                             <div className="flex items-center justify-between pt-4 border-t text-sm text-muted-foreground">
                                 <span>
-                                    Showing {filteredVips.length} of {vips.length} VIP{vips.length !== 1 ? 's' : ''}
+                                    Showing {filteredVips.length} of {vips.length}
                                 </span>
                                 <div className="flex flex-wrap gap-x-4 gap-y-1">
                                     <span>VVIP: {vips.filter(v => v.access_level === 'vvip').length}</span>
@@ -432,7 +429,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             <Dialog open={detailDialogOpen} onOpenChange={setDetailDialogOpen}>
                 <DialogContent className="sm:max-w-[600px]">
                     <DialogHeader>
-                        <DialogTitle>VIP Details</DialogTitle>
+                        <DialogTitle>Access details</DialogTitle>
                     </DialogHeader>
                     {selectedVIP && (
                         <div className="space-y-6">
@@ -460,7 +457,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                     <h3 className="text-2xl font-bold">{selectedVIP.full_name}</h3>
                                     <div className="flex items-center justify-center gap-2 mt-2">
                                         <Badge variant={getAccessLevelColor(selectedVIP.access_level)}>
-                                            {selectedVIP.access_level?.toUpperCase()}
+                                            {levelLabel(selectedVIP.access_level)}
                                         </Badge>
                                     </div>
                                 </div>
@@ -468,26 +465,26 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 <div className="grid gap-3">
                                     {selectedVIP.title && (
                                         <div>
-                                            <Label className="text-muted-foreground">Title/Position</Label>
+                                            <p className="text-sm text-muted-foreground">Title or position</p>
                                             <p className="font-medium">{selectedVIP.title}</p>
                                         </div>
                                     )}
                                     {selectedVIP.organization && (
                                         <div>
-                                            <Label className="text-muted-foreground">Organization</Label>
+                                            <p className="text-sm text-muted-foreground">Organisation</p>
                                             <p className="font-medium">{selectedVIP.organization}</p>
                                         </div>
                                     )}
                                     {selectedVIP.contact_info && (
                                         <div>
-                                            <Label className="text-muted-foreground">Contact Information</Label>
+                                            <p className="text-sm text-muted-foreground">Contact</p>
                                             <p className="font-medium">{selectedVIP.contact_info}</p>
                                         </div>
                                     )}
                                     {selectedVIP.notes && (
                                         <div>
-                                            <Label className="text-muted-foreground">Notes</Label>
-                                            <p className="font-medium">{selectedVIP.notes}</p>
+                                            <p className="text-sm text-muted-foreground">Notes</p>
+                                            <p className="whitespace-pre-wrap font-medium">{selectedVIP.notes}</p>
                                         </div>
                                     )}
                                 </div>
@@ -511,18 +508,18 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             </Dialog>
 
             {/* Add/Edit Dialog */}
-            <Dialog open={addDialogOpen} onOpenChange={(open) => canManage && setAddDialogOpen(open)}>
+            <Dialog open={addDialogOpen} onOpenChange={(open) => canManage && setAddDialogOpen(open)} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
                 <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
-                        <DialogTitle>{editingVIP ? 'Edit VIP' : 'Add VIP'}</DialogTitle>
+                        <DialogTitle>{editingVIP ? 'Edit access' : 'Add VIP'}</DialogTitle>
                         <DialogDescription>
-                            {editingVIP ? 'Update VIP information' : 'Add a new VIP to this program'}
+                            {editingVIP ? 'Change what the access list says about this person.' : 'Add a senior minister or guest to the access list for this programme.'}
                         </DialogDescription>
                     </DialogHeader>
                     <form onSubmit={handleSubmit} className="space-y-4">
                         {/* Photo Upload */}
                         <div className="space-y-2">
-                            <Label>Photo</Label>
+                            <Label htmlFor="vip-photo">Photo</Label>
                             <div className="flex items-center gap-4">
                                 {formData.photo_url ? (
                                     <div className="relative w-20 h-20 rounded-full overflow-hidden border-2 border-primary/20">
@@ -536,9 +533,9 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                             type="button"
                                             onClick={() => setFormData({ ...formData, photo_url: '' })}
                                             aria-label="Remove photo"
-                                            className="absolute inset-0 flex items-center justify-center bg-black/50 opacity-100 transition-opacity sm:opacity-0 sm:hover:opacity-100 sm:focus-visible:opacity-100"
+                                            className="absolute inset-0 flex items-center justify-center bg-black/50"
                                         >
-                                            <X className="h-6 w-6 text-white" />
+                                            <X className="h-6 w-6 text-white" aria-hidden="true" />
                                         </button>
                                     </div>
                                 ) : (
@@ -548,6 +545,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 )}
                                 <div className="flex-1">
                                     <Input
+                                        id="vip-photo"
                                         type="file"
                                         accept={PHOTO_INPUT_ACCEPT}
                                         onChange={handlePhotoUpload}
@@ -573,7 +571,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="title">Title/Position</Label>
+                                <Label htmlFor="title">Title or position</Label>
                                 <Input
                                     id="title"
                                     value={formData.title}
@@ -585,7 +583,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
                         <div className="grid gap-4 md:grid-cols-2">
                             <div className="space-y-2">
-                                <Label htmlFor="organization">Organization</Label>
+                                <Label htmlFor="organization">Organisation</Label>
                                 <Input
                                     id="organization"
                                     value={formData.organization}
@@ -594,12 +592,12 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 />
                             </div>
                             <div className="space-y-2">
-                                <Label htmlFor="access_level">Access Level *</Label>
+                                <Label htmlFor="access_level">Access level *</Label>
                                 <Select
                                     value={formData.access_level}
                                     onValueChange={(value) => setFormData({ ...formData, access_level: value })}
                                 >
-                                    <SelectTrigger>
+                                    <SelectTrigger id="access_level">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -612,12 +610,12 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                         </div>
 
                         <div className="space-y-2">
-                            <Label htmlFor="contact_info">Contact Information</Label>
+                            <Label htmlFor="contact_info">Contact</Label>
                             <Input
                                 id="contact_info"
                                 value={formData.contact_info}
                                 onChange={(e) => setFormData({ ...formData, contact_info: e.target.value })}
-                                placeholder="Phone, email, etc."
+                                placeholder="Phone or email"
                             />
                         </div>
 
@@ -627,32 +625,15 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 id="notes"
                                 value={formData.notes}
                                 onChange={(e) => setFormData({ ...formData, notes: e.target.value })}
-                                placeholder="Additional information..."
+                                placeholder="Anything the officers at the door should know"
                                 rows={3}
                             />
                         </div>
 
                         <div className="flex justify-end gap-2">
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => {
-                                    setAddDialogOpen(false)
-                                    setEditingVIP(null)
-                                    resetForm()
-                                }}
-                            >
-                                Cancel
-                            </Button>
-                            <Button type="submit" disabled={saving || uploading}>
-                                {saving || uploading ? (
-                                    <>
-                                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                                        {uploading ? 'Uploading...' : 'Saving...'}
-                                    </>
-                                ) : (
-                                    <>{editingVIP ? 'Update' : 'Add'} VIP</>
-                                )}
+                            <DialogClose>Cancel</DialogClose>
+                            <Button type="submit" pending={saving || uploading}>
+                                {uploading ? 'Uploading photo…' : saving ? 'Saving…' : editingVIP ? 'Save access' : 'Add VIP'}
                             </Button>
                         </div>
                     </form>

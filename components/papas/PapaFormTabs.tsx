@@ -1,14 +1,16 @@
 'use client'
 
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
-import { Badge } from '@/components/ui/badge'
-import { Lock, Plus, X } from 'lucide-react'
+import { DialogClose } from '@/components/ui/dialog'
+import { Lock } from 'lucide-react'
+import { AssistantEditor, SpeakingSlotEditor } from '@/components/papas/PapaLists'
+import { filledRows, papaAssistants, speakingSlots } from '@/components/papas/briefing-values'
 import { micOptionsFor } from '@/lib/constants/papaBriefingFields'
 import { PASSPORT_COUNTRY_MAX, PASSPORT_NUMBER_MAX } from '@/lib/papa-privacy'
 import { toLocalInputValue } from '@/lib/den-work'
@@ -76,7 +78,8 @@ type PapaFormTabsProps = {
   initialData?: Partial<PapaFormData>
   events: Array<{ id: string; name: string }>
   onSubmit: (data: PapaFormData) => Promise<void>
-  onCancel: () => void
+  /** Tells the dialog there is something to lose, so closing it asks first. */
+  onDirtyChange?: (dirty: boolean) => void
   isEditing?: boolean
   /** The parent's save is in flight (e.g. mutation.isPending). */
   pending?: boolean
@@ -93,7 +96,7 @@ export default function PapaFormTabs({
   initialData,
   events,
   onSubmit,
-  onCancel,
+  onDirtyChange,
   isEditing = false,
   pending = false,
   showPassport = false,
@@ -102,7 +105,8 @@ export default function PapaFormTabs({
   const [activeTab, setActiveTab] = useState('basic')
   const [submitting, setSubmitting] = useState(false)
   const busy = pending || submitting
-  const [formData, setFormData] = useState<PapaFormData>({
+  const [errors, setErrors] = useState<{ event_id?: string; title?: string; full_name?: string }>({})
+  const [saved] = useState<PapaFormData>(() => ({
     event_id: initialData?.event_id || '',
     title: initialData?.title || '',
     full_name: initialData?.full_name || '',
@@ -137,10 +141,22 @@ export default function PapaFormTabs({
     dietary_restrictions: initialData?.dietary_restrictions || '',
     accommodation_preferences: initialData?.accommodation_preferences || '',
     additional_notes: initialData?.additional_notes || '',
-    speaking_schedule: initialData?.speaking_schedule || [],
+    speaking_schedule: speakingSlots(initialData?.speaking_schedule),
     entourage_count: initialData?.entourage_count || 0,
-    personal_assistants: initialData?.personal_assistants || []
-  })
+    personal_assistants: papaAssistants(initialData?.personal_assistants),
+  }))
+  const [formData, setFormData] = useState<PapaFormData>(saved)
+  const dirty = JSON.stringify(formData) !== JSON.stringify(saved)
+  useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
+  // The field to go to once its tab is on the page.
+  const goTo = useRef<string | null>(null)
+  useEffect(() => {
+    if (!goTo.current) return
+    const field = document.getElementById(goTo.current)
+    if (!field) return
+    goTo.current = null
+    field.focus()
+  }, [errors, activeTab])
 
   // A music minister does not speak: what only a speaker needs is left out of
   // the form. Anything already filled in stays in formData, so it is saved as
@@ -151,59 +167,40 @@ export default function PapaFormTabs({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     if (busy) return
+    // The browser only checks fields that are on the page, and the ones on
+    // another tab are not: a Papa could be saved with no name.
+    const missing = {
+      event_id: formData.event_id ? undefined : 'Choose the Programme he is coming for.',
+      title: formData.title.trim() || isMusicMinister ? undefined : 'Enter his title, e.g. Pastor.',
+      full_name: formData.full_name.trim() ? undefined : 'Enter his full name.',
+    }
+    setErrors(missing)
+    const first = (['event_id', 'title', 'full_name'] as const).find(field => missing[field])
+    if (first) {
+      goTo.current = first
+      setActiveTab('basic')
+      return
+    }
     setSubmitting(true)
     try {
-      await onSubmit(formData)
+      await onSubmit({
+        ...formData,
+        title: formData.title.trim(),
+        full_name: formData.full_name.trim(),
+        speaking_schedule: filledRows(formData.speaking_schedule),
+        personal_assistants: filledRows(formData.personal_assistants),
+      })
     } finally {
       setSubmitting(false)
     }
   }
 
-  const addSpeakingSchedule = () => {
-    setFormData({
-      ...formData,
-      speaking_schedule: [
-        ...formData.speaking_schedule,
-        { day: '', time: '', topic: '' }
-      ]
-    })
-  }
-
-  const removeSpeakingSchedule = (index: number) => {
-    setFormData({
-      ...formData,
-      speaking_schedule: formData.speaking_schedule.filter((_, i) => i !== index)
-    })
-  }
-
-  const updateSpeakingSchedule = (index: number, field: string, value: string) => {
-    const updated = [...formData.speaking_schedule]
-    updated[index] = { ...updated[index], [field]: value }
-    setFormData({ ...formData, speaking_schedule: updated })
-  }
-
-  const addPersonalAssistant = () => {
-    setFormData({
-      ...formData,
-      personal_assistants: [
-        ...formData.personal_assistants,
-        { name: '', role: '', phone: '' }
-      ]
-    })
-  }
-
-  const removePersonalAssistant = (index: number) => {
-    setFormData({
-      ...formData,
-      personal_assistants: formData.personal_assistants.filter((_, i) => i !== index)
-    })
-  }
-
-  const updatePersonalAssistant = (index: number, field: string, value: string) => {
-    const updated = [...formData.personal_assistants]
-    updated[index] = { ...updated[index], [field]: value }
-    setFormData({ ...formData, personal_assistants: updated })
-  }
+  const errorNote = (field: 'event_id' | 'title' | 'full_name') => errors[field]
+    ? <p id={`${field}_error`} role="alert" className="text-xs text-destructive">{errors[field]}</p>
+    : null
+  const errorProps = (field: 'event_id' | 'title' | 'full_name') => errors[field]
+    ? { 'aria-invalid': true as const, 'aria-describedby': `${field}_error` }
+    : {}
 
   return (
     <form onSubmit={handleSubmit} className="space-y-6">
@@ -223,32 +220,36 @@ export default function PapaFormTabs({
             <CardContent className="pt-6 space-y-4">
               <div className="grid gap-4 md:grid-cols-2">
                 <div className="space-y-2">
-                  <Label htmlFor="event_id">Event *</Label>
+                  <Label htmlFor="event_id">Programme *</Label>
                   <select
                     id="event_id"
                     required
+                    {...errorProps('event_id')}
                     value={formData.event_id}
                     onChange={(e) => setFormData({ ...formData, event_id: e.target.value })}
                     className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
-                    <option value="">Select event</option>
+                    <option value="">Select Programme</option>
                     {events.map((event) => (
                       <option key={event.id} value={event.id}>
                         {event.name}
                       </option>
                     ))}
                   </select>
+                  {errorNote('event_id')}
                 </div>
 
                 <div className="space-y-2">
                   <Label htmlFor="title">{isMusicMinister ? 'Title' : 'Title *'}</Label>
                   <Input
                     id="title"
+                    {...errorProps('title')}
                     required={!isMusicMinister}
                     placeholder={isMusicMinister ? 'Leave blank if he has none' : 'e.g., Bishop, Pastor, Dr.'}
                     value={formData.title}
                     onChange={(e) => setFormData({ ...formData, title: e.target.value })}
                   />
+                  {errorNote('title')}
                 </div>
               </div>
 
@@ -256,11 +257,13 @@ export default function PapaFormTabs({
                 <Label htmlFor="full_name">Full Name *</Label>
                 <Input
                   id="full_name"
+                  {...errorProps('full_name')}
                   required
                   placeholder="Full name of the guest"
                   value={formData.full_name}
                   onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
                 />
+                {errorNote('full_name')}
               </div>
 
               <label
@@ -278,7 +281,7 @@ export default function PapaFormTabs({
                 <span className="min-w-0">
                   <span className="block text-sm font-medium">Music minister</span>
                   <span id="is_music_minister_hint" className="block text-sm text-muted-foreground">
-                    All the music ministers of a program share one chat, named Music Ministers. He gets no chat of his own, and the options only a speaker needs are left out.
+                    All the music ministers of a Programme share one chat, named Music Ministers. He gets no chat of his own, and the options only a speaker needs are left out.
                   </span>
                 </span>
               </label>
@@ -464,7 +467,7 @@ export default function PapaFormTabs({
                     id="uses_stage_props"
                     checked={formData.uses_stage_props}
                     onChange={(e) => setFormData({ ...formData, uses_stage_props: e.target.checked })}
-                    className="h-4 w-4"
+                    className="h-5 w-5 shrink-0"
                   />
                   <Label htmlFor="uses_stage_props">Uses Stage Props</Label>
                 </div>
@@ -475,7 +478,7 @@ export default function PapaFormTabs({
                     id="has_slides"
                     checked={formData.has_slides}
                     onChange={(e) => setFormData({ ...formData, has_slides: e.target.checked })}
-                    className="h-4 w-4"
+                    className="h-5 w-5 shrink-0"
                   />
                   <Label htmlFor="has_slides">Has Slides</Label>
                 </div>
@@ -488,7 +491,7 @@ export default function PapaFormTabs({
                     id="needs_clicker"
                     checked={formData.needs_clicker}
                     onChange={(e) => setFormData({ ...formData, needs_clicker: e.target.checked })}
-                    className="h-4 w-4"
+                    className="h-5 w-5 shrink-0"
                   />
                   <Label htmlFor="needs_clicker">Needs a Presentation Clicker</Label>
                 </div>
@@ -515,7 +518,7 @@ export default function PapaFormTabs({
                     id="needs_water_on_stage"
                     checked={formData.needs_water_on_stage}
                     onChange={(e) => setFormData({ ...formData, needs_water_on_stage: e.target.checked })}
-                    className="h-4 w-4"
+                    className="h-5 w-5 shrink-0"
                   />
                   <Label htmlFor="needs_water_on_stage">Needs Water On Stage</Label>
                 </div>
@@ -526,7 +529,7 @@ export default function PapaFormTabs({
                     id="needs_face_towels"
                     checked={formData.needs_face_towels}
                     onChange={(e) => setFormData({ ...formData, needs_face_towels: e.target.checked })}
-                    className="h-4 w-4"
+                    className="h-5 w-5 shrink-0"
                   />
                   <Label htmlFor="needs_face_towels">Needs Face Towels</Label>
                 </div>
@@ -652,60 +655,17 @@ export default function PapaFormTabs({
         <TabsContent value="speaking" className="space-y-4">
           <Card>
             <CardContent className="pt-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <Label>{isMusicMinister ? 'When He Ministers (Day & Time)' : 'Speaking Schedule (Day & Time)'}</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addSpeakingSchedule}
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  {isMusicMinister ? 'Add Time' : 'Add Schedule'}
-                </Button>
-              </div>
-
-              {formData.speaking_schedule.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-8">
-                  {isMusicMinister
-                    ? 'No times added yet. Click "Add Time" to add the days and times he ministers.'
-                    : 'No speaking schedule added yet. Click "Add Schedule" to add speaking days and times.'}
+              <h3 className="text-sm font-medium">{isMusicMinister ? 'When He Ministers (Day & Time)' : 'Speaking Schedule (Day & Time)'}</h3>
+              {formData.speaking_schedule.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {isMusicMinister ? 'No times added yet.' : 'No speaking times added yet.'}
                 </p>
-              ) : (
-                <div className="space-y-3">
-                  {formData.speaking_schedule.map((schedule, index) => (
-                    <div key={index} className="flex items-start space-x-2 p-3 border rounded-lg">
-                      <div className={`flex-1 grid gap-3 ${isMusicMinister ? 'md:grid-cols-2' : 'md:grid-cols-3'}`}>
-                        <Input
-                          placeholder="Day (e.g., Monday)"
-                          value={schedule.day}
-                          onChange={(e) => updateSpeakingSchedule(index, 'day', e.target.value)}
-                        />
-                        <Input
-                          placeholder="Time (e.g., 10:00 AM)"
-                          value={schedule.time}
-                          onChange={(e) => updateSpeakingSchedule(index, 'time', e.target.value)}
-                        />
-                        {!isMusicMinister && (
-                          <Input
-                            placeholder="Topic"
-                            value={schedule.topic}
-                            onChange={(e) => updateSpeakingSchedule(index, 'topic', e.target.value)}
-                          />
-                        )}
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => removeSpeakingSchedule(index)}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
               )}
+              <SpeakingSlotEditor
+                slots={formData.speaking_schedule}
+                isMusicMinister={isMusicMinister}
+                onChange={speaking_schedule => setFormData({ ...formData, speaking_schedule })}
+              />
             </CardContent>
           </Card>
         </TabsContent>
@@ -721,72 +681,29 @@ export default function PapaFormTabs({
                   type="number"
                   min="0"
                   value={formData.entourage_count}
-                  onChange={(e) => setFormData({ ...formData, entourage_count: parseInt(e.target.value) || 0 })}
+                  onChange={(e) => setFormData({ ...formData, entourage_count: Math.max(0, parseInt(e.target.value) || 0) })}
                 />
               </div>
 
-              <div className="flex items-center justify-between">
-                <Label>{isMusicMinister ? 'Personal Assistants and Band' : 'Personal Assistants'}</Label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={addPersonalAssistant}
-                >
-                  <Plus className="mr-2 h-4 w-4" />
-                  {isMusicMinister ? 'Add Person' : 'Add PA'}
-                </Button>
-              </div>
-
-              {formData.personal_assistants.length === 0 ? (
-                <p className="text-sm text-muted-foreground text-center py-8">
-                  {isMusicMinister
-                    ? 'Nobody added yet. Click "Add Person" to add assistants, instrumentalists or backing singers.'
-                    : 'No personal assistants added yet. Click "Add PA" to add personal assistants.'}
+              <h3 className="text-sm font-medium">{isMusicMinister ? 'Personal Assistants and Band' : 'Personal Assistants'}</h3>
+              {formData.personal_assistants.length === 0 && (
+                <p className="text-sm text-muted-foreground">
+                  {isMusicMinister ? 'Nobody added yet. Add assistants, instrumentalists or backing singers.' : 'No personal assistants added yet.'}
                 </p>
-              ) : (
-                <div className="space-y-3">
-                  {formData.personal_assistants.map((pa, index) => (
-                    <div key={index} className="flex items-start space-x-2 p-3 border rounded-lg">
-                      <div className="flex-1 grid gap-3 md:grid-cols-3">
-                        <Input
-                          placeholder="Name"
-                          value={pa.name}
-                          onChange={(e) => updatePersonalAssistant(index, 'name', e.target.value)}
-                        />
-                        <Input
-                          placeholder={isMusicMinister ? 'Role (e.g., PA, Keyboardist)' : 'Role'}
-                          value={pa.role}
-                          onChange={(e) => updatePersonalAssistant(index, 'role', e.target.value)}
-                        />
-                        <Input
-                          placeholder="Phone"
-                          value={pa.phone}
-                          onChange={(e) => updatePersonalAssistant(index, 'phone', e.target.value)}
-                        />
-                      </div>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => removePersonalAssistant(index)}
-                      >
-                        <X className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  ))}
-                </div>
               )}
+              <AssistantEditor
+                assistants={formData.personal_assistants}
+                isMusicMinister={isMusicMinister}
+                onChange={personal_assistants => setFormData({ ...formData, personal_assistants })}
+              />
             </CardContent>
           </Card>
         </TabsContent>
       </Tabs>
 
       {/* Form Actions */}
-      <div className="flex justify-end space-x-2">
-        <Button type="button" variant="outline" onClick={onCancel}>
-          Cancel
-        </Button>
+      <div className="flex justify-end gap-2">
+        <DialogClose>Cancel</DialogClose>
         <Button type="submit" pending={busy}>
           {isEditing ? 'Update' : 'Create'} Papa
         </Button>

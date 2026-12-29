@@ -9,11 +9,11 @@ import { toast } from "sonner"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
@@ -34,7 +34,7 @@ import {
   type DenRepositoryItem,
   type DenRepositoryKind,
 } from "@/lib/den-repository"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 
 type Props = {
@@ -99,21 +99,21 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
       }
       if (form.source === "link") {
         const url = normalizeLink(form.link)
-        if (!url) throw new Error("Enter a link that starts with https://")
+        if (!url) throw new UserFacingError("Enter a link that starts with https://")
         const { error } = await db.from("den_repository_items").insert([{ ...base, kind: "link", external_url: url }])
         if (error) throw error
         return
       }
       if (form.source === "note") {
-        if (!form.body.trim()) throw new Error("Write the note before saving it.")
+        if (!form.body.trim()) throw new UserFacingError("Write the note before saving it.")
         const { error } = await db.from("den_repository_items").insert([{ ...base, kind: "note", body: form.body.trim() }])
         if (error) throw error
         return
       }
       const file = form.file
-      if (!file) throw new Error("Choose a file to upload.")
+      if (!file) throw new UserFacingError("Choose a file to upload.")
       const rejection = fileRejection(file)
-      if (rejection) throw new Error(rejection)
+      if (rejection) throw new UserFacingError(rejection)
       const path = storagePathFor("library", file.name, crypto.randomUUID())
       const { error: uploadError } = await supabase.storage.from(DEN_BUCKET).upload(path, file, { contentType: file.type })
       if (uploadError) throw uploadError
@@ -134,7 +134,7 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
     mutationFn: async (item: DenRepositoryItem) => {
       const { data, error } = await db.from("den_repository_items").delete().eq("id", item.id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to remove this.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to remove this.")
       // The record is gone first, so a failed file removal can never leave a broken entry behind.
       if (item.storage_path) await supabase.storage.from(DEN_BUCKET).remove([item.storage_path])
     },
@@ -198,12 +198,12 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
             </Select>
           </div>
 
-          {items.isLoading ? (
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div>
-          ) : items.isError ? (
-            <ErrorState title="Could not load the repository" onRetry={() => items.refetch()} />
-          ) : list.length === 0 ? (
-            <EmptyState
+          <ListState
+            query={items}
+            isEmpty={list.length === 0}
+            errorTitle="Could not load the repository"
+            skeleton={<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div>}
+            empty={<EmptyState
               icon={FolderOpen}
               title={filtered ? "Nothing matches" : "The repository is empty"}
               description={filtered
@@ -211,8 +211,8 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
                 : canManage ? "Start with the documents the team asks for most: the Den SOP, set-up guide and report template." : "The Team Lead adds documents here."}
               action={filtered ? <Button variant="outline" onClick={() => { setSearch(""); setCategory("all") }}>Clear search</Button> : undefined}
               className="py-10"
-            />
-          ) : (
+            />}
+          >
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {list.map(item => {
                 const Icon = KIND_ICON[item.kind] ?? FileText
@@ -258,11 +258,11 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
                 )
               })}
             </ul>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
-      <Dialog open={addOpen} onOpenChange={setAddOpen}>
+      <Dialog open={addOpen} onOpenChange={setAddOpen} dirty={JSON.stringify({ ...form, file: null }) !== JSON.stringify({ ...EMPTY_FORM, file: null }) || Boolean(form.file)}>
         <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
           <DialogHeader>
             <DialogTitle>Add to the repository</DialogTitle>
@@ -343,7 +343,7 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
               </label>
             )}
             <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setAddOpen(false)}>Cancel</Button>
+              <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={addItem.isPending} disabled={!form.title.trim() || (form.source === "file" && (!form.file || Boolean(fileRejection(form.file))))}>
                 {form.source === "file" ? "Upload" : "Save"}
               </Button>

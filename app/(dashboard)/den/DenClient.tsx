@@ -10,7 +10,7 @@ import {
 } from "lucide-react"
 import { DenProgrammeProvider } from "@/components/den/ChooseProgramme"
 import DenGuide from "@/components/den/DenGuide"
-import DenLocations, { type DenProgram } from "@/components/den/DenLocations"
+import DenLocations from "@/components/den/DenLocations"
 import DenMenus from "@/components/den/DenMenus"
 import DenGuests from "@/components/den/DenGuests"
 import DenInventory from "@/components/den/DenInventory"
@@ -40,6 +40,7 @@ import {
   canManagePostings, canTakeMealOrders, programmeWorkNotice,
 } from "@/lib/site-unit-permissions"
 import { createClient } from "@/lib/supabase/client"
+import { useProgrammes } from "@/lib/use-programmes"
 import { isAdmin } from "@/lib/utils"
 
 // The dashboard is the only tab that draws charts, so its chart library is
@@ -122,17 +123,9 @@ export default function DenClient({ initialDens, initialDensError = false, initi
   }
   const [profile, setProfile] = useState<OfficerProfileData | null>(null)
 
-  const { data: programs = [], isSuccess: programsLoaded } = useQuery({
-    // Same shape (id, name, status) as OfficersClient's programs query, so
-    // it's safe to share this key — see ProgramsClient.tsx for why pages
-    // with DIFFERENT select() shapes must not share the bare ['programs'] key.
-    queryKey: ["programs", "lite-status"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("programs").select("id, name, status").order("name")
-      if (error) throw error
-      return data as DenProgram[]
-    },
-  })
+  const programsQuery = useProgrammes()
+  const { programmes: programs } = programsQuery
+  const programsLoaded = programsQuery.data !== undefined
   const selectedProgram = resolveDenProgramme(chosenProgram, programs, programsLoaded)
 
   const role = currentUser?.role ?? null
@@ -213,7 +206,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
   // Den lounges only, under their own key: sharing ['nests'] with the Nests
   // page seeded that page with this (den-only) list. A failed server read is
   // not a fresh empty list, so it seeds nothing and the client fetches.
-  const { data: dens = [], isError: densFailed, refetch: refetchDens } = useQuery({
+  const densQuery = useQuery({
     queryKey: ["nests", "den"],
     queryFn: async () => {
       const { data, error } = await supabase.from("nests").select("*, programs(name)").eq("type", "den").order("name").limit(100)
@@ -222,6 +215,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
     },
     initialData: initialDensError ? undefined : initialDens,
   })
+  const dens = densQuery.data ?? []
 
   const programName = selectedProgram === "all"
     ? null
@@ -229,7 +223,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
   const openProfile = (member: DenTeamMember) => setProfile(toProfile(member))
 
   return (
-    <DenProgrammeProvider value={{ programs, loaded: programsLoaded, select: selectProgram }}>
+    <DenProgrammeProvider value={{ programs, loaded: programsLoaded, failed: programsQuery.isError, retry: () => { void programsQuery.refetch() }, select: selectProgram }}>
     <div className="space-y-5 page-enter">
       <PageHeader
         icon={Home}
@@ -262,11 +256,13 @@ export default function DenClient({ initialDens, initialDensError = false, initi
         }
       />
 
-      {densFailed && (
+      {/* The Locations tab says so itself. */}
+      {densQuery.isError && tab !== "locations" && (
         <ErrorState
           title="Could not load Den locations"
           description="Check your connection and try again."
-          onRetry={() => { void refetchDens() }}
+          onRetry={() => { void densQuery.refetch() }}
+          retrying={densQuery.isFetching}
           className="rounded-2xl border"
         />
       )}
@@ -302,7 +298,8 @@ export default function DenClient({ initialDens, initialDensError = false, initi
 
         <TabsContent value="overview">
           <DenOverview
-            dens={dens}
+            dens={densQuery.data}
+            densFailed={densQuery.isError}
             selectedProgram={selectedProgram}
             programName={programName}
             canManageTeam={canManageTeam}
@@ -315,7 +312,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
         <TabsContent value="service">
           <div className="space-y-6">
             {floorNotice && (
-              <p role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-300">
+              <p role="status" className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm">
                 {floorNotice}
               </p>
             )}
@@ -348,7 +345,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
 
         <TabsContent value="locations">
           <DenLocations
-            dens={dens}
+            densQuery={densQuery}
             programs={programs}
             selectedProgram={selectedProgram}
             canManage={canManage}

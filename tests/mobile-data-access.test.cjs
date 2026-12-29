@@ -19,6 +19,7 @@ function openOfflinePage(network) {
   let now = 0, id = 0
   const timers = new Map()
   vm.runInNewContext(script, {
+    navigator: { onLine: true }, sessionStorage: { getItem: () => null, setItem() {} },
     document: { hidden: false, getElementById: key => elements[key], addEventListener() {} },
     window: { addEventListener(name, fn) { page.on[name] = fn }, location: { reload() { page.reloads += 1 } } },
     AbortController, Promise, Date: { now: () => now },
@@ -30,7 +31,7 @@ function openOfflinePage(network) {
       const after = network[host]
       return new Promise((resolve, reject) => {
         if (after === 'refused') reject(new TypeError('Load failed'))
-        else if (after !== 'silent') timers.set(id += 1, { at: now + after, fn: () => resolve(host === 'app' ? { ok: true, type: 'basic' } : { ok: false, type: 'opaque' }) })
+        else if (after !== 'silent') timers.set(id += 1, { at: now + after, fn: () => resolve(host === 'app' ? { ok: true, type: 'basic', redirected: false, headers: { get: () => 'application/json' } } : { ok: false, type: 'opaque' }) })
       })
     },
   })

@@ -16,8 +16,17 @@ const VIEWPORT_SIZE = 288 // CSS px — square crop window shown to the user
 const OUTPUT_SIZE = 512   // px — exported headshot resolution, unless the caller asks for another
 const MIN_ZOOM = 1
 const MAX_ZOOM = 4
+const KEY_STEP = 12  // px moved by one press of an arrow key
 
 type Point = { x: number; y: number }
+
+/** Where the fingers are: the middle of them and, for two, how far apart. */
+function fingers([a, b]: Point[]): { middle: Point; spread: number } {
+  return b
+    ? { middle: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, spread: Math.hypot(a.x - b.x, a.y - b.y) }
+    : { middle: a, spread: 0 }
+}
+
 /** loading: the browser is opening the photo; converting: a second decoder is trying. */
 type LoadStatus = "idle" | "loading" | "converting" | "ready" | "error"
 
@@ -36,7 +45,7 @@ export function HeadshotCropDialog({
   onCropped,
   onChooseAnother,
   title = "Frame Your Headshot",
-  description = "Drag to reposition and zoom to crop — only the framed area is used as your headshot.",
+  description = "Drag to move the photo, pinch or use the slider to zoom. Only the framed area is used.",
   shape = "circle",
   outputSize = OUTPUT_SIZE,
 }: {
@@ -65,7 +74,8 @@ export function HeadshotCropDialog({
   const [status, setStatus] = useState<LoadStatus>("idle")
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [preparing, setPreparing] = useState(false)
-  const dragStartRef = useRef<{ pointer: Point; pan: Point } | null>(null)
+  const pointersRef = useRef(new Map<number, Point>())
+  const gestureRef = useRef<{ middle: Point; spread: number; pan: Point; zoom: number } | null>(null)
   // Object URLs created for the current file (the original, and a converted
   // JPEG when the browser could not open the original). Revoked on change.
   // One object per chosen file; `cancelled` is set when a different file
@@ -84,6 +94,8 @@ export function HeadshotCropDialog({
     setFaceFound(null)
     setErrorMessage(null)
     setPreparing(false)
+    pointersRef.current.clear()
+    gestureRef.current = null
     if (!file) { setImgUrl(null); setStatus("idle"); return }
     const url = URL.createObjectURL(file)
     load.urls.push(url)
@@ -184,18 +196,47 @@ export function HeadshotCropDialog({
     return naturalSize ? clampPanToFrame(next, naturalSize, scale, VIEWPORT_SIZE) : next
   }, [naturalSize])
 
+  // One finger moves the photo; two pinch to zoom it. Each finger that lands or
+  // lifts starts the gesture afresh from what is on screen, so nothing jumps.
+  const startGesture = () => {
+    const points = [...pointersRef.current.values()]
+    gestureRef.current = points.length ? { ...fingers(points), pan, zoom } : null
+    setDragging(points.length > 0)
+  }
   const onPointerDown = (e: React.PointerEvent) => {
-    setDragging(true)
-    dragStartRef.current = { pointer: { x: e.clientX, y: e.clientY }, pan }
-    ;(e.target as HTMLElement).setPointerCapture(e.pointerId)
+    if (pointersRef.current.size >= 2) return
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    e.currentTarget.setPointerCapture?.(e.pointerId)
+    startGesture()
   }
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!dragging || !dragStartRef.current) return
-    const dx = e.clientX - dragStartRef.current.pointer.x
-    const dy = e.clientY - dragStartRef.current.pointer.y
-    setPan(clampPan({ x: dragStartRef.current.pan.x + dx, y: dragStartRef.current.pan.y + dy }, effectiveScale))
+    const start = gestureRef.current
+    if (!start || !pointersRef.current.has(e.pointerId)) return
+    pointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY })
+    const now = fingers([...pointersRef.current.values()])
+    const nextZoom = start.spread && now.spread
+      ? Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, start.zoom * now.spread / start.spread))
+      : start.zoom
+    // The spot under the fingers stays under the fingers.
+    const box = e.currentTarget.getBoundingClientRect()
+    const centre = { x: box.left + VIEWPORT_SIZE / 2, y: box.top + VIEWPORT_SIZE / 2 }
+    const ratio = nextZoom / start.zoom
+    setZoom(nextZoom)
+    setPan(clampPan({
+      x: now.middle.x - centre.x - (start.middle.x - centre.x - start.pan.x) * ratio,
+      y: now.middle.y - centre.y - (start.middle.y - centre.y - start.pan.y) * ratio,
+    }, baseScale * nextZoom))
   }
-  const onPointerUp = () => { setDragging(false); dragStartRef.current = null }
+  // Also when the phone takes the touch away (a call, a system swipe).
+  const onPointerEnd = (e: React.PointerEvent) => {
+    if (pointersRef.current.delete(e.pointerId)) startGesture()
+  }
+  const onKeyDown = (e: React.KeyboardEvent) => {
+    const step = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[e.key]
+    if (!step) return
+    e.preventDefault()
+    setPan(p => clampPan({ x: p.x + step[0] * KEY_STEP, y: p.y + step[1] * KEY_STEP }, effectiveScale))
+  }
 
   const handleZoomChange = (nextZoom: number) => {
     const clamped = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, nextZoom))
@@ -290,15 +331,22 @@ export function HeadshotCropDialog({
         <div className="space-y-3">
           <div
             ref={viewportRef}
+            role="group"
+            tabIndex={0}
+            aria-label="Photo position. Use the arrow keys to move the photo."
             className={cn(
+              "outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
               "relative mx-auto overflow-hidden border-2 border-primary/50 bg-muted touch-none select-none",
               shape === "square" ? "rounded-2xl" : "rounded-full",
             )}
             style={{ width: VIEWPORT_SIZE, height: VIEWPORT_SIZE, cursor: dragging ? "grabbing" : "grab" }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerLeave={onPointerUp}
+            onPointerUp={onPointerEnd}
+            onPointerCancel={onPointerEnd}
+            // Its own capture only: the photo inside loses the finger as this frame takes it.
+            onLostPointerCapture={e => { if (e.target === e.currentTarget) onPointerEnd(e) }}
+            onKeyDown={onKeyDown}
           >
             {imgUrl && !failedToOpen && (
               // eslint-disable-next-line @next/next/no-img-element
@@ -347,7 +395,7 @@ export function HeadshotCropDialog({
           {faceFound !== null && (
             <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
               <ScanFace className="h-3.5 w-3.5" />
-              {faceFound ? "Face detected — auto-framed, fine-tune if needed" : "No face auto-detected — drag and zoom to frame it"}
+              {faceFound ? "Framed on the face. Adjust it if needed." : "No face was found. Drag and zoom to frame it."}
             </p>
           )}
 
@@ -369,7 +417,7 @@ export function HeadshotCropDialog({
           {/* Pinned to the bottom of the scroll area: even if the crop window
               does push the dialog past the viewport, the confirm action stays
               on screen rather than requiring a scroll to discover. */}
-          <div className="sticky bottom-0 -mx-6 -mb-6 flex gap-2 border-t bg-background px-6 pb-6 pt-3">
+          <div className="sticky bottom-0 -mx-4 -mb-4 flex gap-2 border-t bg-background px-4 pb-4 pt-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
             <Button type="button" variant="outline" className="flex-1 gap-1.5" onClick={reset} disabled={status !== "ready"}>
               <RotateCcw className="h-4 w-4" /> Reset
             </Button>

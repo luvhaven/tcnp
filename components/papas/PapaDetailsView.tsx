@@ -12,6 +12,9 @@ import { Camera, Edit, Globe, Lock, Mail, Mic, Music, Phone, Users } from 'lucid
 import { createClient } from '@/lib/supabase/client'
 import { notifyError } from '@/lib/notify'
 import { withoutSpeakerDetails } from '@/lib/constants/papaBriefingFields'
+import { formatLagosDateTime } from '@/lib/lagos-date'
+import { PapaAssistantList, SpeakingSlotList } from '@/components/papas/PapaLists'
+import { papaAssistants, speakingSlots } from '@/components/papas/briefing-values'
 import {
   EMPTY_PAPA_PRIVATE_DETAILS,
   PASSPORT_COUNTRY_MAX,
@@ -87,12 +90,6 @@ type PapaDetailsViewProps = {
   onChangePhoto?: () => void
 }
 
-function formatDateTime(value?: string | null) {
-  if (!value) return null
-  const date = new Date(value)
-  return Number.isNaN(date.getTime()) ? value : date.toLocaleString()
-}
-
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-xl border bg-card p-4">
@@ -114,7 +111,7 @@ function Field({ label, value, wide }: { label: string; value?: ReactNode; wide?
 
 const EXPIRY_BADGE: Record<string, { label: string; className: string } | undefined> = {
   expired: { label: 'Expired', className: 'border-destructive/40 bg-destructive/10 text-destructive' },
-  expiring: { label: 'Under 6 months left', className: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400' },
+  expiring: { label: 'Under 6 months left', className: 'border-warning/40 bg-warning/10 text-warning' },
 }
 
 /**
@@ -276,8 +273,8 @@ export default function PapaDetailsView({
   const papa = withoutSpeakerDetails(storedPapa)
   const isMusicMinister = Boolean(papa.is_music_minister)
   const initials = papa.full_name.split(' ').map((n) => n[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()
-  const schedule = Array.isArray(papa.speaking_schedule) ? papa.speaking_schedule : []
-  const assistants = Array.isArray(papa.personal_assistants) ? papa.personal_assistants : []
+  const schedule = speakingSlots(papa.speaking_schedule)
+  const assistants = papaAssistants(papa.personal_assistants)
   const stageNeeds = [
     papa.needs_water_on_stage && `Water on stage (${papa.water_temperature || 'Room temperature'})`,
     papa.has_slides && 'Slides',
@@ -316,22 +313,22 @@ export default function PapaDetailsView({
           </div>
           <div className="flex flex-wrap justify-center gap-2 pt-1 sm:justify-start">
             {papa.phone && (
-              <Button asChild size="sm" variant="outline" className="h-9 gap-1.5">
+              <Button asChild size="sm" variant="outline" className="min-h-11 gap-1.5 sm:min-h-9">
                 <a href={`tel:${papa.phone}`}><Phone className="h-3.5 w-3.5" aria-hidden="true" />{papa.phone}</a>
               </Button>
             )}
             {papa.email && (
-              <Button asChild size="sm" variant="outline" className="h-9 gap-1.5">
+              <Button asChild size="sm" variant="outline" className="min-h-11 gap-1.5 sm:min-h-9">
                 <a href={`mailto:${papa.email}`} aria-label={`Email ${papa.full_name}`}><Mail className="h-3.5 w-3.5" aria-hidden="true" />Email</a>
               </Button>
             )}
             {canManage && onChangePhoto && (
-              <Button size="sm" variant="ghost" onClick={onChangePhoto} className="gap-1.5">
+              <Button size="sm" variant="ghost" onClick={onChangePhoto} className="min-h-11 gap-1.5 sm:min-h-9">
                 <Camera className="h-3.5 w-3.5" />{papa.profile_photo_url ? 'Change photo' : 'Add photo'}
               </Button>
             )}
             {canManage && onEdit && (
-              <Button size="sm" variant="ghost" onClick={onEdit} className="gap-1.5">
+              <Button size="sm" variant="ghost" onClick={onEdit} className="min-h-11 gap-1.5 sm:min-h-9">
                 <Edit className="h-3.5 w-3.5" />Edit details
               </Button>
             )}
@@ -360,8 +357,8 @@ export default function PapaDetailsView({
       {(papa.flight_number || papa.airline || papa.flight_arrival_time || papa.arrival_city) && (
         <Section title="Travel">
           <Field label="Flight" value={[papa.airline, papa.flight_number].filter(Boolean).join(' ') || null} />
-          <Field label="Arrives" value={formatDateTime(papa.flight_arrival_time)} />
-          <Field label="Departs" value={formatDateTime(papa.flight_departure_time)} />
+          <Field label="Arrives" value={formatLagosDateTime(papa.flight_arrival_time)} />
+          <Field label="Departs" value={formatLagosDateTime(papa.flight_departure_time)} />
           <Field label="Arrival city" value={[papa.arrival_city, papa.arrival_country].filter(Boolean).join(', ') || null} />
         </Section>
       )}
@@ -386,35 +383,14 @@ export default function PapaDetailsView({
       {schedule.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
           <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Ministration schedule' : 'Speaking schedule'}</h4>
-          <ul className="space-y-2">
-            {schedule.map((slot: any, i: number) => (
-              <li key={i} className="text-sm">
-                <span className="font-medium">{[slot.day, slot.time].filter(Boolean).join(' · ') || 'TBD'}</span>
-                {slot.topic && <span className="text-muted-foreground"> — {slot.topic}</span>}
-              </li>
-            ))}
-          </ul>
+          <SpeakingSlotList value={schedule} />
         </section>
       )}
 
       {assistants.length > 0 && (
         <section className="rounded-xl border bg-card p-4">
           <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}</h4>
-          <ul className="space-y-2">
-            {assistants.map((pa: any, i: number) => (
-              <li key={i} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span>
-                  <span className="font-medium">{pa.name || 'Unnamed'}</span>
-                  {pa.role && <span className="text-muted-foreground"> — {pa.role}</span>}
-                </span>
-                {pa.phone && (
-                  <a href={`tel:${pa.phone}`} className="inline-flex items-center gap-1 text-primary">
-                    <Phone className="h-3 w-3" />{pa.phone}
-                  </a>
-                )}
-              </li>
-            ))}
-          </ul>
+          <PapaAssistantList value={assistants} />
         </section>
       )}
 

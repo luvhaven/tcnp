@@ -11,7 +11,7 @@ function load(file, mocks = {}, globals = {}) {
   vm.runInNewContext(outputText, { module: loaded, exports: loaded.exports, require: id => { if (id in mocks) return mocks[id]; throw new Error(`Unexpected import ${id}`) }, Object, Array, Number, Math, String, RegExp, Boolean, Set, Date, Promise, ...globals })
   return loaded.exports
 }
-const utils = load('lib/utils.ts', { clsx: { clsx: () => '' }, 'tailwind-merge': { twMerge: value => value } })
+const utils = load('lib/utils.ts', { clsx: { clsx: () => '' }, 'tailwind-merge': { extendTailwindMerge: () => value => value } })
 const photos = load('lib/chat-photos.ts', { '@/lib/utils': utils })
 const plain = value => JSON.parse(JSON.stringify(value))
 
@@ -151,7 +151,7 @@ test('the chat screen offers photos by room and sends them to that room\'s folde
   const system = read('components/chat/ChatSystem.tsx')
   assert.match(system, /const photoRoom = photoRoomKey\(\{ team, programId, papaId \}\)/)
   assert.match(system, /const canPhoto = canPostChatPhoto\(chat\.me, \{ team, programId, papaId \}\)/)
-  assert.match(system, /attached = await uploadChatPhoto\(photoRoom, chat\.me\.id, id, photo\)/)
+  assert.match(system, /await uploadChatPhoto\(photoRoom, chat\.me\.id, message\.id, message\.staged\)/)
   // Until the database rules are applied a programme upload is refused, and the app says so plainly.
   assert.match(system, /Photos in programme chats are not switched on yet\. Your photo and caption are still here\./)
   // Editing a message never offers a photo, as before.
@@ -177,7 +177,7 @@ test('the message box: one rounded field with the photo button inside and a roun
   // Same limits and keys; sending needs text, a photo or checked documents.
   assert.match(box, /maxLength=\{4000\} rows=\{1\}/)
   assert.match(box, /if \(event\.key === 'Enter' && !event\.shiftKey && !coarse\) \{ event\.preventDefault\(\); void send\(\) \}/)
-  assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(\(photo \|\| uploads\.ready\.length > 0\) && !editingMessage\)\) \|\| \(uploads\.busy && !editingMessage\) \|\| sending \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
+  assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(\(photo \|\| uploads\.ready\.length > 0\) && !editingMessage\)\) \|\| \(uploads\.busy && !editingMessage\) \|\| \(sending && Boolean\(editingMessage\)\) \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
   assert.match(box, /\(photo \|\| uploads\.items\.length > 0\) && !editingMessage \? 'Add a caption…'/)
   // Focus is shown by the rounded field's own ring. The app-wide square
   // outline is switched off on the text area inside it (a plain outline-none

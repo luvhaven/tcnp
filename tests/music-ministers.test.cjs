@@ -56,7 +56,7 @@ async function mount(t, build, imports = {}) {
     'lucide-react': new Proxy({}, { get: () => () => null }),
     '@/components/ui/button': { Button: tag('button') }, '@/components/ui/input': { Input: tag('input') },
     '@/components/ui/textarea': { Textarea: tag('textarea') }, '@/components/ui/label': { Label: tag('label') },
-    '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription', 'DialogFooter'].map(name => [name, pass])), Dialog: ({ open, children }) => open ? h('div', { role: 'dialog' }, children) : null },
+    '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription', 'DialogFooter'].map(name => [name, pass])), DialogClose: tag('button'), Dialog: ({ open, children }) => open ? h('div', { role: 'dialog' }, children) : null },
     ...imports,
   }, { document: dom.window.document, window: dom.window })
   const root = createRoot(dom.window.document.getElementById('root'))
@@ -86,7 +86,7 @@ test('several journeys for one Papa are told apart by where they go', { skip: !J
     selectedId: 'a', onSelect() {}, currentUserId: 'me',
     journeys: [journey('a', 'grace', 'Grace', 'Eagle Square', 'Nest'), journey('b', 'grace', 'Grace', 'Nest', 'Theatre'), journey('c', 'john', 'John', 'Nest', 'Eagle Square')],
   }))
-  const chips = [...page.doc.querySelectorAll('[role=tab]')].map(node => node.textContent)
+  const chips = [...page.doc.querySelectorAll('button[aria-pressed]')].map(node => node.textContent)
   assert.match(chips[0], /Grace.*Eagle Square → Nest/); assert.match(chips[1], /Grace.*Nest → Theatre/)
   assert.doesNotMatch(chips[2], /→/, 'one journey needs no route')
 })
@@ -148,7 +148,7 @@ test('briefings: a music minister has no speaker-only fields, a speaker keeps ev
 test('the Papa form changes with the box, and clearing it brings everything back', { skip: !JSDOM }, async t => {
   const React = require('react'), sent = []
   const native = ({ children, value, onValueChange }) => React.createElement('select', { 'data-value': value, value, onChange: event => onValueChange(event.target.value) }, React.createElement('option', { value: '' }), children)
-  const page = await mount(t, (h, load) => h(load('components/papas/PapaFormTabs.tsx').default, { events: [], initialData: speaker, isEditing: true, onSubmit: async data => { sent.push(plain(data)) }, onCancel() {} }), {
+  const page = await mount(t, (h, load) => h(load('components/papas/PapaFormTabs.tsx').default, { events: [{ id: 'p1', name: 'Retreat' }], initialData: { ...speaker, event_id: 'p1' }, isEditing: true, onSubmit: async data => { sent.push(plain(data)) }, onCancel() {} }), {
     '@/components/ui/tabs': allTabs(React), '@/components/ui/card': { Card: ({ children }) => children, CardContent: ({ children }) => children }, '@/components/ui/badge': { Badge: ({ children }) => children },
     '@/components/ui/select': { Select: native, SelectTrigger: () => null, SelectValue: () => null, SelectContent: ({ children }) => children, SelectItem: ({ value, children }) => React.createElement('option', { value }, children) },
   })
@@ -252,7 +252,7 @@ test('programme schedule: he is not offered as a speaker, and one already assign
   const render = (without, expected, message) => t.test(message, async t => {
     const { client } = database({ program_days: [{ id: 'd1', date: '2026-12-26', name: 'Day 1' }], program_sessions: [{ id: 'x1', program_day_id: 'd1', day_id: 'd1', name: 'Evening', start_time: '18:00:00', end_time: '20:00:00' }], session_speakers: [{ id: 'k1', session_id: 'x1', papa_id: 'm1', topic: 'Song', time_slot: '18:00:00' }], papas_basic: people }, { without })
     const page = await mount(t, (h, load) => h(load('components/programs/ProgramSchedule.tsx').default, { programId: 'p1', canManage: true }), {
-      sonner: { toast: { success() {}, error() {} } }, '@/lib/supabase/client': { createClient: () => client }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} }, '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
+      sonner: { toast: { success() {}, error() {} } }, '@/lib/notify': { notifyError() {}, databaseRefusal: () => null, UserFacingError: Error }, '@/components/ui/error-state': { ErrorState: () => null }, '@/components/ui/skeleton': { Skeleton: () => null }, '@/lib/supabase/client': { createClient: () => client }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} }, '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
       '@/components/ui/tabs': allTabs(React), '@/components/ui/badge': { Badge: ({ children }) => children }, '@/components/ui/card': Object.fromEntries(['Card', 'CardContent', 'CardDescription', 'CardHeader', 'CardTitle'].map(name => [name, ({ children }) => React.createElement('div', null, children)])),
     })
     await settle()
@@ -267,9 +267,11 @@ test('programme schedule: he is not offered as a speaker, and one already assign
 test('My Operations: his duty officer is not asked for slides, and every name still loads without the update', { skip: !JSDOM }, async t => {
   const run = (without, expected, message) => t.test(message, async t => {
     let state
+    const router = { replace() {} }
     const journey = (id, papa_id) => ({ id, papa_id, program_id: 'p1', status: 'planned', origin: 'Nest', destination: 'Theatre', assigned_duty_officer_id: 'me', papas: null })
     const { client, asked } = database({ users: [{ id: 'me', role: 'delta_oscar' }], journeys: [journey('a', 'm1'), journey('b', 's1')], papas_basic: people, programs: [{ id: 'p1', status: 'active', name: 'Retreat' }] }, { without })
     await mount(t, (h, load) => { const { useMyOperations } = load('hooks/useMyOperations.ts'); return h(() => { state = useMyOperations(); return null }) }, {
+      'next/navigation': { useRouter: () => router },
       sonner: { toast: { info() {}, error() {} } }, '@/lib/supabase/client': { createClient: () => client }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} }, '@/hooks/useBrowserSnapshot': { useOnlineStatus: () => true },
       '@/lib/services/notificationService': { notificationService: { showNotification: async () => {} } }, '@/lib/unit-access': { fetchActiveUnitMemberships: async () => ({ memberships: [], error: null }), memberUnitSlugs: () => [] }, '@/lib/utils': { isAdmin: () => false },
     })
@@ -289,14 +291,19 @@ test('Victor desk: his card asks for no slides, and slides are uploaded only for
     papas: [singer, speaker], presentation_assets: [{ id: 'f1', papa_id: 'm1', program_id: 'p1', title: 'Lyrics' }],
   })
   const div = ({ children }) => React.createElement('div', null, children)
-  const page = await mount(t, (h, load) => h(load('components/victor/VictorOperations.tsx').default, { canManage: true, currentUserId: 'me' }), {
+  // Each section reads its own data through React Query, so the desk needs a client.
+  const { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } })
+  t.after(() => queries.clear())
+  const page = await mount(t, (h, load) => h(QueryClientProvider, { client: queries }, h(load('components/victor/VictorOperations.tsx').default, { canManage: true, currentUserId: 'me' })), {
+    '@/components/ui/date-time-picker': { DateTimePicker: () => null },
     sonner: { toast: { success() {}, error() {} } }, '@/lib/supabase/client': { createClient: () => client, supabase: client }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} }, '@/hooks/useUnitAccess': { useUnitAccess: () => ({ canManage: true }) },
-    '@/lib/notify': { notifyError() {}, UserFacingError: Error }, '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
+    '@/lib/notify': { notifyError() {}, UserFacingError: Error, databaseRefusal: () => null }, '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/components/ui/tabs': allTabs(React), '@/components/ui/badge': { Badge: ({ children }) => React.createElement('span', null, children) },
     '@/components/ui/card': Object.fromEntries(['Card', 'CardContent', 'CardDescription', 'CardHeader', 'CardTitle'].map(name => [name, div])),
     '@/components/ui/select': { Select: ({ value, children }) => React.createElement('div', { 'data-select': value }, children), SelectTrigger: () => null, SelectValue: () => null, SelectContent: div, SelectItem: ({ children }) => React.createElement('i', null, children) },
   })
-  await settle()
+  await settle(); await settle()
   const card = name => { const cards = [...page.doc.querySelectorAll('div')].filter(node => node.textContent.includes(name) && /Microphone/.test(node.textContent)); return cards.at(-1).textContent }
   assert.match(card('Tolu Bello'), /Music minister/); assert.match(card('Tolu Bello'), /Special requirementsA stool/); assert.match(card('Tolu Bello'), /Lyrics/, 'a file sent earlier can still be opened')
   assert.doesNotMatch(card('Tolu Bello'), /slides|Clicker|props/i)

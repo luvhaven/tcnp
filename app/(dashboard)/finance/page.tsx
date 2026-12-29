@@ -3,9 +3,10 @@
 import { openStoredFile } from '@/lib/save-file'
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
+import { mustSave } from '@/lib/save-check'
+import { useProgrammes } from '@/lib/use-programmes'
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { canAccessFinance } from "@/lib/utils"
@@ -17,7 +18,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -58,6 +59,15 @@ const CATEGORIES = [
   { value: "other", label: "Other", icon: FileText },
 ]
 
+const EMPTY_FORM = {
+  title: "",
+  category: "report",
+  period: "",
+  program_id: "",
+  notes: "",
+  file: null as File | null,
+}
+
 function formatBytes(bytes: number | null) {
   if (!bytes) return ""
   if (bytes < 1024) return `${bytes} B`
@@ -66,7 +76,7 @@ function formatBytes(bytes: number | null) {
 }
 
 export default function FinancePage() {
-  const { data: currentUser, isLoading: userLoading } = useCurrentUser()
+  const { data: currentUser, isLoading: userLoading, isFetching: userFetching, refetch: refetchUser } = useCurrentUser()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
 
@@ -76,24 +86,11 @@ export default function FinancePage() {
   const [uploading, setUploading] = useState(false)
   const [filterCategory, setFilterCategory] = useState("all")
   const [search, setSearch] = useState("")
-  const [form, setForm] = useState({
-    title: "",
-    category: "report",
-    period: "",
-    program_id: "",
-    notes: "",
-    file: null as File | null,
-  })
+  const [form, setForm] = useState(EMPTY_FORM)
+  const formDirty = Object.entries(form).some(([key, value]) => value !== EMPTY_FORM[key as keyof typeof EMPTY_FORM])
+  const [openingId, setOpeningId] = useState<string | null>(null)
 
-  const { data: programs = [] } = useQuery({
-    queryKey: ["programs-lite"],
-    queryFn: async () => {
-      const { data, error } = await supabase.from("programs").select("id, name, status").order("created_at", { ascending: false })
-      if (error) throw error
-      return data ?? []
-    },
-    enabled: allowed,
-  })
+  const { programmes } = useProgrammes()
 
   const { data: docs = [], isLoading, isError: listFailed, refetch: refetchList, isRefetching: listRetrying } = useQuery({
     queryKey: ["finance-documents"],
@@ -146,10 +143,16 @@ export default function FinancePage() {
         notes: form.notes.trim() || null,
         uploaded_by: currentUser?.id ?? null,
       })
-      if (insErr) throw insErr
+      if (insErr) {
+        // Without its entry nobody could find or remove the file. Only when the
+        // database said no: after a dropped connection the entry may exist, and
+        // it would then point at a file that is gone.
+        if (insErr.code) await supabase.storage.from("finance-documents").remove([path]).catch(() => {})
+        throw insErr
+      }
       toast.success("Document uploaded")
       setDialogOpen(false)
-      setForm({ title: "", category: "report", period: "", program_id: "", notes: "", file: null })
+      setForm(EMPTY_FORM)
       queryClient.invalidateQueries({ queryKey: ["finance-documents"] })
     } catch (err: any) {
       notifyError(err, "Upload failed")
@@ -159,12 +162,19 @@ export default function FinancePage() {
   }
 
   const download = async (doc: FinanceDoc) => {
+    if (openingId) return
+    setOpeningId(doc.id)
     try {
       const { data, error } = await supabase.storage.from("finance-documents").createSignedUrl(doc.storage_path, 300)
       if (error || !data?.signedUrl) throw error ?? new Error("Could not create download link")
-      await openStoredFile(data.signedUrl, doc.storage_path.split("/").pop() || doc.title)
+      // Added here, not by createSignedUrl: it leaves "&" and "#" as they are,
+      // which cuts a name like "Rent & fuel.pdf" short.
+      const name = doc.file_name || doc.title
+      await openStoredFile(`${data.signedUrl}&download=${encodeURIComponent(name)}`, name)
     } catch (err: any) {
       notifyError(err, "Download failed")
+    } finally {
+      setOpeningId(null)
     }
   }
 
@@ -173,9 +183,10 @@ export default function FinancePage() {
     // is the stored file removed, so a failed delete never leaves an entry
     // whose download is broken.
     mutationFn: async (doc: FinanceDoc) => {
-      const { data, error } = await supabase.from("finance_documents").delete().eq("id", doc.id).select("id")
-      if (error) throw error
-      if (data && data.length === 0) throw new Error("This document could not be deleted. You may not have permission, or it was already removed.")
+      await mustSave(
+        supabase.from("finance_documents").delete().eq("id", doc.id).select("id"),
+        "This document could not be deleted. You may not have permission, or it was already removed.",
+      )
       const { error: fileError } = await supabase.storage.from("finance-documents").remove([doc.storage_path])
       return { fileLeft: Boolean(fileError) }
     },
@@ -188,14 +199,19 @@ export default function FinancePage() {
   })
 
   if (userLoading) {
-    return <div className="flex items-center justify-center py-24"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" /></div>
+    return <div className="flex items-center justify-center py-24" role="status"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" /><span className="sr-only">Loading</span></div>
+  }
+
+  // Signed in but no profile: it did not load, which is not "not allowed".
+  if (!currentUser) {
+    return <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
   }
 
   if (!allowed) {
     return (
       <div className="empty-state">
-        <Lock className="h-12 w-12" />
-        <h2 className="text-lg font-semibold">Finance — Restricted</h2>
+        <Lock className="h-12 w-12" aria-hidden="true" />
+        <h2 className="text-lg font-semibold">Finance is restricted</h2>
         <p className="max-w-sm text-sm text-muted-foreground">
           Financial records are limited to Command, Captains, Vice Captains and Admins.
         </p>
@@ -209,11 +225,11 @@ export default function FinancePage() {
       <PageHeader
         icon={Banknote}
         title="Finance"
-        badge="Leadership Only"
-        description="Financial reports, budgets and receipts — stored privately, downloads via time-limited signed links."
+        badge="Leadership only"
+        description="Financial reports, budgets and receipts. Only leadership can open them."
         actions={
           <Button onClick={() => setDialogOpen(true)}>
-            <Upload aria-hidden="true" /> Upload Document
+            <Upload aria-hidden="true" /> Upload document
           </Button>
         }
       />
@@ -235,7 +251,7 @@ export default function FinancePage() {
           <Select value={filterCategory} onValueChange={setFilterCategory}>
             <SelectTrigger aria-label="Filter by category" className="h-9 min-w-0 flex-1 sm:w-[170px] sm:flex-none"><SelectValue placeholder="Category" /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">All Categories</SelectItem>
+              <SelectItem value="all">All categories</SelectItem>
               {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
             </SelectContent>
           </Select>
@@ -260,39 +276,38 @@ export default function FinancePage() {
         />
       ) : filtered.length === 0 ? (
         <div className="empty-state rounded-xl border">
-          <FileText className="h-10 w-10" />
+          <FileText className="h-10 w-10" aria-hidden="true" />
           <p className="font-medium">No documents yet</p>
           <p className="text-sm text-muted-foreground">Upload the first financial report or receipt.</p>
         </div>
       ) : (
         <div className="space-y-3">
-          <AnimatePresence>
             {filtered.map(doc => {
               const catMeta = CATEGORIES.find(c => c.value === doc.category) ?? CATEGORIES[5]
               return (
-                <motion.div key={doc.id} layout initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
+                <div key={doc.id}>
                   <Card className="card-hover">
-                    <CardContent className="flex items-center gap-4 p-4">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-green-500/10 text-green-600 dark:text-green-400">
-                        <catMeta.icon className="h-5 w-5" />
+                    <CardContent className="flex items-start gap-3 p-4 sm:gap-4">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-success/10 text-success">
+                        <catMeta.icon className="h-5 w-5" aria-hidden="true" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium">{doc.title}</p>
+                        <p className="line-clamp-2 break-words font-medium">{doc.title}</p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                           <Badge variant="secondary" className="text-xs uppercase">{catMeta.label}</Badge>
                           {doc.period && <span>{doc.period}</span>}
                           {doc.programs?.name && <span>· {doc.programs.name}</span>}
-                          <span>· {doc.file_name}{doc.file_size ? ` (${formatBytes(doc.file_size)})` : ""}</span>
+                          <span className="min-w-0 break-all">· {doc.file_name}{doc.file_size ? ` (${formatBytes(doc.file_size)})` : ""}</span>
                           {doc.users?.full_name && <span>· by {doc.users.full_name}</span>}
                         </div>
-                        {doc.notes && <p className="mt-1 truncate text-xs text-muted-foreground">{doc.notes}</p>}
+                        {doc.notes && <p className="mt-1 whitespace-pre-line break-words text-xs text-muted-foreground">{doc.notes}</p>}
                       </div>
                       <div className="flex shrink-0 gap-1">
-                        <Button variant="outline" size="sm" className="gap-1" onClick={() => download(doc)}>
-                          <Download className="h-3.5 w-3.5" /> <span className="hidden sm:inline">Download</span>
+                        <Button variant="outline" size="sm" className="gap-1" onClick={() => download(doc)} pending={openingId === doc.id} disabled={openingId !== null} aria-label={`Download ${doc.title}`}>
+                          {openingId !== doc.id && <Download className="h-3.5 w-3.5" aria-hidden="true" />} <span className="hidden sm:inline">Download</span>
                         </Button>
                         <Button aria-label={`Delete ${doc.title}`}
-                          variant="ghost" size="icon" className="h-9 w-9 text-red-500"
+                          variant="ghost" size="icon" className="h-9 w-9 text-destructive"
                           pending={deleteMutation.isPending && deleteMutation.variables?.id === doc.id}
                           disabled={deleteMutation.isPending}
                           onClick={async () => {
@@ -305,19 +320,23 @@ export default function FinancePage() {
                       </div>
                     </CardContent>
                   </Card>
-                </motion.div>
+                </div>
               )
             })}
-          </AnimatePresence>
         </div>
       )}
 
       {/* Upload dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
+      <Dialog
+        open={dialogOpen}
+        // Closing during an upload would hide whether it worked.
+        onOpenChange={open => { if (open || !uploading) { setDialogOpen(open); if (!open) setForm(EMPTY_FORM) } }}
+        dirty={formDirty && !uploading}
+      >
         <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle>Upload Financial Document</DialogTitle>
-            <DialogDescription>Stored in a private bucket — only leadership can view or download.</DialogDescription>
+            <DialogTitle>Upload financial document</DialogTitle>
+            <DialogDescription>Only leadership can view or download it.</DialogDescription>
           </DialogHeader>
           <form onSubmit={handleUpload} className="mt-2 space-y-4">
             <div className="space-y-2">
@@ -350,7 +369,7 @@ export default function FinancePage() {
                 <SelectTrigger id="finance-programme"><SelectValue placeholder="None" /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">None</SelectItem>
-                  {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                  {programmes.map((p) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -359,9 +378,9 @@ export default function FinancePage() {
               <Textarea id="finance-notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </div>
             <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" className="flex-1 gap-2" disabled={uploading}>
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Upload className="h-4 w-4" />}
+              <DialogClose className="flex-1" disabled={uploading}>Cancel</DialogClose>
+              <Button type="submit" className="flex-1 gap-2" pending={uploading}>
+                {!uploading && <Upload className="h-4 w-4" aria-hidden="true" />}
                 {uploading ? "Uploading…" : "Upload"}
               </Button>
             </div>

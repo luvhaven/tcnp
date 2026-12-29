@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { AlertTriangle, Loader2 } from 'lucide-react'
+import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { cn } from '@/lib/utils'
 
 const HOLD_MS = 1500
@@ -20,7 +21,9 @@ interface DistressButtonProps {
  * BROKEN ARROW — press and hold for 1.5s.
  *
  * The hold is the confirmation: a distress call has to be quick to send under
- * stress, but must never go out from a pocket tap. Releasing early cancels.
+ * stress, but must never go out from a pocket tap. Releasing early sends
+ * nothing: it asks "Send Broken Arrow?" instead. That question is also the way
+ * in for a screen reader or a switch, which can only send a single click.
  * Works with pointer (touch/mouse) and keyboard (hold Space or Enter).
  *
  * Renders a sticky full-width bar on phones and an inline button from md up;
@@ -28,6 +31,11 @@ interface DistressButtonProps {
  * content.
  */
 export default function DistressButton(props: DistressButtonProps) {
+  // Phones without :has() lift floating notices above the bar by this mark (app/globals.css).
+  useEffect(() => {
+    document.documentElement.setAttribute('data-distress-bar', '')
+    return () => document.documentElement.removeAttribute('data-distress-bar')
+  }, [])
   return (
     <>
       <div
@@ -50,6 +58,9 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
   const frame = useRef<number | null>(null)
   const disabled = active || sending
   const hintId = useId()
+  const confirm = useConfirm()
+  // Set when a hold has just sent it, so the click that ends the same touch asks nothing.
+  const sentByHold = useRef(false)
 
   const stop = useCallback(() => {
     if (frame.current !== null) cancelAnimationFrame(frame.current)
@@ -64,6 +75,7 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
 
   const start = useCallback(() => {
     if (disabled || startedAt.current !== null) return
+    sentByHold.current = false
     startedAt.current = performance.now()
     const loop = () => {
       if (startedAt.current === null) return
@@ -71,6 +83,7 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
       setProgress(p)
       if (p >= 1) {
         stop()
+        sentByHold.current = true
         if (typeof navigator !== 'undefined' && 'vibrate' in navigator) navigator.vibrate?.(200)
         onTriggerRef.current()
         return
@@ -81,6 +94,22 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
   }, [disabled, stop])
 
   useEffect(() => stop, [stop])
+  // A disabled button gets no click, so the mark must not wait for one: it would
+  // swallow the next single press.
+  useEffect(() => { if (disabled) sentByHold.current = false }, [disabled])
+
+  const ask = async () => {
+    if (disabled) return
+    if (sentByHold.current) { sentByHold.current = false; return }
+    stop()
+    if (await confirm({
+      title: 'Send Broken Arrow?',
+      message: 'This is the distress call. Command is alerted at once and an incident is opened.',
+      confirmText: 'Send Broken Arrow',
+      cancelText: 'Do not send',
+      variant: 'destructive',
+    })) onTriggerRef.current()
+  }
 
   const holding = progress > 0
 
@@ -88,7 +117,7 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
     <button
       type="button"
       disabled={disabled}
-      aria-label={active ? 'Broken Arrow is active' : 'Broken Arrow distress call — press and hold for 1.5 seconds to send'}
+      aria-label={active ? 'Broken Arrow is active' : 'Broken Arrow distress call. Press and hold for 1.5 seconds to send, or press once and confirm.'}
       aria-describedby={hintId}
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture?.(e.pointerId)
@@ -97,6 +126,7 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
       onPointerUp={stop}
       onPointerCancel={stop}
       onPointerLeave={stop}
+      onClick={() => void ask()}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => {
         if (e.key !== ' ' && e.key !== 'Enter') return
@@ -104,7 +134,12 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
         if (!e.repeat) start()
       }}
       onKeyUp={(e) => {
-        if (e.key === ' ' || e.key === 'Enter') stop()
+        if (e.key !== ' ' && e.key !== 'Enter') return
+        e.preventDefault()
+        // A short press: ask. A completed hold has already sent it.
+        const pressedHere = startedAt.current !== null
+        stop()
+        if (pressedHere) void ask()
       }}
       onBlur={stop}
       className={cn(

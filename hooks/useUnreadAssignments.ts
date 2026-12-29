@@ -5,6 +5,7 @@ import type { RealtimeChannel } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { uniqueTopic } from '@/lib/realtime/topic'
 import { myOpsWorkFilter } from '@/lib/notification-route'
+import { useCurrentUser } from '@/hooks/useCurrentUser'
 
 type SupabaseBrowserClient = ReturnType<typeof createClient>
 
@@ -33,19 +34,20 @@ export async function markMyOpsWorkRead(supabase: SupabaseBrowserClient, userId:
 export function useUnreadAssignments() {
   const supabase = createClient()
   const [count, setCount] = useState(0)
+  // Starts as soon as the shared identity is known, however late that is.
+  const { data: currentUser } = useCurrentUser()
+  const userId = currentUser?.id ?? null
 
   useEffect(() => {
+    if (!userId) return
     let mounted = true
 
     const fetchCount = async () => {
       try {
-        const { data: { user } } = await supabase.auth.getUser()
-        if (!user || !mounted) return
-
         const { count: c, error } = await supabase
           .from('notifications')
           .select('id', { count: 'exact', head: true })
-          .eq('user_id', user.id)
+          .eq('user_id', userId)
           .eq('is_read', false)
           .or(myOpsWorkFilter())
 
@@ -55,22 +57,20 @@ export function useUnreadAssignments() {
       }
     }
 
-    void fetchCount()
-
     // The cleanup must belong to the effect itself; returned from inside .then() it
     // never ran, and the leaked channel left later mounts with dead bindings.
     let channel: RealtimeChannel | null = null
-    void supabase.auth.getUser().then(({ data: { user } }) => {
-      if (!user || !mounted) return
+    void fetchCount().then(() => {
+      if (!mounted) return
       channel = supabase
-        .channel(uniqueTopic(`unread-assignments-${user.id}`))
+        .channel(uniqueTopic(`unread-assignments-${userId}`))
         .on(
           'postgres_changes',
           {
             event: '*',
             schema: 'public',
             table: 'notifications',
-            filter: `user_id=eq.${user.id}`,
+            filter: `user_id=eq.${userId}`,
           },
           () => {
             void fetchCount()
@@ -89,7 +89,7 @@ export function useUnreadAssignments() {
       if (channel) void supabase.removeChannel(channel)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [userId])
 
   return { count }
 }

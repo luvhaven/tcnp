@@ -3,10 +3,15 @@ import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { clearResetCookie, hashResetToken, readResetToken } from '@/lib/security/reset-token'
+import { PASSWORD_MAX, PASSWORD_MIN } from '@/app/api/auth/password-rule'
+import { isPermanentOwnerEmail } from '@/lib/platform-owner'
+import { isSuperAdmin, platformAuthorityRank } from '@/lib/utils'
 import { reportServerError } from '@/lib/monitoring/report-server-error'
 
 const confirmSchema = z.object({
-  newPassword: z.string().min(6, 'Password must be at least 6 characters').max(4096),
+  newPassword: z.string()
+    .min(PASSWORD_MIN, `Password must be at least ${PASSWORD_MIN} characters`)
+    .max(PASSWORD_MAX, `Password must be at most ${PASSWORD_MAX} characters`),
 })
 
 export async function POST(request: NextRequest) {
@@ -43,7 +48,7 @@ export async function POST(request: NextRequest) {
     // 1. Fetch reset request
     const { data: resetReq, error: reqError } = await db
       .from('password_reset_requests')
-      .select('id, user_id, email, status, expires_at')
+      .select('id, user_id, email, status, expires_at, approved_by')
       .eq('reset_token', hashResetToken(token))
       .maybeSingle()
 
@@ -77,14 +82,30 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const { data: targetUser } = await db
+    const { data: targetUser, error: targetError } = await db
       .from('users')
-      .select('is_active, activation_status')
+      .select('email, role, has_admin_access, is_active, activation_status')
       .eq('id', resetReq.user_id)
       .maybeSingle()
+    if (targetError) {
+      return NextResponse.json({ error: 'Your account could not be checked, so nothing was changed. Please try again.' }, { status: 503 })
+    }
 
-    if (!targetUser || targetUser.is_active === false || targetUser.activation_status !== 'active') {
-      return NextResponse.json({ error: 'This account cannot be reset. Please contact Command Center.' }, { status: 403 })
+    // The approve route never releases the platform owner's account; hold the same
+    // line here, in case a request was marked approved some other way.
+    if (!targetUser || targetUser.is_active === false || targetUser.activation_status !== 'active' || isPermanentOwnerEmail(targetUser.email)) {
+      return NextResponse.json({ error: 'This account cannot be reset. Please contact an administrator.' }, { status: 403 })
+    }
+
+    // An administrator's account is released by another Super Admin only, however
+    // the request came to be marked approved.
+    if (platformAuthorityRank(targetUser.role, targetUser.has_admin_access) >= 80) {
+      const { data: approver } = resetReq.approved_by && resetReq.approved_by !== resetReq.user_id
+        ? await db.from('users').select('role').eq('id', resetReq.approved_by).maybeSingle()
+        : { data: null }
+      if (!isSuperAdmin(approver?.role)) {
+        return NextResponse.json({ error: 'A Super Admin must approve this reset. Please contact one.' }, { status: 403 })
+      }
     }
 
     // 2. Claim the request atomically so two submits with the same token can't
@@ -138,7 +159,10 @@ export async function POST(request: NextRequest) {
       const ip = getClientIp(request.headers)
       const userAgent = request.headers.get('user-agent') || null
 
-      await db.from('audit_logs').insert({
+      const { error: auditError } = await db.from('audit_logs').insert({
+        // Required by the table: without it the entry was refused and never kept.
+        target_type: 'users',
+        target_id: resetReq.user_id,
         user_id: resetReq.user_id,
         user_email: resetReq.email,
         action: 'password_reset_completed',
@@ -149,6 +173,7 @@ export async function POST(request: NextRequest) {
         ip_address: ip,
         user_agent: userAgent,
       })
+      if (auditError) console.error('[reset-password/confirm] Audit log not written:', auditError.message)
     } catch (auditErr) {
       console.warn('[reset-password/confirm] Failed to log audit event:', auditErr)
     }
@@ -162,6 +187,6 @@ export async function POST(request: NextRequest) {
   } catch (err: any) {
     console.error('[reset-password/confirm] Unexpected error:', err)
     reportServerError(err)
-    return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
+    return NextResponse.json({ error: 'Your password could not be updated. Please try again.' }, { status: 500 })
   }
 }

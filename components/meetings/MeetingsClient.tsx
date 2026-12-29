@@ -1,14 +1,17 @@
 'use client'
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
+import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { CalendarCheck, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
+import { ListState } from '@/components/ui/list-state'
 import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
+import { canUseMeetings } from '@/lib/meetings-access'
 import { notifyError } from '@/lib/notify'
 import {
   MEETING_SUMMARY_QUERY_KEY, MY_MEETINGS_QUERY_KEY,
@@ -25,13 +28,30 @@ import { MeetingRegister } from '@/components/meetings/MeetingRegister'
 // here polls, subscribes or re-reads when the window regains focus.
 const ON_OPEN_ONLY = { staleTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const
 
+// The one access rule, asked about an ordinary officer (lib/meetings-access).
+const OPEN_TO_EVERYONE = canUseMeetings(null)
+
 export function MeetingsClient() {
-  const [registerFor, setRegisterFor] = useState<string | null>(null)
+  // The open register is in the address, so Back returns to the list and a
+  // refresh during check-in stays on the same meeting.
+  const registerFor = useSearchParams().get('register')
+  const openedHere = useRef(false)
+  const openRegister = (meetingId: string) => {
+    openedHere.current = true
+    window.history.pushState(null, '', `/meetings?register=${encodeURIComponent(meetingId)}`)
+  }
+  const backToList = () => {
+    // Opened from the list: the same step the phone's Back takes. Otherwise
+    // (a refresh, a shared link) there is no list behind it to go back to.
+    if (openedHere.current) window.history.back()
+    else window.history.replaceState(null, '', '/meetings')
+    openedHere.current = false
+  }
   return (
     <div className="space-y-6">
       {registerFor
-        ? <MeetingRegister meetingId={registerFor} onBack={() => setRegisterFor(null)} />
-        : <MeetingList onOpenRegister={setRegisterFor} />}
+        ? <MeetingRegister key={registerFor} meetingId={registerFor} onBack={backToList} />
+        : <MeetingList onOpenRegister={openRegister} />}
     </div>
   )
 }
@@ -44,10 +64,15 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
   const list = useQuery({ queryKey: MY_MEETINGS_QUERY_KEY, queryFn: fetchMyMeetings, ...ON_OPEN_ONLY })
   const summary = useQuery({ queryKey: MEETING_SUMMARY_QUERY_KEY, queryFn: fetchMyAttendanceSummary, ...ON_OPEN_ONLY })
 
+  const refreshList = async () => {
+    const result = await list.refetch()
+    if (result.isError) notifyError(result.error, 'Your meetings could not be refreshed. This is how they were before.')
+  }
+
   const join = useMutation({
     mutationFn: (meeting: Meeting) => recordMeetingJoin(meeting.id),
     // The officer's status may have changed to "joined": read the list once.
-    onSuccess: result => { if (result.recorded) list.refetch() },
+    onSuccess: result => { if (result.recorded) void refreshList() },
     onError: error => notifyError(error, 'The meeting link was opened, but your attendance was not recorded. Check in with the meeting code.'),
   })
 
@@ -79,7 +104,8 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
   if (list.isLoading) {
     return <>{header}<div className="space-y-3"><Skeleton className="h-24 w-full" /><Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" /></div></>
   }
-  if (list.isError) {
+  // Only when nothing was ever read: a failed refresh keeps the list on screen.
+  if (list.isError && list.data === undefined) {
     return <>{header}<ErrorState title="We couldn't load your meetings" onRetry={() => list.refetch()} retrying={list.isFetching} /></>
   }
   // The database does not have meetings yet: a calm notice, not an error.
@@ -108,6 +134,12 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
   return (
     <>
       {header}
+      {/* Only its line "could not be refreshed and may be out of date". */}
+      <ListState query={list} isEmpty={false} empty={null}>{null}</ListState>
+
+      {!OPEN_TO_EVERYONE && (
+        <p className="rounded-md border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Only the Super Admin can open Meetings for now. Officers cannot see these meetings or check in yet.</p>
+      )}
 
       {summary.data && (
         <Card>
@@ -165,7 +197,7 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
         <CheckInDialog
           meeting={checkingIn}
           onClose={() => setCheckingIn(null)}
-          onCheckedIn={() => { list.refetch(); summary.refetch() }}
+          onCheckedIn={() => { void refreshList(); void summary.refetch() }}
         />
       )}
     </>

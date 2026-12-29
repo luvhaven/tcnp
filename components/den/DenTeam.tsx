@@ -8,11 +8,11 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
+import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { DEN_TEAM_QUERY_KEY, useDenTeam, type DenTeamMember } from "@/hooks/useDenTeam"
 import { DEN_ACCESS_LABEL, type DenAccessLevel } from "@/lib/den"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 
 type Props = {
@@ -40,11 +40,12 @@ export function initialsOf(name: string | null | undefined) {
 export default function DenTeam({ canManage, onOpenProfile }: Props) {
   const supabase = createClient()
   const queryClient = useQueryClient()
-  const { data, isLoading, isError, refetch } = useDenTeam()
+  const teamQuery = useDenTeam()
+  const { data } = teamQuery
 
   const setLevel = useMutation({
     mutationFn: async ({ member, level }: { member: DenTeamMember; level: "member" | "sub_lead" }) => {
-      if (!member.membershipId) throw new Error("This officer has no Den membership record yet.")
+      if (!member.membershipId) throw new UserFacingError("This officer has no Den membership record yet.")
       const { data: updated, error } = await (supabase as any)
         .from("unit_memberships")
         .update({ access_level: level })
@@ -52,7 +53,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
         .select("id")
       if (error) throw error
       // RLS filters rather than errors: no row back means nothing was changed.
-      if (!updated?.length) throw new Error("You are not allowed to change this officer's level.")
+      if (!updated?.length) throw new UserFacingError("You are not allowed to change this officer's level.")
       return { member, level }
     },
     onSuccess: ({ member, level }) => {
@@ -85,19 +86,23 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
         </CardDescription>
       </CardHeader>
       <CardContent>
-        {isLoading ? (
-          <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-            {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-14 rounded-xl" />)}
-          </div>
-        ) : isError ? (
-          <ErrorState title="Could not load the Den team" onRetry={() => refetch()} />
-        ) : members.length === 0 ? (
-          <EmptyState
-            icon={Users}
-            title="No Den officers yet"
-            description="Officers appear here once they are registered under November (Den)."
-          />
-        ) : (
+        <ListState
+          query={teamQuery}
+          isEmpty={members.length === 0}
+          errorTitle="Could not load the Den team"
+          skeleton={
+            <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
+              {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-14 rounded-xl" />)}
+            </div>
+          }
+          empty={
+            <EmptyState
+              icon={Users}
+              title="No Den officers yet"
+              description="Officers appear here once they are registered under November (Den)."
+            />
+          }
+        >
           <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
             {members.map(member => {
               const canChange = canManage && data?.unitRegistered && member.membershipId && member.level !== "head"
@@ -140,7 +145,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
               )
             })}
           </ul>
-        )}
+        </ListState>
       </CardContent>
     </Card>
   )

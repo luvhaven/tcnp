@@ -5,6 +5,7 @@ import { format } from "date-fns"
 import { Calendar as CalendarIcon } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { parsePickerDate } from "@/lib/picker-date"
 import { Button } from "@/components/ui/button"
 import { Calendar } from "@/components/ui/calendar"
 import {
@@ -13,11 +14,15 @@ import {
     PopoverTrigger,
 } from "@/components/ui/popover"
 
-interface DatePickerProps {
+export interface DatePickerProps {
     value: string
     onChange: (value: string) => void
     placeholder?: string
     disabled?: boolean
+    /** Point the field's <Label htmlFor> here. */
+    id?: string
+    "aria-describedby"?: string
+    "aria-invalid"?: boolean
 }
 
 /**
@@ -30,46 +35,42 @@ export function DatePicker({
     onChange,
     placeholder = "Pick a date",
     disabled = false,
+    id,
+    "aria-describedby": describedBy,
+    "aria-invalid": invalid,
 }: DatePickerProps) {
-    const [date, setDate] = React.useState<Date | undefined>(
-        value ? new Date(value) : undefined
-    )
-
-    const handleDateSelect = (newDate: Date | undefined) => {
-        if (!newDate) {
-            setDate(undefined)
-            onChange("")
-            return
-        }
-
-        setDate(newDate)
-        // Format as YYYY-MM-DD for database
-        onChange(format(newDate, "yyyy-MM-dd"))
-    }
-
-    // Format display value as DD/MM/YYYY
-    const displayValue = date ? format(date, "dd/MM/yyyy") : ""
+    // Always the form's value, never a copy: a copy kept showing the last
+    // vehicle's date after the form was reset or opened for another one.
+    const date = parsePickerDate(value)
+    const valueId = React.useId()
 
     return (
         <Popover>
             <PopoverTrigger asChild>
                 <Button
+                    id={id}
                     variant={"outline"}
+                    // A label replaces the button's own words for a screen reader,
+                    // so the chosen date is given as its description.
+                    aria-describedby={[valueId, describedBy].filter(Boolean).join(" ")}
+                    aria-invalid={invalid}
                     className={cn(
                         "w-full justify-start text-left font-normal",
                         !date && "text-muted-foreground"
                     )}
                     disabled={disabled}
                 >
-                    <CalendarIcon className="mr-2 h-4 w-4" />
-                    {displayValue || placeholder}
+                    <CalendarIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+                    <span id={valueId}>{date ? format(date, "dd/MM/yyyy") : placeholder}</span>
                 </Button>
             </PopoverTrigger>
             <PopoverContent className="w-auto p-0" align="start">
                 <Calendar
                     mode="single"
                     selected={date}
-                    onSelect={handleDateSelect}
+                    defaultMonth={date}
+                    // Format as YYYY-MM-DD for database
+                    onSelect={(picked) => onChange(picked ? format(picked, "yyyy-MM-dd") : "")}
                     initialFocus
                 />
             </PopoverContent>

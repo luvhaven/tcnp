@@ -46,20 +46,20 @@ export default function Error({
 
     return (
         <div className="flex min-h-[50vh] items-center justify-center p-4">
-            <Card className="max-w-md w-full border-red-200 dark:border-red-900 bg-red-50/50 dark:bg-red-950/10">
+            <Card className="max-w-md w-full border-destructive/30">
                 <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                    <CardTitle className="flex items-center gap-2 text-destructive">
                         <AlertTriangle className="h-5 w-5" aria-hidden="true" />
                         Something went wrong
                     </CardTitle>
                 </CardHeader>
                 <CardContent className="space-y-4">
                     <p className="text-sm text-muted-foreground">
-                        This page hit an unexpected problem and couldn&apos;t be shown. Your data is safe, so try again
-                        or head back to the dashboard.
+                        This page hit an unexpected problem and couldn&apos;t be shown. Reports saved on this phone are
+                        kept. Try again, or go back to the dashboard.
                     </p>
                     {process.env.NODE_ENV === 'development' && (
-                        <div className="rounded-md bg-black/5 p-2 text-xs font-mono text-red-600 dark:text-red-400 overflow-auto max-h-32">
+                        <div className="rounded-md bg-black/5 p-2 text-xs font-mono text-destructive overflow-auto max-h-32">
                             {error.message}
                         </div>
                     )}

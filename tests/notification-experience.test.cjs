@@ -111,7 +111,7 @@ test('real notification banner, inbox and feedback controls work together withou
   if (name === '@/lib/utils') return { cn: require('clsx').clsx }
   if (name === '@/lib/audio/AudioManager') return { audioManager: audio }
   // The activity-log link is leadership-only; this test runs as leadership.
-  if (name === '@/hooks/useCurrentUser') return { useCurrentUser: () => ({ data: { role: 'super_admin', has_admin_access: true } }) }
+  if (name === '@/hooks/useCurrentUser') return { useCurrentUser: () => ({ data: { id: 'officer', role: 'super_admin', has_admin_access: true } }) }
   if (name === '@/components/layout/nav-config') return { canReadAuditLogs: () => true }
   if (name.startsWith('@/')) {
    const source = name.slice(2)

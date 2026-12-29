@@ -21,6 +21,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
   const entries = [{ query: initialUrl, state: null }]
   let profile = { id: 'captain', role: 'captain', team: null }
   let query = { data: { rooms: initialRooms, canManageMembers: true }, isPending: false, isError: false, refetch() {} }
+  let profileError = false
   const state = []
   let cursor = 0
   let pendingEffects = []
@@ -49,7 +50,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
     },
     '@tanstack/react-query': { useQuery: () => query },
     'next/navigation': { useSearchParams: () => params },
-    '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: false }) },
+    '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: false, isError: profileError }) },
     '@/hooks/useChatUnreadRooms': { useChatUnreadRooms: () => ({}) },
     '@/hooks/useMediaQuery': { useMediaQuery: () => wide },
     '@/lib/chat-room-list': { chatRoomTitle: room => room.label, chatRoomDetail: room => room.kind },
@@ -88,6 +89,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
     setRooms(rooms) { query = { ...query, data: { ...query.data, rooms } } },
     setQuery(changes) { query = { ...query, ...changes } },
     setProfile(value) { profile = value },
+    setProfileError(value) { profileError = value },
     commitEffects() { const effects = pendingEffects; pendingEffects = []; effects.forEach(effect => effect()) },
     render() {
       let tree
@@ -196,15 +198,32 @@ test('an unavailable or archived requested room never falls back to an unrelated
   assert.equal(app.render().members, undefined)
 })
 
-test('a failed directory refresh hides cached rooms and their conversations', () => {
+test('a refused directory refresh hides cached rooms and their conversations; one that got no answer keeps them', () => {
   const app = workspace('programId=one')
   assert.ok(app.render().engine)
-  app.setQuery({ isError: true })
+  const open = app.render().engine.key
+  // Weak signal: the held rooms and the open conversation stay as they are.
+  app.setQuery({ isError: true, error: Object.assign(new Error('Could not load chats. Please retry.'), { status: 503 }) })
+  assert.equal(app.render().engine.key, open)
+  assert.equal(app.render().frame.props.error, null)
+  app.setQuery({ error: new TypeError('Failed to fetch') })
+  assert.equal(app.render().engine.key, open)
+  // The same for a profile already held.
+  app.setProfileError(true)
+  assert.equal(app.render().engine.key, open)
+  assert.equal(app.render().frame.props.error, null)
+  // Refused: hidden at once.
+  app.setQuery({ error: Object.assign(new Error('Forbidden'), { status: 403 }) })
   const rendered = app.render()
   assert.equal(rendered.frame.props.rooms.length, 0)
   assert.equal(rendered.engine, undefined)
   assert.equal(rendered.members, undefined)
   assert.match(rendered.frame.props.error, /could not load/)
+  // Nothing held at all: the error shows.
+  app.setQuery({ data: undefined, error: new TypeError('Failed to fetch') })
+  assert.match(app.render().frame.props.error, /could not load/)
+  app.setProfile(undefined)
+  assert.match(app.render().frame.props.error, /account could not be loaded/)
 })
 
 test('room actions and member management retain the exact selected scope', () => {

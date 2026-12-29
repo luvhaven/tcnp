@@ -9,15 +9,16 @@ import DenBulkStock from "@/components/den/DenBulkStock"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import { StatCard } from "@/components/ui/stat-card"
 import { Textarea } from "@/components/ui/textarea"
+import { useConfirm } from "@/components/providers/ConfirmProvider"
 import {
   DEN_INVENTORY_KEY,
   STOCK_MOVEMENT_LABEL,
@@ -30,7 +31,8 @@ import {
   type DenInventoryItem,
   type StockMovementType,
 } from "@/lib/den-inventory"
-import { notifyError } from "@/lib/notify"
+import { notifyError, UserFacingError } from "@/lib/notify"
+import { mustSave } from "@/lib/save-check"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 
@@ -66,6 +68,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
   const supabase = createClient()
   const db = supabase as any
   const queryClient = useQueryClient()
+  const confirm = useConfirm()
   const scoped = selectedProgram !== "all"
   const programId = scoped ? selectedProgram : null
 
@@ -110,7 +113,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
   const saveItem = useMutation({
     mutationFn: async () => {
       const reorder = itemForm.reorder_level.trim() ? parseAmount(itemForm.reorder_level, { allowZero: true }) : 0
-      if (reorder == null) throw new Error("The reorder level must be a number.")
+      if (reorder == null) throw new UserFacingError("The reorder level must be a number.")
       const values = {
         name: itemForm.name.trim(),
         category: itemForm.category.trim() || null,
@@ -122,7 +125,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
       if (itemDialog?.editing) {
         const { data, error } = await db.from("den_inventory_items").update(values).eq("id", itemDialog.editing.id).select("id")
         if (error) throw error
-        if (!data?.length) throw new Error("You are not allowed to change this item.")
+        if (!data?.length) throw new UserFacingError("You are not allowed to change this item.")
       } else {
         const { error } = await db.from("den_inventory_items").insert([{ ...values, created_by: currentUserId }])
         if (error) throw error
@@ -139,7 +142,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
     mutationFn: async (item: DenInventoryItem) => {
       const { data, error } = await db.from("den_inventory_items").update({ is_active: false }).eq("id", item.id).select("id")
       if (error) throw error
-      if (!data?.length) throw new Error("You are not allowed to retire this item.")
+      if (!data?.length) throw new UserFacingError("You are not allowed to retire this item.")
     },
     onSuccess: () => { refresh(); setItemDialog(null); toast.success("Item retired. Its history is kept.") },
     onError: (error) => notifyError(error, "Could not retire this item"),
@@ -147,11 +150,11 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
 
   const record = useMutation({
     mutationFn: async () => {
-      if (!move) throw new Error("Nothing to record.")
+      if (!move) throw new UserFacingError("Nothing to record.")
       const amount = parseAmount(moveForm.amount, { allowNegative: move.type === "adjust", allowZero: move.type === "count" })
-      if (amount == null) throw new Error("Enter a number with at most two decimal places.")
+      if (amount == null) throw new UserFacingError("Enter a number with at most two decimal places.")
       const preview = previewMovement(move.item, move.type, amount)
-      if (!preview.ok) throw new Error(preview.reason)
+      if (!preview.ok) throw new UserFacingError(preview.reason)
       const { data, error } = await db.rpc("den_record_stock", {
         target_item: move.item.id,
         movement: move.type,
@@ -172,13 +175,12 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
 
   const saveReservation = useMutation({
     mutationFn: async () => {
-      if (!reserve || !programId) throw new Error("Choose a programme first.")
+      if (!reserve || !programId) throw new UserFacingError("Choose a programme first.")
       const amount = reserveAmount.trim() ? parseAmount(reserveAmount, { allowZero: true }) : 0
-      if (amount == null) throw new Error("Enter a number.")
+      if (amount == null) throw new UserFacingError("Enter a number.")
       if (amount === 0) {
         if (reserve.current) {
-          const { error } = await db.from("den_inventory_reservations").delete().eq("id", reserve.current.id)
-          if (error) throw error
+          await mustSave(db.from("den_inventory_reservations").delete().eq("id", reserve.current.id).select("id"))
         }
         return 0
       }
@@ -197,6 +199,12 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
   const reservationHere = (itemId: string) => reservations.find(row => row.item_id === itemId && row.program_id === programId) ?? null
   const low = list.filter(item => stockLevel(item) === "low").length
   const out = list.filter(item => stockLevel(item) === "out").length
+  // "0" and "None" are answers, so they wait until the stock has been read.
+  const known = items.data !== undefined
+  const unknownHint = items.isError ? "Could not check" : undefined
+  const figure = (value: number) => known ? value
+    : items.isError ? "—"
+      : <><span className="skeleton inline-block h-7 w-10 rounded-md" aria-hidden="true" /><span className="sr-only">Loading</span></>
   // Usage is tied to a programme for members; coordinators may also record it without one.
   const canUse = canCoordinate || (isMember && scoped)
 
@@ -206,6 +214,14 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
       : EMPTY_ITEM)
     setItemDialog({ editing: item })
   }
+  const askToRetire = async (item: DenInventoryItem) => {
+    if (await confirm({
+      title: `Retire ${item.name}?`,
+      message: `It leaves the stock list${Number(item.quantity) > 0 ? `, with ${formatQuantity(item.quantity)} ${item.unit} still recorded` : ""}. Its history is kept.`,
+      confirmText: "Retire item",
+      variant: "destructive",
+    })) retireItem.mutate(item)
+  }
   const openMove = (item: DenInventoryItem, type: StockMovementType) => { setMoveForm({ amount: "", note: "" }); setMove({ item, type }) }
 
   const typed = move ? parseAmount(moveForm.amount, { allowNegative: move.type === "adjust", allowZero: move.type === "count" }) : null
@@ -214,9 +230,9 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-2 sm:gap-3">
-        <StatCard label="Items" value={list.length} icon={Boxes} tone="primary" />
-        <StatCard label="Low stock" value={low} hint={low ? "At or below reorder level" : "None"} icon={AlertTriangle} tone={low ? "warning" : "neutral"} />
-        <StatCard label="Out of stock" value={out} hint={out ? "Nothing left" : "None"} icon={AlertTriangle} tone={out ? "destructive" : "neutral"} />
+        <StatCard label="Items" value={figure(list.length)} hint={known ? undefined : unknownHint} icon={Boxes} tone="primary" />
+        <StatCard label="Low stock" value={figure(low)} hint={known ? (low ? "At or below reorder level" : "None") : unknownHint} icon={AlertTriangle} tone={low ? "warning" : "neutral"} />
+        <StatCard label="Out of stock" value={figure(out)} hint={known ? (out ? "Nothing left" : "None") : unknownHint} icon={AlertTriangle} tone={out ? "destructive" : "neutral"} />
       </div>
 
       <Card>
@@ -244,13 +260,12 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
           )}
         </CardHeader>
         <CardContent>
-          {items.isLoading ? (
-            <div className="space-y-2">{Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="h-16 rounded-xl" />)}</div>
-          ) : items.isError ? (
-            <ErrorState title="Could not load inventory" onRetry={() => items.refetch()} />
-          ) : list.length === 0 ? (
-            <EmptyState icon={Boxes} title="No stock items yet" description={canManage ? "Add what the Den keeps — water, towels, glasses, tableware — then receive stock to set each count." : "The Team Lead adds stock items here."} className="py-10" />
-          ) : (
+          <ListState
+            query={items}
+            isEmpty={list.length === 0}
+            errorTitle="Could not load inventory"
+            empty={<EmptyState icon={Boxes} title="No stock items yet" description={canManage ? "Add what the Den keeps (water, towels, glasses, tableware), then receive stock to set each count." : "The Team Lead adds stock items here."} className="py-10" />}
+          >
             <ul className="divide-y rounded-xl border">
               {list.map(item => {
                 const level = stockLevel(item)
@@ -317,11 +332,11 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
                 )
               })}
             </ul>
-          )}
+          </ListState>
         </CardContent>
       </Card>
 
-      <Dialog open={Boolean(move)} onOpenChange={(open) => { if (!open) setMove(null) }}>
+      <Dialog open={Boolean(move)} dirty={Boolean(moveForm.amount.trim() || moveForm.note.trim())} onOpenChange={(open) => { if (!open) setMove(null) }}>
         <DialogContent className="max-w-md">
           {move && (
             <>
@@ -353,7 +368,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
                     <Button type="button" variant="ghost" onClick={() => openMove(move.item, "adjust")}>Adjust instead</Button>
                   ) : <span />}
                   <div className="flex gap-2">
-                    <Button type="button" variant="outline" onClick={() => setMove(null)}>Cancel</Button>
+                    <DialogClose>Cancel</DialogClose>
                     <Button type="submit" pending={record.isPending} disabled={!preview?.ok || (move.type === "adjust" && !moveForm.note.trim())}>{MOVEMENT_COPY[move.type].button}</Button>
                   </div>
                 </div>
@@ -423,7 +438,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
             </div>
             <div className="flex flex-wrap justify-between gap-2">
               {itemDialog?.editing ? (
-                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" disabled={retireItem.isPending} onClick={() => retireItem.mutate(itemDialog.editing!)}>Retire item</Button>
+                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" disabled={retireItem.isPending} onClick={() => void askToRetire(itemDialog.editing!)}>Retire item</Button>
               ) : <span />}
               <div className="flex gap-2">
                 <Button type="button" variant="outline" onClick={() => setItemDialog(null)}>Cancel</Button>
@@ -440,11 +455,13 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
             <DialogTitle>{historyOf?.name}: history</DialogTitle>
             <DialogDescription>Every change to this item&apos;s count, newest first.</DialogDescription>
           </DialogHeader>
-          {history.isLoading ? <Skeleton className="h-24 rounded-xl" /> : history.isError ? (
-            <ErrorState title="Could not load the history" onRetry={() => history.refetch()} className="py-6" />
-          ) : (history.data ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">Nothing recorded yet.</p>
-          ) : (
+          <ListState
+            query={history}
+            isEmpty={(history.data ?? []).length === 0}
+            errorTitle="Could not load the history"
+            skeleton={<Skeleton className="h-24 rounded-xl" />}
+            empty={<p className="text-sm text-muted-foreground">Nothing recorded yet.</p>}
+          >
             <ul className="divide-y rounded-xl border">
               {(history.data ?? []).map(row => (
                 <li key={row.id} className="flex items-start gap-3 px-3 py-2 text-sm">
@@ -465,7 +482,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
                 </li>
               ))}
             </ul>
-          )}
+          </ListState>
         </DialogContent>
       </Dialog>
     </div>

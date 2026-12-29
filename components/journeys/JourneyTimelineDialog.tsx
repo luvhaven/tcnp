@@ -1,9 +1,10 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { motion, AnimatePresence } from "framer-motion"
 import { createClient } from "@/lib/supabase/client"
-import { format } from "date-fns"
+import { ErrorState } from "@/components/ui/error-state"
+import { formatLagosDateTime } from "@/lib/lagos-date"
 import {
     Dialog,
     DialogContent,
@@ -68,17 +69,15 @@ export function JourneyTimelineDialog({
     open: boolean
     onOpenChange: (open: boolean) => void
 }) {
-    const [events, setEvents] = useState<JourneyEvent[]>([])
-    const [loading, setLoading] = useState(false)
-    const supabase = createClient()
-
-    useEffect(() => {
-        if (!open || !journeyId) return
-
-        let isMounted = true
-        const fetchTimeline = async () => {
-            setLoading(true)
-            const { data, error } = await supabase
+    // One entry per journey: opening a second one used to keep the first one's
+    // events on screen under the new Papa's name when its own read failed.
+    const { data: events, isError, isFetching, refetch } = useQuery({
+        queryKey: ['journey-timeline', journeyId],
+        enabled: open && Boolean(journeyId),
+        // This is the official record: always read it again on opening.
+        staleTime: 0,
+        queryFn: async (): Promise<JourneyEvent[]> => {
+            const { data, error } = await createClient()
                 .from('journey_events')
                 .select(`
           id,
@@ -91,40 +90,37 @@ export function JourneyTimelineDialog({
             role
           )
         `)
-                .eq('journey_id', journeyId)
+                .eq('journey_id', journeyId!)
                 .order('triggered_at', { ascending: false }) // Newest first
-
-            if (isMounted) {
-                if (!error && data) {
-                    setEvents(data as JourneyEvent[])
-                }
-                setLoading(false)
-            }
-        }
-
-        fetchTimeline()
-        return () => { isMounted = false }
-    }, [journeyId, open, supabase])
+            if (error) throw error
+            return (data ?? []) as unknown as JourneyEvent[]
+        },
+    })
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
             <DialogContent className="max-w-xl max-h-[85vh] flex flex-col">
                 <DialogHeader>
-                    <DialogTitle>Journey Audit Trail</DialogTitle>
+                    <DialogTitle>Journey timeline</DialogTitle>
                     <DialogDescription>
-                        Immutable chronological record of call-signs and operational events for {papaName || 'this journey'}.
+                        Every call sign and event recorded for {papaName || 'this journey'}, newest first.
                     </DialogDescription>
                 </DialogHeader>
 
                 <div className="flex-1 overflow-hidden mt-4">
-                    {loading ? (
-                        <div className="flex items-center justify-center h-48">
+                    {isError && events && (
+                        <p className="mb-3 text-sm text-destructive" role="alert">This could not be refreshed, so the newest events may be missing.</p>
+                    )}
+                    {isError && !events ? (
+                        <ErrorState title="Couldn't load the timeline" onRetry={() => { void refetch() }} retrying={isFetching} />
+                    ) : !events ? (
+                        <div className="flex items-center justify-center h-48" role="status" aria-label="Loading the timeline">
                             <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
                         </div>
                     ) : events.length === 0 ? (
                         <div className="flex flex-col items-center justify-center h-48 text-muted-foreground">
                             <Clock className="h-10 w-10 opacity-20 mb-3" />
-                            <p>No operational events recorded yet.</p>
+                            <p>Nothing has been recorded for this journey yet.</p>
                         </div>
                     ) : (
                         <div className="h-full pr-4 pb-4 overflow-y-auto">
@@ -139,7 +135,7 @@ export function JourneyTimelineDialog({
                                                 key={event.id}
                                                 initial={{ opacity: 0, x: -20, y: -10 }}
                                                 animate={{ opacity: 1, x: 0, y: 0 }}
-                                                transition={{ duration: 0.3, delay: index * 0.08, type: "spring" }}
+                                                transition={{ duration: 0.3, delay: Math.min(index, 6) * 0.08, type: "spring" }}
                                                 className="relative pl-8"
                                             >
                                                 {/* Status Icon Marker */}
@@ -148,23 +144,25 @@ export function JourneyTimelineDialog({
                                                 </div>
 
                                                 <div className="flex flex-col gap-1">
-                                                    <div className="flex justify-between items-baseline">
+                                                    <div className="flex flex-wrap justify-between items-baseline gap-x-3">
                                                         <span className={`font-semibold text-sm ${event.metadata?.undone_at ? 'line-through opacity-60' : ''}`}>{config.label}</span>
                                                         <span className="text-xs text-muted-foreground font-mono">
-                                                            {format(new Date(event.triggered_at), "HH:mm:ss · MMM d")}
+                                                            {formatLagosDateTime(event.triggered_at)}
                                                         </span>
                                                     </div>
 
                                                     <div className="text-sm text-foreground/80">
-                                                        Triggered by {event.users?.full_name || 'System'}
-                                                        <span className="opacity-50 text-xs ml-1">
-                                                            ({(event.users?.role || '').replace(/_/g, ' ')})
-                                                        </span>
+                                                        By {event.users?.full_name || 'the app'}
+                                                        {event.users?.role && (
+                                                            <span className="text-muted-foreground text-xs ml-1">
+                                                                ({event.users.role.replace(/_/g, ' ')})
+                                                            </span>
+                                                        )}
                                                     </div>
 
                                                     {event.metadata?.undone_at && (
-                                                        <div className="text-xs font-medium text-amber-700 dark:text-amber-300">
-                                                            Undone at {format(new Date(event.metadata.undone_at), "HH:mm:ss")}
+                                                        <div className="text-xs font-medium text-warning">
+                                                            Undone {formatLagosDateTime(event.metadata.undone_at)}
                                                             {event.metadata.restored_status ? ` · back to ${event.metadata.restored_status.replace(/_/g, ' ')}` : ''}
                                                         </div>
                                                     )}

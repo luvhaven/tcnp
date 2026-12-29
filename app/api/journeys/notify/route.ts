@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
 import { callerHeadsProgramme } from '@/lib/programme-head'
 import { checkRateLimit } from '@/lib/security/rate-limit'
+import { formatLagosTime } from '@/lib/lagos-date'
 import {
   journeyUpdateAudience,
   journeyUpdateMessage,
@@ -24,7 +25,7 @@ export const runtime = 'nodejs'
  * broadcast a status that did not happen, then fans the notice out with the
  * service role, because officers cannot write each other's inbox.
  */
-const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'travel_started', 'travel_arrived', 'travel_cancelled', 'completed', 'acknowledged', 'declined'])
+const EVENTS = new Set<JourneyUpdateEvent>(['call_sign', 'broken_arrow', 'return_started', 'travel_started', 'travel_arrived', 'travel_cancelled', 'completed', 'acknowledged', 'declined', 'cancelled'])
 const STATUS_SIGNS = new Set(['first_course', 'cocktail', 'chapman', 'dessert'])
 // Reports that leave the journey status alone: the proof is the timeline entry.
 const TRAFFIC_SIGNS: Record<string, string> = { blue_cocktail: 'Blue Cocktail', red_cocktail: 'Red Cocktail', re_order: 'Re-order', vanguard: 'Vanguard', arrived: 'Arrived' }
@@ -83,12 +84,18 @@ export async function POST(request: Request) {
   const callSign = String(body?.call_sign ?? '')
   // For Arrived the entry also says where: the place the officer sent with it.
   let reportNote: string | null = null
+  // When the officer sent it, for a report that waited on the phone.
+  let reportedLate: string | null = null
   const recentEvent = async (label: string) => {
-    const { data } = await db.from('journey_events').select('id, description')
+    // By when the server received it, not when it was tapped: a report saved
+    // without signal keeps its tap time, and was announced to nobody.
+    const { data } = await db.from('journey_events').select('id, description, triggered_at')
       .eq('journey_id', journeyId).eq('event_type', label)
-      .gte('triggered_at', new Date(Date.now() - 5 * 60_000).toISOString())
-      .order('triggered_at', { ascending: false }).limit(1)
+      .gte('created_at', new Date(Date.now() - 5 * 60_000).toISOString())
+      .order('created_at', { ascending: false }).limit(1)
     reportNote = typeof data?.[0]?.description === 'string' ? data[0].description : null
+    const tappedAt = Date.parse(data?.[0]?.triggered_at ?? '')
+    if (tappedAt < Date.now() - 5 * 60_000) reportedLate = formatLagosTime(tappedAt)
     return Boolean(data?.length)
   }
   const recentTravelCancel = async () => {
@@ -110,6 +117,7 @@ export async function POST(request: Request) {
   else if (event === 'travel_cancelled') truthful = !journey.do_travel_started_at && journey.status !== 'completed' && await recentTravelCancel()
   else if (event === 'acknowledged') truthful = officers.some((row) => row.user_id === user.id && row.status === 'acknowledged')
   else if (event === 'declined') truthful = declinedIt
+  else if (event === 'cancelled') truthful = journey.status === 'cancelled'
   if (!truthful) return NextResponse.json({ error: 'The journey is not in that state' }, { status: 409 })
 
   // A Broken Arrow is announced once per incident, so a second emergency on
@@ -176,7 +184,8 @@ export async function POST(request: Request) {
     .map((row: { id: string }) => row.id))
 
   const papaName = papa ? [papa.title, papa.full_name].filter(Boolean).join(' ') : 'the Papa'
-  const { title, message, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer', note: reportNote })
+  const { title, message: said, kind, type } = journeyUpdateMessage({ event, callSign, journey, papaName, actorName: caller.full_name || 'A duty officer', note: reportNote })
+  const message = reportedLate ? `${said} Reported at ${reportedLate}, received late.` : said
   const rows = audience.filter((entry) => active.has(entry.userId)).map((entry) => ({
     user_id: entry.userId,
     title,

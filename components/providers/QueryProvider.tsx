@@ -1,6 +1,7 @@
 "use client"
 
 import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useIsClient } from '@/hooks/useIsClient'
 import { BOOT_RETRY_KEY } from '@/lib/boot-watchdog'
@@ -71,6 +72,9 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
   // left on the loading screen. Pages now open at once and each waits for the
   // session inside its own request, which is bounded (lib/supabase/client).
   const ready = useIsClient()
+  // The public front page needs no session and no app code to be read, so the
+  // server sends the page itself and a visitor on a weak line sees it at once.
+  const publicPage = ['/', '/login'].includes(usePathname())
   useEffect(() => {
     // The app started: the next failed start may reload once again.
     try { sessionStorage.removeItem(BOOT_RETRY_KEY) } catch { /* Storage may be disabled. */ }
@@ -99,7 +103,7 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
     })
     return () => subscription.unsubscribe()
   }, [queryClient])
-  return <QueryClientProvider client={queryClient}>{ready ? children : (
+  return <QueryClientProvider client={queryClient}>{ready || publicPage ? children : (
     <div role="status" data-boot-splash="" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
       {/* Plain <img>: this paints before the session exists, so it must not wait on the image optimizer. */}
       {/* eslint-disable-next-line @next/next/no-img-element */}

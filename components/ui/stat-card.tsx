@@ -1,17 +1,15 @@
 import * as React from "react"
 import { cn } from "@/lib/utils"
 
-/* Each tone pairs a figure colour that stays legible on both themes with the
-   matching icon-tile tint. The status tokens (--success etc.) are fill colours
-   meant to sit under white text, so they are too dark to use as text on the
-   dark theme; the figure colours are lifted there instead. */
+/* Each tone pairs a figure colour with the matching icon-tile tint. The status
+   text classes are legible on both themes (textColor in tailwind.config.ts). */
 const TONES = {
   neutral: { value: "text-foreground", tile: "bg-muted text-muted-foreground" },
   primary: { value: "text-primary", tile: "bg-primary/10 text-primary" },
-  success: { value: "text-emerald-600 dark:text-emerald-400", tile: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
-  info: { value: "text-sky-600 dark:text-sky-400", tile: "bg-sky-500/10 text-sky-600 dark:text-sky-400" },
-  warning: { value: "text-amber-600 dark:text-amber-400", tile: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
-  destructive: { value: "text-destructive dark:text-red-400", tile: "bg-destructive/10 text-destructive dark:bg-red-400/15 dark:text-red-400" },
+  success: { value: "text-success", tile: "bg-success/10 text-success" },
+  info: { value: "text-info", tile: "bg-info/10 text-info" },
+  warning: { value: "text-warning", tile: "bg-warning/10 text-warning" },
+  destructive: { value: "text-destructive", tile: "bg-destructive/10 text-destructive" },
 } as const
 
 export type StatTone = keyof typeof TONES
