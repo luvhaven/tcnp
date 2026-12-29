@@ -250,3 +250,12 @@ export async function upsertPapaPrivateDetails(client: QueryClient, papaId: stri
   if (error) throw error
   return data ? normalisePapaPrivateDetails(data) : clean
 }
+
+/** Stores passports for Papas who were only just created, in one request. */
+export async function insertPapaPrivateDetailsBatch(client: QueryClient, rows: ReadonlyArray<PapaPrivateDetails & { papa_id: string }>): Promise<void> {
+  if (rows.length === 0) return
+  const { error } = await client
+    .from(PAPA_PRIVATE_TABLE)
+    .upsert(rows.map(({ papa_id, ...details }) => ({ papa_id, ...normalisePapaPrivateDetails(details) })), { onConflict: 'papa_id' })
+  if (error) throw error
+}

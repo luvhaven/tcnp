@@ -4,6 +4,7 @@ import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { useState, useEffect } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { withMusicMinisterMark } from "@/lib/music-ministers"
+import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
@@ -92,7 +93,7 @@ export default function ProgramSchedule({
                 (supabase as any).from('program_days').select('*').eq('program_id', programId).order('date'),
                 (supabase as any).from('program_sessions').select('*').order('start_time'),
                 (supabase as any).from('session_speakers').select('*').order('time_slot'),
-                withMusicMinisterMark(hasMark => (supabase as any).from('papas_basic').select(`id, full_name, title${hasMark ? ', is_music_minister' : ''}`).order('full_name')) as Promise<any>
+                withMusicMinisterMark(hasMark => (supabase as any).from('papas_basic').select(`id, full_name, title, program_id${hasMark ? ', is_music_minister' : ''}`).order('full_name')) as Promise<any>
             ])
 
             if (daysRes.data) {
@@ -332,8 +333,8 @@ export default function ProgramSchedule({
                             >
                                 <option value="">Select Speaker</option>
                                 {/* A music minister does not speak, so he is not offered here. */}
-                                {papas.filter(p => !p.is_music_minister).map(p => (
-                                    <option key={p.id} value={p.id}>{p.title} {p.full_name}</option>
+                                {papaChoices(papas.filter(p => !p.is_music_minister), { programId, selectedId: speakerForm.papa_id }).map(p => (
+                                    <option key={p.id} value={p.id}>{p.label}</option>
                                 ))}
                             </select>
                         </div>
