@@ -4,7 +4,7 @@ import { Phone } from 'lucide-react'
 import { useCallOfficer } from '@/components/command/useCallOfficer'
 
 /**
- * Calls a journey's duty officer. Shown to leadership only: the number is read
+ * Calls a journey's duty officer. Shown to Command and admins only: the number is read
  * on the tap, from a route that refuses everyone else.
  */
 export function CallDutyOfficer({ officerId, name }: { officerId: string; name: string }) {

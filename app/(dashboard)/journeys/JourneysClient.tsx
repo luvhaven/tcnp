@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { cn, canManageJourney, isAdmin } from "@/lib/utils"
-import { isPlatformAdminAuthority } from "@/lib/unit-access"
+import { isCommandAuthority, isPlatformAdminAuthority } from "@/lib/unit-access"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import {
   MapPin,
@@ -333,6 +333,8 @@ export default function JourneysClient({
   // their own. The database applies the same rule (journeys_hop_* policies).
   const isJourneyLeadership = resolvedRole ? isAdmin(resolvedRole) : false
   const headedProgrammes = useHeadedProgrammes()
+  // The roles the phone-number route answers. HOD and HOP lead journeys but are not among them.
+  const canCallOfficers = isCommandAuthority(currentUser?.role, currentUser?.has_admin_access)
   const canCreateJourney = isJourneyLeadership || headedProgrammes.size > 0
   const canEditJourney = (journey: Pick<Journey, 'program_id'>) =>
     isJourneyLeadership || headedProgrammes.has(journey.program_id ?? '')
@@ -1324,7 +1326,7 @@ export default function JourneysClient({
                               <p className="text-xs text-muted-foreground">
                                 DO: {journey.assigned_do?.full_name || 'Unassigned'}
                               </p>
-                              {isJourneyLeadership && journey.assigned_do && journey.assigned_duty_officer_id && journey.assigned_duty_officer_id !== resolvedUserId && (
+                              {canCallOfficers && journey.assigned_do && journey.assigned_duty_officer_id && journey.assigned_duty_officer_id !== resolvedUserId && (
                                 <CallDutyOfficer officerId={journey.assigned_duty_officer_id} name={journey.assigned_do.full_name || 'the duty officer'} />
                               )}
                               {journey.cheetahs?.driver_phone && (

@@ -139,9 +139,9 @@ test('a live journey says when it is late, and leadership can call its duty offi
   assert.equal(page.doc.querySelector('[role=dialog]'), null, 'calling does not open the call-sign dialog')
 })
 
-test('an officer who may not see phone numbers is not offered the call', { skip: !JSDOM }, async t => {
+for (const role of ['delta_oscar', 'hod', 'hop']) test(`${role} may not read phone numbers, so is not offered the call`, { skip: !JSDOM }, async t => {
   const { page } = await openJourneys(t, {
-    papas: PAPAS, user: { id: 'me', role: 'delta_oscar', has_admin_access: false },
+    papas: PAPAS, user: { id: 'me', role, has_admin_access: false },
     journeys: [{ id: 'one', status: 'planned', etd: null, eta: null, created_at: '2026-12-01T10:00:00Z', program_id: 'p1', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', assigned_duty_officer_id: 'ada', assigned_do: { full_name: 'Ada Obi' } }],
   })
   assert.match(page.doc.getElementById('journey-one').textContent, /DO: Ada Obi/)

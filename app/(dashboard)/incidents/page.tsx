@@ -43,6 +43,7 @@ import { formatLagosDateTime, formatLagosTime } from '@/lib/lagos-date'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useNow } from '@/hooks/useNow'
 import { useCallOfficer } from '@/components/command/useCallOfficer'
+import { isCommandAuthority } from '@/lib/unit-access'
 import { isNetworkFailure } from '@/hooks/useJourneyStatus'
 import {
   BROKEN_ARROW,
@@ -211,8 +212,9 @@ function IncidentsContent() {
   const canManage = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
   const now = useNow(30_000)
   const { call, callingId } = useCallOfficer()
-  // Leadership only: the number is refused to everyone else. Not offered on your own report.
-  const canCallReporter = (incident: Incident) => canManage && Boolean(incident.reported_by) && incident.reported_by !== currentUser?.id
+  // Only the roles the phone-number route answers (not HOD or HOP). Not offered on your own report.
+  const canCallOfficers = isCommandAuthority(currentUser?.role, currentUser?.has_admin_access)
+  const canCallReporter = (incident: Incident) => canCallOfficers && Boolean(incident.reported_by) && incident.reported_by !== currentUser?.id
   const callReporter = (incident: Incident) => { if (incident.reported_by) void call(incident.reported_by, incident.reporter?.full_name) }
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
