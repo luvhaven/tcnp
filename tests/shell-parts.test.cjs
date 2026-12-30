@@ -221,6 +221,8 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
     inbox = { ...bell(rows, 1), deleteNotifications: async ids => { deleted.push([...ids]); inbox = bell(inbox.notifications.filter(n => !ids.includes(n.id)), 0); return true } }
     await mount(h(Center))
     await openInbox()
+    // Waits for the result, not for a number of milliseconds a busy machine can miss.
+    const until = async done => { for (let i = 0; i < 1000 && !done(); i++) await settle(5) }
     const badge = () => document.getElementById('notification-bell').getAttribute('aria-label')
 
     // The first row is Alert 1, the unread one.
@@ -240,7 +242,7 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
     await click('Dismiss notification')
     assert.match(text(), /2 notifications dismissed/)
     await act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })))
-    await settle(30)
+    await until(() => deleted.length > 0)
     assert.deepEqual(deleted, [['1', '2']])
 
     // Left open, it is deleted when the time is over.
@@ -249,7 +251,7 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
     await mount(h(Center))
     await openInbox()
     await click('Dismiss notification')
-    await settle(80)
+    await until(() => deleted.length > 1 && !button('Undo'))
     assert.deepEqual(deleted.at(-1), ['3'])
     assert.equal(button('Undo'), undefined)
     undoTime = 8000
