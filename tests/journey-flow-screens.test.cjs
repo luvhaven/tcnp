@@ -62,7 +62,7 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
 }
 
 // ── Journeys ─────────────────────────────────────────────────────────────────
-async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, latestProgrammes = programmes }) {
+async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, latestProgrammes = programmes, user = { id: 'me', role: 'admin', has_admin_access: false }, calls = [] }) {
   const writes = [], errors = []
   const db = {
     auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) }, removeChannel() {},
@@ -81,7 +81,7 @@ async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, 
     'next/navigation': { useSearchParams: () => new URLSearchParams() }, 'next/link': { default: () => null },
     sonner: { toast: { success() {}, warning: message => errors.push(message), error: message => errors.push(message) } },
     '@/lib/supabase/client': { createClient: () => db }, '@/lib/notify': { notifyError: error => errors.push(error.message), UserFacingError: Error },
-    '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: 'me', role: 'admin', has_admin_access: false } }) },
+    '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user }) }, '@/components/command/useCallOfficer': { useCallOfficer: () => ({ callingId: null, call: async (...who) => { calls.push(who) } }) },
     '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} },
     '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/journeys/DutyOfficerPicker': nothing, '@/components/operations/DutyJourneyActions': nothing,
   }), { fetch: async () => ({ ok: true, json: async () => ({ officers: [], duty_officers: [] }) }) })
@@ -120,6 +120,32 @@ test('a completed programme takes no new journeys, but a journey already on it k
   await page.click('Cancel')
   await page.click('Edit')
   assert.equal(page.doc.getElementById('edit_program_id').value, 'p3')
+})
+
+test('a live journey says when it is late, and leadership can call its duty officer', { skip: !JSDOM }, async t => {
+  const from = minutes => new Date(Date.now() + minutes * 60_000 + 5_000).toISOString()
+  const trip = (id, status, etd, eta, officer) => ({ id, status, etd, eta, created_at: from(-600), program_id: 'p1', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', assigned_duty_officer_id: officer, assigned_do: officer ? { full_name: officer === 'me' ? 'Myself' : 'Ada Obi' } : null })
+  const journeys = [trip('late', 'planned', from(-41), from(20), 'ada'), trip('road', 'first_course', from(-30), from(25), 'me'), trip('empty', 'planned', null, null, null)]
+  const calls = [], card = (page, id) => page.doc.getElementById(`journey-${id}`)
+
+  const { page } = await openJourneys(t, { papas: PAPAS, journeys, calls })
+  assert.match(card(page, 'late').textContent, /ETD \S*\s?\d\d:\d\d late by 40 min/)
+  assert.match(card(page, 'road').textContent, /ETA \S*\s?\d\d:\d\d in 25 min/)
+  assert.doesNotMatch(card(page, 'road').textContent, /late by|min ago/, 'it has left, so its departure is not counted')
+  assert.match(card(page, 'empty').textContent, /No ETD/)
+  assert.doesNotMatch(card(page, 'road').textContent, /Call Myself/)
+  await page.click('Call Ada Obi')
+  assert.deepEqual(calls, [['ada', 'Ada Obi']])
+  assert.equal(page.doc.querySelector('[role=dialog]'), null, 'calling does not open the call-sign dialog')
+})
+
+for (const role of ['delta_oscar', 'hod', 'hop']) test(`${role} may not read phone numbers, so is not offered the call`, { skip: !JSDOM }, async t => {
+  const { page } = await openJourneys(t, {
+    papas: PAPAS, user: { id: 'me', role, has_admin_access: false },
+    journeys: [{ id: 'one', status: 'planned', etd: null, eta: null, created_at: '2026-12-01T10:00:00Z', program_id: 'p1', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', assigned_duty_officer_id: 'ada', assigned_do: { full_name: 'Ada Obi' } }],
+  })
+  assert.match(page.doc.getElementById('journey-one').textContent, /DO: Ada Obi/)
+  assert.doesNotMatch(page.doc.body.textContent, /Call Ada Obi/)
 })
 
 // ── My Operations ────────────────────────────────────────────────────────────

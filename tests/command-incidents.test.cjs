@@ -91,6 +91,14 @@ test('leadership can call the reporter and open the journey; an officer is not o
     await own.show(PAGE)
     assert.equal(own.has('Call Ada Obi'), false)
   })
+  await t.test('nor to an HOD or HOP, whom the phone-number route refuses', async t => {
+    for (const role of ['hod', 'hop']) {
+      const head = await screen(t, { user: { id: 'head', role, has_admin_access: false }, answer: reads(rows), mocks })
+      await head.show(PAGE)
+      assert.ok(head.has('Resolve incident Broken Arrow'), role)
+      assert.equal(head.has('Call Ada Obi'), false, role)
+    }
+  })
   await t.test('nor to an officer', async t => {
     const plain = await screen(t, { user: officer, answer: reads(rows), mocks })
     await plain.show(PAGE)
