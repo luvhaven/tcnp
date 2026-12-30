@@ -15,7 +15,8 @@ const plain = value => JSON.parse(JSON.stringify(value))
 // 13:00 in Lagos on Wednesday 30 December.
 const NOW = Date.parse('2026-12-30T12:00:00Z')
 const at = minutes => new Date(NOW + minutes * 60_000).toISOString()
-const say = (minutes, waiting = true) => plain(journeyTime(at(minutes), NOW, waiting))
+const read = (iso, waiting = true) => { const { clock, ...rest } = plain(journeyTime(iso, NOW, waiting)); assert.ok(rest.when.endsWith(clock)); return rest }
+const say = (minutes, waiting) => read(at(minutes), waiting)
 
 test('a time today is a clock time and an exact countdown', () => {
   assert.deepEqual(say(25), { when: '13:25', countdown: 'in 25 min', late: false })
@@ -33,8 +34,8 @@ test('a time gone by is late while the journey waits, and only "ago" once it has
 
 test('another day is named, by the Lagos calendar', () => {
   // 23:30 UTC on the 30th is already 00:30 on the 31st in Lagos.
-  assert.deepEqual(plain(journeyTime('2026-12-30T23:30:00Z', NOW, true)), { when: 'Tomorrow 00:30', countdown: 'in 11 h 30 min', late: false })
-  assert.deepEqual(plain(journeyTime('2027-01-01T08:00:00Z', NOW, true)), { when: 'Fri 1 Jan 09:00', countdown: null, late: false })
+  assert.deepEqual(read('2026-12-30T23:30:00Z'), { when: 'Tomorrow 00:30', countdown: 'in 11 h 30 min', late: false })
+  assert.deepEqual(read('2027-01-01T08:00:00Z'), { when: 'Fri 1 Jan 09:00', countdown: null, late: false })
   assert.equal(journeyTime('2026-12-29T14:00:00Z', NOW, true).when, 'Yesterday 15:00')
 })
 
@@ -51,5 +52,6 @@ test('upcoming journeys: late first, then by day, and the forgotten ones last', 
     ['Late', ['late']], ['Today', ['soon', 'tonight']], ['Tomorrow', ['tomorrow']], ['Fri 1 Jan', ['friday']],
     ['No time set', ['no-time']], ['More than a day past their time', ['forgotten']],
   ])
+  assert.deepEqual(plain(groupUpcoming(rows, NOW)).filter(group => group.namesDay).map(group => group.title), ['Today', 'Tomorrow', 'Fri 1 Jan'])
   assert.deepEqual(plain(groupUpcoming([], NOW)), [])
 })

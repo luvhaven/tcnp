@@ -532,15 +532,18 @@ function UpcomingJourneys({ journeys, userId }: { journeys: OpsJourney[]; userId
       {groupUpcoming(journeys, now).map(group => (
         <section key={group.title} aria-label={group.title} className="space-y-3">
           <h3 className="text-sm font-semibold text-muted-foreground">{group.title}</h3>
-          {group.journeys.map(j => <JourneyFeedCard key={j.id} journey={j} upcomingAt={now} mine={isOwnAssignment(j, userId)} />)}
+          {group.journeys.map(j => <JourneyFeedCard key={j.id} journey={j} upcomingAt={now} dayNamed={group.namesDay} mine={isOwnAssignment(j, userId)} />)}
         </section>
       ))}
     </div>
   )
 }
 
-/** `upcomingAt` is the time now, given where the journey is listed as still to leave. */
-function JourneyFeedCard({ journey, upcomingAt, mine = false }: { journey: OpsJourney; upcomingAt?: number; mine?: boolean }) {
+/**
+ * `upcomingAt` is the time now, given where the journey is listed as still to
+ * leave; `dayNamed` says the heading above already gives the day.
+ */
+function JourneyFeedCard({ journey, upcomingAt, dayNamed = false, mine = false }: { journey: OpsJourney; upcomingAt?: number; dayNamed?: boolean; mine?: boolean }) {
   const lead = journey.duty_officers?.find(d => d.is_lead)
   const depIso = journey.etd ?? journey.scheduled_departure
   const depTime = depIso ? new Date(depIso) : null
@@ -575,7 +578,7 @@ function JourneyFeedCard({ journey, upcomingAt, mine = false }: { journey: OpsJo
               <Clock className="h-3.5 w-3.5" aria-hidden />
               {departs
                 ? <>
-                  <span className="font-semibold tabular-nums text-foreground">{departs.when}</span>
+                  <span className="font-semibold tabular-nums text-foreground">{dayNamed ? departs.clock : departs.when}</span>
                   {departs.countdown && <span className={cn('tabular-nums', departs.late && 'font-semibold text-warning')}>{departs.countdown}</span>}
                 </>
                 : todayInLagos(depTime) === todayInLagos() ? formatLagosTime(depTime) : formatLagosDateTime(depTime)}

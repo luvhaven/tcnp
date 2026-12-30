@@ -23,6 +23,8 @@ function span(ms: number): string {
 }
 
 export type JourneyTime = {
+  /** "14:05", for where the day is already said. */
+  clock: string
   /** "14:05", or "Tomorrow 14:05" when it is not today. */
   when: string
   /** "in 2 h 05 min", "now", "late by 12 min" or "12 min ago". Null a day or more away, where the date says it. */
@@ -43,6 +45,7 @@ export function journeyTime(iso: string | null | undefined, now: number, waiting
   const day = journeyDay(at, now), clock = formatLagosTime(at)
   const away = at - now
   return {
+    clock,
     when: day === 'Today' ? clock : `${day} ${clock}`,
     countdown: Math.abs(away) >= DAY ? null
       : Math.abs(away) < MINUTE ? 'now'
@@ -60,7 +63,7 @@ type Departing = { etd?: string | null; scheduled_departure?: string | null }
  * One still waiting a day after its time was never closed (the Dashboard's rule
  * too), so it goes last instead of standing above today's work.
  */
-export function groupUpcoming<T extends Departing>(journeys: readonly T[], now: number): { title: string; journeys: T[] }[] {
+export function groupUpcoming<T extends Departing>(journeys: readonly T[], now: number): { title: string; namesDay: boolean; journeys: T[] }[] {
   const groups = new Map<string, T[]>([['Late', []]])
   const last = new Map<string, T[]>([['No time set', []], ['More than a day past their time', []]])
   for (const journey of [...journeys].sort(byDeparture)) {
@@ -72,5 +75,6 @@ export function groupUpcoming<T extends Departing>(journeys: readonly T[], now: 
       groups.set(title, [...(groups.get(title) ?? []), journey])
     }
   }
-  return [...groups, ...last].filter(([, rows]) => rows.length > 0).map(([title, rows]) => ({ title, journeys: rows }))
+  return [...groups, ...last].filter(([, rows]) => rows.length > 0)
+    .map(([title, rows]) => ({ title, namesDay: title !== 'Late' && !last.has(title), journeys: rows }))
 }
