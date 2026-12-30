@@ -166,14 +166,18 @@ test('real notification banner, inbox and feedback controls work together withou
   assert.equal(document.activeElement.id, 'notification-bell')
  })
  await t.test('a dismissed alert that could not be deleted comes back with its count, and the next try deletes it', async () => {
-  const escape = () => act(async () => { document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })); await new Promise(resolve => setTimeout(resolve, 20)) })
+  // Waits for the result, not for a number of milliseconds a busy machine can miss.
+  const closeUntil = async done => {
+   await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
+   for (let i = 0; i < 1000 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
+  }
   // The other alert is the officer's own: it must be left alone.
   const other = { ...base, id: 'kept', title: 'Kept', is_read: true, created_at: '2020-01-01T00:00:00.000Z' }
   rows = [base, other]
   await act(async () => button('Notifications (1 unread)').click())
   await act(async () => button('Dismiss notification').click())
   assert.ok(button('Notifications'))
-  await escape()
+  await closeUntil(() => errors.some(message => message.includes('back in your list')) && button('Notifications (1 unread)'))
   assert.deepEqual(deletes.at(-1), { user_id: 'officer', 'id in': [base.id] })
   assert.ok(errors.includes('Could not dismiss that notification. It is back in your list.'))
   assert.ok(button('Notifications (1 unread)'), 'the alert still counts')
@@ -181,7 +185,7 @@ test('real notification banner, inbox and feedback controls work together withou
   writeError = null
   await act(async () => button('Notifications (1 unread)').click())
   await act(async () => button('Dismiss notification').click())
-  await escape()
+  await closeUntil(() => rows.length === 1)
   assert.deepEqual(rows.map(row => row.id), ['kept'])
   assert.ok(button('Notifications'))
 
