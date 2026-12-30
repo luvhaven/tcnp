@@ -118,8 +118,8 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
       description={about ? <span className="line-clamp-1">{about}</span> : undefined}
       leading={fullScreen && onBack && <button type="button" onClick={onBack} aria-label={`Back to all chats${waitingWords}`} className="flex h-[44px] min-w-[44px] items-center justify-center rounded-md">
         <ChevronLeft aria-hidden="true" className="h-[24px] w-[24px] shrink-0" />
-        {/* Beside the arrow and clear of the room's name, which an @ would otherwise seem to belong to. The exact count is in the list and the label. */}
-        {waiting.unread > 0 && <span aria-hidden="true" className="-ml-1 mr-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-hood-foreground px-1 text-caption font-bold tabular-nums text-hood">{waiting.mentions > 0 ? '@' : waiting.unread > 9 ? '9+' : waiting.unread}</span>}
+        {/* Beside the arrow and clear of the room's name, which an @ would otherwise seem to belong to. The exact count is in the list and the label. The smallest phones give its room to a large name. */}
+        {waiting.unread > 0 && <span aria-hidden="true" className="-ml-1 mr-2 inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-hood-foreground px-1 text-caption font-bold tabular-nums text-hood large-text:max-[359px]:hidden">{waiting.mentions > 0 ? '@' : waiting.unread > 9 ? '9+' : waiting.unread}</span>}
       </button>}
       // In px, so that with enlarged text the room goes to the name.
       quick={active && <>

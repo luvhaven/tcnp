@@ -150,8 +150,9 @@ export default function KnownPapaPicker<T extends PapaRecord>({ papas, programme
         Profile, photo and preferences come with him. Flight, schedule and notes start empty, and his past programmes stay as they were.
       </p>
 
+      {/* On a phone always two rows: the words on the second button change as names are ticked. */}
       <FormFooter>
-        <Button type="button" variant="outline" onClick={createNew} disabled={add.isPending} className="sm:mr-auto">
+        <Button type="button" variant="outline" onClick={createNew} disabled={add.isPending} className="max-sm:min-w-full sm:mr-auto">
           <UserPlus aria-hidden="true" />
           Create new Papa
         </Button>

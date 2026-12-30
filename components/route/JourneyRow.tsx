@@ -148,14 +148,14 @@ const LastReport = ({ journey, small = false }: { journey: JourneyRowData; small
 const RULE = 'before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border before:content-[""]'
 const SELECTED = 'bg-primary-wash [--sf:var(--primary-wash)] after:pointer-events-none after:absolute after:inset-y-0 after:left-0 after:w-1 after:bg-marker after:content-[""]'
 
-/** The widths of the desktop table at a given width of the table itself. */
-export function journeyColumns(width: number) {
+/** The widths of the desktop table at a given width of the table itself. `text` is the reader's text size: the gaps grow with it, the columns do not. */
+export function journeyColumns(width: number, text = 1) {
   const spare = width - 1152
   // On a laptop the line, the name and the last report each give up a little. 244 still holds the three headings.
   const squeeze = Math.max(0, Math.min(1, -spare / (1152 - JOURNEY_TABLE_FROM)))
   const line = Math.round(spare > 0 ? 356 + Math.min(200, spare * 0.6) : 356 - 112 * squeeze)
   const name = Math.round(200 + Math.max(0, Math.min(80, spare * 0.2)) - 28 * squeeze)
-  return { line, lineLeft: 20 + name + 14 + 92 + 14, template: `${name}px 92px ${line}px 186px 60px minmax(0,1fr) 44px` }
+  return { line, lineLeft: name + 92 + (20 + 14 + 14) * text, template: `${name}px 92px ${line}px 186px 60px minmax(0,1fr) 44px` }
 }
 /** Under this the table is a list: name and time, then the drawing, the word and the plate. */
 export const JOURNEY_TABLE_FROM = 1000
@@ -194,16 +194,17 @@ export const JourneyRow = React.memo(function JourneyRow({ journey, by, width, s
               ? <span className="shrink-0 text-[1.125rem] font-extrabold leading-5 tabular-nums"><span className="sr-only">Planned </span>{planned}</span>
               : <span className={cn('min-w-min text-right text-muted-foreground', SECOND)}>No time planned</span>}
           </div>
-          <div className="mt-1.5 flex items-center gap-x-[9px]">
+          {/* Large words that leave the plate no room send it to a line of its own. */}
+          <div className="mt-1.5 flex items-center gap-x-[9px] large-text:flex-wrap large-text:gap-y-1">
             {!track && <span className="sr-only">{roadWords(journey.road)}</span>}
             <CallSignGlyph sign={sign.key} />
             {/* The time of the report goes under the word where they do not fit side by side. */}
-            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[9px]">
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-[9px] large-text:min-w-min large-text:basis-32">
               <span className={cn('text-[0.9375rem] font-bold leading-5', signToneClass(sign))}>{sign.word}</span>
               {journey.meaning && <span className={cn('min-w-min', SECOND)}>{journey.meaning}</span>}
               <LastReport journey={journey} small />
             </span>
-            <NumberPlate callSign={journey.cheetah} />
+            <NumberPlate callSign={journey.cheetah} className="ml-auto" />
           </div>
           {track && <div className="mt-1.5"><TimeTrack journey={journey} sign={sign} scale={track} nowTick /></div>}
         </div>
@@ -246,7 +247,7 @@ export function JourneyTable({ journeys, by, now: clock, label, className }: Jou
   // Words that have grown need the room of a wider table.
   const list = width < (text >= LARGE_TEXT ? JOURNEY_TABLE_FROM * text : JOURNEY_TABLE_FROM)
   const now = Math.floor(clock / 60_000) * 60_000
-  const { line, lineLeft, template } = journeyColumns(width)
+  const { line, lineLeft, template } = journeyColumns(width, text)
   const track = list ? Math.max(0, width - 28 - (journeys.some(journey => journey.menu) ? 44 : 0)) : line
   const longest = journeys.some(({ road }) => road?.to && road.to.stop !== 'nest' && road.to.stop !== 'theatre')
   const scale = React.useMemo(() => by === 'time'

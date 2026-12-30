@@ -17,6 +17,7 @@ import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 import { Fact, Facts, Row, Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
+import { useTextSize } from "@/hooks/useTextSize"
 
 type Props = { onNavigate: (tab: DenTab) => void }
 
@@ -37,6 +38,7 @@ const Figure = ({ children, late = false }: { children: React.ReactNode; late?: 
  */
 export default function DenDashboard({ onNavigate }: Props) {
   const supabase = createClient()
+  const textSize = useTextSize()
 
   const analytics = useQuery({
     queryKey: DEN_ANALYTICS_KEY,
@@ -149,8 +151,9 @@ export default function DenDashboard({ onNavigate }: Props) {
                     <CartesianGrid horizontal={false} stroke="hsl(var(--border))" />
                     <XAxis type="number" allowDecimals={false} tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
                     <YAxis
-                      type="category" dataKey="name" width={124}
-                      tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }}
+                      type="category" dataKey="name" width={Math.round(1.24 * textSize)}
+                      // In the style and in px: the chart remembers how wide each name was, and only the style tells it the text size has changed.
+                      tick={{ fill: "hsl(var(--muted-foreground))", style: { fontSize: `${0.14 * textSize}px` }, width: Math.round(1.24 * textSize) - 8 }}
                       // Long names would squeeze the bars off a phone; the table below has them in full.
                       tickFormatter={(name: string) => (name.length > 15 ? `${name.slice(0, 14)}…` : name)}
                     />
@@ -200,7 +203,7 @@ export default function DenDashboard({ onNavigate }: Props) {
                   <BarChart data={usage} margin={{ left: -16, right: 8 }}>
                     <CartesianGrid vertical={false} stroke="hsl(var(--border))" />
                     <XAxis dataKey="label" tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
-                    <YAxis allowDecimals={false} tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
+                    <YAxis allowDecimals={false} width={Math.round(0.6 * textSize)} tick={{ fontSize: "0.875rem", fill: "hsl(var(--muted-foreground))" }} />
                     <Tooltip contentStyle={tooltipStyle} cursor={{ fill: "hsl(var(--muted))", opacity: 0.4 }} />
                     <Bar dataKey="used" name="Units used" fill={CHART.used} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                   </BarChart>

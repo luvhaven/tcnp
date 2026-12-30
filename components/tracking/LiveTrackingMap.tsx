@@ -536,7 +536,8 @@ export default function LiveTrackingMap({ startListClosed = false, hood = false 
   return (
     <>
     {title}
-    <div className="flex h-full min-h-0 flex-col gap-2">
+    {/* On a phone the page scrolls once larger words, or Broken Arrow, need more room than the screen has. */}
+    <div className="flex h-full min-h-0 flex-col gap-2 max-lg:overflow-y-auto max-lg:overflow-x-hidden">
       {(locationError || journeyError) && (
         <div role="alert" className={notice}>
           <AlertTriangle className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
@@ -663,7 +664,8 @@ export default function LiveTrackingMap({ startListClosed = false, hood = false 
         <div className={cn(
           'min-w-0',
           // On phones the panel stacks below the map, so give the map a fixed share and let the panel scroll.
-          sidebarOpen ? 'h-[calc(var(--app-h)*0.42)] min-h-[220px] shrink-0 lg:h-auto lg:min-h-0 lg:shrink lg:flex-[0.74]' : 'min-h-[220px] flex-1'
+          // 13.75rem is the least that holds the four map buttons above each other, at every text size.
+          sidebarOpen ? 'h-[calc(var(--app-h)*0.42)] min-h-[13.75rem] shrink-0 lg:h-auto lg:min-h-0 lg:shrink lg:flex-[0.74]' : 'min-h-[13.75rem] flex-1'
         )}>
           <div className="isolate flex h-full flex-col overflow-hidden bg-card text-card-foreground nav:rounded-xl">
             <CardContent className="relative min-h-0 flex-1 p-0">
@@ -690,9 +692,10 @@ export default function LiveTrackingMap({ startListClosed = false, hood = false 
 
               {/* Empty state */}
               {filteredLocations.length === 0 && !locationError && (
-                <div role="status" className="pointer-events-none absolute bottom-12 left-3 right-16 z-[450] max-w-sm rounded-lg border border-border bg-card p-3">
+                // Between the zoom control and the map buttons. An open list on a phone gives the reason itself.
+                <div role="status" className="pointer-events-none absolute bottom-12 left-16 right-16 z-[450] max-w-sm rounded-lg border border-border bg-card p-3">
                   <p className="text-row">{userLocations.length === 0 ? 'Nobody is on the map yet' : 'No officer matches'}</p>
-                  <p className="mt-0.5 text-caption text-muted-foreground">
+                  <p className={cn('mt-0.5 text-caption text-muted-foreground', sidebarOpen && 'max-lg:hidden')}>
                     {userLocations.length === 0 ? 'Officers appear here once they share their location.' : 'Change the filters to see the others.'}
                   </p>
                 </div>
@@ -704,7 +707,7 @@ export default function LiveTrackingMap({ startListClosed = false, hood = false 
         {/* Officers and filters */}
         <div
           className={cn(
-            'flex min-h-0 w-full flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pb-2 [-webkit-overflow-scrolling:touch] nav:px-0 lg:w-auto lg:flex-[0.26]',
+            'flex w-full flex-1 flex-col gap-2.5 overflow-y-auto overscroll-contain px-3 pb-2 [-webkit-overflow-scrolling:touch] nav:px-0 max-lg:min-h-32 large-text:max-lg:min-h-56 large-text:max-lg:overscroll-auto lg:min-h-0 lg:w-auto lg:flex-[0.26]',
             sidebarOpen ? 'lg:min-w-[17rem]' : 'hidden'
           )}
         >

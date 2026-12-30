@@ -11,6 +11,8 @@ import {
 
 const ENABLED = 'On for this device — you’ll be alerted even when TCNP is closed.'
 const TEST_SENT = 'Test sent. If nothing appeared, allow banners and sounds for TCNP in your device’s notification settings and turn off Do Not Disturb / Focus.'
+/** Large words on a small phone need two lines in a button. */
+const WRAPS = 'h-auto min-h-11 whitespace-normal py-1.5 sm:min-h-9'
 const errorMessage = (error: unknown) => error instanceof Error && error.message ? error.message : 'Could not update device notifications. Please try again.'
 
 type Status = 'checking' | 'unsupported' | 'blocked' | 'off' | 'connecting' | 'on'
@@ -99,13 +101,13 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
     <div className="flex flex-wrap gap-2">
       {status === 'on'
         ? <>
-          <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void test()}>Send test notification</Button>
-          <Button type="button" variant="ghost" size="sm" disabled={busy} pending={busy} onClick={() => void disable()}>Turn off on this device</Button>
+          <Button type="button" variant="outline" size="sm" className={WRAPS} disabled={busy} onClick={() => void test()}>Send test notification</Button>
+          <Button type="button" variant="ghost" size="sm" className={WRAPS} disabled={busy} pending={busy} onClick={() => void disable()}>Turn off on this device</Button>
         </>
         : status === 'blocked'
-          ? <Button type="button" variant="outline" size="sm" onClick={() => void refresh()}>I’ve allowed it — check again</Button>
+          ? <Button type="button" variant="outline" size="sm" className={WRAPS} onClick={() => void refresh()}>I’ve allowed it — check again</Button>
           : status !== 'unsupported' && status !== 'checking' &&
-            <Button type="button" variant="dark" disabled={busy} pending={busy} onClick={enable}>{busy ? 'Enabling…' : 'Enable notifications'}</Button>}
+            <Button type="button" variant="dark" className="h-auto min-h-11 whitespace-normal py-1.5" disabled={busy} pending={busy} onClick={enable}>{busy ? 'Enabling…' : 'Enable notifications'}</Button>}
     </div>
   </section>
 }

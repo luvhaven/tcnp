@@ -261,8 +261,8 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
   return (
     <Section title="Meal orders">
       <div className="space-y-3">
-        {/* Day and meal stay reachable with a thumb while the list scrolls. */}
-        <div className="sticky top-[var(--strip-h)] z-10 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] items-center gap-x-3 gap-y-2 rounded-xl bg-card px-3.5 py-3 nav:grid-cols-[11rem_11rem_1fr]">
+        {/* Day and meal stay reachable with a thumb while the list scrolls, unless large words make them half the screen. */}
+        <div className="sticky top-[var(--strip-h)] z-10 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] items-center gap-x-3 gap-y-2 rounded-xl bg-card px-3.5 py-3 nav:grid-cols-[11rem_11rem_1fr] large-text:max-nav:static">
           <Input
             id="meal-order-date" aria-label="Day" type="date" value={orderDate} className="h-11"
             // Clearing the box gives an empty date, which cannot be looked up.

@@ -14,10 +14,15 @@ export function NativeSelect({ className, ...props }: ComponentProps<'select'>) 
   )
 }
 
-/** Cancel and Save, always in reach: these forms are several screens long on a phone. The bottom margin has to win over the form's own spacing. */
+/**
+ * Cancel and Save, always in reach: these forms are several screens long on a
+ * phone. Two buttons too wide for one row stack, the main one on top. Large words
+ * always stack on a phone, or the spinner would put Cancel under the finger that
+ * pressed Save. The bottom margin has to win over the form's own spacing.
+ */
 export function FormFooter({ children }: { children: ReactNode }) {
   return (
-    <div className="sticky -bottom-4 z-[1] -mx-4 !-mb-4 mt-6 flex justify-end gap-2 border-t border-border bg-card px-4 py-3 max-sm:-bottom-[calc(1rem+var(--safe-bottom))] max-sm:!-mb-[calc(1rem+var(--safe-bottom))] max-sm:pb-[calc(0.75rem+var(--safe-bottom))] sm:-bottom-6 sm:-mx-6 sm:!-mb-6 sm:px-6 max-sm:[&>*]:flex-1">
+    <div className="sticky -bottom-4 z-[1] -mx-4 !-mb-4 mt-6 flex flex-wrap-reverse justify-end gap-2 border-t border-border bg-card px-4 py-3 max-sm:-bottom-[calc(1rem+var(--safe-bottom))] max-sm:!-mb-[calc(1rem+var(--safe-bottom))] max-sm:pb-[calc(0.75rem+var(--safe-bottom))] sm:-bottom-6 sm:-mx-6 sm:!-mb-6 sm:px-6 max-sm:[&>*]:flex-1 large-text:max-sm:[&>*]:min-w-full">
       {children}
     </div>
   )

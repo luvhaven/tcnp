@@ -269,7 +269,7 @@ export default function SessionAttendance({ canManage, currentUserId, officersQu
                             {busy ? <span role="status">, saving</span> : !status && ", not marked"}
                           </p>
                         </div>
-                        <div role="group" aria-label={`Attendance for ${name}`} className="grid shrink-0 grid-cols-2 gap-1.5 min-[360px]:grid-cols-4 sm:w-[21rem]">
+                        <div role="group" aria-label={`Attendance for ${name}`} className="grid shrink-0 grid-cols-2 gap-1.5 min-[360px]:grid-cols-4 large-text:max-sm:grid-cols-2 sm:w-[21rem]">
                           {MARKS.map((option) => (
                             <button
                               key={option.value}

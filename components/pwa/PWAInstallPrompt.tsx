@@ -45,7 +45,7 @@ export function PWAInstallPrompt() {
           `.install-prompt` also yields to every other request in the column
           (components/layout/FloatingStack). */}
       <div className="install-prompt pointer-events-auto w-full nav:hidden">
-        <div className="flex items-center gap-3 rounded-lg bg-popover py-2 pl-4 pr-1 text-popover-foreground shadow-elevation-lg">
+        <div className="flex items-center gap-3 rounded-lg bg-popover py-2 pl-4 pr-1 text-popover-foreground shadow-elevation-lg large-text:flex-wrap large-text:gap-y-1">
             <Download className="h-5 w-5 shrink-0" aria-hidden="true" />
 
           <div className="flex-1 min-w-0 large-text:min-w-[6.5rem]">

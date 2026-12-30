@@ -67,12 +67,13 @@ export function ChatRoomList({ rooms, openId, unread, onSelect, onHelp }: Props)
           <SearchField label="Search chats" placeholder="Search chats" value={search} onChange={event => setSearch(event.target.value)} className="flex-1 nav:w-auto" />
           <Button type="button" variant="ghost" size="icon" className="shrink-0" aria-label="How chat works" title="How chat works" onClick={onHelp}><CircleHelp aria-hidden="true" /></Button>
         </div>
-        <div role="group" aria-label="Filter chats" className="flex flex-wrap gap-1.5">
+        {/* Large words would wrap these to three rows and leave a small phone no room for the chats. The fade says the row goes on. */}
+        <div role="group" aria-label="Filter chats" className="flex flex-wrap gap-1.5 large-text:max-nav:-mx-3 large-text:max-nav:flex-nowrap large-text:max-nav:overflow-x-auto large-text:max-nav:pl-3 large-text:max-nav:pr-10 large-text:max-nav:py-1.5 large-text:max-nav:[mask-image:linear-gradient(to_right,#000_calc(100%-2.5rem),transparent)] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           {filters.map(value => {
             const on = !search && filter === value
             return (
               <button type="button" key={value} aria-pressed={on} onClick={() => { setSearch(''); setChosen(value) }}
-                className={cn('inline-flex min-h-11 items-center gap-1.5 rounded-full px-3.5 text-caption font-bold nav:min-h-9 nav:px-3', on ? 'bg-foreground text-card' : 'bg-muted text-foreground hover:bg-accent')}>
+                className={cn('inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full px-3.5 text-caption font-bold nav:min-h-9 nav:px-3', on ? 'bg-foreground text-card' : 'bg-muted text-foreground hover:bg-accent')}>
                 {FILTER_LABELS[value]}
                 {value === 'unread' && waiting.unread > 0 && <span className="tabular-nums">{unreadLabel(waiting.unread)}</span>}
               </button>

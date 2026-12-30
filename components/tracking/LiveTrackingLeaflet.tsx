@@ -90,7 +90,7 @@ const buildPopupContent = (
   const lngDisplay = Number.isFinite(lngNum) ? lngNum.toFixed(5) : 'N/A'
 
   return `
-    <div style="min-width:200px;font-family:inherit">
+    <div style="font-family:inherit;overflow-wrap:anywhere">
       <p style="font-weight:800;font-size:1rem;line-height:1.25rem;margin:0;color:#12161B">${name}</p>
       ${inEmergency ? line(`${BROKEN_ARROW_MARK}Broken Arrow`, 'display:flex;align-items:center;gap:8px;color:#B3141A;font-weight:700') : ''}
       ${papaLine}
@@ -100,6 +100,23 @@ const buildPopupContent = (
       ${line(speed)}
       ${line(`${latDisplay}, ${lngDisplay}`)}
     </div>`
+}
+
+/**
+ * The room for an officer's card: between the zoom control and the map buttons,
+ * which would lie over its words and its close button, and no taller than the
+ * map. Both columns grow with the text size; 45 and 60 are Leaflet's own edges
+ * around the words.
+ */
+const cardRoom = (map: L.Map): L.PopupOptions => {
+  const { x: width, y: height } = map.getSize()
+  const beside = 3.5 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) + 4
+  const maxWidth = Math.max(120, Math.min(300, width - 2 * beside - 45))
+  return {
+    maxWidth, minWidth: Math.min(200, maxWidth), maxHeight: Math.max(120, height - 60),
+    // The bottom keeps the pin itself above the credit line.
+    autoPanPaddingTopLeft: [beside, 8], autoPanPaddingBottomRight: [beside, 56],
+  }
 }
 
 type BasemapId = 'auto' | 'streets' | 'dark'
@@ -276,6 +293,9 @@ export default function LiveTrackingLeaflet({
     // Bottom left: the four buttons need the whole right edge of a short map.
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map)
     L.control.zoom({ position: 'bottomleft' }).addTo(map)
+
+    // Turning the phone or opening the list leaves a card another amount of room.
+    map.on('resize', () => Object.values(markersRef.current).forEach(marker => Object.assign(marker.getPopup()?.options ?? {}, cardRoom(map))))
 
     // The basemap effect below attaches the tiles; doing it here as well
     // asked for the first screen of the map twice.
@@ -507,7 +527,7 @@ export default function LiveTrackingLeaflet({
         if (markers[location.user_id] && before) {
           updatePin(markers[location.user_id], before, next, makeIcon)
         } else {
-          markers[location.user_id] = L.marker([lat, lng], { icon: makeIcon(), title: location.full_name }).addTo(map).bindPopup(popup)
+          markers[location.user_id] = L.marker([lat, lng], { icon: makeIcon(), title: location.full_name }).addTo(map).bindPopup(popup, cardRoom(map))
         }
         pinViewsRef.current[location.user_id] = next
       } catch { /* ignore marker update error during fast zoom/pan */ }
@@ -560,6 +580,8 @@ export default function LiveTrackingLeaflet({
       className={cn(
         'relative h-full w-full bg-muted',
         LEAFLET_LOOK,
+        // On a phone the credit line takes the whole width, so the scale and the zoom control stand above it.
+        'max-sm:[&_.leaflet-bottom.leaflet-left]:bottom-6',
         // A pin with a popup is 44 px to a thumb without being drawn larger.
         "[&_.custom-div-icon]:after:absolute [&_.custom-div-icon]:after:left-1/2 [&_.custom-div-icon]:after:top-1/2 [&_.custom-div-icon]:after:h-11 [&_.custom-div-icon]:after:w-11 [&_.custom-div-icon]:after:-translate-x-1/2 [&_.custom-div-icon]:after:-translate-y-1/2 [&_.custom-div-icon]:after:content-['']",
       )}
@@ -570,7 +592,7 @@ export default function LiveTrackingLeaflet({
           Fires on explicit tile errors AND on silent/hung requests that never
           fire an event at all (the classic "blank map, no warning" case). */}
       {tilesFailing && (
-        <div className="pointer-events-none absolute inset-x-0 top-2.5 z-[500] flex justify-center pl-2.5 pr-16">
+        <div className="pointer-events-none absolute inset-x-0 top-2.5 z-[500] flex justify-center px-16">
           <div role="status" className="pointer-events-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-caption text-foreground">
             <WifiOff className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
             <span className="min-w-0 flex-[1_1_9rem]">The map picture could not load. Check your connection.</span>
@@ -595,7 +617,7 @@ export default function LiveTrackingLeaflet({
             <Layers aria-hidden="true" />
           </Button>
           {layerMenuOpen && (
-            <div className="absolute right-0 top-12 w-44 rounded-lg border border-border bg-popover p-1 text-popover-foreground">
+            <div className="absolute right-0 top-12 z-10 w-44 rounded-lg border border-border bg-popover p-1 text-popover-foreground">
               {([
                 { id: 'auto' as BasemapId, label: 'Same as the app' },
                 { id: 'streets' as BasemapId, label: 'Light' },

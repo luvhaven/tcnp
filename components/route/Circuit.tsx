@@ -11,8 +11,13 @@ import { CallSignGlyph } from '@/components/route/CallSignGlyph'
 
 const SECOND = 'text-[0.875rem] leading-[1.125rem]'
 const LINE = 'hsl(var(--hood-line))'
-/** The picture keeps one size, like the drawings in it, so its words are in px. The label on each marker and the list under it say the same. */
-const PICTURE_TEXT = 'text-[14px] leading-[20px]'
+/**
+ * The picture keeps one size, like the drawings in it, so its words are in px.
+ * They are inline because px sizes in a class follow the text size setting
+ * (scripts/postcss/scalable-text.cjs). The label on each marker and the list
+ * under it say the same.
+ */
+const PICTURE_TEXT = { fontSize: 14, lineHeight: '20px' }
 
 export interface CircuitProps {
   /** Every live journey. Finished and cancelled ones are left out. */
@@ -61,9 +66,9 @@ function Face({ marker }: { marker: CircuitMarker }) {
     <span
       className={cn(
         'grid place-items-center rounded-full font-extrabold leading-none tabular-nums',
-        count > 1 ? 'text-[18px]' : 'text-[14px]',
         marker.kind === 'moving' ? 'h-[40px] w-[40px] border-4 border-hood bg-marker bg-clip-padding text-primary-foreground' : 'h-[39px] w-[39px] border-[3px] border-hood-foreground bg-hood text-hood-foreground',
       )}
+      style={{ fontSize: count > 1 ? 18 : 14 }}
     >
       {count > 1 ? count : marker.journeys[0].initials || marker.journeys[0].shortName.charAt(0)}
     </span>
@@ -76,7 +81,7 @@ function Name({ marker, room }: { marker: CircuitMarker; room: number }) {
   const name = journeys.length > 1 ? `${journeys.length} Papas` : journeys[0].shortName
   const word = sign?.word ?? (kind === 'moving' ? 'Under way' : 'At this stop')
   return (
-    <span aria-hidden="true" className={cn('absolute left-1/2 w-max -translate-x-1/2 text-center', PICTURE_TEXT)} style={{ top: home ? 44 : 48, maxWidth: room }}>
+    <span aria-hidden="true" className="absolute left-1/2 w-max -translate-x-1/2 text-center" style={{ ...PICTURE_TEXT, top: home ? 44 : 48, maxWidth: room }}>
       <b className={cn('truncate', home && !tight ? 'inline' : 'block')}>{name}</b>{' '}
       <span className={cn('leading-[18px]', home && !tight ? 'inline' : 'block', kind === 'incident' ? 'text-destructive-text' : 'text-hood-muted')}>{word}</span>
     </span>
@@ -118,8 +123,8 @@ export function Circuit({ journeys, onOpen, onOpenGroup, groupHref, className }:
         {STOPS.map(stop => (
           <span
             key={stop} aria-hidden="true"
-            className={cn('absolute -translate-x-1/2 whitespace-nowrap font-semibold text-hood-muted', PICTURE_TEXT, wide && 'bg-hood px-2.5')}
-            style={{ left: stops[stop], top: wide ? bottom + 10 : (top + bottom) / 2 - 10 }}
+            className={cn('absolute -translate-x-1/2 whitespace-nowrap font-semibold text-hood-muted', wide && 'bg-hood px-2.5')}
+            style={{ ...PICTURE_TEXT, left: stops[stop], top: wide ? bottom + 10 : (top + bottom) / 2 - 10 }}
           >
             {STOP_NAMES[stop]}
           </span>

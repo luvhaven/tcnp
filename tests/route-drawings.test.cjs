@@ -194,6 +194,10 @@ test('the circuit is links with one label, 44 by 44, and says where in words', (
   assert.match(page, /aria-label="Emergency\. Papa ferrowyn, Broken Arrow, last reported going from Eagle Square towards the Nest"/)
   assert.match(page, /aria-label="Papa thornbury, Planned, to start at the Nest"/)
   assert.match(page, /aria-label="2 journeys going from the Nest towards the Theatre: /)
+  // The picture keeps its size at every text size. So do its words, but only inline: a px size in a class follows the setting.
+  assert.match(page, /style="font-size:14px;line-height:20px/)
+  assert.doesNotMatch(page, /text-\[\d+px\]/)
+  assert.doesNotMatch(renderToStaticMarkup(h(loader({ width: 780 })('components/route/Circuit.tsx').Circuit, { journeys: eight })), /text-\[\d+px\]/, 'nor in the names a wide picture adds')
   assert.match(renderToStaticMarkup(h(Circuit, { journeys: [journey('city', 'cocktail', 'eagle_square', 'none')] })), /city is not on this road/)
   const lost = renderToStaticMarkup(h(Circuit, { journeys: [journey('hurt', 'broken_arrow', 'eagle_square', 'none'), journey('hurt2', 'broken_arrow', 'eagle_square', 'none')] }))
   assert.equal(count(lost, 'aria-label="Emergency. Papa hurt'), 2)
@@ -204,7 +208,7 @@ test('the circuit is links with one label, 44 by 44, and says where in words', (
 
 test('the monitor: words with every drawing, home and unknown in words, no duty officer said aloud', () => {
   const own = loader({ width: 1164 })
-  const { JourneyTable } = own('components/route/JourneyRow.tsx')
+  const { JourneyTable, journeyColumns } = own('components/route/JourneyRow.tsx')
   const rows = eight.map(({ id, papa, status, report, road }) => ({ id, papa, officer: id === 'thornbury' ? null : 'Officer', cheetah: 'Cheetah 1', status, report, road, leftAt: at('18:12'), reportedAt: at('18:38'), plannedAt: id === 'solvang' ? null : at('18:55'), lastReport: '4 min ago', late: id === 'songbird' }))
   for (const by of ['route', 'time']) {
     const page = renderToStaticMarkup(h(JourneyTable, { journeys: rows, by, now: at('18:42'), label: 'Live journeys' }))
@@ -221,6 +225,13 @@ test('the monitor: words with every drawing, home and unknown in words, no duty 
   const wide = renderToStaticMarkup(h(JourneyTable, { journeys: long, by: 'route', now: at('18:42'), label: 'x' }))
   assert.match(wide, /role="row" aria-current="true"/); assert.ok(!/aria-selected|truncate/.test(wide)); assert.match(wide, /No Cheetah/)
   assert.match(renderToStaticMarkup(h(loader({ width: 1164, text: 1.25 })('components/route/JourneyRow.tsx').JourneyTable, { journeys: long, by: 'time', now: at('18:42'), label: 'x' })), /role="listitem"/)
+  // Three gaps of 48px in all stand before the drawing. They grow with the words, and the Now line moves with them.
+  assert.equal(journeyColumns(1500, 1.25).lineLeft - journeyColumns(1500).lineLeft, 12)
+  const large = renderToStaticMarkup(h(loader({ width: 1500, text: 1.25 })('components/route/JourneyRow.tsx').JourneyTable, { journeys: rows, by: 'time', now: at('18:42'), label: 'x' }))
+  const ticks = [...large.matchAll(/style="left:([\d.]+)px">(\d\d:\d\d)</g)].map(([, x, time]) => [Number(x), at(time)])
+  const [[x1, t1]] = ticks, [x2, t2] = ticks[ticks.length - 1]
+  const drawn = Number(/bg-marker" style="left:([\d.]+)px/.exec(large)[1])
+  assert.ok(Math.abs(drawn - (journeyColumns(1500, 1.25).lineLeft + x1 + (at('18:42') - t1) / (t2 - t1) * (x2 - x1))) < 0.5, 'the Now line stands on the scale')
   for (const by of ['route', 'time']) assert.ok(!/(?:width|viewBox)="[^"]*-/.test(renderToStaticMarkup(h(loader({ width: 1 })('components/route/JourneyRow.tsx').JourneyTable, { journeys: rows, by, now: at('18:42'), label: 'x' }))), 'no negative sizes before it is laid out')
 })
 
