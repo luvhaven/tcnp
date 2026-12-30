@@ -24,6 +24,7 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
   const { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
 
   // The database: each read or save is recorded, and `answer` decides what comes back.
+  let undoTime = 8000
   const requests = [], said = [], went = [], questions = [], sent = []
   let answer = () => ({ data: [], error: null }), agree = true, pathname = '/dashboard', inbox, user = { id: 'officer', role: 'delta_oscar' }
   const from = table => {
@@ -47,7 +48,7 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
     const mod = { exports: {} }
     cache.set(file, mod.exports)
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, {
-      module: mod, exports: mod.exports, window, document, navigator: window.navigator, localStorage: window.localStorage, Event: window.Event, console, process, setTimeout, clearTimeout, Date, Intl,
+      module: mod, exports: mod.exports, window, document, navigator: window.navigator, localStorage: window.localStorage, Event: window.Event, console, process, setTimeout: (run, ms, ...rest) => setTimeout(run, ms === 8000 ? undoTime : ms, ...rest), clearTimeout, Date, Intl,
       fetch: async (url, options) => { sent.push([url, JSON.parse(options.body)]); return { ok: true, json: async () => ({ success: true }) } },
       require(name) {
         if (name === '@/lib/supabase/client') return { createClient: () => client }
@@ -149,7 +150,7 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
 
   // ── The inbox ──────────────────────────────────────────────────────────────
   const row = (id, extra = {}) => ({ id, user_id: 'officer', title: `Alert ${id}`, message: `Message ${id}`, type: 'info', is_read: true, metadata: null, journey_id: null, created_at: new Date(Date.UTC(2026, 11, 27, 12) - Number(id) * 60_000).toISOString(), ...extra })
-  const bell = (rows, unreadCount) => ({ notifications: rows, unreadCount, loading: false, error: false, userId: 'officer', reload() {}, markAsRead: async () => {}, markAllAsRead: async () => {}, deleteNotification: async () => {}, dismissAll: async () => true })
+  const bell = (rows, unreadCount) => ({ notifications: rows, unreadCount, loading: false, error: false, userId: 'officer', reload() {}, markAsRead: async () => {}, markAllAsRead: async () => {}, deleteNotifications: async () => true, dismissAll: async () => true })
   const newest = Array.from({ length: 10 }, (_, i) => row(String(i + 1)))
   const Center = load('components/notifications/NotificationCenter.tsx').default
   const openInbox = async () => { await act(async () => document.getElementById('notification-bell').click()); await settle() }
@@ -209,6 +210,75 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
     await click('Alert 12')
     assert.equal(button('Alert 12').getAttribute('aria-expanded'), 'true')
     assert.deepEqual(went, [])
+  })
+
+  await t.test('a dismissed alert can be brought back, and is deleted only when Undo is over or the inbox closes', async () => {
+    const deleted = []
+    answer = () => ({ data: [], error: null })
+    const rows = [row('1', { is_read: false }), row('2')]
+    inbox = { ...bell(rows, 1), deleteNotifications: async ids => { deleted.push([...ids]); inbox = bell(inbox.notifications.filter(n => !ids.includes(n.id)), 0); return true } }
+    await mount(h(Center))
+    await openInbox()
+    const badge = () => document.getElementById('notification-bell').getAttribute('aria-label')
+
+    // The first row is Alert 1, the unread one.
+    await click('Dismiss notification')
+    assert.doesNotMatch(text(), /Alert 1/)
+    assert.match(text(), /Notification dismissed/)
+    assert.equal(badge(), 'Notifications', 'it stops counting at once')
+    await settle(60)
+    assert.deepEqual(deleted, [], 'nothing is deleted while Undo is offered')
+    await click('Undo')
+    assert.match(text(), /Alert 1/)
+    assert.equal(badge(), 'Notifications (1 unread)')
+    assert.equal(button('Undo'), undefined)
+
+    // Both, then the inbox is closed: one request for the two of them.
+    await click('Dismiss notification')
+    await click('Dismiss notification')
+    assert.match(text(), /2 notifications dismissed/)
+    await act(async () => document.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape' })))
+    await settle(30)
+    assert.deepEqual(deleted, [['1', '2']])
+
+    // Left open, it is deleted when the time is over.
+    undoTime = 20
+    inbox = { ...bell([row('3')], 0), deleteNotifications: async ids => { deleted.push([...ids]); return true } }
+    await mount(h(Center))
+    await openInbox()
+    await click('Dismiss notification')
+    await settle(80)
+    assert.deepEqual(deleted.at(-1), ['3'])
+    assert.equal(button('Undo'), undefined)
+    undoTime = 8000
+  })
+
+  await t.test('leaving the app before Undo is over deletes nothing', async () => {
+    const deleted = []
+    undoTime = 20
+    inbox = { ...bell([row('1')], 0), deleteNotifications: async ids => { deleted.push(ids); return true } }
+    await mount(h(Center))
+    await openInbox()
+    await click('Dismiss notification')
+    await mount(null)
+    await settle(80)
+    assert.deepEqual(deleted, [])
+    undoTime = 8000
+  })
+
+  await t.test('alerts sit under the Lagos day they came in, with a clock time', async () => {
+    const { groupByDay } = load('lib/notification-days.ts')
+    const now = new Date('2026-12-30T10:00:00Z')
+    const at = created_at => ({ created_at })
+    // 23:30 UTC is 00:30 the next day in Lagos.
+    const groups = groupByDay([at('2026-12-30T09:00:00Z'), at('2026-12-29T23:30:00Z'), at('2026-12-29T22:30:00Z'), at('2026-12-27T08:00:00Z')], now)
+    assert.equal(JSON.stringify(groups.map(g => [g.day, g.rows.length])), JSON.stringify([['Today', 2], ['Yesterday', 1], ['27 Dec 2026', 1]]))
+    inbox = bell([row('1', { created_at: '2020-03-01T13:05:00Z' })], 0)
+    await mount(h(Center))
+    await openInbox()
+    assert.match(text(), /1 Mar 2020/)
+    assert.match(text(), /14:05/)
+    assert.doesNotMatch(text(), /years ago/)
   })
 
   // ── The password that is 180 days old ──────────────────────────────────────

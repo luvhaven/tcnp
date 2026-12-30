@@ -85,9 +85,14 @@ test('real notification banner, inbox and feedback controls work together withou
  const toast = { custom: (render, options) => { toasts.set(options.id, { render, options }); toastListeners.forEach(fn => fn()); return options.id }, dismiss: id => { toasts.delete(id); toastListeners.forEach(fn => fn()) }, error: message => errors.push(message) }
  const db = { auth: { getUser: async () => ({ data: { user: { id: 'officer' } } }) }, from: () => {
   const filters = {}; let writing = false, removing = false
-  const chain = { select: () => chain, eq: (key,value) => { filters[key] = value; return chain }, order: () => chain, limit: async () => ({ data: rows }), maybeSingle: async () => ({ data: rows.find(row => Object.entries(filters).every(([key,value]) => row[key] === value)) }), update: () => { writing = true; return chain }, delete: () => { writing = removing = true; return chain }, lte: (key,value) => { filters[`${key}<=`] = value; return chain },
+  const chain = { select: () => chain, eq: (key,value) => { filters[key] = value; return chain }, order: () => chain, limit: async () => ({ data: rows }), maybeSingle: async () => ({ data: rows.find(row => Object.entries(filters).every(([key,value]) => row[key] === value)) }), update: () => { writing = true; return chain }, delete: () => { writing = removing = true; return chain }, lte: (key,value) => { filters[`${key}<=`] = value; return chain }, in: (key,value) => { filters[`${key} in`] = [...value]; return chain },
    then: resolve => {
     if (removing) deletes.push({ ...filters })
+    if (removing && !writeError && filters['id in']) {
+     const gone = rows.filter(row => row.user_id === filters.user_id && filters['id in'].includes(row.id))
+     rows = rows.filter(row => !gone.includes(row))
+     return resolve({ data: gone, error: null })
+    }
     if (removing && !writeError) rows = rows.filter(row => !(row.user_id === filters.user_id && row.created_at <= filters['created_at<=']))
     resolve({ error: writing ? writeError : null })
    } }
@@ -118,7 +123,7 @@ test('real notification banner, inbox and feedback controls work together withou
    return load(fs.existsSync(`${source}.ts`) ? `${source}.ts` : `${source}.tsx`)
   }
  } })
- const globals = { URLSearchParams, window: dom.window, document, navigator, localStorage: dom.window.localStorage, Event: dom.window.Event }
+ const globals = { URLSearchParams, setTimeout, clearTimeout, window: dom.window, document, navigator, localStorage: dom.window.localStorage, Event: dom.window.Event }
  function load(file) { if (!cache.has(file)) cache.set(file, compile(file, imports, globals)); return cache.get(file) }
  const router = { push: url => routes.push(url) }
  const Center = load('components/notifications/NotificationCenter.tsx').default
@@ -159,6 +164,31 @@ test('real notification banner, inbox and feedback controls work together withou
   await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
   assert.ok(!document.getElementById('notification-panel'))
   assert.equal(document.activeElement.id, 'notification-bell')
+ })
+ await t.test('a dismissed alert that could not be deleted comes back with its count, and the next try deletes it', async () => {
+  const escape = () => act(async () => { document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })); await new Promise(resolve => setTimeout(resolve, 20)) })
+  // The other alert is the officer's own: it must be left alone.
+  const other = { ...base, id: 'kept', title: 'Kept', is_read: true, created_at: '2020-01-01T00:00:00.000Z' }
+  rows = [base, other]
+  await act(async () => button('Notifications (1 unread)').click())
+  await act(async () => button('Dismiss notification').click())
+  assert.ok(button('Notifications'))
+  await escape()
+  assert.deepEqual(deletes.at(-1), { user_id: 'officer', 'id in': [base.id] })
+  assert.ok(errors.includes('Could not dismiss that notification. It is back in your list.'))
+  assert.ok(button('Notifications (1 unread)'), 'the alert still counts')
+
+  writeError = null
+  await act(async () => button('Notifications (1 unread)').click())
+  await act(async () => button('Dismiss notification').click())
+  await escape()
+  assert.deepEqual(rows.map(row => row.id), ['kept'])
+  assert.ok(button('Notifications'))
+
+  // Leave things as the next check expects them.
+  writeError = Error('offline'); deletes.length = 0; rows = [base]
+  await act(async () => { channels.find(channel => channel.name === 'notifications:officer').INSERT({ new: base }) })
+  toasts.clear(); await act(async () => toastListeners.forEach(fn => fn()))
  })
  await t.test('Dismiss all asks first, keeps everything when it fails, and spares an alert that arrives meanwhile', async () => {
   const panel = () => document.getElementById('notification-panel').textContent

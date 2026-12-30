@@ -229,19 +229,29 @@ export function useNotifications() {
     }
   }, [supabase, userId])
 
-  const deleteNotification = useCallback(async (id: string) => {
+  const deleteNotifications = useCallback(async (ids: string[]): Promise<boolean> => {
+    if (!userId || ids.length === 0) return false
     try {
-      const { error } = await (supabase.from('notifications') as any).delete().eq('id', id)
+      const { data, error } = await (supabase.from('notifications') as any)
+        .delete()
+        .eq('user_id', userId)
+        .in('id', ids)
+        .select('is_read')
       if (error) throw error
-      setNotifications((prev) => prev.filter((n) => n.id !== id))
-      if (userId) void refreshUnreadTotal(userId)
+      const unreadGone = ((data ?? []) as { is_read: boolean }[]).filter((n) => !n.is_read).length
+      setNotifications((prev) => prev.filter((n) => !ids.includes(n.id)))
+      setUnreadTotal((total) => Math.max(0, total - unreadGone))
+      // Older ones move up into the space, and the unread total is counted again.
+      void loadNotifications(userId)
       // Realtime can't filter DELETEs by user, so tell the sidebar badge directly.
       window.dispatchEvent(new Event('tcnp:notifications-changed'))
+      return true
     } catch (err) {
       console.error('[useNotifications] delete failed:', err)
-      toast.error('Failed to delete notification')
+      toast.error(ids.length === 1 ? 'Could not dismiss that notification. It is back in your list.' : 'Could not dismiss those notifications. They are back in your list.')
+      return false
     }
-  }, [supabase, userId, refreshUnreadTotal])
+  }, [supabase, userId, loadNotifications])
 
   /**
    * Deletes every notification up to the newest one on screen, older ones the
@@ -286,7 +296,7 @@ export function useNotifications() {
     userId,
     markAsRead,
     markAllAsRead,
-    deleteNotification,
+    deleteNotifications,
     dismissAll,
     reload: () => userId ? loadNotifications(userId) : void refetchIdentity(),
   }
