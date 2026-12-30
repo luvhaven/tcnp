@@ -24,7 +24,9 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
   const { QueryClient, QueryClientProvider } = require('@tanstack/react-query')
 
   // The database: each read or save is recorded, and `answer` decides what comes back.
+  // The running Undo timers, so a test can see one cancelled without racing it.
   let undoTime = 8000
+  const undoTimers = new Set()
   const requests = [], said = [], went = [], questions = [], sent = []
   let answer = () => ({ data: [], error: null }), agree = true, pathname = '/dashboard', inbox, user = { id: 'officer', role: 'delta_oscar' }
   const from = table => {
@@ -48,7 +50,7 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
     const mod = { exports: {} }
     cache.set(file, mod.exports)
     vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, {
-      module: mod, exports: mod.exports, window, document, navigator: window.navigator, localStorage: window.localStorage, Event: window.Event, console, process, setTimeout: (run, ms, ...rest) => setTimeout(run, ms === 8000 ? undoTime : ms, ...rest), clearTimeout, Date, Intl,
+      module: mod, exports: mod.exports, window, document, navigator: window.navigator, localStorage: window.localStorage, Event: window.Event, console, process, setTimeout: (run, ms, ...rest) => { const timer = setTimeout(run, ms === 8000 ? undoTime : ms, ...rest); if (ms === 8000) undoTimers.add(timer); return timer }, clearTimeout: timer => { undoTimers.delete(timer); clearTimeout(timer) }, Date, Intl,
       fetch: async (url, options) => { sent.push([url, JSON.parse(options.body)]); return { ok: true, json: async () => ({ success: true }) } },
       require(name) {
         if (name === '@/lib/supabase/client') return { createClient: () => client }
@@ -255,15 +257,16 @@ test('the notices and the inbox around every page', { skip: !JSDOM && 'Install t
 
   await t.test('leaving the app before Undo is over deletes nothing', async () => {
     const deleted = []
-    undoTime = 20
     inbox = { ...bell([row('1')], 0), deleteNotifications: async ids => { deleted.push(ids); return true } }
     await mount(h(Center))
     await openInbox()
+    undoTimers.clear()
     await click('Dismiss notification')
+    assert.equal(undoTimers.size, 1, 'it would be deleted later')
     await mount(null)
-    await settle(80)
+    assert.equal(undoTimers.size, 0, 'and now it will not be')
+    await settle(30)
     assert.deepEqual(deleted, [])
-    undoTime = 8000
   })
 
   await t.test('alerts sit under the Lagos day they came in, with a clock time', async () => {

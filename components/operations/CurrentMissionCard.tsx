@@ -25,7 +25,8 @@ import {
   arrivalPlace, arrivalPlaceName, isPositionCallSign, positionStands, vanguardOffered, type DOPosition,
 } from '@/lib/do-position'
 import { cn } from '@/lib/utils'
-import { formatLagosTime } from '@/lib/lagos-date'
+import { useNow } from '@/hooks/useNow'
+import { journeyTime } from '@/lib/journey-time'
 import { UserFacingError, notifyError } from '@/lib/notify'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
@@ -67,23 +68,6 @@ interface CurrentMissionCardProps {
   /** Optimistic patches so the page reflects the tap before the reload. */
   onStatusPatched: (status: string) => void
   onAcknowledged: (patch: Partial<DutyOfficer>) => void
-}
-
-function useNow(intervalMs: number) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs)
-    return () => clearInterval(id)
-  }, [intervalMs])
-  return now
-}
-
-function timeWithCountdown(iso: string | null, now: number) {
-  if (!iso) return null
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return null
-  const rel = Math.abs(at.getTime() - now) < 60_000 ? 'now' : formatDistanceToNow(at, { addSuffix: true })
-  return { clock: formatLagosTime(at), rel }
 }
 
 /**
@@ -360,8 +344,8 @@ export function MissionCardView({
 
   const papaName = journey.papas ? `${journey.papas.title ?? ''} ${journey.papas.full_name}`.trim() : 'Unassigned Papa'
   const cheetahName = journey.cheetahs?.call_sign ?? journey.cheetahs?.registration_number ?? null
-  const etd = timeWithCountdown(journey.etd ?? journey.scheduled_departure, now)
-  const eta = timeWithCountdown(journey.eta ?? journey.scheduled_arrival, now)
+  const etd = journeyTime(journey.etd ?? journey.scheduled_departure, now, isPlanned)
+  const eta = journeyTime(journey.eta ?? journey.scheduled_arrival, now, false)
 
   const lead = journey.duty_officers?.find(d => d.is_lead && d.user_id !== currentUserId)
   const contacts = [
@@ -512,13 +496,13 @@ export function MissionCardView({
               <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-sm">
                 <div className="flex items-baseline gap-1.5">
                   <dt className="text-muted-foreground">ETD</dt>
-                  <dd className="font-semibold tabular-nums">{etd ? etd.clock : '—'}</dd>
-                  {etd && <dd className="text-muted-foreground">{etd.rel}</dd>}
+                  <dd className="font-semibold tabular-nums">{etd ? etd.when : '—'}</dd>
+                  {etd?.countdown && <dd className={cn('tabular-nums', etd.late ? 'font-semibold text-warning' : 'text-muted-foreground')}>{etd.countdown}</dd>}
                 </div>
                 <div className="flex items-baseline gap-1.5">
                   <dt className="text-muted-foreground">ETA</dt>
-                  <dd className="font-semibold tabular-nums">{eta ? eta.clock : '—'}</dd>
-                  {eta && <dd className="text-muted-foreground">{eta.rel}</dd>}
+                  <dd className="font-semibold tabular-nums">{eta ? eta.when : '—'}</dd>
+                  {eta?.countdown && <dd className="tabular-nums text-muted-foreground">{eta.countdown}</dd>}
                 </div>
               </dl>
             )}

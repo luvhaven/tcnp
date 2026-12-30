@@ -160,4 +160,11 @@ test('after a trip the rating comes first, until the next mission is under way',
 
   await show({ journeys: [], completedAssignments: [mission('last', 'completed', { do_completion_reason: 'flight_departed', completed_at: '2027-01-03T10:00:00Z' }), ...state.completedAssignments], finishedPapaKeys: new Set(['papa:grace']) })
   assert.deepEqual(reports(), ['last'], 'one report, on his last trip')
+
+  // Upcoming says when, exactly, and calls a journey that has not left late.
+  const from = minutes => new Date(Date.now() + minutes * 60_000 + 5_000).toISOString()
+  await show({ journeys: [mission('soon', 'planned', { etd: from(25) }), mission('late', 'planned', { etd: from(-41) })], completedAssignments: [] })
+  assert.match(page.doc.querySelector('section[aria-label=Late]').textContent, /Yours.*\d\d:\d\dlate by 40 min/)
+  assert.match(page.doc.body.textContent, /in 25 min/)
+  assert.doesNotMatch(page.doc.body.textContent, /ago|about/)
 })
