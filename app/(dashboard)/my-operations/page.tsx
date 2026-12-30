@@ -4,7 +4,6 @@ import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
 import MyDenWork from '@/components/den/MyDenWork'
 import MyUnitTasksCard from '@/components/units/MyUnitTasksCard'
 import Link from 'next/link'
-import { formatDistanceToNow } from 'date-fns'
 import { toast } from 'sonner'
 import {
   Radio, Car, Clock, Crown, Shield, MessageSquare, Navigation, Sparkles,
@@ -30,11 +29,13 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { notificationService } from '@/lib/services/notificationService'
 import { useMyOperations, isOwnAssignment, type ActiveProgram, type OpsJourney } from '@/hooks/useMyOperations'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { useNow } from '@/hooks/useNow'
 import { markMyOpsWorkRead } from '@/hooks/useUnreadAssignments'
 import { createClient } from '@/lib/supabase/client'
 import { canViewLiveTracking, cn } from '@/lib/utils'
-import { byDeparture, isPreDeparture, orderMissions, postOpReports } from '@/lib/duty-workflow'
+import { isPreDeparture, orderMissions, postOpReports } from '@/lib/duty-workflow'
 import { formatLagosDate, formatLagosDateTime, formatLagosTime, todayInLagos } from '@/lib/lagos-date'
+import { groupUpcoming, journeyTime } from '@/lib/journey-time'
 
 const TERMINAL = ['completed', 'cancelled']
 
@@ -77,7 +78,7 @@ export default function MyOperationsPage() {
     return orderMissions(own, j => j.duty_officers?.find(d => d.user_id === userId)?.status === 'pending')
   }, [journeys, userId])
   const programFeed = useMemo(() => journeys.filter(j => !myAssigned.some(a => a.id === j.id)), [journeys, myAssigned])
-  const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)).sort(byDeparture), [journeys])
+  const upcoming = useMemo(() => journeys.filter(j => isPreDeparture(j.status)), [journeys])
   // A Papa has a journey per trip. The driver is rated after every one; the
   // post-op report is one per Papa, due only once his whole operation is over:
   // his sessions have ended and he has boarded his flight (or, for a Papa who
@@ -374,8 +375,8 @@ export default function MyOperationsPage() {
             )}
           </TabsContent>
 
-          <TabsContent value="upcoming" className="space-y-3">
-            {upcoming.map(j => <JourneyFeedCard key={j.id} journey={j} showCountdown />)}
+          <TabsContent value="upcoming">
+            <UpcomingJourneys journeys={upcoming} userId={userId} />
           </TabsContent>
 
           <TabsContent value="postop" className="space-y-4">
@@ -523,10 +524,27 @@ function MyOperationsSkeleton() {
 
 // ─── Read-only feed card ───────────────────────────────────────────────────────
 
-function JourneyFeedCard({ journey, showCountdown = false }: { journey: OpsJourney; showCountdown?: boolean }) {
+/** What has not left yet, under the day it leaves, with a countdown that keeps counting. */
+function UpcomingJourneys({ journeys, userId }: { journeys: OpsJourney[]; userId: string | null }) {
+  const now = useNow(20_000)
+  return (
+    <div className="space-y-5">
+      {groupUpcoming(journeys, now).map(group => (
+        <section key={group.title} aria-label={group.title} className="space-y-3">
+          <h3 className="text-sm font-semibold text-muted-foreground">{group.title}</h3>
+          {group.journeys.map(j => <JourneyFeedCard key={j.id} journey={j} upcomingAt={now} mine={isOwnAssignment(j, userId)} />)}
+        </section>
+      ))}
+    </div>
+  )
+}
+
+/** `upcomingAt` is the time now, given where the journey is listed as still to leave. */
+function JourneyFeedCard({ journey, upcomingAt, mine = false }: { journey: OpsJourney; upcomingAt?: number; mine?: boolean }) {
   const lead = journey.duty_officers?.find(d => d.is_lead)
   const depIso = journey.etd ?? journey.scheduled_departure
   const depTime = depIso ? new Date(depIso) : null
+  const departs = upcomingAt === undefined ? null : journeyTime(depIso, upcomingAt, true)
 
   return (
     <Card>
@@ -539,6 +557,7 @@ function JourneyFeedCard({ journey, showCountdown = false }: { journey: OpsJourn
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <p className="text-sm font-semibold">{journey.papas?.title} {journey.papas?.full_name ?? 'Unknown Papa'}</p>
             <CallSignChip callSign={journey.status} size="sm" />
+            {mine && <Badge variant="outline" className="border-primary/40 text-primary">Yours</Badge>}
           </div>
           <p className="text-sm text-muted-foreground">{journey.origin} → {journey.destination}</p>
         </div>
@@ -554,8 +573,11 @@ function JourneyFeedCard({ journey, showCountdown = false }: { journey: OpsJourn
           {depTime && !Number.isNaN(depTime.getTime()) && (
             <span className="flex items-center gap-1">
               <Clock className="h-3.5 w-3.5" aria-hidden />
-              {showCountdown
-                ? `Departs ${formatDistanceToNow(depTime, { addSuffix: true })}`
+              {departs
+                ? <>
+                  <span className="font-semibold tabular-nums text-foreground">{departs.when}</span>
+                  {departs.countdown && <span className={cn('tabular-nums', departs.late && 'font-semibold text-warning')}>{departs.countdown}</span>}
+                </>
                 : todayInLagos(depTime) === todayInLagos() ? formatLagosTime(depTime) : formatLagosDateTime(depTime)}
             </span>
           )}
