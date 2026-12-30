@@ -37,6 +37,8 @@ import {
   Activity,
 } from "lucide-react"
 import Link from "next/link"
+import { CallDutyOfficer } from "@/components/journeys/CallDutyOfficer"
+import { JourneyTimes } from "@/components/journeys/JourneyTimes"
 import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
@@ -1234,10 +1236,7 @@ export default function JourneysClient({
                                 </button>
                               ) : badge
                             })()}
-                            <span className="text-sm text-muted-foreground flex items-center gap-1">
-                              <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
-                              {etdLine(journey)}
-                            </span>
+                            <JourneyTimes journey={journey} />
                           </div>
 
                           <div className="flex items-center gap-3">
@@ -1325,6 +1324,9 @@ export default function JourneysClient({
                               <p className="text-xs text-muted-foreground">
                                 DO: {journey.assigned_do?.full_name || 'Unassigned'}
                               </p>
+                              {isJourneyLeadership && journey.assigned_do && journey.assigned_duty_officer_id && journey.assigned_duty_officer_id !== resolvedUserId && (
+                                <CallDutyOfficer officerId={journey.assigned_duty_officer_id} name={journey.assigned_do.full_name || 'the duty officer'} />
+                              )}
                               {journey.cheetahs?.driver_phone && (
                                 <a
                                   href={`tel:${journey.cheetahs.driver_phone}`}
