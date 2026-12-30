@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react'
 import { reportError } from '@/lib/monitoring/report-error'
+import { useMissingFileReload } from '@/hooks/useMissingFileReload'
+import { reloadPage } from '@/lib/missing-file'
 
 /**
  * Next renders this page instead of the root layout, without globals.css, so it
@@ -20,6 +22,9 @@ const STYLES = `
 `
 
 export default function GlobalError({ error }: { error: Error & { digest?: string } }) {
+    const { missingFile, reloading } = useMissingFileReload(error)
+    const title = reloading ? 'Loading the latest TCNP' : missingFile ? 'TCNP needs a reload' : 'TCNP stopped working'
+
     useEffect(() => {
         console.error('Global Error:', error)
         // The root layout itself failed. This is the most severe class of
@@ -30,15 +35,18 @@ export default function GlobalError({ error }: { error: Error & { digest?: strin
     return (
         <html lang="en">
             <head>
-                <title>TCNP stopped working</title>
+                <title>{title}</title>
                 <meta name="viewport" content="width=device-width, initial-scale=1" />
                 <style dangerouslySetInnerHTML={{ __html: STYLES }} />
             </head>
             <body>
                 <main role="alert">
-                    <h1>TCNP stopped working</h1>
-                    <p>Reload to carry on. Reports saved on this phone are kept.</p>
-                    <button type="button" onClick={() => window.location.reload()}>Reload</button>
+                    <h1>{title}</h1>
+                    <p>
+                        {missingFile && 'Part of the app couldn’t be downloaded. It was probably just updated, or the connection dropped. '}
+                        {reloading ? 'Reloading now…' : 'Reload to carry on.'} Reports saved on this phone are kept.
+                    </p>
+                    <button type="button" onClick={reloadPage}>Reload</button>
                     {error.digest && <small>Reference: {error.digest}</small>}
                 </main>
             </body>
