@@ -16,7 +16,7 @@ export function journeyDay(at: number, now: number): string {
 }
 
 /** "25 min", "2 h", "2 h 05 min". */
-function span(ms: number): string {
+export function span(ms: number): string {
   const minutes = Math.floor(ms / MINUTE), hours = Math.floor(minutes / 60)
   if (hours === 0) return `${minutes} min`
   return minutes % 60 === 0 ? `${hours} h` : `${hours} h ${String(minutes % 60).padStart(2, '0')} min`

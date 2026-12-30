@@ -27,6 +27,8 @@ import {
   Clock,
   MapPin,
   Pencil,
+  Phone,
+  Route,
   Trash2,
   User,
   Download
@@ -39,12 +41,16 @@ import { offlineQueue } from '@/lib/offline-queue'
 import { sessionCookieUserId } from '@/lib/remembered-user'
 import { formatLagosDateTime, formatLagosTime } from '@/lib/lagos-date'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { useNow } from '@/hooks/useNow'
+import { useCallOfficer } from '@/components/command/useCallOfficer'
 import { isNetworkFailure } from '@/hooks/useJourneyStatus'
 import {
   BROKEN_ARROW,
   RESOLVED_PAGE,
+  awaitsCommand,
   byUrgency,
   isClosedStatus,
+  openFor,
   readStatusFilter,
   severityFor,
   typeChoices,
@@ -66,6 +72,7 @@ const EMPTY_INCIDENT_FORM: IncidentForm = { journey_id: '', type: '', severity: 
 type Incident = {
   id: string
   journey_id: string | null
+  reported_by: string | null
   type: string
   severity: Severity
   description: string | null
@@ -99,7 +106,7 @@ type JourneyChoice = {
 }
 
 const INCIDENT_COLUMNS = `
-  id, journey_id, type, severity, description, status, created_at, resolved_at, acknowledged_at,
+  id, journey_id, reported_by, type, severity, description, status, created_at, resolved_at, acknowledged_at,
   journeys:journey_id (
     origin, destination,
     papas:papa_id (full_name, title),
@@ -202,6 +209,11 @@ function IncidentsContent() {
   const { data: currentUser } = useCurrentUser()
   // Leadership comes from the role (or the admin grant) only; the Oscar is a label.
   const canManage = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
+  const now = useNow(30_000)
+  const { call, callingId } = useCallOfficer()
+  // Leadership only: the number is refused to everyone else. Not offered on your own report.
+  const canCallReporter = (incident: Incident) => canManage && Boolean(incident.reported_by) && incident.reported_by !== currentUser?.id
+  const callReporter = (incident: Incident) => { if (incident.reported_by) void call(incident.reported_by, incident.reporter?.full_name) }
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<Incident | null>(null)
@@ -598,7 +610,9 @@ function IncidentsContent() {
                 <span className="mt-2 flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
                   <Badge variant="outline" className={severityConfig.className}>{severityConfig.label}</Badge>
                   <span>{formatLagosDateTime(incident.created_at)}</span>
+                  {openFor(incident, now) && <span className="font-medium tabular-nums text-foreground">{openFor(incident, now)}</span>}
                 </span>
+                {awaitsCommand(incident) && <span className="mt-2 block text-sm font-semibold text-destructive">Command has not acknowledged this</span>}
                 {incident.description && <span className="mt-2 line-clamp-2 break-words text-sm">{incident.description}</span>}
                 <span className="mt-1 block text-sm">
                   <span className="font-medium">{incident.journeys?.papas?.full_name ?? 'No Papa linked'}</span>
@@ -614,10 +628,22 @@ function IncidentsContent() {
               {/* Only leadership can change an incident (the database refuses
                   everyone else), so only leadership is offered Resolve. */}
               {canManage && !isClosedStatus(incident.status) && (
-                <div className="px-4 pb-4">
+                <div className="flex flex-wrap gap-2 px-4 pb-4">
+                  {canCallReporter(incident) && (
+                    <Button
+                      variant="outline"
+                      className="h-11 flex-1"
+                      aria-label={`Call ${incident.reporter?.full_name ?? 'the reporter'}`}
+                      pending={callingId === incident.reported_by}
+                      onClick={() => callReporter(incident)}
+                    >
+                      {callingId !== incident.reported_by && <Phone aria-hidden="true" />}
+                      Call reporter
+                    </Button>
+                  )}
                   <Button
                     variant="outline"
-                    className="h-11 w-full"
+                    className="h-11 flex-1"
                     aria-label={`Resolve incident ${typeLabel(incident.type)}`}
                     pending={resolvingId === incident.id}
                     onClick={() => { void handleQuickResolve(incident) }}
@@ -752,6 +778,7 @@ function IncidentsContent() {
                       <StatusIcon className="h-3 w-3" aria-hidden="true" />
                       {statusConfig.label}
                     </span>
+                    {awaitsCommand(incident) && <div className="mt-1 text-xs font-semibold text-destructive">Not acknowledged by Command</div>}
                     {incident.resolved_at && (
                       <div className="text-xs text-muted-foreground mt-1">
                         {formatLagosDateTime(incident.resolved_at)}
@@ -762,11 +789,25 @@ function IncidentsContent() {
                   {/* Time */}
                   <td className="py-4 px-4 text-sm text-muted-foreground whitespace-nowrap">
                     {formatLagosDateTime(incident.created_at)}
+                    {openFor(incident, now) && <div className="mt-1 text-xs font-medium tabular-nums text-foreground">{openFor(incident, now)}</div>}
                   </td>
 
                   {/* Actions */}
                   <td className="py-4 px-4">
                     <div className="flex justify-end gap-1.5">
+                      {canCallReporter(incident) && !isClosedStatus(incident.status) && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-9 text-xs"
+                          aria-label={`Call ${incident.reporter?.full_name ?? 'the reporter'}`}
+                          pending={callingId === incident.reported_by}
+                          onClick={(e) => { e.stopPropagation(); callReporter(incident) }}
+                        >
+                          {callingId !== incident.reported_by && <Phone aria-hidden="true" />}
+                          Call
+                        </Button>
+                      )}
                       {canManage && !isClosedStatus(incident.status) && (
                         <Button
                           variant="outline"
@@ -902,11 +943,12 @@ function IncidentsContent() {
                 <p className="whitespace-pre-line break-words">{details.description || 'No description was given.'}</p>
                 <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
                   {([
+                    ['Open for', openFor(details, now)?.replace('Open for ', '')],
                     ['Papa', details.journeys?.papas?.full_name],
                     ['Route', [details.journeys?.origin, details.journeys?.destination].filter(Boolean).join(' → ')],
                     ['Cheetah', [details.journeys?.cheetahs?.call_sign, details.journeys?.cheetahs?.registration_number].filter(Boolean).join(' · ')],
                     ['Driver', details.journeys?.cheetahs?.driver_name],
-                    ['Acknowledged', details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
+                    ['Acknowledged', awaitsCommand(details) ? 'Not by Command yet' : details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
                     ['Resolved', formatLagosDateTime(details.resolved_at)],
                   ] as const).filter(([, value]) => value).map(([label, value]) => (
                     <div key={label} className="contents">
@@ -915,6 +957,22 @@ function IncidentsContent() {
                     </div>
                   ))}
                 </dl>
+                {canManage && (canCallReporter(details) || details.journey_id) && (
+                  <div className="flex flex-wrap gap-2">
+                    {canCallReporter(details) && (
+                      <Button variant="outline" className="min-h-11 flex-1" pending={callingId === details.reported_by} onClick={() => callReporter(details)}>
+                        {callingId !== details.reported_by && <Phone aria-hidden="true" />}
+                        Call {details.reporter?.full_name ?? 'the reporter'}
+                      </Button>
+                    )}
+                    {/* The driver's number and the call signs are on the journey. */}
+                    {details.journey_id && (
+                      <Button asChild variant="outline" className="min-h-11 flex-1">
+                        <Link href={`/journeys?highlight=${details.journey_id}`}><Route aria-hidden="true" />Open journey</Link>
+                      </Button>
+                    )}
+                  </div>
+                )}
               </div>
               {canManage && (
                 <DialogFooter>
