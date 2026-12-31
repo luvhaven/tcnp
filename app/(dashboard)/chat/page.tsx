@@ -7,6 +7,7 @@ import { AlertTriangle } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useChatUnreadRooms } from '@/hooks/useChatUnreadRooms'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
+import { useWarmChats } from '@/hooks/useWarmChats'
 import type { ChatRoomSummary, ChatRoomsResponse } from '@/lib/chat-access'
 import { chatRoomDetail, chatRoomTitle } from '@/lib/chat-room-list'
 import { isPlatformAdministrator } from '@/lib/utils'
@@ -59,6 +60,7 @@ function ChatContent() {
   const refused = query.isError && [401, 403].includes((query.error as { status?: number } | null)?.status ?? 0)
   const roomsUnavailable = query.isError && (refused || !query.data)
   const rooms = roomsUnavailable ? [] : query.data?.rooms ?? []
+  useWarmChats(me?.id, rooms, unread)
   const requestedProgram = params.get('programId') || params.get('program')
   const requestedPapa = params.get('papaId') || params.get('papa')
   const requestedTeam = params.get('team')

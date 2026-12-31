@@ -20,13 +20,16 @@ const MESSAGE = '22222222-2222-4222-8222-222222222222'
 const PROGRAM = '33333333-3333-4333-8333-333333333333'
 const PAPA = '44444444-4444-4444-8444-444444444444'
 
-test('where a room keeps its photos: team chats and programme chats only', () => {
+test('where a room keeps its photos: team chats, programme chats and the rooms of a programme', () => {
   assert.equal(photos.photoRoomKey({ team: 'swift' }), 'swift')
   assert.equal(photos.photoRoomKey('wisdom'), 'wisdom')
   assert.equal(photos.photoRoomKey({ programId: PROGRAM }), `program/${PROGRAM}`)
   assert.equal(photos.photoRoomKey({ programId: PROGRAM, papaId: null, team: null }), `program/${PROGRAM}`)
-  // A Papa's room, an Oscar room, and anything malformed take no photos.
-  assert.equal(photos.photoRoomKey({ programId: PROGRAM, papaId: PAPA }), null)
+  assert.equal(photos.photoRoomKey({ programId: PROGRAM, papaId: PAPA }), `papa/${PAPA}`)
+  assert.equal(photos.photoRoomKey({ programId: PROGRAM, team: 'music_ministers' }), `music/${PROGRAM}`)
+  // An Oscar room, and anything malformed, take no photos.
+  assert.equal(photos.photoRoomKey({ programId: PROGRAM, papaId: '../etc' }), null)
+  assert.equal(photos.photoRoomKey({ team: 'music_ministers' }), null, 'a Music Ministers room belongs to a programme')
   assert.equal(photos.photoRoomKey({ team: 'oscar:tango' }), null)
   assert.equal(photos.photoRoomKey({ team: 'oscar:tango', programId: PROGRAM }), null, 'the team decides when both are named')
   assert.equal(photos.photoRoomKey({ programId: '../etc' }), null)
@@ -42,7 +45,13 @@ test('everyone in a programme chat is offered the photo button; team chats keep 
   }
   assert.equal(photos.canPostChatPhoto(null, { programId: PROGRAM }), false, 'nobody signed in')
   assert.equal(photos.canPostChatPhoto({ id: null }, { programId: PROGRAM }), false)
-  assert.equal(can({ role: 'admin' }, { programId: PROGRAM, papaId: PAPA }), false, 'not in a Papa room')
+  // Papa and Music Ministers rooms: those who lead, and the programme's own HOP.
+  for (const room of [{ programId: PROGRAM, papaId: PAPA }, { programId: PROGRAM, team: 'music_ministers' }]) {
+    for (const role of ['admin', 'captain', 'vice_captain', 'head_of_command', 'head_of_operations']) assert.equal(can({ role }, room), true, role)
+    assert.equal(can({ role: 'delta_oscar', has_admin_access: true }, room), true)
+    for (const role of ['delta_oscar', 'command', null]) assert.equal(can({ role, is_team_head: true }, room), false, String(role))
+    assert.equal(photos.canPostChatPhoto({ id: ME, role: 'delta_oscar' }, room, true), true, 'the HOP of this programme')
+  }
   assert.equal(can({ role: 'admin' }, { team: 'oscar:tango' }), false, 'not in an Oscar room')
   // Team chats exactly as before, by team name or by room.
   assert.equal(can({ role: 'tango_oscar', team: 'swift', is_team_head: false }, { team: 'swift' }), false)
@@ -60,7 +69,8 @@ test('a programme photo is read back only from its own well-formed path', () => 
     `program/${PROGRAM}/${ME}/../${MESSAGE}.jpg`,
     `program/${PROGRAM}/${ME}/${MESSAGE}.gif`,
     `programme/${PROGRAM}/${ME}/${MESSAGE}.jpg`,
-    `papa/${PROGRAM}/${ME}/${MESSAGE}.jpg`,
+    `papa/${ME}/${MESSAGE}.jpg`,
+    `oscar/${PROGRAM}/${ME}/${MESSAGE}.jpg`,
     `program/${PROGRAM}/${ME}/${MESSAGE}.jpg?x=1`,
   ]) assert.equal(photos.chatPhotoOf([{ type: 'image', path: bad, width: 1, height: 1 }]), null, bad)
 })
@@ -150,8 +160,9 @@ test('every other upload in the app is prepared exactly as before', async () => 
 test('the chat screen offers photos by room and sends them to that room\'s folder', () => {
   const system = read('components/chat/ChatSystem.tsx')
   assert.match(system, /const photoRoom = photoRoomKey\(\{ team, programId, papaId \}\)/)
-  assert.match(system, /const canPhoto = canPostChatPhoto\(chat\.me, \{ team, programId, papaId \}\)/)
+  assert.match(system, /const canPhoto = canPostChatPhoto\(chat\.me, \{ team, programId, papaId \}, maySendDocuments\)/)
   assert.match(system, /await uploadChatPhoto\(photoRoom, chat\.me\.id, message\.id, message\.staged\)/)
+  assert.match(system, /\^\(\?:program\|papa\|music\)\\\/\/\.test\(photoRoom/)
   // Until the database rules are applied a programme upload is refused, and the app says so plainly.
   assert.match(system, /Photos in programme chats are not switched on yet\. Your photo and caption are still here\./)
   // Editing a message never offers a photo, as before.
