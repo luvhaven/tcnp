@@ -151,7 +151,7 @@ for (const role of ['delta_oscar', 'hod', 'hop']) test(`${role} may not read pho
 // ── My Operations ────────────────────────────────────────────────────────────
 const mission = (id, status, extra = {}) => ({ id, status, origin: 'Nest', destination: 'Theatre', program_id: 'p1', papa_id: 'grace', papas: { full_name: 'Grace', title: 'Pastor' }, duty_officers: [{ user_id: 'me', status: 'acknowledged', is_lead: true }], cheetahs: null, etd: null, eta: null, ...extra })
 test('after a trip the rating comes first, until the next mission is under way', { skip: !JSDOM }, async t => {
-  const state = { loading: false, journeys: [], activePrograms: [], completedAssignments: [mission('done', 'completed', { do_completion_reason: 'nest_settled' })], submittedReportIds: new Set(), finishedPapaKeys: new Set(), userId: 'me', userRole: 'delta_oscar', isAdminUser: false, liveState: 'live', loadFailed: false, reload: async () => {}, patchJourney() {}, patchOwnDutyOfficer() {}, markReportSubmitted() {} }
+  const state = { loading: false, journeys: [], activePrograms: [], completedAssignments: [mission('done', 'completed', { do_completion_reason: 'nest_settled' })], notHeldAssignments: [], submittedReportIds: new Set(), finishedPapaKeys: new Set(), userId: 'me', userRole: 'delta_oscar', isAdminUser: false, liveState: 'live', loadFailed: false, reload: async () => {}, patchJourney() {}, patchOwnDutyOfficer() {}, markReportSubmitted() {} }
   const React = require('react')
   let mounted = 0
   const page = await open(t, 'app/(dashboard)/my-operations/page.tsx', {}, (h, nothing) => {
@@ -162,7 +162,7 @@ test('after a trip the rating comes first, until the next mission is under way',
       '@/hooks/useMyOperations': { useMyOperations: () => state, isOwnAssignment: () => true }, '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: null }) }, '@/hooks/useUnreadAssignments': { markMyOpsWorkRead: async () => {} },
       '@/lib/supabase/client': { createClient: () => ({}) }, '@/lib/services/notificationService': { notificationService: {} },
       ...Object.fromEntries(['den/MyDenWork', 'units/MyUnitTasksCard', 'operations/DOHelpPanel', 'operations/DOPresentationAssets', 'operations/ConnectionStatusPill', 'operations/MissionStrip', 'cheetahs/CheetahPrerequisites', 'cheetahs/FlowerChecklist'].map(name => [`@/components/${name}`, nothing])),
-      '@/components/operations/DOFeedbackForm': { default: ({ journeyId }) => h('div', { 'data-report': journeyId }) },
+      '@/components/operations/DOFeedbackForm': { default: ({ journeyId, didNotTakePlace }) => h('div', { 'data-report': journeyId, 'data-not-held': String(didNotTakePlace) }) },
       '@/components/operations/DriverRatings': { default: Ratings },
       '@/components/operations/CurrentMissionCard': { default: ({ journey }) => h('div', { 'data-block': `mission:${journey.id}` }) },
     }
@@ -186,6 +186,16 @@ test('after a trip the rating comes first, until the next mission is under way',
 
   await show({ journeys: [], completedAssignments: [mission('last', 'completed', { do_completion_reason: 'flight_departed', completed_at: '2027-01-03T10:00:00Z' }), ...state.completedAssignments], finishedPapaKeys: new Set(['papa:grace']) })
   assert.deepEqual(reports(), ['last'], 'one report, on his last trip')
+
+  // A trip that never happened: nobody to rate, and a report until it is sent.
+  await show({ completedAssignments: [], notHeldAssignments: [mission('never', 'planned')] })
+  assert.deepEqual(reports(), ['never'])
+  assert.equal(page.doc.querySelector('[data-report]').getAttribute('data-not-held'), 'true')
+  assert.equal(page.doc.querySelector('[data-block=ratings]').textContent, ':true')
+  await show({ submittedReportIds: new Set(['never']) })
+  assert.deepEqual(reports(), [])
+  assert.match(page.doc.body.textContent, /report submitted/)
+  await show({ notHeldAssignments: [], submittedReportIds: new Set() })
 
   // Upcoming says when, exactly, and calls a journey that has not left late.
   const from = minutes => new Date(Date.now() + minutes * 60_000 + 5_000).toISOString()

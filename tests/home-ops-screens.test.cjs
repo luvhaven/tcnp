@@ -230,7 +230,7 @@ async function operations(t, signIn = SIGNED_IN) {
     '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} }, '@/hooks/useBrowserSnapshot': { useOnlineStatus: () => true }, '@/lib/services/notificationService': { notificationService: { showNotification: async () => {} } },
     '@/lib/unit-access': { fetchActiveUnitMemberships: async () => ({ memberships: [], error: null }), memberUnitSlugs: () => [] },
   }))
-  return { page, server, seen, again: async () => { await page.fire(page.dom.window, 'online'); await page.settle() }, mine: () => seen.state.journeys.map(journey => `${journey.id}:${journey.status}`).join() }
+  return { page, server, seen, tables, again: async () => { await page.fire(page.dom.window, 'online'); await page.settle() }, mine: () => seen.state.journeys.map(journey => `${journey.id}:${journey.status}`).join() }
 }
 
 test('a sign-in that cannot be checked is a failed load, and live updates start once one succeeds', needsDom, async t => {
@@ -251,6 +251,30 @@ test('a sign-in that cannot be checked is a failed load, and live updates start 
   ctx.server.session = { data: { session: null }, error: null }
   await ctx.again()
   assert.deepEqual(ctx.seen.went, ['/login'], 'only a phone with no session is signed out')
+})
+test('a trip that never happened leaves the missions but its report is asked for until it is sent', needsDom, async t => {
+  const ctx = await operations(t)
+  const reports = () => ctx.seen.state.notHeldAssignments.map(journey => journey.id).join()
+  assert.equal(reports(), '')
+  // The programme is closed and Mine never set off. Theirs is another officer's.
+  const [mine, theirs] = ctx.tables.journeys
+  Object.assign(ctx.tables, {
+    title_assignments: [], programs: [{ id: 'p1', status: 'completed', end_date: '2026-12-01' }],
+    journeys: [{ ...mine, etd: '2026-12-01T10:00:00Z' }, { ...theirs, etd: '2026-12-01T10:00:00Z', status: 'first_course' }],
+  })
+  await ctx.again()
+  assert.deepEqual([ctx.mine(), reports(), [...ctx.seen.state.finishedPapaKeys].join()], ['', 'Mine', 'papa:papa'], 'even while another trip of his was never closed')
+  ctx.server.down = ['programs']
+  await ctx.again()
+  assert.equal(reports(), 'Mine', 'a failed read does not take the form away')
+  ctx.server.down = []
+  ctx.tables.do_feedback_forms = [{ journey_id: 'Mine' }]
+  await ctx.again()
+  assert.equal(ctx.seen.state.submittedReportIds.has('Mine'), true)
+  // Declined, or left on the road: not a report of his.
+  ctx.tables.journey_duty_officers = [{ journey_id: 'Mine', user_id: 'me', is_lead: false, status: 'rejected' }]
+  await ctx.again()
+  assert.equal(reports(), '')
 })
 test('a failed team or assignment read keeps the mission, says it is out of date, and does not announce it as new later', needsDom, async t => {
   const ctx = await operations(t)

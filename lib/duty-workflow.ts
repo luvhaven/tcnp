@@ -250,13 +250,15 @@ const finishedAt = (journey: { completed_at?: string | null; status_updated_at?:
  * A trip counts as later when it was *created* after he was seen off. Going by
  * the time it was closed instead would let an old leg that Command tidies up a
  * day late withhold a report that is due.
+ *
+ * `neverRan` picks out the trips that did not take place: they are not still open.
  */
-export function finishedPapaParticipations(journeys: PapaDutyRow[], today: string = lagosToday()): Set<string> {
+export function finishedPapaParticipations<T extends PapaDutyRow>(journeys: T[], today: string = lagosToday(), neverRan: (journey: T) => boolean = () => false): Set<string> {
   const open = new Set<string>()
   const endedAt = new Map<string, number>()
   const stillWithUs: PapaDutyRow[] = []
   for (const journey of journeys) {
-    if (!journey.papa_id) continue
+    if (!journey.papa_id || neverRan(journey)) continue
     const key = papaDutyKey(journey)
     if (journey.status === 'completed') {
       if (endsPapaParticipation(journey, today)) endedAt.set(key, Math.max(endedAt.get(key) ?? 0, finishedAt(journey)))
@@ -272,11 +274,12 @@ export function finishedPapaParticipations(journeys: PapaDutyRow[], today: strin
 }
 
 /**
- * Sorts the DO's completed journeys into post-op reports: exactly one per
+ * Sorts the DO's finished journeys into post-op reports: exactly one per
  * Papa, filed against his last trip and due only once his participation is
- * over. A journey with no Papa is its own report.
+ * over. A trip that never took place is reported on too, but the report goes
+ * with one that did when there is one. A journey with no Papa is its own report.
  */
-export function postOpReports<T extends { id: string; papa_id?: string | null; completed_at?: string | null; status_updated_at?: string | null }>(
+export function postOpReports<T extends { id: string; status?: string | null; papa_id?: string | null; completed_at?: string | null; status_updated_at?: string | null }>(
   completed: T[],
   submittedIds: ReadonlySet<string>,
   finished: ReadonlySet<string>,
@@ -291,7 +294,7 @@ export function postOpReports<T extends { id: string; papa_id?: string | null; c
   const due: T[] = [], submitted: T[] = [], waiting: T[] = []
   groups.forEach((unsorted, key) => {
     // Last trip first: the report is written at the end of the Papa's last trip.
-    const group = unsorted.slice().sort((a, b) => finishedAt(b) - finishedAt(a))
+    const group = unsorted.slice().sort((a, b) => Number(b.status === 'completed') - Number(a.status === 'completed') || finishedAt(b) - finishedAt(a))
     const reported = group.find(journey => submittedIds.has(journey.id))
     if (reported) submitted.push(reported)
     else if (!group[0].papa_id || finished.has(key)) due.push(group[0])

@@ -34,7 +34,7 @@ const sections = [
       },
       {
         heading: 'After the trip',
-        body: 'Complete duty only when you have seen Papa settled at the Nest, or board his flight. Then rate the driver. When the last trip for your Papa is done, My Operations asks for your **post-op report**.',
+        body: 'Complete duty only when you have seen Papa settled at the Nest, or board his flight. Then rate the driver. When the last trip for your Papa is done, My Operations asks for your **post-op report**, also when a planned trip never took place. **Save** keeps it so you can come back to it. **Completed / Send** is final: after that it cannot be changed.',
       },
       {
         heading: 'No signal',

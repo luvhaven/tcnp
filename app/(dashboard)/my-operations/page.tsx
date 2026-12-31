@@ -59,7 +59,7 @@ function rememberReminders(keys: Set<string>) {
 
 export default function MyOperationsPage() {
   const {
-    loading, journeys, activePrograms, completedAssignments, submittedReportIds, finishedPapaKeys,
+    loading, journeys, activePrograms, completedAssignments, notHeldAssignments, submittedReportIds, finishedPapaKeys,
     userId, userRole, isAdminUser, liveState,
     loadFailed, reload, patchJourney, patchOwnDutyOfficer, markReportSubmitted,
   } = useMyOperations()
@@ -82,10 +82,11 @@ export default function MyOperationsPage() {
   // A Papa has a journey per trip. The driver is rated after every one; the
   // post-op report is one per Papa, due only once his whole operation is over:
   // his sessions have ended and he has boarded his flight (or, for a Papa who
-  // does not fly, once the programme has ended). Until then it waits.
+  // does not fly, once the programme has ended). Until then it waits. A trip that
+  // never took place has no driver to rate, but its report is still asked for.
   const { due: pendingReports, submitted: submittedReports, waiting: waitingReports } = useMemo(
-    () => postOpReports(completedAssignments, submittedReportIds, finishedPapaKeys),
-    [completedAssignments, submittedReportIds, finishedPapaKeys]
+    () => postOpReports([...completedAssignments, ...notHeldAssignments], submittedReportIds, finishedPapaKeys),
+    [completedAssignments, notHeldAssignments, submittedReportIds, finishedPapaKeys]
   )
 
   // Selection always resolves to one of the officer's OWN active journeys —
@@ -188,7 +189,7 @@ export default function MyOperationsPage() {
   const tabs = [
     ...(programFeed.length > 0 || isAdminUser ? ['program'] : []),
     ...(upcoming.length > 0 ? ['upcoming'] : []),
-    ...(completedAssignments.length > 0 ? ['postop'] : []),
+    ...(completedAssignments.length + notHeldAssignments.length > 0 ? ['postop'] : []),
   ]
   // Pending post-op reports are the officer's outstanding duty — open there first
   const defaultTab = pendingReports.length > 0 && myAssigned.length === 0 ? 'postop' : tabs[0]
@@ -380,8 +381,8 @@ export default function MyOperationsPage() {
           </TabsContent>
 
           <TabsContent value="postop" className="space-y-4">
-            <p className="text-sm text-muted-foreground">One report for each Papa, when his whole operation is over: his sessions have ended and he has boarded his flight. The plane does not have to take off first. For a Papa who does not fly, it opens when the programme ends. You rate the driver after every journey, separately. Required per SOP TCNP.01.08.</p>
-            {/* One long form at a time; what was typed in the others is kept on the phone. */}
+            <p className="text-sm text-muted-foreground">One report for each Papa, when his whole operation is over: his sessions have ended and he has boarded his flight. The plane does not have to take off first. For a Papa who does not fly, it opens when the programme ends. The same goes for a trip that never took place. You rate the driver after every journey, separately. Required per SOP TCNP.01.08.</p>
+            {/* One long form at a time; what was typed in the others is kept. */}
             {pendingReports.map(j => j.id !== openReport?.id ? (
               <Button key={j.id} variant="outline" className="min-h-11 w-full justify-start" onClick={() => setOpenReportId(j.id)}>
                 <span className="truncate">Write the report for {j.papas?.full_name ?? 'this Papa'}</span>
@@ -391,6 +392,7 @@ export default function MyOperationsPage() {
                 key={j.id}
                 journeyId={j.id}
                 papaNme={j.papas?.full_name ? `${j.papas.title || ''} ${j.papas.full_name}`.trim() : 'Unknown Papa'}
+                didNotTakePlace={j.status !== 'completed'}
                 onSubmit={() => markReportSubmitted(j.id)}
               />
             ))}
