@@ -128,13 +128,16 @@ const row = (id, change) => ({ id, status: 'planned', created_at: '2026-12-01T10
 async function openPage(t, { user = { id: 'me', role: 'admin', has_admin_access: false }, address = '', rows } = {}) {
   const db = database(call => call.table !== 'journeys' ? { data: [] } : call.range ? { data: [row('Finished', { status: 'completed' })] } : { data: rows })
   const requests = []
+  // The highlight fades by a timer that would outlive the page.
+  const timers = []
+  t.after(() => timers.forEach(clearTimeout))
   const page = await mount(t, (h, load) => h(load('app/(dashboard)/journeys/JourneysClient.tsx').default, { initialJourneys: rows, initialPrograms: [{ ...PROGRAMME, theatre_id: null }] }), (h, nothing) => ({
     'next/navigation': { useSearchParams: () => new URLSearchParams(address) }, 'next/link': { default: () => null, __esModule: true },
     '@/components/ui/tabs': { Tabs: ({ children, value }) => h('div', { 'data-tab': value }, children), TabsList: ({ children }) => h('div', null, children), TabsTrigger: ({ children }) => h('span', null, children), TabsContent: ({ value, children }) => h('section', { id: `tab-${value}` }, children) },
     '@/lib/supabase/client': { createClient: () => db.client }, '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user }) }, '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() },
     '@/components/command/useCallOfficer': { useCallOfficer: () => ({ callingId: null, call() {} }) },
     '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/operations/DutyJourneyActions': nothing, '@/components/journeys/DutyOfficerPicker': nothing,
-  }), { fetch: async url => { requests.push(url); return { ok: true, json: async () => ({ summary: build() }) } } })
+  }), { setTimeout: (...args) => { const timer = setTimeout(...args); timers.push(timer); return timer }, fetch: async url => { requests.push(url); return { ok: true, json: async () => ({ summary: build() }) } } })
   return { page, db, requests, tab: name => page.doc.getElementById(`tab-${name}`).textContent }
 }
 
@@ -152,7 +155,7 @@ test('a trip that never ran leaves the live list and its count, and is listed as
 
 test('an alert about a trip that never ran opens it among the finished ones', skip, async t => {
   const { page } = await openPage(t, { rows: [row('Saelem')], address: 'highlight=Saelem' })
-  await page.act(async () => new Promise(resolve => setTimeout(resolve, 350)))
+  for (let tries = 0; tries < 200 && page.scrolled.length === 0; tries++) await page.act(async () => new Promise(resolve => setTimeout(resolve, 25)))
   assert.equal(page.doc.querySelector('[data-tab]').dataset.tab, 'completed')
   assert.deepEqual(page.scrolled, ['journey-Saelem'])
 })
