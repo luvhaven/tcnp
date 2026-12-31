@@ -16,6 +16,7 @@ function load(path, imports = {}, globals = {}) {
 }
 const utils = load('lib/utils.ts')
 const conversation = load('lib/chat-conversation.ts', { '@/lib/utils': utils })
+const pollRules = load('lib/chat-polls.ts', { '@/lib/utils': utils })
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const PROGRAM = uuid(1), PAPA = uuid(2), ME = uuid(3), MEMBER = uuid(4), MESSAGE = uuid(5)
 const row = (id = MESSAGE, extra = {}) => ({ id, sender_id: MEMBER, content: 'Message', created_at: '2026-10-25T10:00:00.000+00:00', program_id: PROGRAM, papa_id: null, team: null, mentions: [], read_by: [], users: { full_name: 'Member' }, ...extra })
@@ -158,8 +159,9 @@ function hook(options = {}) {
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
     '@/hooks/useChatUnreadRooms': store,
     '@/lib/chat-pins': { chatPinsKey: (userId, roomKey) => ['chat-pins', userId, roomKey] },
+    '@/lib/chat-polls': pollRules,
     '@/lib/realtime/topic': { uniqueTopic: input => input },
-    '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; return () => { feed.stopped += 1 } } },
+    '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins, onPolls) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; feed.polls = onPolls; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
   }, { ...browser, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
@@ -743,6 +745,8 @@ function ui(options = {}) {
   // Both keep their identity between renders, as the real ones do.
   const confirm = async question => { asked.push(question); return options.confirm ?? true }
   const pinStore = { pins: options.pins ?? [], ready: options.pinsReady !== false, async setPinned(pin, on) { pinned.push([pin.message_id, on]); if (options.failPin) throw new Error('Offline') } }
+  const pollInputs = [], votes = []
+  const pollStore = { polls: options.polls ?? {}, ready: options.pollsReady !== false, async vote(id, choices) { votes.push([id, choices]); if (options.failVote) throw options.failVote }, async close() {} }
   const jsx = (type, props) => ({ type, props })
   const componentModule = load('components/chat/ChatSystem.tsx', {
     react, 'react/jsx-runtime': { jsx, jsxs: jsx, Fragment: 'Fragment' },
@@ -775,7 +779,10 @@ function ui(options = {}) {
     '@/lib/chat-documents': { CHAT_DOCUMENT_PLACEHOLDER: 'Document' },
     '@/lib/documents/client': { deleteDocument: async () => {} },
     '@/hooks/useChatDocumentUploads': { useChatDocumentUploads: () => ({ items: [], ready: [], busy: false, message: '', add: () => null, retry() {}, dismiss() {}, sent() {} }) },
-    '@/hooks/useCanSendDocuments': { useCanSendDocuments: () => options.documents !== false },
+    '@/hooks/useCanSendDocuments': { useCanSendDocuments: () => options.documents !== false, useHeadsProgramme: () => Boolean(options.headsProgramme) },
+    '@/lib/chat-polls': pollRules,
+    '@/hooks/useChatPolls': { useChatPolls: input => { pollInputs.push(input); return pollStore } },
+    './PollComposer': { PollComposer: 'PollComposer' }, './PollVotesDialog': { PollVotesDialog: 'PollVotesDialog' },
     './SeenByDialog': { SeenByDialog: () => null },
     '@/lib/chat-seen': { canSeeWhoSaw: () => false },
     // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
@@ -789,7 +796,7 @@ function ui(options = {}) {
     return [node, ...elements(node.props?.children)]
   }
   return {
-    chat, browser, markCalls, sends, edits, errors, infos, announced, onScreen, released, resized, pinned, done, asked,
+    chat, browser, markCalls, sends, edits, errors, infos, announced, onScreen, released, resized, pinned, done, asked, pollInputs, votes,
     mount(props = {}) {
       const runner = lifecycle()
       runner.setRender(() => { activeRunner = runner; return componentModule.default({ programId: PROGRAM, ...props }) })
@@ -815,6 +822,77 @@ test('the documents button is offered only to officers who may send documents', 
   }
   assert.deepEqual(await shown({ documents: true }), [true, true, true])
   assert.deepEqual(await shown({ documents: false }), [false, false, false])
+})
+
+test('a poll is offered only to officers who may create one here, and once the database has polls', async () => {
+  const offered = async options => {
+    const runner = ui(options).mount()
+    await runner.flush()
+    const button = runner.find(node => node.props?.['aria-label'] === 'Create a poll')
+    runner.unmount()
+    return Boolean(button)
+  }
+  const as = (role, extra = {}) => ({ chat: { me: { id: ME, role, ...extra } } })
+  for (const role of ['admin', 'super_admin', 'captain', 'vice_captain', 'head_of_command']) assert.equal(await offered(as(role)), true, role)
+  assert.equal(await offered(as('tango_oscar', { has_admin_access: true })), true)
+  for (const role of ['tango_oscar', 'head_of_operations', 'head_alpha_oscar']) assert.equal(await offered(as(role)), false, role)
+  assert.equal(await offered({ headsProgramme: true }), true, 'the HOP of this programme')
+  assert.equal(await offered({ ...as('admin'), pollsReady: false }), false)
+})
+
+test('a poll goes out by itself: what is being written stays, and a refused one waits to be retried', async () => {
+  for (const failSend of [false, true]) {
+    const app = ui({ headsProgramme: true, failSend }), runner = app.mount()
+    await runner.flush()
+    runner.find(node => node.type === 'textarea').props.onChange({ target: { value: 'Half written', selectionStart: 12 } })
+    await runner.flush()
+    runner.find(node => node.props?.['aria-label'] === 'Create a poll').props.onClick()
+    await runner.flush()
+    const poll = { question: 'Which gate?', options: ['North', 'South'], multiple: false, anonymous: false, closes_at: null }
+    runner.find(node => node.type === 'PollComposer').props.onCreate(poll)
+    await runner.flush()
+    assert.equal(app.sends.length, 1)
+    assert.deepEqual([app.sends[0].content, app.sends[0].poll, app.sends[0].mentions.length, app.sends[0].isPrivate], ['📊 Which gate?', poll, 0, false])
+    assert.equal(runner.find(node => node.type === 'textarea').props.value, 'Half written')
+    assert.equal(runner.find(node => node.type === 'PollComposer'), undefined)
+    assert.equal(Boolean(runner.find(node => node.props?.role === 'alert')), failSend)
+    runner.unmount()
+  }
+})
+
+test('only polls on the page are asked about, a poll is never edited, and a refused vote says why', async () => {
+  const attachments = [{ type: 'poll', question: 'Which gate?', options: ['North', 'South'], multiple: false, anonymous: false, closes_at: null }]
+  const mine = { sender_id: ME, created_at: new Date().toISOString() }
+  const app = ui({ failVote: { code: '22023', message: 'This poll has closed.' }, chat: { messages: [row(), row(uuid(60), { ...mine, attachments }), row(uuid(61), { attachments, deleted_at: mine.created_at }), row(uuid(62), { ...mine, attachments, pending: true }), row(uuid(63), mine)] } })
+  const runner = app.mount()
+  await runner.flush()
+  assert.deepEqual([...app.pollInputs.at(-1).pollIds], [uuid(60)])
+  const bubble = id => runner.find(node => node.type === 'MessageBubble' && node.props.msg.id === id).props
+  assert.equal(bubble(uuid(60)).isEditable, false)
+  assert.equal(bubble(uuid(63)).isEditable, true)
+  const actions = bubble(uuid(60)).pollActions
+  runner.find(node => node.type === 'textarea').props.onChange({ target: { value: 'Typing', selectionStart: 6 } })
+  await runner.flush()
+  assert.equal(bubble(uuid(60)).pollActions, actions, 'typing does not redraw the polls')
+  actions.vote(uuid(60), [1])
+  await runner.flush()
+  assert.deepEqual(app.votes, [[uuid(60), [1]]])
+  assert.deepEqual(app.errors, ['This poll has closed.'])
+  runner.unmount()
+})
+
+test('new counts arrive with the live news, and nothing is read', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const key = ['chat-polls', ME, `program:${PROGRAM}`].join('|')
+  const results = version => ({ message_id: MESSAGE, version, closed_at: null, voters: version, counts: [version, 0], faces: null })
+  app.cache.set(key, { [MESSAGE]: { results: results(1), mine: [0] } })
+  const before = [app.reads.length, app.rpcs.length]
+  app.feed.polls(results(3)); app.feed.polls(results(2)); app.feed.polls({ message_id: MESSAGE })
+  assert.equal(app.cache.get(key)[MESSAGE].results.version, 3)
+  assert.deepEqual([...app.cache.get(key)[MESSAGE].mine], [0])
+  assert.deepEqual([app.reads.length, app.rpcs.length], before)
+  app.runner.unmount()
 })
 
 const pinOf = (id, extra = {}) => ({ message_id: id, sender_id: MEMBER, content: `Pinned ${id}`, attachments: [], created_at: '', pinned_by: null, pinned_at: '', ...extra })

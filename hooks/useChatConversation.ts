@@ -11,6 +11,7 @@ import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matche
 import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
 import { announceChatRoomRead, chatUnreadRoomsSettled, restoreChatUnread } from '@/hooks/useChatUnreadRooms'
 import { chatPinsKey, type ChatPin } from '@/lib/chat-pins'
+import { applyPollNews, chatPollsKey, type ChatPoll, type PollEntries } from '@/lib/chat-polls'
 import type { ChatDocument } from '@/lib/chat-documents'
 import type { Message, Reaction } from '@/components/chat/MessageBubble'
 
@@ -23,6 +24,8 @@ export type OutgoingChatMessage = {
   photo?: { path: string; width: number; height: number }
   /** Already uploaded and checked (lib/chat-documents). */
   documents?: ChatDocument[]
+  /** Goes by itself: no photo, documents or mentions with it (lib/chat-polls). */
+  poll?: ChatPoll
 }
 export class ChatRoomError extends Error {
   constructor(message: string, public status: number) { super(message); this.name = 'ChatRoomError' }
@@ -392,6 +395,8 @@ export function useChatConversation(scope: ConversationScope) {
     if (!refreshes) return
     void queryClient.invalidateQueries({ queryKey: reactionKey })
     void queryClient.invalidateQueries({ queryKey: chatPinsKey(meId, roomKey) })
+    // Votes cast during the outage were not heard. Nothing is read in a chat without polls.
+    void queryClient.invalidateQueries({ queryKey: chatPollsKey(meId, roomKey) })
   }, [refreshes, queryClient, reactionKey, meId, roomKey])
 
   const reconcileMessage = useCallback(async (id: string) => {
@@ -482,7 +487,10 @@ export function useChatConversation(scope: ConversationScope) {
       if (hint.row && hint.row.is_private !== true && matchesConversation(hint.row as any, scope) && showRow(hint.row)) return
       hinted.add(hint.messageId)
       hintTimer ??= setTimeout(() => { void readHinted() }, HINT_BATCH_MS)
-    }, pinsChanged)
+    }, pinsChanged, results => {
+      // The counts came with the news: nothing is read.
+      if (!cancelled) queryClient.setQueryData<PollEntries | null>(chatPollsKey(me.id, roomKey), held => applyPollNews(held, results))
+    })
     // The listener the badge and banner already hold delivers every new
     // message from other officers, a little later. It costs nothing extra and
     // keeps the room live if a hint is ever missed.
@@ -625,6 +633,7 @@ export function useChatConversation(scope: ConversationScope) {
         // Named only when there is a photo, so ordinary messages are sent exactly as before.
         ...(draft.photo ? { attachments: [{ type: 'image', path: draft.photo.path, width: draft.photo.width, height: draft.photo.height }] } : {}),
         ...(draft.documents?.length ? { attachments: draft.documents.map(document => ({ type: 'document', ...document })) } : {}),
+        ...(draft.poll ? { attachments: [{ type: 'poll', ...draft.poll }] } : {}),
       }
       // The sender sees the message at once, marked as sending; the server's
       // answer replaces it. It is placed after everything on screen, whatever

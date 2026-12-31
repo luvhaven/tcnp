@@ -105,6 +105,7 @@ await db.exec(migration('20261019170500_shared_rate_limits.sql'))
 await db.exec(migration('20261229130000_chat_documents.sql'))
 await db.exec(migration('20261229140000_chat_document_daily_limit.sql'))
 await db.exec(migration('20261229200000_chat_pins.sql'))
+await db.exec(migration('20261231140000_chat_polls.sql'))
 await db.exec(`
   CREATE TRIGGER chat_messages_guard_photo BEFORE INSERT ON public.chat_messages FOR EACH ROW EXECUTE FUNCTION public.guard_chat_message_photo();
   ALTER TABLE public.chat_messages ENABLE ROW LEVEL SECURITY;

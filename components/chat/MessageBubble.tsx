@@ -9,6 +9,8 @@ import { chatPhotoCaption, chatPhotoOf } from '@/lib/chat-photos'
 import { ChatPhoto } from './ChatPhoto'
 import { chatDocumentCaption, chatDocumentsOf } from '@/lib/chat-documents'
 import { ChatDocuments } from './ChatDocuments'
+import { chatPollOf, type PollEntry } from '@/lib/chat-polls'
+import { ChatPoll, type PollActions } from './ChatPoll'
 import { ChatPersonAvatar } from './ChatPersonAvatar'
 
 // Types (mirrored from ChatSystem to prevent circular dependencies while keeping it simple)
@@ -31,7 +33,7 @@ export type Message = {
     deleted_at?: string | null
     deleted_by_admin?: boolean
     edited_at?: string | null
-    /** One photo (lib/chat-photos) or up to five documents (lib/chat-documents). */
+    /** One photo (lib/chat-photos) or up to five documents (lib/chat-documents), or a poll (lib/chat-polls). */
     attachments?: unknown
     /** Shown the moment it is sent, while the server has not answered yet. */
     pending?: boolean
@@ -67,6 +69,11 @@ export interface MessageBubbleProps {
     /** Pins or unpins for everyone; absent when this officer may not, or the message cannot be pinned. */
     togglePin?: (msg: Message, pinned: boolean) => void
     isPinned?: boolean
+    /** The votes in this message's poll, and what can be done with it. */
+    pollEntry?: PollEntry
+    pollActions?: PollActions
+    /** May close any poll in this chat, not only their own. */
+    managesPolls?: boolean
     /** Goes to another message in the chat, such as the one this answers. */
     showMessage?: (id: string) => void
     handleReply: (msg: Message) => void
@@ -170,6 +177,9 @@ export const MessageBubble = memo(({
     memberNames = NO_NAMES,
     togglePin,
     isPinned = false,
+    pollEntry,
+    pollActions,
+    managesPolls = false,
     showMessage,
     handleReply,
     handleEdit,
@@ -231,6 +241,7 @@ export const MessageBubble = memo(({
     const caption = photo ? chatPhotoCaption(msg.content) : ''
     const mentioned = useMemo(() => msg.mentions.flatMap(id => memberNames.get(id) ?? []), [msg.mentions, memberNames])
     const documents = msg.deleted_at ? [] : chatDocumentsOf(msg.attachments)
+    const poll = useMemo(() => msg.deleted_at ? null : chatPollOf(msg.attachments), [msg.deleted_at, msg.attachments])
 
     const bubbleClasses = isOwn
         ? cn('bg-primary text-primary-foreground', isFirst && 'rounded-tr-md')
@@ -321,7 +332,7 @@ export const MessageBubble = memo(({
                         onClick={toggleActionsOnTouch}
                         className={cn(
                             'relative rounded-2xl text-[15px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
-                            photo ? 'p-1' : documents.length ? 'p-1.5' : 'px-3 py-2',
+                            photo ? 'p-1' : documents.length || poll ? 'p-1.5' : 'px-3 py-2',
                             bubbleClasses,
                             msg.is_private && !isOwn && 'border-l-4 border-l-amber-500',
                             msg.deleted_at && 'opacity-70'
@@ -330,7 +341,7 @@ export const MessageBubble = memo(({
                         {mentionsMe && !msg.deleted_at && (
                             <span aria-label="You were mentioned" title="You were mentioned" className="absolute -right-2 -top-2 flex h-5 w-5 items-center justify-center rounded-full bg-primary text-[11px] font-bold leading-none text-primary-foreground shadow-sm">@</span>
                         )}
-                        {(photo || documents.length > 0) && heading ? <span className="block px-2 pb-1.5 pt-1">{heading}</span> : heading}
+                        {(photo || poll || documents.length > 0) && heading ? <span className="block px-2 pb-1.5 pt-1">{heading}</span> : heading}
                         {msg.deleted_at ? (
                             msg.deleted_by_admin ? (
                                 <span className="italic text-xs">This message was removed by an admin</span>
@@ -348,10 +359,15 @@ export const MessageBubble = memo(({
                                 {/* flow-root keeps the floated time inside the bubble. */}
                                 <span className="flow-root px-2 pb-0.5 pt-1">{renderContent(chatDocumentCaption(msg.content), searchQuery, isOwn, mentioned)}{meta}</span>
                             </>
+                        ) : poll ? (
+                            <>
+                                <ChatPoll messageId={msg.id} poll={poll} entry={pollEntry} userId={currentUserId} mayManage={isOwn || managesPolls} pending={msg.pending} actions={pollActions} />
+                                <span className="flow-root px-2 pb-0.5">{meta}</span>
+                            </>
                         ) : (
                             <span>{renderContent(msg.content, searchQuery, isOwn, mentioned)}</span>
                         )}
-                        {!photo && !documents.length && meta}
+                        {!photo && !poll && !documents.length && meta}
                     </div>
 
                     {/* Nothing can be done to a message until the server has it. */}
