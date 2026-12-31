@@ -12,6 +12,7 @@ import { canAccessCommandCentre, canViewLiveTracking, isPlatformAdministrator } 
 import { OFFICER_ONLINE_WINDOW_MS, OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { summariseActiveJourneys } from "@/lib/ops-monitor"
+import { didNotTakePlace } from "@/lib/journey-not-held"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -38,14 +39,14 @@ export default function CommandPage() {
       try {
         const onlineSince = new Date(Date.now() - OFFICER_ONLINE_WINDOW_MS).toISOString()
         const [journeys, officers, incidents] = await Promise.all([
-          supabase.from("journeys").select("id, status, papas:papa_id(full_name)").not("status", "in", "(completed,cancelled)").or("is_deleted.is.null,is_deleted.eq.false"),
+          supabase.from("journeys").select("id, status, etd, scheduled_departure, created_at, papas:papa_id(full_name), programs:programs!program_id(status, end_date)").not("status", "in", "(completed,cancelled)").or("is_deleted.is.null,is_deleted.eq.false"),
           supabase.from("users").select("id", { count: "exact", head: true }).gte("last_seen", onlineSince).eq("is_online", true).eq("is_active", true).eq("activation_status", "active").eq("is_directory_hidden", false),
           supabase.from("incidents").select("id", { count: "exact", head: true }).not("status", "in", "(resolved,closed)"),
         ])
         const failed = journeys.error || officers.error || incidents.error
         if (failed) throw failed
         setStats({
-          journeys: summariseActiveJourneys((journeys.data ?? []) as any[]),
+          journeys: summariseActiveJourneys(((journeys.data ?? []) as any[]).filter(journey => !didNotTakePlace(journey, journey.programs, Date.now()))),
           onlineOfficers: officers.count ?? 0,
           openIncidents: incidents.count ?? 0,
         })

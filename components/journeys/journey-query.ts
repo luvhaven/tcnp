@@ -10,7 +10,7 @@ export const JOURNEY_LIST_SELECT = `
   assigned_do:users!journeys_assigned_duty_officer_id_fkey (full_name),
   nests (name),
   eagle_squares (name, code),
-  programs (name, status),
+  programs (name, status, end_date),
   journey_duty_officers (user_id, status)
 `
 
@@ -31,4 +31,4 @@ export const FINISHED_PAGE_SIZE = 50
 
 export const PLANNER_PAPA_COLUMNS = 'id, title, full_name, program_id'
 export const PLANNER_CHEETAH_COLUMNS = 'id, call_sign, registration_number'
-export const PLANNER_PROGRAMME_COLUMNS = 'id, name, status, theatre_id'
+export const PLANNER_PROGRAMME_COLUMNS = 'id, name, status, theatre_id, hop_user_id'
