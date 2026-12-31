@@ -40,6 +40,9 @@ import Link from "next/link"
 import { CallDutyOfficer } from "@/components/journeys/CallDutyOfficer"
 import { JourneyTimes } from "@/components/journeys/JourneyTimes"
 import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDialog"
+import { JourneySummaryDialog } from "@/components/journeys/JourneySummaryDialog"
+import { didNotTakePlace, NOT_HELD_LABEL } from "@/lib/journey-not-held"
+import { canReadJourneySummary } from "@/lib/journey-summary"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
@@ -145,6 +148,7 @@ type Journey = {
   assigned_do?: { full_name: string; oscar: string } | null
   nests?: { name: string } | null
   eagle_squares?: { name: string; code: string } | null
+  programs?: { name: string; status: string | null; end_date?: string | null } | null
   journey_duty_officers?: { user_id: string; status: string }[] | null
   do_return_destination?: string | null
   do_travel_started_at?: string | null
@@ -160,6 +164,9 @@ const FINISHED_JOURNEY_STATUSES = new Set<string>(FINISHED_STATUSES)
 const isOnDutyTeam = (journey: Journey, userId: string) => journey.assigned_do_id === userId
   || Boolean(journey.journey_duty_officers?.some(row => row.user_id === userId && row.status === 'acknowledged'))
 const isActiveJourneyStatus = (status?: string | null) => !!status && !FINISHED_JOURNEY_STATUSES.has(status)
+/** Planned, never started, and its programme is over: listed with the finished journeys. */
+const neverRan = (journey: Journey) => didNotTakePlace(journey, journey.programs, Date.now())
+const outcomeLabel = (journey: Journey) => neverRan(journey) ? NOT_HELD_LABEL : getStatusLabel(journey.status)
 
 type JourneyTab = 'active' | 'completed'
 const resolveJourneyTab = (value: string | null): JourneyTab => value === 'completed' ? 'completed' : 'active'
@@ -186,7 +193,7 @@ const REALTIME_RELOAD_DELAY_MS = 1000
 
 type PlannerPapa = { id: string; title: string | null; full_name: string; program_id: string | null }
 type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string }
-type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null }
+type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null; hop_user_id?: string | null }
 
 export default function JourneysClient({
   initialJourneys,
@@ -198,7 +205,10 @@ export default function JourneysClient({
   initialPrograms: PlannerProgramme[] | null
 }) {
   const [supabase] = useState(() => createClient())
-  const [liveJourneys, setLiveJourneys] = useState<Journey[]>(() => (initialJourneys ?? []).filter(j => isActiveJourneyStatus(j.status)))
+  // Every journey nobody has closed, split below into the live ones and those
+  // that never ran before their programme ended.
+  const [unfinishedJourneys, setUnfinishedJourneys] = useState<Journey[]>(() => (initialJourneys ?? []).filter(j => isActiveJourneyStatus(j.status)))
+  const liveJourneys = useMemo(() => unfinishedJourneys.filter(journey => !neverRan(journey)), [unfinishedJourneys])
   const [finishedJourneysLoaded, setFinishedJourneysLoaded] = useState<Journey[]>([])
   // 'stale': loaded before, but a journey changed since. Read again when shown.
   const [finishedState, setFinishedState] = useState<'idle' | 'loading' | 'ready' | 'stale' | 'failed'>('idle')
@@ -244,6 +254,8 @@ export default function JourneysClient({
   // Timeline UI State
   const [timelineJourneyId, setTimelineJourneyId] = useState<string | null>(null)
   const [timelinePapaName, setTimelinePapaName] = useState<string>('')
+
+  const [summaryFor, setSummaryFor] = useState<Journey | null>(null)
 
   // Multi-DO state
   const [programOfficers, setProgramOfficers] = useState<any[]>([])
@@ -338,6 +350,9 @@ export default function JourneysClient({
   const canCreateJourney = isJourneyLeadership || headedProgrammes.size > 0
   const canEditJourney = (journey: Pick<Journey, 'program_id'>) =>
     isJourneyLeadership || headedProgrammes.has(journey.program_id ?? '')
+  // Leadership and the programme's HOP, also after it has ended. The route checks again.
+  const canReadSummary = (journey: Pick<Journey, 'program_id'>) =>
+    canReadJourneySummary(currentUser, programs.find(program => program.id === journey.program_id))
   // The database lets only an administrator or the programme's HOP move a
   // journey to another Papa, so for others the field is shown but not offered.
   const canChangePapa = isPlatformAdminAuthority(currentUser?.role, currentUser?.has_admin_access)
@@ -468,7 +483,7 @@ export default function JourneysClient({
         .order('created_at', { ascending: false })
         .limit(LIVE_JOURNEY_LIMIT)
       if (error) throw error
-      setLiveJourneys(((data ?? []) as unknown as Journey[]).filter(journey => isActiveJourneyStatus(journey.status)))
+      setUnfinishedJourneys(((data ?? []) as unknown as Journey[]).filter(journey => isActiveJourneyStatus(journey.status)))
       setJourneysLoadFailed(false)
       return true
     } catch (error) {
@@ -569,7 +584,7 @@ export default function JourneysClient({
     shownHighlight.current = id
 
     const show = async () => {
-      let journey = liveJourneys.find(row => row.id === id)
+      let journey = unfinishedJourneys.find(row => row.id === id)
       if (!journey) {
         // Finished, or not in the list yet: read that one.
         const { data, error } = await supabase.from('journeys').select(JOURNEY_LIST_SELECT).or(NOT_DELETED_JOURNEYS).eq('id', id).maybeSingle()
@@ -577,10 +592,10 @@ export default function JourneysClient({
         if (!data) return void toast.info('That journey is no longer available to you.')
         journey = data as unknown as Journey
       }
-      const live = isActiveJourneyStatus(journey.status)
+      const live = isActiveJourneyStatus(journey.status) && !neverRan(journey)
       if (live) {
         const found = journey
-        setLiveJourneys(rows => rows.some(row => row.id === id) ? rows : [found, ...rows])
+        setUnfinishedJourneys(rows => rows.some(row => row.id === id) ? rows : [found, ...rows])
       } else setLinkedJourney(journey)
       setActiveTab(live ? 'active' : 'completed')
       setPhase('all')
@@ -599,7 +614,7 @@ export default function JourneysClient({
       }, 250)
     }
     void show()
-  }, [searchParams, loading, liveJourneys, supabase])
+  }, [searchParams, loading, unfinishedJourneys, supabase])
 
   const handleCreateJourney = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -940,15 +955,18 @@ export default function JourneysClient({
       journey.cheetahs?.registration_number,
       journey.origin,
       journey.destination,
-      getStatusLabel(journey.status),
+      outcomeLabel(journey),
     ].filter(Boolean).join(' ').toLowerCase().includes(q)
   }
   const activeJourneys = liveJourneys
     .filter(journey => (phase === 'all' || phaseOf(journey.status) === phase) && matchesJourneyFilters(journey))
     .sort(byUrgency)
-  const allFinishedJourneys = linkedJourney && !finishedJourneysLoaded.some(row => row.id === linkedJourney.id)
-    ? [linkedJourney, ...finishedJourneysLoaded]
-    : finishedJourneysLoaded
+  // Those that never ran sit among the finished ones by the same order, newest first.
+  const pastJourneys = [...unfinishedJourneys.filter(neverRan), ...finishedJourneysLoaded]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  const allFinishedJourneys = linkedJourney && !pastJourneys.some(row => row.id === linkedJourney.id)
+    ? [linkedJourney, ...pastJourneys]
+    : pastJourneys
   const finishedJourneys = allFinishedJourneys.filter(matchesJourneyFilters)
   const inPhase = (wanted: LivePhase) => liveJourneys.filter(journey => phaseOf(journey.status) === wanted).length
   // "0" would be a guess while the list could not be read.
@@ -1187,7 +1205,7 @@ export default function JourneysClient({
                 />
               ) : (
                 <div className="space-y-4">
-                  {liveJourneys.length >= LIVE_JOURNEY_LIMIT && (
+                  {unfinishedJourneys.length >= LIVE_JOURNEY_LIMIT && (
                     <p className="text-sm text-muted-foreground">Showing the {LIVE_JOURNEY_LIMIT} unfinished journeys that leave first. Complete or cancel old ones to see the rest.</p>
                   )}
                   {activeJourneys
@@ -1388,19 +1406,24 @@ export default function JourneysClient({
           <Card>
             <CardHeader>
               <CardTitle>Completed and cancelled</CardTitle>
-              <CardDescription>History of past journeys</CardDescription>
+              <CardDescription>Past journeys, and planned ones that never ran before their Programme ended</CardDescription>
             </CardHeader>
             <CardContent>
               <div className="space-y-3">
                 {finishedJourneys
-                  .map((journey) => (
+                  .map((journey) => {
+                    const canOpenSummary = canReadSummary(journey)
+                    return (
                     <div
                       key={journey.id}
                       id={`journey-${journey.id}`}
                       className={cn(
                         "flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border p-4 opacity-75 transition-all hover:opacity-100 sm:flex-row sm:items-center sm:justify-between",
+                        canOpenSummary && "cursor-pointer hover:bg-accent/50",
                         pulsingJourneyId === journey.id && "ring-2 ring-primary animate-pulse-highlight opacity-100"
                       )}
+                      // The Summary button below is the control for keyboards and screen readers.
+                      onClick={canOpenSummary ? () => setSummaryFor(journey) : undefined}
                     >
                       <div className="flex min-w-0 items-center gap-4">
                         <div className={cn('h-3 w-3 shrink-0 rounded-full', getStatusIndicatorClass(journey.status))} />
@@ -1415,8 +1438,18 @@ export default function JourneysClient({
                       </div>
                       <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-4">
                         <Badge variant="outline">
-                          {getStatusLabel(journey.status)}
+                          {outcomeLabel(journey)}
                         </Badge>
+                        {canOpenSummary && (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            aria-label={`Summary of the journey for ${papaNameOf(journey)}`}
+                            onClick={(e) => { e.stopPropagation(); setSummaryFor(journey) }}
+                          >
+                            Summary
+                          </Button>
+                        )}
                         <Button aria-label="View timeline"
                           variant="ghost"
                           size="icon"
@@ -1430,6 +1463,19 @@ export default function JourneysClient({
                         >
                           <History className="h-4 w-4" />
                         </Button>
+                        {/* A trip that never ran can still be moved to another Programme. */}
+                        {neverRan(journey) && canEditJourney(journey) && (
+                          <Button
+                            variant="ghost"
+                            size="icon"
+                            className="h-11 w-11 hover:bg-muted sm:h-9 sm:w-9"
+                            onClick={(e) => handleEditClick(journey, e)}
+                            title="Edit Journey"
+                          >
+                            <Pencil className="h-4 w-4" />
+                            <span className="sr-only">Edit</span>
+                          </Button>
+                        )}
                         {canEditJourney(journey) && (
                           <Button
                             variant="ghost"
@@ -1447,7 +1493,8 @@ export default function JourneysClient({
                         </span>
                       </div>
                     </div>
-                  ))}
+                    )
+                  })}
                 {finishedState === 'failed' && (
                   <ErrorState title="Couldn't load finished journeys" onRetry={() => { void loadFinished() }} />
                 )}
@@ -1935,6 +1982,12 @@ export default function JourneysClient({
         papaName={timelinePapaName}
         open={!!timelineJourneyId}
         onOpenChange={(open) => !open && setTimelineJourneyId(null)}
+      />
+
+      <JourneySummaryDialog
+        journeyId={summaryFor?.id ?? null}
+        papaName={summaryFor ? papaNameOf(summaryFor) : ''}
+        onClose={() => setSummaryFor(null)}
       />
     </div>
   )

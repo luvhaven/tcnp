@@ -83,7 +83,7 @@ async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, 
     '@/lib/supabase/client': { createClient: () => db }, '@/lib/notify': { notifyError: error => errors.push(error.message), UserFacingError: Error },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user }) }, '@/components/command/useCallOfficer': { useCallOfficer: () => ({ callingId: null, call: async (...who) => { calls.push(who) } }) },
     '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() }, '@/hooks/useDashboardDeletions': { useReloadOnDeletion() {} },
-    '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/journeys/DutyOfficerPicker': nothing, '@/components/operations/DutyJourneyActions': nothing,
+    '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/JourneySummaryDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/journeys/DutyOfficerPicker': nothing, '@/components/operations/DutyJourneyActions': nothing,
   }), { fetch: async () => ({ ok: true, json: async () => ({ officers: [], duty_officers: [] }) }) })
   return { page, writes, errors, journeyWrites: () => writes.filter(([table]) => table === 'journeys') }
 }

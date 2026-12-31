@@ -39,6 +39,7 @@ import { retryTransientRead } from "@/lib/supabase/error-utils"
 import { formatLagosTime, todayInLagos } from "@/lib/lagos-date"
 import { isPreDeparture, orderMissions } from "@/lib/duty-workflow"
 import { isOpenProgramStatus } from "@/hooks/useMyOperations"
+import { didNotTakePlace } from "@/lib/journey-not-held"
 import { useOnlineStatus } from "@/hooks/useBrowserSnapshot"
 import ConnectionStatusPill from "@/components/operations/ConnectionStatusPill"
 import DashboardLoading from "./loading"
@@ -353,7 +354,8 @@ export default function DashboardPage() {
           const [papasRes, cheetahsRes, journeysRes, incidentsRes] = await track("global_metrics", () => Promise.all([
             supabase.from("papas").select("id", { count: "exact", head: true }),
             supabase.from("cheetahs").select("id", { count: "exact", head: true }),
-            (supabase as any).from("journeys").select("id", { count: "exact", head: true })
+            // Read as rows, not a count: a trip that never ran before its programme ended is not active.
+            (supabase as any).from("journeys").select("id, status, etd, scheduled_departure, created_at, programs:programs!program_id(status, end_date)")
               .not("status", "in", "(completed,cancelled)")
               .or("is_deleted.is.null,is_deleted.eq.false"),
             supabase.from("incidents").select("id", { count: "exact", head: true })
@@ -361,14 +363,15 @@ export default function DashboardPage() {
               .not("status", "in", "(resolved,closed)"),
           ]))
 
-          for (const result of [papasRes, cheetahsRes, journeysRes, incidentsRes]) {
+          if (journeysRes.error) { stage = "global_metrics"; throw journeysRes.error }
+          for (const result of [papasRes, cheetahsRes, incidentsRes]) {
             if (result.error) { stage = "global_metrics"; throw result.error }
             if (result.count === null) { stage = "global_metrics"; throw new Error("Metric unavailable") }
           }
           return {
             totalPapas: papasRes.count || 0,
             totalCheetahs: cheetahsRes.count || 0,
-            activeJourneys: journeysRes.count || 0,
+            activeJourneys: ((journeysRes.data ?? []) as any[]).filter(journey => !didNotTakePlace(journey, journey.programs, Date.now())).length,
             incidents: incidentsRes.count || 0,
           }
         }

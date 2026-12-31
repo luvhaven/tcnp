@@ -69,11 +69,11 @@ function snapshot({ status = 'first_course', minutesSilent = 10, serverAhead = 0
   }
   return { at: new Date(at).toISOString(), truncated: false, journeys: planned ? [journey, { ...journey, id: 'journey-2', status: 'planned', current_call_sign: null, papas: { ...journey.papas, full_name: 'Pastor Bisi' } }] : [journey] }
 }
-const monitor = async (t, options, { realCall = false, ...more } = {}) => {
+const monitor = async (t, options, { realCall = false, programmes = [], ...more } = {}) => {
   const calls = []
   const page = await screen(t, {
     user: { id: 'leader', role: 'admin', has_admin_access: true },
-    answer: query => ({ data: query.table === 'rpc:ops_monitor_snapshot' ? snapshot(options) : [], error: null }),
+    answer: query => ({ data: query.table === 'rpc:ops_monitor_snapshot' ? snapshot(options) : query.table === 'programs' ? programmes : [], error: null }),
     mocks: {
       '@/lib/audio/AudioManager': { audioManager: { playChime() {} } },
       '@/components/officers/OfficerProfileDialog': { OfficerProfileDialog: () => null },
@@ -99,6 +99,15 @@ test('a laptop five minutes fast does not show every journey as missed', { skip 
   assert.equal(page.has('Call Bola Ade, duty officer for Pastor Ade'), false, 'nobody to chase')
   assert.doesNotMatch(page.text(), /missed/)
 })
+
+for (const [status, shown] of [['active', true], ['completed', false]]) {
+  test(`a planned trip a day past its time is ${shown ? 'on' : 'off'} the monitor when its programme is ${status}; one on the road stays`, { skip }, async t => {
+    const programmes = [{ id: 'programme-1', name: 'Retreat', status, start_date: '2026-12-01', end_date: '2026-12-02' }]
+    const { page } = await monitor(t, { planned: true }, { programmes })
+    assert.equal(/Bisi/.test(page.text()), shown)
+    assert.match(page.text(), /Pastor Ade/)
+  })
+}
 
 test('half a laptop screen gets cards and a full one gets the table, never both', { skip }, async t => {
   const narrow = (await monitor(t, {}, { width: 380 })).page
