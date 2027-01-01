@@ -138,7 +138,9 @@ function hook(options = {}) {
     from, async removeChannel() {},
     async rpc(name, args) {
       rpcs.push({ name, args })
-      return { data: config.rpcData?.[name]?.(args) ?? null, error: config.failRpcAt === rpcs.length ? new Error('Read failed') : null }
+      // The API stops every answer at 1,000 rows and does not say so.
+      const data = config.rpcData?.[name]?.(args) ?? null
+      return { data: Array.isArray(data) ? data.slice(0, 1000) : data, error: config.failRpcAt === rpcs.length ? new Error('Read failed') : null }
     },
     channel() { const channel = { handlers: [], on(kind, filter, fn) { this.handlers.push({ kind, filter, fn }); return this }, subscribe(fn) { this.status = fn; return this } }; channels.push(channel); return channel },
   }
@@ -311,8 +313,106 @@ test('reading what arrives clears the marker first and confirms it when the rece
   app.runner.unmount()
 })
 
-test('read ticks come from get_chat_message_reads for the loaded messages, never from a live UPDATE per reader', async () => {
+test('everyone who read a post is shown in a busy room, though one answer stops at 1,000 rows', async () => {
+  const readers = Array.from({ length: 40 }, (_, i) => uuid(300 + i))
+  const mine = Array.from({ length: 50 }, (_, i) => row(uuid(200 + i), { sender_id: ME, created_at: `2026-10-25T10:${String(i).padStart(2, '0')}:00.000+00:00` }))
+  const app = hook({ rows: mine, members: readers.map(id => ({ id })), rpcData: { get_chat_message_reads: args => Array.from(args.message_ids).flatMap(id => readers.map(user_id => ({ message_id: id, user_id }))) } })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages).filter(message => message.read_by.length !== 40).map(message => message.id), [], 'no post lost its readers')
+  const calls = app.rpcs.filter(call => call.name === 'get_chat_message_reads')
+  assert.ok(calls.length <= 3, `${calls.length} calls`)
+  app.runner.unmount()
+})
+
+test('readers are still complete when the room holds far more readers than it lists', async () => {
+  const readers = Array.from({ length: 120 }, (_, i) => uuid(300 + i))
+  const mine = Array.from({ length: 20 }, (_, i) => row(uuid(200 + i), { sender_id: ME, created_at: `2026-10-25T10:${String(i).padStart(2, '0')}:00.000+00:00` }))
+  const app = hook({ rows: mine, rpcData: { get_chat_message_reads: args => Array.from(args.message_ids).flatMap(id => readers.map(user_id => ({ message_id: id, user_id }))) } })
+  await app.runner.flush()
+  assert.ok(app.runner.current.messages.every(message => message.read_by.length === 120))
+  app.runner.unmount()
+})
+
+test('opening Seen by asks who read that one post, whoever wrote it', async () => {
   const app = hook({ rpcData: { get_chat_message_reads: args => Array.from(args.message_ids, id => ({ message_id: id, user_id: uuid(77) })) } })
+  await app.runner.flush()
+  assert.equal(app.rpcs.filter(call => call.name === 'get_chat_message_reads').length, 0, 'the count is only drawn on the officer\'s own posts')
+  assert.equal(await app.runner.current.readSeen(MESSAGE), true)
+  await app.runner.flush()
+  assert.deepEqual(app.rpcs.filter(call => call.name === 'get_chat_message_reads').map(call => Array.from(call.args.message_ids)), [[MESSAGE]])
+  assert.ok(app.runner.current.messages[0].read_by.includes(uuid(77)))
+  app.config.failRpcAt = app.rpcs.length + 1
+  assert.equal(await app.runner.current.readSeen(MESSAGE), false, 'a failed check says so')
+  app.runner.unmount()
+})
+
+test('a message that arrives while the room is being marked read is not taken as read', async () => {
+  let arrive
+  const late = row(uuid(90), { created_at: '2026-10-25T11:00:00.000+00:00', users: undefined })
+  const app = hook({ rpcData: { mark_chat_room_read: () => { arrive(); return 1 } } })
+  arrive = () => app.shared.insert(late)
+  await app.runner.flush()
+  const held = id => app.runner.current.messages.find(message => message.id === id)
+  assert.ok(held(MESSAGE).read_by.includes(ME))
+  assert.ok(held(late.id), 'it is on screen')
+  assert.equal(held(late.id).read_by.includes(ME), false, 'its receipt is still to be written')
+  app.runner.unmount()
+})
+
+test('a restricted post the room mark leaves out stays unread until its own receipt is written', async () => {
+  const other = row(uuid(91), { is_private: true, mentions: [uuid(77)], created_at: '2026-10-25T10:01:00.000+00:00' })
+  const forMe = row(uuid(92), { is_private: true, mentions: [ME], created_at: '2026-10-25T10:02:00.000+00:00' })
+  const app = hook({ rows: [row(), other, forMe] })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.read_by.includes(ME)), [true, false, true])
+  await app.runner.current.markRead([other.id])
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.read_by.includes(ME)), [true, true, true])
+  app.runner.unmount()
+})
+
+test('earlier pages of a room already marked read are not marked again', async () => {
+  const rows = Array.from({ length: 60 }, (_, i) => row(uuid(100 + i), { created_at: `2026-10-25T10:${String(i).padStart(2, '0')}:00.000+00:00` }))
+  const app = hook({ paged: true, rows })
+  await app.runner.flush()
+  await app.runner.current.loadEarlier()
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 60)
+  assert.ok(app.runner.current.messages.every(message => message.read_by.includes(ME)))
+  app.runner.unmount()
+})
+
+test('reacting to a post also counts as having seen it', async () => {
+  const app = hook({ rpcData: { mark_chat_room_read: () => { throw new Error('offline') } } })
+  const warn = console.warn
+  console.warn = () => {}
+  try { await app.runner.flush() } finally { console.warn = warn }
+  assert.equal(app.runner.current.messages[0].read_by.includes(ME), false)
+  await app.runner.current.toggleReaction(MESSAGE, 'x')
+  await app.runner.flush()
+  assert.deepEqual(app.rpcs.filter(call => call.name === 'mark_chat_messages_read').map(call => Array.from(call.args.message_ids)), [[MESSAGE]])
+  assert.ok(app.runner.current.messages[0].read_by.includes(ME))
+  app.runner.unmount()
+})
+
+test('a room that could not be marked read is tried again while it stays open', async () => {
+  let fail = true
+  const app = hook({ rpcData: { mark_chat_room_read: () => { if (fail) throw new Error('offline'); return 1 } } })
+  const warn = console.warn
+  console.warn = () => {}
+  try { await app.runner.flush() } finally { console.warn = warn }
+  const tries = () => app.rpcs.filter(call => call.name === 'mark_chat_room_read').length
+  assert.equal(tries(), 1)
+  fail = false
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(tries(), 2)
+  assert.ok(app.runner.current.messages[0].read_by.includes(ME))
+  app.runner.unmount()
+})
+
+test('read ticks come from get_chat_message_reads for the officer\'s own messages, never from a live UPDATE per reader', async () => {
+  const app = hook({ rows: [row(MESSAGE, { sender_id: ME })], rpcData: { get_chat_message_reads: args => Array.from(args.message_ids, id => ({ message_id: id, user_id: uuid(77) })) } })
   await app.runner.flush()
   const calls = app.rpcs.filter(call => call.name === 'get_chat_message_reads')
   assert.ok(calls.length >= 1)
@@ -936,7 +1036,7 @@ function ui(options = {}) {
     '@/hooks/useChatDocumentUploads': { useChatDocumentUploads: () => ({ items: [], ready: [], busy: false, message: '', add: () => null, retry() {}, dismiss() {}, sent() {} }) },
     '@/hooks/useCanSendDocuments': { useCanSendDocuments: () => options.documents !== false },
     './SeenByDialog': { SeenByDialog: () => null },
-    '@/lib/chat-seen': { canSeeWhoSaw: () => false },
+    '@/lib/chat-seen': { canSeeWhoSaw: () => false, seenCount: () => 0 },
     // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
     '@/lib/chat-mention-all': load('lib/chat-mention-all.ts'),
     '@/lib/chat-mention-text': load('lib/chat-mention-text.ts'),
