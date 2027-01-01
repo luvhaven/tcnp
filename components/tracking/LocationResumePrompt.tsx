@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from 'react'
 import { MapPin } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
+import { isDesktopShell } from '@/lib/native-shell'
 import { getServerSharing, getServerSharingSnapshot, subscribeToServerSharing } from '@/lib/location-toggle'
 
 /**
@@ -13,12 +14,15 @@ import { getServerSharing, getServerSharingSnapshot, subscribeToServerSharing } 
  * another device. The map then shows their last pin, frozen, with nothing on
  * the phone to say so. One tap resumes it here (the tap is also the gesture
  * iPhone needs before it asks for location) or turns sharing off everywhere.
+ *
+ * Not in the program for Windows and Mac: a computer on a desk is not meant to
+ * share, and the officer's phone may well be doing so.
  */
 export function LocationResumePrompt() {
   const serverSharing = useSyncExternalStore(subscribeToServerSharing, getServerSharing, getServerSharingSnapshot)
   const { enabled, pending, setEnabled } = useLocationSharing()
   const [hidden, setHidden] = useState(false)
-  if (hidden || serverSharing !== true || enabled || pending) return null
+  if (hidden || serverSharing !== true || enabled || pending || isDesktopShell()) return null
   return (
     <div className="pointer-events-auto w-full rounded-xl border border-amber-300 bg-card p-4 shadow-elevation-lg dark:border-amber-700" role="alert">
       <p className="flex items-center gap-2 text-sm font-semibold"><MapPin className="h-4 w-4 text-amber-600" aria-hidden />Your location is not being shared from this phone</p>

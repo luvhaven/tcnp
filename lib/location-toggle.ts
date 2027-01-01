@@ -1,5 +1,5 @@
 import { createLocationSharingGuard, isLocationSharingEnabled, setLocationSharingEnabled } from '@/lib/location-sharing'
-import { isNativeShell, requestNativeLocationPermission } from '@/lib/native-shell'
+import { isDesktopShell, isNativeShell, requestNativeLocationPermission } from '@/lib/native-shell'
 import { createClient } from '@/lib/supabase/client'
 
 const PENDING_KEY = 'tcnp-location-unpublish-pending'
@@ -93,6 +93,14 @@ async function unpublish(version: number, onError: (message: string) => void) {
 }
 /** Explicit switch action: stop locally first; only show a confirmed server opt-in. */
 export function toggleLocationSharing(value: boolean, onError: (message: string) => void) {
+  // The program for Windows and Mac is never given a location, and a refusal
+  // ends in `fail`, which switches sharing off for the whole account: the
+  // officer's phone stopped too, and they left Command's map. So nothing is
+  // started here. Turning sharing off works from anywhere.
+  if (value && isDesktopShell()) {
+    onError('Location sharing is for phones. Turn it on in TCNP on your phone.')
+    return
+  }
   const version = ++intent
   if (!value) {
     setLocationSharingEnabled(false)
