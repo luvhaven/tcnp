@@ -41,6 +41,7 @@ import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { formatLagosTime } from "@/lib/lagos-date"
 import { didNotTakePlace } from "@/lib/journey-not-held"
+import { cheetahName } from "@/lib/cheetah-name"
 import { getCallSignLabel } from "@/lib/constants/call-signs"
 import { CallSignChip } from "@/components/ui/call-sign-chip"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -924,7 +925,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
                 <Label>Cheetah</Label>
                 <Select value={allocationForm.cheetah_id || "none"} onValueChange={(value) => chooseAllocationCheetah(value === "none" ? "" : value)}>
                   <SelectTrigger aria-label="Cheetah"><SelectValue placeholder="Choose Cheetah" /></SelectTrigger>
-                  <SelectContent><SelectItem value="none">Choose Cheetah</SelectItem>{allocatableCheetahs.map((cheetah: any) => <SelectItem key={cheetah.id} value={cheetah.id}>{cheetah.call_sign || cheetah.registration_number}</SelectItem>)}</SelectContent>
+                  <SelectContent><SelectItem value="none">Choose Cheetah</SelectItem>{allocatableCheetahs.map((cheetah: any) => <SelectItem key={cheetah.id} value={cheetah.id}>{cheetahName(cheetah)}</SelectItem>)}</SelectContent>
                 </Select>
                 {hiddenVehicleCount > 0 && (
                   <p className="text-xs text-muted-foreground">
@@ -1080,7 +1081,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               <CardContent className="grid gap-3 lg:grid-cols-2">
                 {cheetahs.map((cheetah: any) => (
                   <div key={cheetah.id} className="grid gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_.7fr_1fr] sm:items-center">
-                    <div className="min-w-0"><p className="truncate text-sm font-medium">{cheetah.call_sign || cheetah.registration_number}</p><p className="truncate text-xs text-muted-foreground">{[cheetah.make, cheetah.model].filter(Boolean).join(" ") || cheetah.registration_number}</p></div>
+                    <div className="min-w-0"><p className="truncate text-sm font-medium">{cheetahName(cheetah)}</p><p className="truncate text-xs text-muted-foreground">{[cheetah.make, cheetah.model].filter(Boolean).join(" ") || cheetah.registration_number}</p></div>
                     <Select value={cheetah.ownership_type || "internal"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: cheetah.partner_id || null, ownershipType: value })}><SelectTrigger aria-label={`Ownership of ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem>{/* The database needs a partner before a Cheetah can be partner-owned. */}<SelectItem value="partner" disabled={!cheetah.partner_id}>{cheetah.partner_id ? "Partner" : "Partner (choose which first)"}</SelectItem></SelectContent></Select>
                     <Select value={cheetah.partner_id || "none"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: value === "none" ? null : value, ownershipType: value === "none" ? "internal" : "partner" })}><SelectTrigger aria-label={`Partner for ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue placeholder="Partner" /></SelectTrigger><SelectContent><SelectItem value="none">No partner</SelectItem>{(partnersQuery.data || []).filter((partner: any) => partner.is_active !== false || partner.id === cheetah.partner_id).map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent></Select>
                   </div>

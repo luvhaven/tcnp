@@ -21,6 +21,7 @@ import { notifyError, UserFacingError } from "@/lib/notify"
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { KnownDriverPicker } from "@/components/tango/FleetPicker"
 import { driverWithPhone, memberRoster } from "@/lib/fleet-reuse"
+import { cheetahName } from "@/lib/cheetah-name"
 import DriverProfileDialog, { Stars, useDriverProfileSummaries } from "@/components/tango/DriverProfileDialog"
 
 // ─── Pure helpers (mirrored by supabase/migrations/20261116193000_tango_drivers.sql) ───
@@ -350,7 +351,7 @@ type DriversPanelProps = {
 type AssignmentForm = { driver_id: string; cheetah_id: string; role: string; starts_on: string; ends_on: string; notes: string }
 const emptyAssignment: AssignmentForm = { driver_id: "", cheetah_id: "", role: "primary", starts_on: "", ends_on: "", notes: "" }
 
-const vehicleLabel = (cheetah: any) => cheetah?.call_sign || cheetah?.registration_number || cheetah?.reg_no || "Cheetah"
+const vehicleLabel = cheetahName
 
 export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, addToProgrammeIds = [], hopOnly = false, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
   const supabase = createClient()
