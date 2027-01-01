@@ -292,7 +292,10 @@ test('the chat: the page goes back where it was, and a phone on its side is not 
   assert.equal(open(), true)
   assert.equal(scrolls.length, 0, 'nobody is typing here')
   box.focus()
+  const frame = box.closest('[style*="--chat-available-height"]')
+  frame.getBoundingClientRect = () => ({ top: -view.offsetTop })
   keyboard(300)
+  assert.equal(frame.style.getPropertyValue('--chat-available-height'), '450px', 'measured again once the page is back, or the box is behind the keyboard')
   assert.deepEqual(plain(scrolls), [{ top: 0, left: 0, behavior: 'instant' }], 'at once: the page scrolls smoothly otherwise')
   keyboard(0)
   view.scale = 2; keyboard(300); view.scale = 1

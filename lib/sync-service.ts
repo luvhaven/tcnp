@@ -30,6 +30,8 @@ class SyncService {
     private sendingId: string | null = null
     private sentIds: Set<string> = new Set()
     private discardedIds: Set<string> = new Set()
+    /** Refused, on a phone that could not write that down (it may be full). */
+    private refusedIds: Set<string> = new Set()
 
     // Removes a queued entry unless it has already gone to the server.
     // 'sent' means the background sync delivered it before the discard;
@@ -71,7 +73,7 @@ class SyncService {
                 pending = await offlineQueue.getAllPending()
                 // A refused entry waits for the officer: sent every 30 seconds
                 // for ever, it was a request and a failure each time.
-                if (!options.refused) pending = pending.filter(entry => !entry.refused)
+                if (!options.refused) pending = pending.filter(entry => !entry.refused && !this.refusedIds.has(entry.id))
                 if (pending.length === 0) return
             } catch (e) {
                 console.warn('Sync skipped - queue not available', e)
@@ -120,9 +122,10 @@ class SyncService {
                     // A phone that cannot write this down must not hold up the
                     // reports behind it, which may still go out.
                     if (reason) {
-                        await offlineQueue.markRefused(submission.id, reason).catch(() => undefined)
+                        await offlineQueue.markRefused(submission.id, reason).catch(() => { this.refusedIds.add(submission.id) })
                         refusals.push(reason)
                     } else {
+                        this.refusedIds.delete(submission.id)
                         await offlineQueue.incrementRetry(submission.id).catch(() => undefined)
                         errors++
                     }

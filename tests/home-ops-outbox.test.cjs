@@ -209,6 +209,31 @@ test('one failed or unanswered opening does not end the outbox for the visit', a
   assert.equal(kept.closed, false)
 })
 
+test('a report saved while the storage is already opening gets a full wait of its own', async () => {
+  const limits = []
+  const slow = openQueue({ cookie: me, phone: { open: 'never' }, globals: { setTimeout: (run, wait) => { if (wait < 1000) return setTimeout(run, wait); limits.push(run); return 1 }, clearTimeout() {} } })
+  const badge = slow.offlineQueue.getAllPending()
+  const saving = slow.offlineQueue.addToQueue('journey_report', distress)
+  const first = slow.phone.unanswered
+  limits[0]()
+  await assert.rejects(badge)
+  first() // the phone answers just after the first wait is over
+  slow.phone.unanswered()
+  await saving
+  assert.equal(slow.rows.size, 1)
+})
+
+test('a reading the phone never answers is given up and done again, so it holds nothing up', async () => {
+  const quick = (run, wait) => setTimeout(run, wait === 8000 ? 20 : wait)
+  const rows = new Map()
+  const ctx = openQueue({ cookie: me, rows, globals: { setTimeout: quick } })
+  await ctx.offlineQueue.addToQueue('journey_report', distress)
+  const [stuck] = ctx.phone.connections
+  stuck.transaction = () => ({ objectStore: () => ({ getAll: () => ({}) }) })
+  assert.equal((await ctx.offlineQueue.getAllPending()).length, 1)
+  assert.equal(stuck.closed, true)
+})
+
 test('while the phone cannot be read, the count is the last one known, and only ever this officer’s', async () => {
   const { offlineQueue, phone, document } = openQueue({ cookie: me })
   const { syncService } = load('lib/sync-service.ts', { './offline-queue': { offlineQueue }, sonner: quietToast([]), '@/lib/monitoring/report-error': { reportError() {} }, '@/lib/journey-report': {}, '@/lib/supabase/client': {} })
@@ -239,7 +264,7 @@ function sync(entries, error) {
     }) },
     './offline-queue': { offlineQueue: {
       getQueueCount: async () => entries.length, getAllPending: async () => entries, removeFromQueue: async id => { if (ctx.cannotRemove) throw failure('UnknownError'); removed.push(id) },
-      incrementRetry: async id => { retried.push(id) }, lastKnown: async () => ({ count: 0, emergency: false }), markRefused: async (id, reason) => { refused.push([id, reason]) },
+      incrementRetry: async id => { retried.push(id) }, lastKnown: async () => ({ count: 0, emergency: false }), markRefused: async (id, reason) => { if (ctx.cannotWrite) throw failure('QuotaExceededError'); refused.push([id, reason]) },
     } },
   }, { navigator: { onLine: true } })
   return Object.assign(ctx, { syncService, said, refused, retried, removed, sent })
@@ -262,6 +287,13 @@ test('a refusal is said once and then waits for the officer, not sent every 30 s
   assert.deepEqual(first.refused, [['a', 'This journey is already closed.']])
   assert.deepEqual(first.removed, [], 'never thrown away')
   assert.match(first.said.join(), /not accepted.*already closed.*kept in your Outbox/)
+
+  const full = sync([incident('a')], { code: 'P0001', message: 'This journey is already closed' })
+  full.cannotWrite = true
+  await full.syncService.syncAll({ quiet: true }); await full.syncService.syncAll({ quiet: true })
+  assert.deepEqual([full.sent, full.said.length], [['a'], 1], 'also on a phone too full to write it down')
+  await full.syncService.syncAll({ refused: true })
+  assert.deepEqual(full.sent, ['a', 'a'], 'unless the officer asks')
 
   const waiting = sync([incident('a', { refused: { reason: 'x', at: 1 } }), incident('b')], null)
   await waiting.syncService.syncAll({ quiet: true })

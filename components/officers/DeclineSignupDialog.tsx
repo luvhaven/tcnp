@@ -68,7 +68,7 @@ function DeclineForm({ applicant, pending, onClose, onDecline }: {
       }
       setError(err instanceof UserFacingError
         ? err.message
-        : "Couldn't decline this signup. Check your connection and try again.")
+        : "Couldn't decline this signup. Please try again.")
     }
   }
 

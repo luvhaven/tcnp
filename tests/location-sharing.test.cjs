@@ -236,6 +236,23 @@ test('the prompt to share from this phone is not shown in the Windows and Mac pr
   assert.equal(prompt(true), null)
 })
 
+test('from the Windows and Mac program an officer can stop the sharing of a lost phone', () => {
+  const asked = []
+  const control = (desktop, server, enabled = false) => compile('components/tracking/LocationSharingControl.tsx', { require: name => ({
+    react: { useId: () => 'x', useSyncExternalStore: (_, read) => read() },
+    'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    '@/components/ui/button': { Button: 'Button' }, '@/components/ui/label': { Label: 'Label' }, '@/components/ui/switch': { Switch: 'Switch' },
+    '@/lib/native-shell': { isDesktopShell: () => desktop },
+    '@/hooks/useLocationSharing': { useLocationSharing: () => ({ enabled, checked: enabled, pending: false, error: null, setEnabled: value => asked.push(value) }) },
+    '@/lib/location-toggle': { getServerSharing: () => server, getServerSharingSnapshot: () => null, subscribeToServerSharing: () => () => {} },
+  })[name] }).LocationSharingControl()
+  const button = control(true, true).props.children.at(-1)
+  assert.equal(button.type, 'Button')
+  button.props.onClick()
+  assert.deepEqual(asked, [false])
+  for (const view of [control(false, true), control(true, false), control(true, null)]) assert.equal(view.props.children.at(-1).type, 'Switch')
+})
+
 test('a saved opt-out survives reloads and synchronizes subscribers', () => {
   const p = preference('off')
   assert.equal(p.store.isLocationSharingEnabled(), false)

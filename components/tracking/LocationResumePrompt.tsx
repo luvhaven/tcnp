@@ -16,7 +16,8 @@ import { getServerSharing, getServerSharingSnapshot, subscribeToServerSharing } 
  * iPhone needs before it asks for location) or turns sharing off everywhere.
  *
  * Not in the program for Windows and Mac: a computer on a desk is not meant to
- * share, and the officer's phone may well be doing so.
+ * share, and the officer's phone may well be doing so. Settings there offers
+ * to turn sharing off for the whole account (LocationSharingControl).
  */
 export function LocationResumePrompt() {
   const serverSharing = useSyncExternalStore(subscribeToServerSharing, getServerSharing, getServerSharingSnapshot)

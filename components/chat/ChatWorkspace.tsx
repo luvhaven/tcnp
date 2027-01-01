@@ -72,6 +72,8 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
       if (!view || view.scale !== 1 || view.offsetTop <= 0 || isNativeShell()) return
       if (!frameRef.current?.contains(document.activeElement)) return
       window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+      // Measured while the page was moved, the chat would reach behind the keyboard.
+      update()
     }
     const onKeyboard = () => { update(); putBack() }
     let settled: ReturnType<typeof setTimeout> | undefined

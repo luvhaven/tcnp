@@ -224,7 +224,12 @@ export default function DenReports({ selectedProgram, programName, programs, can
       // at a time, to spare the phone's memory.
       const ready: File[] = []
       for (const picked of files) {
-        const file = looksLikeImage(picked) ? await preparePhotoForUpload(picked, LIGHT_PHOTO) : picked
+        const file = looksLikeImage(picked)
+          ? await preparePhotoForUpload(picked, LIGHT_PHOTO).catch(error => {
+            // With several picked at once, say which one.
+            throw error instanceof UserFacingError ? new UserFacingError(`${picked.name}: ${error.message}`) : error
+          })
+          : picked
         const rejection = fileRejection(file, { mediaOnly: true })
         if (rejection) throw new UserFacingError(rejection)
         ready.push(file)

@@ -131,7 +131,7 @@ export function toggleLocationSharing(value: boolean, onError: (message: string)
       updateStatus(IDLE)
       if (createLocationSharingGuard()()) window.dispatchEvent(new Event('tcnp-location-ready'))
     } catch (error) {
-      fail(error instanceof Error ? error.message : 'Could not start location sharing. Check your connection and try again.')
+      fail(error instanceof Error ? error.message : 'Could not start location sharing. Please try again.')
     }
   }
   if (isNativeShell()) {

@@ -34,6 +34,8 @@ const STORAGE_UNAVAILABLE = 'Offline storage is unavailable. Keep this form open
 
 /** A phone can leave the request to open its storage unanswered. Nobody waits on it for longer than this. */
 const OPEN_LIMIT_MS = 5000
+/** The same for reading. Saving has no limit: a late success must not be called a failure. */
+const READ_LIMIT_MS = 8000
 
 /**
  * The phone dropped the connection to its storage, which iPhones do after time
@@ -158,9 +160,12 @@ class OfflineQueueManager {
         const attempt = (db: IDBDatabase) => new Promise<T>((resolve, reject) => {
             let result: T
             const transaction = db.transaction([STORE_NAME], mode)
-            transaction.oncomplete = () => resolve(result)
-            transaction.onerror = event => reject((event.target as IDBRequest | null)?.error ?? new Error('The phone could not read or save your reports.'))
-            transaction.onabort = () => reject(transaction.error ?? Object.assign(new Error('Offline save was not committed.'), { name: 'AbortError' }))
+            // Unanswered, it held up every report after it until TCNP was reopened.
+            const limit = mode === 'readonly' ? setTimeout(() => reject(Object.assign(new Error('The phone did not answer.'), { name: 'AbortError' })), READ_LIMIT_MS) : undefined
+            const fail = (error: unknown) => { clearTimeout(limit); reject(error) }
+            transaction.oncomplete = () => { clearTimeout(limit); resolve(result) }
+            transaction.onerror = event => fail((event.target as IDBRequest | null)?.error ?? new Error('The phone could not read or save your reports.'))
+            transaction.onabort = () => fail(transaction.error ?? Object.assign(new Error('Offline save was not committed.'), { name: 'AbortError' }))
             work(transaction.objectStore(STORE_NAME), value => { result = value })
         })
         const db = await this.connection()
@@ -188,7 +193,9 @@ class OfflineQueueManager {
     }
 
     async addToQueue(type: QueuedSubmission['type'], data: any, about?: string): Promise<string> {
-        await this.connection()
+        // The storage may already be opening for someone else, with little of that
+        // wait left. A report gets a full one of its own.
+        await this.connection().catch(() => this.connection())
         const ownerId = await this.currentOwner()
         if (!ownerId) throw new Error('Sign in before saving an offline submission.')
 
