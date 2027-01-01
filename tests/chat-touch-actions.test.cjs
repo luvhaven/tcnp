@@ -76,6 +76,31 @@ test('press and hold opens the actions, and lifting the finger does not press wh
   assert.equal(menu.defaultPrevented, true)
 })
 
+test('a finger that stops a moving chat and rests there is not a press and hold', dom, async t => {
+  const it = await room(t)
+  await it.fire('scroll', document.body)
+  await it.fire('pointerdown', it.words())
+  await require('react').act(async () => { await new Promise(resolve => setTimeout(resolve, 600)) })
+  assert.deepEqual(it.did, [])
+})
+
+test('the tap a slide ends with is taken away only for a moment', dom, async t => {
+  const it = await room(t)
+  let clicks = 0
+  document.body.addEventListener('click', () => { clicks += 1 })
+  await it.fire('pointerdown', it.words()); await it.fire('pointermove', it.words(), { clientX: 210 }); await it.fire('pointerup', it.words(), { clientX: 210 })
+  await it.until(() => { document.body.click(); return clicks > 0 })
+})
+
+test('a screen reader that activates a message without touching it gets the actions on a phone', dom, async t => {
+  const it = await room(t)
+  await it.fire('click', it.words())
+  assert.deepEqual(it.did, [], 'not where the main pointer is a mouse')
+  window.matchMedia = query => ({ matches: query === '(pointer: coarse)', addEventListener() {}, removeEventListener() {} })
+  await it.fire('click', it.words())
+  assert.deepEqual(it.did, [['open', 'm1']])
+})
+
 test('scrolling past a message does nothing; sliding it right answers it', dom, async t => {
   const it = await room(t)
   await it.fire('pointerdown', it.words()); await it.fire('pointermove', it.words(), { clientY: 340 }); await it.fire('pointercancel', it.words())

@@ -36,9 +36,12 @@ const MEMBERS_WITHIN_MS = 15_000
 export async function getChatRoomMembers(scope: ConversationScope, signal?: AbortSignal): Promise<ChatRoomMembersResponse> {
   const limit = AbortSignal.timeout(MEMBERS_WITHIN_MS)
   const response = await fetch(`/api/chat/room-members?${roomSearchParams(scope)}`, { signal: signal ? AbortSignal.any([signal, limit]) : limit, cache: 'no-store' })
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new ChatRoomError(body.error || 'This conversation is unavailable.', response.status)
-  return body
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new ChatRoomError(body.error || 'This conversation is unavailable.', response.status)
+  }
+  // An answer cut off half-way is a failure, never an empty member list.
+  return response.json()
 }
 
 /**
@@ -107,7 +110,8 @@ export function useChatConversation(scope: ConversationScope) {
   const pageLock = useRef(false)
   const lastPage = useRef<{ page: Promise<EarlierPage | null>; generation: number } | null>(null)
   const actionLock = useRef(false)
-  const reactionLocks = useRef(new Set<string>())
+  /** Reactions on their way to the server, and whether each is being put on or taken off. */
+  const reactionsOnTheWay = useRef(new Map<string, { id: string; emoji: string; on: boolean }>())
   const cursorRef = useRef<{ created_at: string; id: string } | null>(null)
   const historyGeneration = useRef(0)
   const meId = me?.id
@@ -136,7 +140,9 @@ export function useChatConversation(scope: ConversationScope) {
     staleTime: 30_000, refetchInterval: 60_000,
     // One dropped request must not leave Send switched off for a minute. An
     // answer, a refusal above all, is never asked for again.
-    retry: (failures, error) => failures < 2 && !(error instanceof ChatRoomError && error.status < 500),
+    // With a list already held nothing is switched off, so nothing is hurried.
+    retry: (failures, error) => failures < 2 && !queryClient.getQueryData(memberKey) && !(error instanceof ChatRoomError && error.status < 500),
+    retryDelay: failures => (failures + 1) * 1_500 + Math.random() * 1_500,
   })
   const denied = membersQuery.error instanceof ChatRoomError && [401, 403, 404, 409].includes(membersQuery.error.status)
   const allowed = Boolean(membersQuery.data) && !denied
@@ -433,6 +439,10 @@ export function useChatConversation(scope: ConversationScope) {
       const asked = new Set(ids), shown = new Set(messagesRef.current.map(message => message.id))
       for (const [id, list] of Object.entries(queryClient.getQueryData<RoomReactions>(reactionKey) ?? {})) {
         if (!asked.has(id) && shown.has(id)) result[id] = list
+      }
+      // Read before the server had them, so it would take them off the screen.
+      for (const { id, emoji, on } of reactionsOnTheWay.current.values()) {
+        if (meId) result[id] = withReaction(result[id] ?? [], emoji, meId, on)
       }
       return result
     },
@@ -732,18 +742,18 @@ export function useChatConversation(scope: ConversationScope) {
   const toggleReaction = useCallback(async (id: string, emoji: string) => {
     if (!me || !readableRef.current) return
     const key = `${id}:${emoji}`
-    if (reactionLocks.current.has(key)) return
-    reactionLocks.current.add(key)
+    if (reactionsOnTheWay.current.has(key)) return
     try {
       const mine = Boolean(queryClient.getQueryData<RoomReactions>(reactionKey)?.[id]?.find(reaction => reaction.emoji === emoji)?.userIds.includes(me.id))
       // On screen at once: on a slow line nothing happened after the tap, and
       // officers tapped again, which took the emoji back.
       const show = (on: boolean) => queryClient.setQueryData<RoomReactions>(reactionKey, held => ({ ...held, [id]: withReaction(held?.[id] ?? [], emoji, me.id, on) }))
-      await queryClient.cancelQueries({ queryKey: reactionKey })
+      reactionsOnTheWay.current.set(key, { id, emoji, on: !mine })
       show(!mine)
+      const limit = AbortSignal.timeout(SEND_WITHIN_MS)
       const { error: reactionError } = mine
-        ? await (supabase as any).from('message_reactions').delete().eq('message_id', id).eq('user_id', me.id).eq('emoji', emoji)
-        : await (supabase as any).from('message_reactions').insert({ message_id: id, user_id: me.id, emoji })
+        ? await (supabase as any).from('message_reactions').delete().eq('message_id', id).eq('user_id', me.id).eq('emoji', emoji).abortSignal(limit)
+        : await (supabase as any).from('message_reactions').insert({ message_id: id, user_id: me.id, emoji }).abortSignal(limit)
       if (reactionError && reactionError.code !== '23505') { show(mine); throw reactionError }
       // Whoever reacts has seen it, also when its receipt was missed earlier.
       const message = mine ? undefined : messagesRef.current.find(held => held.id === id)
@@ -756,7 +766,7 @@ export function useChatConversation(scope: ConversationScope) {
         })()
       }
     } finally {
-      reactionLocks.current.delete(key)
+      reactionsOnTheWay.current.delete(key)
       void queryClient.invalidateQueries({ queryKey: reactionKey })
     }
   }, [me, supabase, queryClient, reactionKey, markReadLocally])

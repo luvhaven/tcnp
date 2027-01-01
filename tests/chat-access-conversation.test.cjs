@@ -110,7 +110,7 @@ function hook(options = {}) {
     setQueryDefaults() {},
     async cancelQueries() {},
     async invalidateQueries(input) { invalidations.push(input); config.onInvalidate?.(input.queryKey) },
-    getQueryData: key => cache.get(key.join('|')),
+    getQueryData: key => key[0] === 'chat-room-members' && config.membersHeld ? membersData : cache.get(key.join('|')),
     setQueryData(key, update) { cache.set(key.join('|'), typeof update === 'function' ? update(cache.get(key.join('|'))) : update) },
   }
   function from(table) {
@@ -180,7 +180,7 @@ function hook(options = {}) {
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
-  }, { ...browser, AbortSignal, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
+  }, { ...browser, AbortSignal, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true, json: async () => { if (config.cutOff) throw new DOMException('signal timed out', 'TimeoutError'); return {} } } } })
   runner.setRender(() => hookModule.useChatConversation({ programId: PROGRAM }))
   return { runner, browser, config, cache, retries, ChatRoomError: hookModule.ChatRoomError, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
 }
@@ -412,6 +412,33 @@ test('a like shows at once, and only a failed one is taken back, leaving the oth
   app.runner.unmount()
 })
 
+test('a like being saved stays on screen while others react', async () => {
+  let release
+  const app = hook({ pendingInsert: new Promise(resolve => { release = resolve }) })
+  await app.runner.flush()
+  const name = [...app.cache.keys()].find(entry => entry.startsWith('chat-reactions|')) ?? `chat-reactions|${ME}|program:${PROGRAM}`
+  const liking = app.runner.current.toggleReaction(MESSAGE, '🔥')
+  await app.runner.flush()
+  const read = await app.queries['chat-reactions']({})
+  assert.deepEqual(JSON.parse(JSON.stringify(read[MESSAGE])), [{ emoji: '🔥', count: 1, userIds: [ME] }], 'a read from before it was saved does not take it away')
+  void app.runner.current.toggleReaction(MESSAGE, '🔥')
+  await app.runner.flush()
+  assert.equal(app.inserts.length, 1, 'a second tap meanwhile sends nothing')
+  release()
+  await liking
+  const later = await app.queries['chat-reactions']({})
+  assert.equal(later[MESSAGE]?.length ?? 0, 0, 'afterwards the server decides')
+  app.runner.unmount()
+})
+
+test('a members answer cut off half-way is a failure, not an empty room', async () => {
+  const app = hook()
+  await app.runner.flush()
+  app.config.cutOff = true
+  await assert.rejects(app.queries['chat-room-members']({}))
+  app.runner.unmount()
+})
+
 test('a message that ran out of time but did arrive is not called unsent', async () => {
   const app = hook({ insertError: { code: '', message: 'TimeoutError: signal timed out' }, rows: [row(MESSAGE, { sender_id: ME })] })
   await app.runner.flush()
@@ -433,6 +460,8 @@ test('the members check is asked again after a dropped request, never after a re
   assert.equal(again(1, new app.ChatRoomError('Busy', 503)), true)
   assert.equal(again(2, new TypeError('Load failed')), false)
   for (const status of [401, 403, 404, 409, 429]) assert.equal(again(0, new app.ChatRoomError('No', status)), false)
+  app.config.membersHeld = true
+  assert.equal(again(0, new TypeError('Load failed')), false, 'with a list already held nothing is switched off: no hurry')
   app.runner.unmount()
 })
 

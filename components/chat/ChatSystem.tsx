@@ -640,6 +640,14 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     }
   }
 
+  // It did arrive, only later than the chat waited for: no longer unsent.
+  const arrivedLate = Boolean(failedMessage && !sending && chat.messages.some(message => message.id === failedMessage.id && !message.pending))
+  useEffect(() => {
+    if (!arrivedLate) return
+    failedMessageRef.current = null
+    setFailedMessage(null)
+  }, [arrivedLate])
+
   // What the box holds now, for callbacks that keep their identity or finish later.
   const composer = useRef<SetAside & { editing: string | null; setAside: SetAside | null }>({ draft, mentions, replyTo, editing: editingMessage?.id ?? null, setAside })
   useLayoutEffect(() => { composer.current = { draft, mentions, replyTo, editing: editingMessage?.id ?? null, setAside } })
