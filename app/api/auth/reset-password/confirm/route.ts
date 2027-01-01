@@ -55,20 +55,21 @@ export async function POST(request: NextRequest) {
       .eq('reset_token', hashResetToken(token))
       .maybeSingle()
 
-    if (reqError || !resetReq) {
-      return NextResponse.json({ error: 'Reset request not found or invalid.' }, { status: 404 })
+    if (reqError) {
+      return NextResponse.json({ error: 'Your reset request could not be checked, so nothing was changed. Please try again.' }, { status: 503 })
     }
 
-    if (resetReq.status === 'completed') {
+    if (resetReq?.status === 'completed') {
       return NextResponse.json(
         { error: 'This reset request has already been used. Please sign in or request a new reset.' },
         { status: 400 }
       )
     }
 
-    if (resetReq.status !== 'approved') {
+    // One answer for both, like the request and status routes.
+    if (!resetReq || resetReq.status !== 'approved') {
       return NextResponse.json(
-        { error: `This reset request is currently ${resetReq.status}. Only approved requests can reset password.` },
+        { error: 'This reset request has not been approved. Ask an administrator to approve it, or send a new request.' },
         { status: 403 }
       )
     }

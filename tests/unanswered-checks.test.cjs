@@ -198,9 +198,9 @@ test('setting the new password is limited for that reset alone', async t => {
   const mine = 'a'.repeat(64), theirs = 'b'.repeat(64)
   for (let n = 0; n < 8; n += 1) { assert.equal((await ask(mine, 'short')).status, 400); assert.equal((await ask(null)).status, 400) }
   assert.equal(state.hits.size, 0)
-  for (let n = 0; n < 6; n += 1) assert.equal((await ask(mine)).status, 404)
+  for (let n = 0; n < 6; n += 1) assert.equal((await ask(mine)).status, 403)
   assert.equal((await ask(mine)).status, 429)
-  assert.equal((await ask(theirs)).status, 404)
+  assert.equal((await ask(theirs)).status, 403)
   const stored = createHash('sha256').update(mine).digest('hex')
   for (const key of state.hits.keys()) assert.ok(!key.includes(mine) && !key.includes(stored))
 })
