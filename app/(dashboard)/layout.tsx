@@ -9,6 +9,7 @@ import { useIsIOS, useIsClient } from "@/hooks/useIsClient"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { ErrorBoundary } from "@/components/ErrorBoundary"
 import { Button } from "@/components/ui/button"
+import { keepTabIn } from "@/components/ui/dialog"
 import { PresenceHeartbeat } from "@/components/utils/PresenceHeartbeat"
 import { SentryUserContext } from "@/components/monitoring/SentryUserContext"
 import { BrokenArrowAlert } from "@/components/operations/BrokenArrowAlert"
@@ -25,13 +26,15 @@ import { useDashboardDeletions } from "@/hooks/useDashboardDeletions"
 
 // Core layout components - loaded normally but wrapped in error boundaries
 import { Header } from "@/components/layout/header"
+import { ALL_NAV } from "@/components/layout/nav-config"
+import { AppShell } from "@/components/route/AppShell"
 import { BottomNav } from '@/components/layout/BottomNav'
 import { FloatingStack } from '@/components/layout/FloatingStack'
 
 // Dynamically import ALL potentially problematic components with SSR disabled
 const Sidebar = dynamic(
   () => import("@/components/layout/sidebar").then((m) => m.Sidebar),
-  { ssr: false, loading: () => <div className="h-full w-[min(15.5rem,30vw)] bg-background animate-pulse" /> }
+  { ssr: false, loading: () => <div className="h-full w-56 bg-hood" /> }
 )
 
 const LocationTracker = dynamic(
@@ -83,16 +86,25 @@ const ProfileCompletionEnforcer = dynamic(
   { ssr: false }
 )
 
-/** Shown in place of the header if it crashes: the page below keeps working. */
+/** Shown in place of the bell and account control if they crash: the page keeps working. */
 const headerFallback = (
-  <div role="alert" className="app-header flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-background px-4">
-    <p className="text-sm">The top bar stopped working.</p>
-    <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>Reload</Button>
+  <div role="alert" className="flex items-center gap-2">
+    <p className="sr-only nav:not-sr-only nav:text-caption">The top bar stopped working.</p>
+    <Button type="button" variant="outline" onClick={() => window.location.reload()}>Reload</Button>
   </div>
 )
 
+/** Pages the menu does not list, for the title strip of a page that has no hood of its own. */
+const OTHER_TITLES: Record<string, string> = { "/tracking": "Live map", "/operations-monitor": "Ops Monitor", "/my-assignments": "My Ops" }
+function pageTitle(pathname: string) {
+  const inMenu = ALL_NAV.find(({ href }) => pathname === href || pathname.startsWith(`${href}/`))?.name
+  return inMenu ?? Object.entries(OTHER_TITLES).find(([href]) => pathname.startsWith(href))?.[1] ?? "TCN Protocol"
+}
+
 /**
- * The frame around every signed-in page: header, menu, tab bar, notices.
+ * The frame around every signed-in page: menu, hood, sheet, tab bar, notices.
+ * AppShell (components/route) holds the hood and the sheet; the bell, the
+ * account control and Broken Arrow are mounted here once and drawn in it.
  *
  * Everything that is not the page itself has its own ErrorBoundary. Helpers
  * pass `fallback={null}` so that a crash in one leaves the officer's page alone;
@@ -105,17 +117,10 @@ export default function DashboardLayout({
 }) {
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   // Screens where every row of a phone counts (a conversation, a map) take
-  // the whole screen above the tab bar: no date-and-profile header, no page
-  // padding. The bell and profile menu stay one tap away on every other
-  // screen and under "More". See [data-immersive] in globals.css.
+  // the whole screen above the tab bar, without page padding. What the title
+  // strip offers is also under "More". See [data-immersive] in globals.css.
   const pathname = usePathname() ?? ""
   const immersive = /^\/(chat|tracking\/live)(\/|$)/.test(pathname)
-  // Every other page keeps the header (date, role, bell, profile) and its own
-  // title. Hiding them everywhere was tried and reversed: the header is how
-  // officers orient themselves. The [data-headerless] and [data-tab-page]
-  // styles in globals.css remain for any page that later opts in.
-  const headerless = false
-  const tabPage = false
   const drawerRef = useRef<HTMLDivElement>(null)
   const drawerTriggerRef = useRef<HTMLElement | null>(null)
   const isClient = useIsClient()
@@ -139,7 +144,7 @@ export default function DashboardLayout({
 
   // The drawer covers the whole viewport but was pointer-only: no Escape, and
   // Tab walked straight out of it into the page underneath. Close on Escape,
-  // keep Tab inside while it's open, and hand focus back to the hamburger.
+  // keep Tab inside while it's open, and hand focus back to the button.
   useEffect(() => {
     if (!mobileSidebarOpen) return
 
@@ -163,21 +168,7 @@ export default function DashboardLayout({
         setMobileSidebarOpen(false)
         return
       }
-      if (event.key !== "Tab") return
-
-      const items = focusable()
-      if (items.length === 0) return
-
-      const first = items[0]
-      const last = items[items.length - 1]
-
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault()
-        last.focus()
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault()
-        first.focus()
-      }
+      if (event.key === "Tab") keepTabIn(event, focusable())
     }
 
     document.addEventListener("keydown", onKeyDown)
@@ -203,7 +194,7 @@ export default function DashboardLayout({
     <ErrorBoundary>
       {/* Phones set to "reduce motion" get fades instead of slides and springs. */}
       <MotionConfig reducedMotion="user">
-      <div data-immersive={immersive ? "" : undefined} data-chat-page={/^\/chat(\/|$)/.test(pathname) ? "" : undefined} data-headerless={headerless ? "" : undefined} data-tab-page={tabPage ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden">
+      <div data-immersive={immersive ? "" : undefined} data-chat-page={/^\/chat(\/|$)/.test(pathname) ? "" : undefined} className="flex h-dvh min-h-0 overflow-hidden bg-hood">
         <a
           href="#main-content"
           className="fixed left-4 top-3 z-[70] -translate-y-20 rounded-lg bg-foreground px-4 py-2 text-sm font-semibold text-background shadow-elevation-lg transition-transform focus:translate-y-0"
@@ -216,8 +207,6 @@ export default function DashboardLayout({
         {/* Tags error reports with who hit them (id/email/role/unit only) */}
         <ErrorBoundary name="SentryUserContext" fallback={null}><SentryUserContext /></ErrorBoundary>
 
-        {/* Broken Arrow Global Alert */}
-        <ErrorBoundary name="BrokenArrowAlert" fallback={null}><BrokenArrowAlert /></ErrorBoundary>
         <ErrorBoundary name="LocationSharingSync" fallback={null}><LocationSharingSync /></ErrorBoundary>
         {/* Lets a closed app still honour this device's sound and vibration choices */}
         <ErrorBoundary name="DevicePushBridge" fallback={null}><DevicePushBridge /></ErrorBoundary>
@@ -225,9 +214,9 @@ export default function DashboardLayout({
         {canMountExtras && !isIOS && <ErrorBoundary name="DevLoggerInit" fallback={null}><DevLoggerInit /></ErrorBoundary>}
 
         {/* Desktop Sidebar — push layout from nav (860px) up */}
-        <div className="relative hidden h-full min-h-0 overflow-visible nav:flex">
+        <div className="relative hidden h-full min-h-0 nav:flex">
           <ErrorBoundary>
-            <Suspense fallback={<div className="h-full w-[min(15.5rem,30vw)] bg-background animate-pulse" />}>
+            <Suspense fallback={<div className="h-full w-56 bg-hood" />}>
               <Sidebar />
             </Suspense>
           </ErrorBoundary>
@@ -242,7 +231,7 @@ export default function DashboardLayout({
               role="dialog"
               aria-modal="true"
               aria-label="Navigation menu"
-              // Over the header and the distress bar (z-40), under dialogs (z-50).
+              // Over the title strip and the distress bar (z-40), under dialogs (z-50).
               className="fixed inset-0 z-[45] flex overscroll-contain pointer-events-auto nav:hidden"
             >
               <motion.div
@@ -250,7 +239,7 @@ export default function DashboardLayout({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.2, ease: "easeOut" }}
-                className="absolute inset-0 bg-black/40 backdrop-blur-sm"
+                className="absolute inset-0 bg-hood/70"
                 aria-hidden="true"
                 onClick={() => setMobileSidebarOpen(false)}
               />
@@ -259,19 +248,19 @@ export default function DashboardLayout({
                 animate={{ x: 0 }}
                 exit={{ x: "-100%" }}
                 transition={{ type: "tween", duration: 0.28, ease: [0.4, 0, 0.2, 1] }}
-                className="relative z-50 h-full w-72 max-w-[85%] large-text:max-w-[calc(100%-62px)] shadow-2xl"
+                className="relative z-50 h-full w-72 max-w-[85%] large-text:max-w-[calc(100%-62px)]"
               >
                 {/* Beside the panel, on the dimmed page: the menu covers the button that opened it. */}
                 <button
                   type="button"
                   aria-label="Close menu"
                   onClick={() => setMobileSidebarOpen(false)}
-                  className="absolute left-full top-[calc(var(--safe-top)+0.5rem)] ml-0.5 grid size-11 place-items-center rounded-full border bg-background text-foreground shadow-elevation-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  className="absolute left-full top-[calc(var(--safe-top)+0.5rem)] ml-0.5 grid size-11 place-items-center rounded-full bg-card text-foreground shadow-elevation-lg"
                 >
                   <X className="size-5" aria-hidden="true" />
                 </button>
                 <ErrorBoundary name="Sidebar">
-                  <Suspense fallback={<div className="h-full w-[248px] bg-background animate-pulse" />}>
+                  <Suspense fallback={<div className="h-full w-full bg-hood" />}>
                     <Sidebar isMobile onClose={() => setMobileSidebarOpen(false)} />
                   </Suspense>
                 </ErrorBoundary>
@@ -282,35 +271,25 @@ export default function DashboardLayout({
 
         {/* Main Content Area */}
         <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          {/* No connection: says what still works. In the page, above the header. */}
+          {/* No connection: says what still works. In the page, above the hood. */}
           {canMountExtras && <ErrorBoundary name="OnlineStatusBanner" fallback={null}><OnlineStatusBanner /></ErrorBoundary>}
 
-          <ErrorBoundary name="Header" fallback={headerFallback}>
-            <Header
-              sidebarOpen={mobileSidebarOpen}
-              onOpenSidebar={() => setMobileSidebarOpen((o) => !o)}
-            />
-          </ErrorBoundary>
-
-          {/* Super Admin: test mode on / app-wide notifications off. Renders nothing otherwise. */}
-          <ErrorBoundary name="PlatformStateBanner" fallback={null}>
-            <PlatformStateBanner />
-          </ErrorBoundary>
-
-          <main
-            id="main-content"
-            tabIndex={-1}
-            className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-y-contain bg-gradient-to-br from-primary/[0.04] via-background to-muted/40 px-3 py-4 sm:px-4 sm:py-6"
+          <AppShell
+            pathname={pathname}
+            title={pageTitle(pathname)}
+            immersive={immersive}
+            controls={<ErrorBoundary name="Header" fallback={headerFallback}><Header /></ErrorBoundary>}
+            bands={<ErrorBoundary name="BrokenArrowAlert" fallback={null}><BrokenArrowAlert /></ErrorBoundary>}
+            // Super Admin: test mode on / app-wide notifications off. Renders nothing otherwise.
+            notice={<ErrorBoundary name="PlatformStateBanner" fallback={null}><PlatformStateBanner /></ErrorBoundary>}
           >
-            <div className="mx-auto max-w-6xl min-w-0 space-y-6 animate-fade-in">
-              <ErrorBoundary name="Page">
-                {children}
-              </ErrorBoundary>
-            </div>
-          </main>
+            <ErrorBoundary name="Page">
+              {children}
+            </ErrorBoundary>
+          </AppShell>
         </div>
         {/* Phone tab bar (hidden from the nav breakpoint up). "More" opens the
-            same drawer as the header's hamburger. */}
+            sidebar as a drawer. */}
         <ErrorBoundary name="BottomNav" fallback={null}>
           <BottomNav
             moreOpen={mobileSidebarOpen}

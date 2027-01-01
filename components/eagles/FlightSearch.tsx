@@ -5,17 +5,15 @@ import dynamic from "next/dynamic"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
 import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
+import { Rows, Section } from "@/components/route/PageParts"
+import { PanelRow, WarningText } from "@/components/units/panel-parts"
 import { flightSignal } from "@/components/eagles/flight-signal"
 import { formatLagosTime } from "@/lib/lagos-date"
 import { cn } from "@/lib/utils"
 import { OSM_ATTRIBUTION_HTML, OSM_TILE_URL } from "@/lib/maps/basemap-sources"
-import {
-  Plane, Search, RefreshCw, Gauge, TrendingUp, Globe, PlaneLanding, PlaneTakeoff, Radar, CloudOff,
-} from "lucide-react"
+import { RefreshCw, Search } from "lucide-react"
 import {
   searchFlightsByCallsign,
   metersPerSecondToKnots,
@@ -35,37 +33,32 @@ const nameOf = (flight: FlightState) => flight.callsign?.trim() || flight.icao24
 function FlightRow({ flight, isTracked, onToggle }: { flight: FlightState; isTracked: boolean; onToggle: () => void }) {
   const knots = metersPerSecondToKnots(flight.velocity)
   const feet = metersToFeet(flight.baro_altitude)
-  const tone = flight.on_ground ? "bg-success/10 text-success" : "bg-info/10 text-info"
   return (
-    <button
-      type="button"
-      aria-pressed={isTracked}
-      onClick={onToggle}
-      className={`w-full rounded-xl border p-4 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${isTracked ? "border-primary bg-primary/5" : ""}`}
-    >
-      <span className="flex items-center justify-between gap-3">
-        <span className="flex items-center gap-3">
-          <span className={cn("flex h-10 w-10 items-center justify-center rounded-full", tone)}>
-            {flight.on_ground ? <PlaneLanding className="h-5 w-5" aria-hidden="true" /> : <PlaneTakeoff className="h-5 w-5" aria-hidden="true" />}
+    <PanelRow className="px-0">
+      <button
+        type="button"
+        aria-pressed={isTracked}
+        onClick={onToggle}
+        className="flex min-h-[60px] w-full min-w-0 items-center gap-3 px-3.5 py-2.5 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
+      >
+        <span className="min-w-0 flex-1">
+          <span className="block break-words text-row">{nameOf(flight)}</span>
+          <span className="mt-0.5 block break-words text-caption tabular-nums text-muted-foreground">
+            {[
+              flight.origin_country,
+              feet != null && !flight.on_ground ? `${feet.toLocaleString()} ft` : null,
+              knots != null ? `${knots} knots` : null,
+              flight.true_track != null ? `heading ${Math.round(flight.true_track)}°` : null,
+            ].filter(Boolean).join(", ")}
           </span>
-          <span className="block">
-            <span className="block font-semibold tracking-wide">{nameOf(flight)}</span>
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              <Globe className="h-3 w-3" aria-hidden="true" /> {flight.origin_country}
-            </span>
-          </span>
+          <span className="mt-0.5 block text-caption text-muted-foreground">Heard {formatLastContact(flight.last_contact)}</span>
         </span>
-        <span className="flex flex-col items-end gap-1">
-          <Badge className={cn("border-0", tone)}>{flight.on_ground ? "On ground" : "In air"}</Badge>
-          <span className="text-xs text-muted-foreground">{formatLastContact(flight.last_contact)}</span>
+        <span className="flex shrink-0 flex-col items-end gap-0.5 text-right">
+          <span className="text-row">{flight.on_ground ? "On ground" : "In air"}</span>
+          <span className={cn("text-caption", isTracked ? "font-semibold text-foreground" : "text-muted-foreground underline underline-offset-4")}>{isTracked ? "Following" : "Follow"}</span>
         </span>
-      </span>
-      <span className="mt-3 grid grid-cols-3 gap-2 text-xs text-muted-foreground">
-        <span className="inline-flex items-center gap-1"><TrendingUp className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Altitude</span> {feet != null ? `${feet.toLocaleString()} ft` : "—"}</span>
-        <span className="inline-flex items-center gap-1"><Gauge className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Speed</span> {knots != null ? `${knots} kts` : "—"}</span>
-        <span className="inline-flex items-center gap-1"><Radar className="h-3.5 w-3.5" aria-hidden="true" /><span className="sr-only">Heading</span> {flight.true_track != null ? `${Math.round(flight.true_track)}°` : "—"}</span>
-      </span>
-    </button>
+      </button>
+    </PanelRow>
   )
 }
 
@@ -152,57 +145,53 @@ export default function FlightSearch() {
   const lastSeen = tracked ? formatLagosTime(new Date(heardAt * 1000)) : ""
 
   return (
-    <Card>
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Search className="h-5 w-5 text-primary" aria-hidden="true" /> Track any flight
-        </CardTitle>
-        <CardDescription>
-          Search by flight number or callsign. Positions come from public aircraft receivers and refresh every 30 seconds while you follow a flight.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        <form
-          onSubmit={(e) => { e.preventDefault(); void runSearch(query) }}
-          className="flex flex-wrap items-end gap-2"
-        >
-          <div className="min-w-0 max-w-xs flex-1 space-y-1.5">
-            <Label htmlFor="flight-search">Flight number or callsign</Label>
-            <Input
-              id="flight-search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="BA75"
-              autoComplete="off"
-              className="uppercase placeholder:normal-case"
-            />
-          </div>
-          <Button type="submit" pending={searching} className="gap-2">
-            {!searching && <Search className="h-4 w-4" aria-hidden="true" />}
-            Search
-          </Button>
-          {results.length > 0 && (
-            <Button aria-label={`Refresh ${searched}`} type="button" variant="outline" size="icon" disabled={searching} onClick={() => void runSearch(searched)}>
-              <RefreshCw className="h-4 w-4" aria-hidden="true" />
+    <Section title="Track any flight">
+      <div className="space-y-4">
+        <div className="rounded-xl bg-card p-4 [--sf:var(--card)]">
+          <form
+            onSubmit={(e) => { e.preventDefault(); void runSearch(query) }}
+            className="flex flex-wrap items-end gap-2"
+          >
+            <div className="min-w-0 max-w-xs flex-[1_1_12rem] space-y-1.5">
+              <Label htmlFor="flight-search">Flight number or callsign</Label>
+              <Input
+                id="flight-search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="BA75"
+                autoComplete="off"
+                autoCapitalize="characters"
+              />
+            </div>
+            <Button type="submit" variant="dark" pending={searching}>
+              {!searching && <Search aria-hidden="true" />}
+              Search
             </Button>
-          )}
-        </form>
-
-        {lastUpdated && results.length > 0 && (
-          <p className="text-xs text-muted-foreground">
-            {results.length} aircraft for {searched.toUpperCase()} · searched at {formatLagosTime(lastUpdated)}
-          </p>
-        )}
+            {results.length > 0 && (
+              <Button aria-label={`Refresh ${searched}`} type="button" variant="outline" size="icon" disabled={searching} onClick={() => void runSearch(searched)}>
+                <RefreshCw aria-hidden="true" />
+              </Button>
+            )}
+          </form>
+          <p className="mt-2 text-caption text-muted-foreground">Positions come from public aircraft receivers and refresh every 30 seconds while you follow a flight.</p>
+        </div>
 
         {results.length > 0 && (
-          <div className="grid gap-3 md:grid-cols-2">
-            {results.slice(0, 6).map(f => <FlightRow key={f.icao24} flight={f} isTracked={trackedId === f.icao24} onToggle={() => toggle(f)} />)}
+          <div>
+            {lastUpdated && (
+              <p className="mb-2 px-2 text-caption text-muted-foreground nav:px-0">
+                {results.length} aircraft for {searched.toUpperCase()}, searched at {formatLagosTime(lastUpdated)}
+              </p>
+            )}
+            <Rows>
+              {results.slice(0, 6).map(f => <FlightRow key={f.icao24} flight={f} isTracked={trackedId === f.icao24} onToggle={() => toggle(f)} />)}
+            </Rows>
           </div>
         )}
 
         {/* Where the tracked aircraft is, or was last seen */}
         {tracked && (
-          <div className="overflow-hidden rounded-xl border">
+          <div className="overflow-hidden rounded-xl bg-card [--sf:var(--card)]">
             {tracked.flight.latitude != null && tracked.flight.longitude != null ? (
               <div className="h-[320px] w-full">
                 {/* One map per aircraft: the marker moves, so the officer keeps their zoom. */}
@@ -220,26 +209,25 @@ export default function FlightSearch() {
                     <Popup>
                       <strong>{nameOf(tracked.flight)}</strong>
                       <br />
-                      {tracked.flight.on_ground ? "On ground" : "In air"} · {formatLastContact(heardAt)}
+                      {tracked.flight.on_ground ? "On ground" : "In air"}, {formatLastContact(heardAt)}
                     </Popup>
                   </Marker>
                 </MapContainer>
               </div>
             ) : (
-              <p className="p-4 text-sm text-muted-foreground">This aircraft is reporting, but not where it is.</p>
+              <p className="px-4 pt-4 text-body text-muted-foreground">This aircraft is reporting, but not where it is.</p>
             )}
-            <div className="flex flex-wrap items-center justify-between gap-2 bg-muted/40 px-4 py-2 text-xs">
-              <p role="status" className={cn("inline-flex items-center gap-1.5", signal === "live" ? "text-muted-foreground" : "font-medium text-warning")}>
-                {signal === "live" ? <Plane className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /> : <CloudOff className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />}
-                <span>
-                  {nameOf(tracked.flight)}: {signal === "live" ? `position from ${lastSeen}` : signal === "lost" ? `signal lost, last seen ${lastSeen}` : `could not check just now, last seen ${lastSeen}`}
-                </span>
+            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+              <p role="status" className="min-w-0 text-caption text-muted-foreground">
+                {signal === "live"
+                  ? `${nameOf(tracked.flight)}: position from ${lastSeen}`
+                  : <WarningText>{nameOf(tracked.flight)}: {signal === "lost" ? `signal lost, last seen ${lastSeen}` : `could not check just now, last seen ${lastSeen}`}</WarningText>}
               </p>
               <Button type="button" variant="outline" size="sm" onClick={() => setTracked(null)}>Stop tracking</Button>
             </div>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   )
 }

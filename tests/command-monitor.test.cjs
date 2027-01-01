@@ -58,7 +58,7 @@ test('two badges for one flight share one lookup', () => {
 })
 
 const DO = { id: 'do-1', name: 'Bola Ade' }
-function snapshot({ status = 'first_course', minutesSilent = 10, serverAhead = 0, planned = false, flight = {} } = {}) {
+function snapshot({ status = 'first_course', minutesSilent = 10, serverAhead = 0, planned = false, second = false, flight = {} } = {}) {
   const at = Date.now() + serverAhead
   const journey = {
     id: 'journey-1', program_id: 'programme-1', status, current_call_sign: status, status_updated_at: new Date(at - minutesSilent * 60_000).toISOString(),
@@ -67,7 +67,7 @@ function snapshot({ status = 'first_course', minutesSilent = 10, serverAhead = 0
     duty_officers: [{ user_id: DO.id, is_lead: true, status: 'acknowledged', users: { full_name: DO.name, oscar: 'Delta' } }],
     last_report: { at: new Date(at - minutesSilent * 60_000).toISOString(), label: 'First Course', by: DO.name }, broadcast: null, emergency: null,
   }
-  return { at: new Date(at).toISOString(), truncated: false, journeys: planned ? [journey, { ...journey, id: 'journey-2', status: 'planned', current_call_sign: null, papas: { ...journey.papas, full_name: 'Pastor Bisi' } }] : [journey] }
+  return { at: new Date(at).toISOString(), truncated: false, journeys: second ? [journey, { ...journey, id: 'journey-2' }] : planned ? [journey, { ...journey, id: 'journey-2', status: 'planned', current_call_sign: null, papas: { ...journey.papas, full_name: 'Pastor Bisi' } }] : [journey] }
 }
 const monitor = async (t, options, { realCall = false, programmes = [], ...more } = {}) => {
   const calls = []
@@ -95,10 +95,12 @@ test('a silent journey offers the lead duty officer to call; one that reports do
 
 test('a laptop five minutes fast does not show every journey as missed', { skip }, async t => {
   const { page } = await monitor(t, { minutesSilent: 1, serverAhead: -300_000 })
-  assert.match(page.text(), /SITREP/)
+  assert.match(page.text(), /1 min ago/, 'the age of the last report, on the server\'s clock')
   assert.equal(page.has('Call Bola Ade, duty officer for Pastor Ade'), false, 'nobody to chase')
   assert.doesNotMatch(page.text(), /missed/)
 })
+
+const drawn = page => [...page.window.document.querySelectorAll('[data-journey-id]')].map(node => node.dataset.journeyId)
 
 for (const [status, shown] of [['active', true], ['completed', false]]) {
   test(`a planned trip a day past its time is ${shown ? 'on' : 'off'} the monitor when its programme is ${status}; one on the road stays`, { skip }, async t => {
@@ -109,22 +111,39 @@ for (const [status, shown] of [['active', true], ['completed', false]]) {
   })
 }
 
-test('half a laptop screen gets cards and a full one gets the table, never both', { skip }, async t => {
+test('half a laptop screen gets the list and not the table', { skip }, async t => {
   const narrow = (await monitor(t, {}, { width: 380 })).page
-  assert.equal(narrow.window.document.querySelectorAll('[data-journey-id="journey-1"]').length, 1)
-  assert.equal(narrow.window.document.querySelector('table') === null, true)
+  assert.deepEqual(drawn(narrow), ['journey-1'])
+  assert.equal(narrow.window.document.querySelectorAll('[role="list"][aria-label="Active journeys"] [role="listitem"]').length, 1)
+  assert.equal(narrow.window.document.querySelector('table, [role="table"]') === null, true)
 })
 
-test('a tile shows its own journeys, and shows them all again on a second tap', { skip }, async t => {
+test('a full screen gets the table and not the list', { skip }, async t => {
+  const full = (await monitor(t, {}, { width: 1100 })).page
+  assert.deepEqual(drawn(full), ['journey-1'])
+  assert.equal(full.window.document.querySelectorAll('[role="table"][aria-label="Active journeys"] [role="cell"]').length > 0, true)
+  assert.equal(full.window.document.querySelector('[role="list"][aria-label="Active journeys"]') === null, true)
+})
+
+test('a tab shows its own journeys, and All shows them again', { skip }, async t => {
   const { page } = await monitor(t, { planned: true }, { width: 1100 })
-  const names = () => [...page.window.document.querySelectorAll('tbody tr')].map(row => row.dataset.journeyId)
-  assert.equal(page.window.document.querySelector('ul[aria-label="Active journeys"]') === null, true)
-  assert.deepEqual(names().sort(), ['journey-1', 'journey-2'])
-  const tile = [...page.window.document.querySelectorAll('button')].find(node => /^Planned/.test(node.textContent.trim()))
-  await page.click(tile)
-  assert.deepEqual(names(), ['journey-2'])
-  await page.click(tile)
-  assert.equal(names().length, 2)
+  const tab = word => [...page.window.document.querySelectorAll('[role="tab"]')].find(node => node.textContent.trim().startsWith(word))
+  const choose = async word => { await page.act(async () => tab(word).dispatchEvent(new page.window.MouseEvent('mousedown', { bubbles: true, button: 0 }))); await page.settle() }
+  assert.deepEqual(drawn(page).sort(), ['journey-1', 'journey-2'])
+  assert.deepEqual(['All', 'Moving', 'Waiting', 'Needs attention'].map(word => tab(word).textContent.trim()), ['All 2', 'Moving 1', 'Waiting 1', 'Needs attention 1'])
+  await choose('Waiting')
+  assert.deepEqual(drawn(page), ['journey-2'])
+  await choose('All')
+  assert.equal(drawn(page).length, 2)
+})
+
+test('a tap on a Papa opens everything the monitor knows about his journey', { skip }, async t => {
+  const { page } = await monitor(t)
+  await page.click(page.button('Pastor Ade'))
+  const dialog = page.window.document.querySelector('[role="dialog"]')
+  for (const word of ['First Course', 'Bola Ade', 'Accepted', 'Cheetah 1', 'LAG 1', 'Leaves (ETD)', 'Arrives (ETA)', 'missed']) assert.match(dialog.textContent, new RegExp(word.replace(/[()]/g, '\\$&')), word)
+  assert.equal(page.has('View profile of Bola Ade, team lead'), true)
+  assert.equal(page.has('Set times for Pastor Ade'), true, 'leadership can set the times')
 })
 
 test('Call reads the number when tapped, dials it, and keeps it on screen to tap again', { skip }, async t => {
@@ -185,4 +204,21 @@ test('two Papas on one flight cost one lookup, and both show it', { skip }, asyn
   const { page } = await monitor(t, { planned: true, flight })
   assert.deepEqual(asked, ['/api/flights?callsign=BA75'])
   assert.equal(page.text().match(/BA75 · In the air/g).length, 2)
+})
+
+test('beside the map the search is there on a phone, where no title strip can open it', { skip }, async t => {
+  const { page } = await monitor(t, {}, { width: 360 })
+  assert.equal(Boolean(page.window.document.querySelector('input[aria-label="Search journeys by Papa, DO or Cheetah"]')), true)
+})
+
+test('the red band hides the notice of the only Broken Arrow, which it names itself', { skip }, async t => {
+  const hidden = page => [...page.window.document.querySelectorAll('ul[aria-label="Journeys that need a call"] > li')].map(row => row.className.includes('data-emergency'))
+  const one = (await monitor(t, { status: 'broken_arrow' })).page
+  assert.deepEqual(hidden(one), [true])
+})
+
+test('with two Broken Arrows both stay in the list, whichever the band is about', { skip }, async t => {
+  const { page } = await monitor(t, { status: 'broken_arrow', second: true })
+  const rows = [...page.window.document.querySelectorAll('ul[aria-label="Journeys that need a call"] > li')]
+  assert.deepEqual(rows.map(row => row.className.includes('data-emergency')), [false, false])
 })

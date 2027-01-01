@@ -8,7 +8,6 @@ import { computeProfileCompletion } from "@/lib/profile-completion"
 import { todayInLagos } from "@/lib/lagos-date"
 import { FLOATING_STACK_ID } from "@/components/layout/FloatingStack"
 import { Button } from "@/components/ui/button"
-import { UserCog } from "lucide-react"
 
 const SNOOZE_KEY = "profile-prompt-answered"
 
@@ -44,16 +43,14 @@ export function ProfileCompletionEnforcer() {
   }
 
   return createPortal(
-    <section aria-label="Complete your profile" className="profile-prompt pointer-events-auto w-full rounded-xl border bg-card p-4 text-card-foreground shadow-elevation-lg">
-      <h2 className="flex items-center gap-2 text-sm font-semibold">
-        <UserCog className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" /> Complete your profile
-      </h2>
-      <p className="mt-1 text-sm text-muted-foreground">
+    <section aria-label="Complete your profile" className="profile-prompt pointer-events-auto w-full rounded-xl bg-popover p-4 text-popover-foreground shadow-elevation-lg">
+      <h2 className="text-title-sm">Complete your profile</h2>
+      <p className="mt-1 text-body text-muted-foreground">
         Still needed: {missing.map(field => field.label.toLowerCase()).join(", ")}. Command uses this to reach you.
       </p>
-      <div className="mt-3 flex gap-2">
-        <Button size="sm" onClick={() => { answer(); router.push("/profile") }}>Complete now</Button>
-        <Button size="sm" variant="ghost" onClick={answer}>Ask me tomorrow</Button>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button variant="dark" onClick={() => { answer(); router.push("/profile") }}>Complete now</Button>
+        <Button variant="ghost" onClick={answer}>Ask me tomorrow</Button>
       </div>
     </section>,
     column

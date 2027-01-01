@@ -1,23 +1,26 @@
 'use client'
 
-import { useId, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { ArrowLeft, Ban, CheckCheck, Download, Loader2, Lock, Maximize2, Pencil, RefreshCw, Search } from 'lucide-react'
+import { ChevronLeft, Download, Loader2, Maximize2, RefreshCw } from 'lucide-react'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { HoodTabs } from '@/components/route/HoodTabs'
+import { PageHood } from '@/components/route/PageHood'
+import { SearchField, Segmented } from '@/components/route/PageParts'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ErrorState } from '@/components/ui/error-state'
-import { Input } from '@/components/ui/input'
 import { ListState } from '@/components/ui/list-state'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { notifyError } from '@/lib/notify'
 import { saveFile, saveFileError } from '@/lib/save-file'
 import { plainUnitOscar } from '@/lib/unit-access'
-import { cn, OFFICER_TEAMS, oscarToRole } from '@/lib/utils'
+import { OFFICER_TEAMS, oscarToRole } from '@/lib/utils'
 import {
   ATTENDANCE_CHANNEL_LABELS, NO_ORGANISE_OPTIONS, REGISTER_FILTERS,
   attendanceLabel, cancelMeeting, closeMeeting, confirmMeetingJoined, fetchMeetingRegister, filterRegister, formatClock,
@@ -56,7 +59,6 @@ function downloadCsv(register: Register) {
 export function MeetingRegister({ meetingId, onBack }: { meetingId: string; onBack: () => void }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
-  const searchId = useId()
   const [search, setSearch] = useState('')
   const [filter, setFilter] = useState<RegisterFilter>('all')
   const [markingAs, setMarkingAs] = useState<AttendanceChannel>('in_person')
@@ -149,21 +151,12 @@ export function MeetingRegister({ meetingId, onBack }: { meetingId: string; onBa
     return totals
   }, [officers])
 
-  const back = (
-    <Button type="button" variant="ghost" size="sm" onClick={onBack} className="-ml-2">
-      <ArrowLeft aria-hidden />All meetings
-    </Button>
-  )
+  const back = <Button type="button" variant="ghost" size="icon" onClick={onBack} aria-label="All meetings"><ChevronLeft aria-hidden /></Button>
 
-  if (isLoading) return <div className="space-y-4">{back}<Skeleton className="h-40 w-full" /><Skeleton className="h-64 w-full" /></div>
+  if (isLoading) return <><PageHood title="Register" leading={back} /><div className="space-y-4" aria-busy="true"><Skeleton className="h-40 w-full rounded-xl" /><Skeleton className="h-64 w-full rounded-xl" /></div></>
   // Only when there is nothing to show: a failed refresh keeps the register on screen.
   if (!register) {
-    return (
-      <div className="space-y-4">
-        {back}
-        <ErrorState title="We couldn't load this register" onRetry={() => refetch()} retrying={isFetching} />
-      </div>
-    )
+    return <><PageHood title="Register" leading={back} /><ErrorState title="We couldn't load this register" onRetry={() => refetch()} retrying={isFetching} /></>
   }
 
   const { meeting, counts } = register
@@ -193,158 +186,105 @@ export function MeetingRegister({ meetingId, onBack }: { meetingId: string; onBa
     cancel.mutate()
   }
 
-  const tiles: { label: string; value: number }[] = [
-    { label: 'Expected', value: counts.expected },
-    { label: 'Present', value: counts.present },
-    { label: 'Late', value: counts.late },
-    { label: 'Joined online', value: counts.joined },
-    { label: 'Excused', value: counts.excused },
-    { label: noAttendanceLabel(meeting.status), value: counts.absent },
-  ]
+  const arrived = counts.present + counts.late
 
   return (
-    <div className="space-y-4">
-      {back}
+    <div className="space-y-5">
+      <PageHood
+        title={meeting.title}
+        leading={back}
+        badge={cancelled ? 'Cancelled' : meeting.status === 'closed' ? 'Register closed' : undefined}
+        description={cancelled ? meetingAudienceLabel(meeting) : `${arrived} of ${counts.expected} in, ${meetingAudienceLabel(meeting)}`}
+      />
       {/* Only its line "could not be refreshed and may be out of date". */}
       <ListState query={registerQuery} isEmpty={false} empty={null}>{null}</ListState>
 
-      <div className="space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 className="min-w-0 break-words text-xl font-bold tracking-tight">{meeting.title}</h2>
-          {meeting.status === 'closed' && <Badge variant="secondary">Register closed</Badge>}
-          {cancelled && <Badge variant="destructive">Cancelled</Badge>}
-        </div>
-        <p className="text-sm text-muted-foreground">{meetingAudienceLabel(meeting)} · {formatMeetingTime(meeting.starts_at, meeting.ends_at)}</p>
-        <p className="break-words text-sm text-muted-foreground">{meetingWhere(meeting)}</p>
-      </div>
+      <p className="break-words px-2 text-body nav:px-0">
+        <span className="block font-semibold">{formatMeetingTime(meeting.starts_at, meeting.ends_at)}</span>
+        <span className="mt-0.5 block text-muted-foreground">{meetingWhere(meeting)}</span>
+      </p>
 
       {open && (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-2 p-4 text-center sm:p-6">
-            <p className="text-sm font-medium text-muted-foreground">Check-in code</p>
-            <p className="select-all font-mono text-5xl font-bold tracking-[0.2em] sm:text-7xl" aria-label={`Check-in code ${meeting.check_in_code.split('').join(' ')}`}>
+        <section aria-label="Check-in code" className="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-xl bg-card p-4 nav:px-6 nav:py-5">
+          <div>
+            <p className="text-label">Check-in code</p>
+            <p className="mt-1 select-all text-[2.75rem] font-extrabold leading-[3.25rem] tracking-[0.08em] nav:text-[4rem] nav:leading-[4.5rem]" aria-label={`Check-in code ${meeting.check_in_code.split('').join(' ')}`}>
               {meeting.check_in_code}
             </p>
-            <p className="max-w-md text-xs text-muted-foreground">
-              Read it out or show it at the meeting. Officers type it under Check in, from 30 minutes before the start until an hour after the end.
-            </p>
-            <Button type="button" variant="outline" size="sm" onClick={() => setCodeOnScreen(true)}><Maximize2 aria-hidden />Show full screen</Button>
-          </CardContent>
-        </Card>
+          </div>
+          <p className="max-w-md flex-[1_1_14rem] text-body text-muted-foreground">
+            Read it out or show it at the meeting. Officers type it under Check in, from 30 minutes before the start until an hour after the end.
+          </p>
+          <Button type="button" variant="outline" onClick={() => setCodeOnScreen(true)}><Maximize2 aria-hidden />Show full screen</Button>
+        </section>
       )}
 
       {!cancelled && (
         <>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold">Attendance</h3>
+          <div className="flex flex-wrap gap-2">
+            {counts.joined > 0 && (
+              <Button type="button" onClick={() => confirmJoined.mutate()} pending={confirmJoined.isPending} disabled={busy} className="h-auto min-h-11 whitespace-normal py-2">
+                Confirm all who joined online ({counts.joined})
+              </Button>
+            )}
+            {open && <Button type="button" variant="dark" onClick={closeRegister} pending={close.isPending} disabled={busy}>Close register</Button>}
+            {open && <Button type="button" variant="outline" onClick={() => setEditing(true)} disabled={busy}>Change details</Button>}
+            <Button type="button" variant="outline" onClick={() => void download(register)} pending={downloading}>{!downloading && <Download aria-hidden />}Download CSV</Button>
+            {open && <Button type="button" variant="ghost" onClick={cancelThisMeeting} pending={cancel.isPending} disabled={busy}>Cancel meeting</Button>}
+          </div>
+
+          <section className="space-y-3" aria-labelledby="register-attendance">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 nav:px-0">
+              <h2 id="register-attendance" className="text-title-sm font-extrabold">Attendance</h2>
               <Button type="button" variant="outline" size="sm" onClick={() => void refresh()} pending={isFetching && !busy} disabled={busy}>
                 {!(isFetching && !busy) && <RefreshCw aria-hidden />}Refresh
               </Button>
+              {meeting.mode !== 'in_person' && (
+                <p className="w-full text-caption text-muted-foreground">
+                  {ATTENDANCE_CHANNEL_LABELS.in_person} {channels.in_person}, {ATTENDANCE_CHANNEL_LABELS.online.toLowerCase()} {channels.online}
+                </p>
+              )}
             </div>
-            <dl className="grid grid-cols-3 gap-2 sm:grid-cols-6">
-              {tiles.map(tile => (
-                <div key={tile.label} className="rounded-lg border bg-card p-2 text-center">
-                  <dd className="text-xl font-bold tabular-nums">{tile.value}</dd>
-                  <dt className="text-xs leading-tight text-muted-foreground">{tile.label}</dt>
-                </div>
-              ))}
-            </dl>
-            {meeting.mode !== 'in_person' && (
-              <p className="text-xs text-muted-foreground">
-                {ATTENDANCE_CHANNEL_LABELS.in_person}: {channels.in_person} · {ATTENDANCE_CHANNEL_LABELS.online}: {channels.online}
-              </p>
-            )}
-          </div>
-
-          <div className="flex flex-wrap gap-2">
-            {counts.joined > 0 && (
-              <Button type="button" onClick={() => confirmJoined.mutate()} pending={confirmJoined.isPending} disabled={busy}>
-                {!confirmJoined.isPending && <CheckCheck aria-hidden />}Confirm all who joined online ({counts.joined})
-              </Button>
-            )}
-            {open && (
-              <Button type="button" variant="outline" onClick={closeRegister} pending={close.isPending} disabled={busy}>
-                {!close.isPending && <Lock aria-hidden />}Close register
-              </Button>
-            )}
-            <Button type="button" variant="outline" onClick={() => void download(register)} pending={downloading}>{!downloading && <Download aria-hidden />}Download CSV</Button>
-            {open && <Button type="button" variant="outline" onClick={() => setEditing(true)} disabled={busy}><Pencil aria-hidden />Change details</Button>}
-            {open && (
-              <Button type="button" variant="ghost" onClick={cancelThisMeeting} pending={cancel.isPending} disabled={busy} className="text-destructive">
-                {!cancel.isPending && <Ban aria-hidden />}Cancel meeting
-              </Button>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            <div className="relative">
-              <label htmlFor={searchId} className="sr-only">Search the register by name</label>
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-              <Input id={searchId} value={search} onChange={event => { setSearch(event.target.value); setJustMarked(new Set()) }} placeholder="Search by name" className="pl-9" autoComplete="off" />
-            </div>
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1" role="group" aria-label="Show">
-              {REGISTER_FILTERS.map(option => (
-                <button
-                  key={option.value}
-                  type="button"
-                  aria-pressed={filter === option.value}
-                  onClick={() => { setFilter(option.value); setJustMarked(new Set()) }}
-                  className={cn(
-                    'min-h-10 shrink-0 whitespace-nowrap rounded-full border px-3 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8',
-                    filter === option.value ? 'border-primary bg-primary/10 text-primary' : 'border-input bg-background text-muted-foreground hover:bg-accent',
+            <Tabs value={filter} onValueChange={value => { setFilter(value as RegisterFilter); setJustMarked(new Set()) }}>
+              <HoodTabs flush label="Show" items={REGISTER_FILTERS.map(option => ({ value: option.value, label: option.value === 'none' ? noAttendanceLabel(meeting.status) : option.label, count: filterCounts[option.value] }))} />
+              <TabsContent value={filter} className="mt-3 space-y-3">
+                <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+                  <SearchField label="Search the register by name" value={search} onChange={event => { setSearch(event.target.value); setJustMarked(new Set()) }} placeholder="A name" autoComplete="off" />
+                  {hybrid && (
+                    <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-1.5">
+                      <span className="text-body text-muted-foreground">Mark present or late as</span>
+                      <Segmented<AttendanceChannel> label="Mark officers as attending" value={markingAs} onChange={setMarkingAs} className="[&>button]:flex-auto [&>button]:whitespace-nowrap"
+                        options={(['in_person', 'online'] as const).map(option => ({ value: option, label: ATTENDANCE_CHANNEL_LABELS[option] }))} />
+                    </div>
                   )}
-                >
-                  {option.value === 'none' ? noAttendanceLabel(meeting.status) : option.label} {filterCounts[option.value]}
-                </button>
-              ))}
-            </div>
-            {hybrid && (
-              <div className="flex flex-wrap items-center gap-2 text-sm" role="group" aria-label="Mark officers as attending">
-                <span className="text-muted-foreground">Mark present or late as</span>
-                {(['in_person', 'online'] as const).map(option => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={markingAs === option}
-                    onClick={() => setMarkingAs(option)}
-                    className={cn(
-                      'min-h-10 rounded-md border px-3 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8',
-                      markingAs === option ? 'border-primary bg-primary/10 text-primary' : 'border-input bg-background hover:bg-accent',
-                    )}
-                  >
-                    {ATTENDANCE_CHANNEL_LABELS[option]}
-                  </button>
-                ))}
-              </div>
-            )}
+                </div>
 
-            {shown.length === 0 ? (
-              <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-                {register.officers.length === 0 ? 'Nobody is expected at this meeting yet.' : 'Nobody matches that search or filter.'}
-              </p>
-            ) : (
-              <ul className="divide-y rounded-lg border">
-                {shown.map(officer => (
-                  <RegisterRow
-                    key={officer.user_id}
-                    officer={officer}
-                    meetingStatus={meeting.status}
-                    disabled={deciding || officer.user_id in pendingMarks}
-                    changing={officer.user_id in pendingMarks}
-                    // Someone who tapped Join is online, whatever the switch above says.
-                    onMark={as => mark(officer, as, hybrid && (as === 'present' || as === 'late')
-                      ? (officer.attendance?.status === 'joined' ? 'online' : markingAs)
-                      : null)}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
+                {shown.length === 0 ? (
+                  <RoadMessage title={register.officers.length === 0 ? 'Nobody is expected at this meeting yet' : 'Nobody matches that search or filter'} className="rounded-xl bg-card" />
+                ) : (
+                  <ul role="list" className="divide-y overflow-hidden rounded-xl bg-card">
+                    {shown.map(officer => (
+                      <RegisterRow
+                        key={officer.user_id}
+                        officer={officer}
+                        meetingStatus={meeting.status}
+                        disabled={deciding || officer.user_id in pendingMarks}
+                        changing={officer.user_id in pendingMarks}
+                        // Someone who tapped Join is online, whatever the switch above says.
+                        onMark={as => mark(officer, as, hybrid && (as === 'present' || as === 'late')
+                          ? (officer.attendance?.status === 'joined' ? 'online' : markingAs)
+                          : null)}
+                      />
+                    ))}
+                  </ul>
+                )}
+              </TabsContent>
+            </Tabs>
+          </section>
         </>
       )}
 
-      {cancelled && <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">This meeting was cancelled, so it has no register.</p>}
+      {cancelled && <RoadMessage state="cancelled" title="This meeting was cancelled" className="rounded-xl bg-card">It has no register.</RoadMessage>}
 
       {editing && (
         <MeetingFormDialog
@@ -361,7 +301,7 @@ export function MeetingRegister({ meetingId, onBack }: { meetingId: string; onBa
             <DialogTitle>{meeting.title}</DialogTitle>
             <DialogDescription>Open Meetings in the app, tap Check in and type this code.</DialogDescription>
           </DialogHeader>
-          <p className="py-8 text-center font-mono text-[16vw] font-bold leading-none tracking-[0.12em] sm:py-12 sm:text-[7rem]">{meeting.check_in_code}</p>
+          <p className="py-8 text-center text-[17vw] font-extrabold leading-none tracking-[0.06em] sm:py-12 sm:text-[7rem]">{meeting.check_in_code}</p>
         </DialogContent>
       </Dialog>
     </div>
@@ -379,44 +319,45 @@ function RegisterRow({ officer, meetingStatus, disabled, changing, onMark }: {
   const name = officer.full_name || 'Unnamed officer'
   const detail = [teamLabel(officer.team), unitLabel(officer.oscar)].filter(Boolean).join(' · ')
   return (
-    <li className="space-y-2 p-3">
-      <div className="flex items-center gap-3">
-        <Avatar className="h-9 w-9">
-          {officer.photo_url ? <AvatarImage src={officer.photo_url} loading="lazy" /> : <AvatarFallback className="text-xs font-semibold text-muted-foreground">{initials(officer.full_name)}</AvatarFallback>}
+    <li className="flex flex-wrap items-center gap-x-4 gap-y-2.5 px-3.5 py-3">
+      <div className="flex min-w-0 flex-[1_1_17rem] items-center gap-3">
+        <Avatar>
+          {officer.photo_url ? <AvatarImage src={officer.photo_url} loading="lazy" /> : <AvatarFallback>{initials(officer.full_name)}</AvatarFallback>}
         </Avatar>
         <div className="min-w-0 flex-1">
-          <p className="truncate text-sm font-medium">{name}</p>
-          <p className="truncate text-xs text-muted-foreground">
-            {[detail, officer.expected ? '' : 'Not on the expected list'].filter(Boolean).join(' · ') || ' '}
+          <p className="break-words text-row">{name}</p>
+          <p className="break-words text-caption text-muted-foreground">
+            {[detail, officer.expected ? '' : 'Not on the expected list'].filter(Boolean).join(', ') || ' '}
           </p>
         </div>
-        <div className="flex shrink-0 flex-col items-end gap-0.5">
+        <div className="flex max-w-[45%] shrink-0 flex-col items-end gap-0.5 text-right">
           <span className="flex items-center gap-1.5">
-            {changing && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-label="Saving" />}
+            {changing && <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Saving" />}
             {row
-              ? <Badge variant={STATUS_BADGE[row.status]} className="max-w-[9.5rem] truncate">{row.status === 'joined' ? 'Joined online' : attendanceLabel(row)}</Badge>
-              : <Badge variant="outline" className="text-muted-foreground">{noAttendanceLabel(meetingStatus)}</Badge>}
+              ? <Badge variant={STATUS_BADGE[row.status]} className="whitespace-normal">{row.status === 'joined' ? 'Joined online' : attendanceLabel(row)}</Badge>
+              : <span className="text-caption text-muted-foreground">{noAttendanceLabel(meetingStatus)}</span>}
           </span>
-          {row && row.status !== 'excused' && <span className="text-[11px] tabular-nums text-muted-foreground">{formatClock(row.checked_in_at)}</span>}
+          {row && row.status !== 'excused' && <span className="text-caption tabular-nums text-muted-foreground">{formatClock(row.checked_in_at)}</span>}
         </div>
       </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label={`Mark ${name}`}>
+      {/* One width on desktop, with or without Clear, so the marks and the status stand in columns. */}
+      <div className="flex w-full flex-wrap gap-1.5 nav:w-[19.5rem] nav:gap-2" role="group" aria-label={`Mark ${name}`}>
         {MARKS.map(({ mark, label }) => (
           <Button
             key={mark}
             type="button"
             size="sm"
-            variant={row?.status === mark ? 'secondary' : 'outline'}
+            variant={row?.status === mark ? 'dark' : 'outline'}
             aria-pressed={row?.status === mark}
             disabled={disabled}
             onClick={() => onMark(mark)}
-            className="flex-1 sm:flex-none"
+            className="flex-1 px-2 nav:flex-none nav:px-3"
           >
             {row?.status === 'joined' && mark === 'present' ? 'Confirm' : label}
           </Button>
         ))}
         {row && (
-          <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onMark('remove')} aria-label={`Clear the entry for ${name}`}>
+          <Button type="button" size="sm" variant="ghost" className="px-2 nav:px-3" disabled={disabled} onClick={() => onMark('remove')} aria-label={`Clear the entry for ${name}`}>
             Clear
           </Button>
         )}

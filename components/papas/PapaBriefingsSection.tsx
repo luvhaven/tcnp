@@ -2,9 +2,8 @@
 
 import { createClient } from '@/lib/supabase/client'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Card, CardContent } from '@/components/ui/card'
-import { Loader2, BookOpen, RotateCw } from 'lucide-react'
-import { Button } from '@/components/ui/button'
+import { ErrorState } from '@/components/ui/error-state'
+import { Skeleton } from '@/components/ui/skeleton'
 import PapaBriefingCard, { type PapaBriefingPapa } from './PapaBriefingCard'
 import { getBriefingConfig, canEditBriefing } from '@/lib/constants/papaBriefingFields'
 import { useUnitAccess } from '@/hooks/useUnitAccess'
@@ -35,7 +34,7 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
     // One entourage figure is shown from either column (see entourageOf).
     ...(config?.viewFields.some((field) => field.key.startsWith('entourage_')) ? ['entourage_count', 'entourage_size'] : []),
   ])]
-  const { data: papas = [], isLoading, isError, refetch } = useQuery<PapaBriefingPapa[]>({
+  const { data: papas = [], isLoading, isError, isFetching, refetch } = useQuery<PapaBriefingPapa[]>({
     queryKey: ['papa-briefings', providedUserId || 'session-user', role],
     enabled: Boolean(config) && providedUserId !== null,
     queryFn: async () => {
@@ -90,52 +89,44 @@ export default function PapaBriefingsSection({ role, userId: providedUserId }: P
 
   if (!config) return null // role has no briefing config
 
+  const heading = (
+    <div className="px-2 nav:px-0">
+      <h2 className="text-title-sm font-extrabold">{config.sectionTitle}</h2>
+      {papas.length > 0 && <p className="mt-0.5 text-caption text-muted-foreground">{config.description}</p>}
+    </div>
+  )
+
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center py-8">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
+      <div className="space-y-2" role="status" aria-busy="true">
+        {heading}
+        <span className="sr-only">Loading briefings</span>
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {[0, 1].map((card) => (
+            <div key={card} className="space-y-3 rounded-xl bg-card p-4">
+              <Skeleton className="h-10 w-2/3" />
+              <Skeleton className="h-4 w-full" />
+              <Skeleton className="h-4 w-1/2" />
+            </div>
+          ))}
+        </div>
       </div>
     )
   }
 
   return (
-    <div className="space-y-4">
-      {/* Section header */}
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="p-2 rounded-lg bg-primary/10">
-          <BookOpen className="h-5 w-5 text-primary" />
-        </div>
-        <div className="min-w-0 flex-1">
-          <h2 className="text-lg font-semibold">{config.sectionTitle}</h2>
-          <p className="text-sm text-muted-foreground">{config.description}</p>
-        </div>
-        {canEdit && (
-          <span className="w-fit basis-full text-xs sm:ml-auto sm:basis-auto bg-primary/10 text-primary px-2 py-1 rounded-full font-medium">
-            You can edit these briefings
-          </span>
-        )}
-      </div>
+    <div className="space-y-2">
+      {heading}
 
-      {/* Papa cards */}
       {isError && papas.length === 0 ? (
-        <Card role="alert">
-          <CardContent className="flex flex-wrap items-center justify-between gap-3 py-6 text-sm">
-            <span>Unable to load Papa briefings. Please try again.</span>
-            <Button variant="outline" size="sm" onClick={() => void refetch()}>
-              <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" /> Retry
-            </Button>
-          </CardContent>
-        </Card>
+        <div className="rounded-xl bg-card">
+          <ErrorState title="Papa briefings did not load" onRetry={() => void refetch()} retrying={isFetching} />
+        </div>
       ) : papas.length === 0 ? (
-        <Card>
-          <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            <BookOpen className="h-8 w-8 mx-auto mb-3 opacity-30" />
-            <p>No Papas on your Programme yet.</p>
-            <p className="text-xs mt-1">Briefings will appear here once Papas are added.</p>
-          </CardContent>
-        </Card>
+        // One line: with no Papas there is nothing here to hold the rest of the page down for.
+        <p className="rounded-xl bg-card px-4 py-3.5 text-body text-muted-foreground">No Papas on your programme yet. Their briefings appear here once they are added.</p>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
           {papas.map((papa) => (
             <PapaBriefingCard
               key={papa.id}

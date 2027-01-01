@@ -16,20 +16,22 @@ import { formatLagosDateTime } from "@/lib/lagos-date"
 import { OfficerPicker } from "@/components/platform/OfficerPicker"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Rows, SearchField, Section, Segmented } from "@/components/route/PageParts"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
-import {
-  Megaphone, Users, Loader2, Search, CheckCircle2, XCircle, CircleDashed, UserCheck, Clock,
-} from "lucide-react"
+import { Check, CircleCheck, CircleX, Megaphone, UserCheck, Users } from "lucide-react"
+
+/** "delta_oscar" is "Delta Oscar". */
+const toTitleCase = (value: string) => value.replace(/_/g, " ").replace(/\b\w/g, letter => letter.toUpperCase())
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -250,19 +252,16 @@ export function RequestAvailabilityButton({
     <>
       <Button
         variant="outline"
-        size="sm"
-        className={cn("h-9 gap-1 border-primary/40 text-primary hover:bg-primary/10", triggerClassName)}
+        className={triggerClassName}
         onClick={() => setOpen(true)}
         aria-label={`Request availability for ${programName}`}
       >
-        <Megaphone className="h-4 w-4" aria-hidden="true" /> <span className="hidden lg:inline">Request Availability</span>
+        <Megaphone aria-hidden="true" /> <span className="hidden lg:inline">Request availability</span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen} dirty={Boolean(form.message.trim())}>
         <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Megaphone className="h-5 w-5 text-primary" aria-hidden="true" /> Mission Request
-            </DialogTitle>
+          <DialogHeader className="mb-4">
+            <DialogTitle>Ask who is available</DialogTitle>
             <DialogDescription>
               Ask the selected officers to confirm their availability for <strong>{programName}</strong>.
             </DialogDescription>
@@ -276,7 +275,7 @@ export function RequestAvailabilityButton({
                   disabled={sending}
                   onToggle={officer => setTestOfficers(current => current.includes(officer.id) ? current.filter(id => id !== officer.id) : [...current, officer.id])}
                 />
-                <p className="text-xs text-muted-foreground">
+                <p className="text-caption text-muted-foreground">
                   Test mode: only the {testOfficers.length === 1 ? "officer" : "officers"} you tick {testOfficers.length === 1 ? "is" : "are"} asked, and they join the test. No other officer is notified or can see this request.
                 </p>
               </div>
@@ -292,16 +291,16 @@ export function RequestAvailabilityButton({
                 </SelectContent>
               </Select>
               {showUnsetGender && (
-                <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-foreground">
+                <div className="rounded-lg bg-warning-wash px-3.5 py-2.5 text-body text-foreground">
                   <p>
                     {unsetGenderCount === 1 ? "1 active officer has" : `${unsetGenderCount} active officers have`} no gender
                     on their profile and will not be asked unless you include them.
                   </p>
-                  <label htmlFor={includeUnsetId} className="mt-2 flex min-h-[44px] cursor-pointer items-center gap-2 font-medium sm:min-h-0">
+                  <label htmlFor={includeUnsetId} className="mt-1 flex min-h-11 cursor-pointer items-center gap-2.5 font-bold">
                     <input
                       id={includeUnsetId}
                       type="checkbox"
-                      className="h-4 w-4 rounded border-input"
+                      className="h-5 w-5 shrink-0 accent-foreground"
                       checked={includeUnsetGender}
                       onChange={e => setIncludeUnsetGender(e.target.checked)}
                       disabled={sending}
@@ -315,20 +314,19 @@ export function RequestAvailabilityButton({
             <div className="space-y-2">
               <Label htmlFor={messageId}>Message (optional)</Label>
               <Textarea id={messageId} rows={3} value={form.message} onChange={(e) => setForm({ ...form, message: e.target.value })}
-                placeholder="Brief the team on dates, dress code, reporting time…" />
+                placeholder="Dates, dress code, reporting time" />
             </div>
             <div className="space-y-2">
-              <Label htmlFor={deadlineId}>Response deadline *</Label>
+              <Label htmlFor={deadlineId}>Answer before</Label>
               <Input id={deadlineId} type="datetime-local" value={form.deadline} onChange={(e) => setForm({ ...form, deadline: e.target.value })} required />
             </div>
-            <div className="flex gap-2">
-              <DialogClose className="flex-1">Cancel</DialogClose>
-              <Button className="flex-1 gap-2" onClick={send} disabled={sending || !form.deadline || (testMode && testOfficers.length === 0)}>
-                {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Megaphone className="h-4 w-4" />}
-                {sending ? "Sending…" : testMode ? "Send test request" : "Send request"}
-              </Button>
-            </div>
           </div>
+          <DialogFooter className="mt-5">
+            <DialogClose>Cancel</DialogClose>
+            <Button onClick={send} pending={sending} disabled={sending || !form.deadline || (testMode && testOfficers.length === 0)}>
+              {sending ? "Sending" : testMode ? "Send test request" : "Send request"}
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>
@@ -490,29 +488,21 @@ export function AvailabilityRosterButton({
     <>
       <Button
         variant="outline"
-        size="sm"
-        className={cn("h-9 gap-1", triggerClassName)}
+        className={triggerClassName}
         onClick={() => setOpen(true)}
         aria-label={`Availability roster for ${programName}`}
       >
-        <Users className="h-4 w-4" aria-hidden="true" /> <span className="hidden lg:inline">Roster</span>
+        <Users aria-hidden="true" /> <span className="hidden lg:inline">Roster</span>
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-2xl">
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5 text-primary" /> Availability: {programName}
-            </DialogTitle>
+          <DialogHeader className="mb-4">
+            <DialogTitle>Availability, {programName}</DialogTitle>
             <DialogDescription>
               {shownRequests.length > 1 ? (
                 `Answers to ${shownRequests.length} open requests: ${shownRequests.map(request => audienceLabel(request.audience)).join(", ")}`
               ) : latestRequest ? (
-                <span className="inline-flex flex-wrap items-center gap-2">
-                  <span>{latestRequest.title}</span>
-                  <Badge variant="outline" className="gap-1 text-xs">
-                    <Clock className="h-3 w-3" /> {isOpenRequest(latestRequest, Date.now()) ? "closes" : "closed"} {formatLagosDateTime(latestRequest.deadline)}
-                  </Badge>
-                </span>
+                <>{latestRequest.title}, {isOpenRequest(latestRequest, Date.now()) ? "closes" : "closed"} {formatLagosDateTime(latestRequest.deadline)}</>
               ) : requestsQuery.data ? (
                 "Nobody has been asked yet."
               ) : (
@@ -525,13 +515,13 @@ export function AvailabilityRosterButton({
           {!requestsQuery.data && (
             requestsQuery.isError
               ? <ErrorState title="Could not load the requests for this programme" onRetry={() => void requestsQuery.refetch()} retrying={requestsQuery.isFetching} />
-              : <div role="status" className="skeleton h-24 rounded-lg"><span className="sr-only">Loading</span></div>
+              : <div role="status"><Skeleton className="h-24 w-full rounded-lg" /><span className="sr-only">Loading</span></div>
           )}
           {requestsQuery.data && requests.length === 0 && (
-            <p className="py-6 text-center text-sm text-muted-foreground">No availability request has been sent for this programme yet.</p>
+            <p className="py-6 text-center text-body text-muted-foreground">No availability request has been sent for this programme yet.</p>
           )}
           {requests.length > 1 && (
-            <div className="space-y-1.5">
+            <div className="mb-4 space-y-1.5">
               <Label htmlFor={pickerId}>Requests shown</Label>
               <Select value={picked} onValueChange={value => { setPicked(value); setSelected([]) }}>
                 <SelectTrigger id={pickerId}><SelectValue /></SelectTrigger>
@@ -548,15 +538,15 @@ export function AvailabilityRosterButton({
           {/* A test request reaches only the officers the Super Admin picked; asking
               "officers who were missed" would address it to everyone. */}
           {latestRequest && requestStillOpen && latestRequest.is_test !== true && (
-            <div className="flex flex-col gap-2 rounded-md border p-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+            <div className="mb-4 flex flex-col gap-2 rounded-lg border border-border px-3.5 py-3 text-body sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <div className="space-y-1">
                 <p className="text-muted-foreground">Officers who joined or updated their profile since the {shownRequests.length > 1 ? `last request (${audienceLabel(latestRequest.audience)})` : "request"} was sent can be asked too.</p>
                 {isGenderAudience(latestRequest.audience ?? "") && (
-                  <label htmlFor={addUnsetId} className="flex min-h-[44px] cursor-pointer items-center gap-2 sm:min-h-0">
+                  <label htmlFor={addUnsetId} className="flex min-h-11 cursor-pointer items-center gap-2.5 text-foreground">
                     <input
                       id={addUnsetId}
                       type="checkbox"
-                      className="h-4 w-4 rounded border-input"
+                      className="h-5 w-5 shrink-0 accent-foreground"
                       checked={addUnsetGender}
                       onChange={e => setAddUnsetGender(e.target.checked)}
                       disabled={addingRecipients}
@@ -565,8 +555,7 @@ export function AvailabilityRosterButton({
                   </label>
                 )}
               </div>
-              <Button size="sm" variant="outline" className="h-11 shrink-0 gap-1.5 sm:h-9" onClick={addRecipients} disabled={addingRecipients}>
-                {addingRecipients ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Megaphone className="h-4 w-4" aria-hidden="true" />}
+              <Button variant="outline" className="shrink-0" onClick={addRecipients} pending={addingRecipients}>
                 Ask officers who were missed
               </Button>
             </div>
@@ -574,21 +563,19 @@ export function AvailabilityRosterButton({
 
           {latestRequest && (
             <div className="space-y-4">
-              {/* Stats + filters */}
-              <div className="flex flex-wrap items-center gap-2">
-                <button type="button" aria-pressed={filter === "yes"} onClick={() => setFilter("yes")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "yes" ? "border-success bg-success/10 text-success" : "hover:bg-muted")}>
-                  <CheckCircle2 className="h-3.5 w-3.5" /> Available ({yesCount})
-                </button>
-                <button type="button" aria-pressed={filter === "no"} onClick={() => setFilter("no")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "no" ? "border-destructive bg-destructive/10 text-destructive" : "hover:bg-muted")}>
-                  <XCircle className="h-3.5 w-3.5" /> Unavailable ({noCount})
-                </button>
-                <button type="button" aria-pressed={filter === "all"} onClick={() => setFilter("all")} className={cn("inline-flex min-h-11 sm:min-h-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors", filter === "all" ? "border-primary bg-primary/10 text-primary" : "hover:bg-muted")}>
-                  <CircleDashed className="h-3.5 w-3.5" /> All ({responses.length})
-                </button>
-                <div className="relative w-full sm:ml-auto sm:w-auto">
-                  <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                  <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search name, unit, team…" aria-label="Search the answers" className="w-full pl-8 sm:h-9 sm:w-52" />
-                </div>
+              <div className="flex flex-wrap items-center gap-3">
+                <Segmented
+                  label="Answers shown"
+                  className="w-full whitespace-nowrap sm:w-auto sm:shrink-0"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "yes", label: `Yes ${yesCount}` },
+                    { value: "no", label: `No ${noCount}` },
+                    { value: "all", label: `All ${responses.length}` },
+                  ]}
+                />
+                <SearchField value={search} onChange={(e) => setSearch(e.target.value)} label="Search the answers" placeholder="Name, unit or team" />
               </div>
 
               {/* Roster list */}
@@ -596,67 +583,54 @@ export function AvailabilityRosterButton({
                 query={responsesQuery}
                 errorTitle="Could not load the answers"
                 isEmpty={filtered.length === 0}
-                empty={<p className="py-8 text-center text-sm text-muted-foreground">
+                empty={<p className="py-8 text-center text-body text-muted-foreground">
                   {responses.length === 0 ? "No answers yet. They appear here as officers respond." : "No answer matches this filter."}
                 </p>}
               >
-                <div className="max-h-[320px] space-y-1.5 overflow-y-auto pr-1">
+                <ul role="list" className="max-h-[320px] overflow-y-auto rounded-lg border border-border">
                   {filtered.map(r => {
                     const alreadyAssigned = assignedUserIdSet.has(r.user_id)
                     const canSelect = r.response === "yes" && !alreadyAssigned && !isLoadingAssignments && !assignmentsFailed
+                    const name = r.users?.full_name ?? r.users?.email ?? "Officer"
+                    const post = [r.users?.role && toTitleCase(r.users.role), r.users?.team && `Team ${toTitleCase(r.users.team)}`].filter(Boolean).join(", ")
                     return (
-                      <label
-                      key={r.id}
-                      className={cn(
-                        "flex items-center gap-3 rounded-lg border p-2.5 large-text:flex-wrap transition-colors",
-                        canSelect && "cursor-pointer",
-                        selected.includes(r.user_id) ? "border-primary bg-primary/5" : "hover:bg-muted/50",
-                        r.response === "no" && "bg-muted/30"
-                      )}
-                    >
-                      {canSelect && (
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 accent-primary"
-                          checked={selected.includes(r.user_id)}
-                          onChange={(e) => setSelected(prev => e.target.checked ? [...prev, r.user_id] : prev.filter(id => id !== r.user_id))}
-                        />
-                      )}
-                      {r.response === "yes" && alreadyAssigned && (
-                        <Badge variant="outline" className="shrink-0 border-success/40 text-success">Already assigned</Badge>
-                      )}
-                      {r.response === "yes" && !alreadyAssigned && isLoadingAssignments && (
-                        <span className="shrink-0 text-xs text-muted-foreground">Checking assignment…</span>
-                      )}
-                      {r.response === "yes" && !alreadyAssigned && assignmentsFailed && (
-                        <span className="shrink-0 text-xs text-destructive">Assignment check failed</span>
-                      )}
-                      <Avatar className="h-9 w-9">
-                        {r.users?.photo_url ? <AvatarImage src={r.users.photo_url} /> : <AvatarFallback className="text-xs">{initials(r.users?.full_name)}</AvatarFallback>}
-                      </Avatar>
-                      <div className="min-w-0 flex-1 large-text:basis-20">
-                        <p className="truncate text-sm font-medium">{r.users?.full_name ?? r.users?.email ?? "Officer"}</p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1">
-                          {r.users?.role && <Badge variant="secondary" className="text-[11px] uppercase">{r.users.role.replace(/_/g, " ")}</Badge>}
-                          {r.users?.team && <Badge variant="outline" className="text-[11px] uppercase text-primary border-primary/40">{r.users.team}</Badge>}
-                        </div>
-                        {r.note && <p className="mt-0.5 truncate text-xs text-muted-foreground">“{r.note}”</p>}
-                      </div>
-                      <Badge className={cn("border-0 text-xs", r.response === "yes" ? "bg-success/10 text-success" : "bg-destructive/10 text-destructive")}>
-                        {r.response === "yes" ? "Available" : "Unavailable"}
-                      </Badge>
-                      </label>
+                      <li key={r.id} className="border-t border-border first:border-t-0">
+                        <label className={cn("flex min-h-[60px] items-center gap-3 px-3.5 py-2.5", canSelect && "cursor-pointer hover:bg-muted/50", selected.includes(r.user_id) && "bg-primary-wash")}>
+                          {canSelect && (
+                            <input
+                              type="checkbox"
+                              className="h-5 w-5 shrink-0 accent-foreground"
+                              checked={selected.includes(r.user_id)}
+                              onChange={(e) => setSelected(prev => e.target.checked ? [...prev, r.user_id] : prev.filter(id => id !== r.user_id))}
+                            />
+                          )}
+                          <Avatar className="h-10 w-10 shrink-0">
+                            {r.users?.photo_url ? <AvatarImage src={r.users.photo_url} /> : <AvatarFallback className="text-caption font-bold">{initials(r.users?.full_name)}</AvatarFallback>}
+                          </Avatar>
+                          <span className="min-w-0 flex-1">
+                            <span className="block break-words text-row">{name}</span>
+                            {post && <span className="block text-caption text-muted-foreground">{post}</span>}
+                            {r.note && <span className="block break-words text-caption text-foreground">“{r.note}”</span>}
+                            {r.response === "yes" && !alreadyAssigned && isLoadingAssignments && <span className="block text-caption text-muted-foreground">Checking assignment</span>}
+                            {r.response === "yes" && !alreadyAssigned && assignmentsFailed && <span className="block text-caption font-bold text-warning-text">Assignment check failed</span>}
+                          </span>
+                          <span className="flex max-w-[45%] shrink-0 items-center gap-1.5 text-right text-caption font-bold">
+                            {r.response === "yes" ? <CircleCheck className="h-5 w-5 shrink-0 text-success-text" aria-hidden="true" /> : <CircleX className="h-5 w-5 shrink-0" aria-hidden="true" />}
+                            {r.response === "no" ? "Unavailable" : alreadyAssigned ? "Already assigned" : "Available"}
+                          </span>
+                        </label>
+                      </li>
                     )
                   })}
-                </div>
+                </ul>
               </ListState>
 
               {/* Bulk assign action */}
               {canAssign && selected.length > 0 && (
-                <div className="flex items-center justify-between rounded-lg large-text:flex-wrap large-text:gap-2 border border-primary/30 bg-primary/5 p-3">
-                  <p className="text-sm font-medium">{selected.length} selected</p>
-                  <Button size="sm" className="gap-1 large-text:h-auto large-text:min-h-10 large-text:max-w-full large-text:whitespace-normal large-text:py-1" onClick={assignSelected} disabled={assigning}>
-                    {assigning ? <Loader2 className="h-4 w-4 animate-spin" /> : <UserCheck className="h-4 w-4" />}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <p className="text-body font-bold">{selected.length} selected</p>
+                  <Button onClick={assignSelected} pending={assigning} className="min-w-0 max-w-full whitespace-normal">
+                    {!assigning && <UserCheck aria-hidden="true" />}
                     Assign to {programName}
                   </Button>
                 </div>
@@ -734,64 +708,50 @@ export function MissionRequestPrompt({ currentUserId }: { currentUserId: string 
 
   return (
     <>
-      <div className="space-y-3">
-        {openRequests.map(req => (
-          <div key={req.id} className="relative overflow-hidden rounded-2xl border border-primary/40 bg-primary/5 p-4 shadow-sm">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 font-semibold">
-                  <Megaphone className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                  {req.title}
-                </p>
-                {req.message && <p className="mt-1 text-sm text-muted-foreground">{req.message}</p>}
-                <p className="mt-1 inline-flex items-center gap-1 text-xs text-muted-foreground">
-                  <Clock className="h-3 w-3" /> Respond before {formatLagosDateTime(req.deadline)}
-                </p>
+      <Section title={openRequests.length === 1 ? "Are you available?" : "Are you available for these?"}>
+        <Rows>
+          {openRequests.map(req => (
+            <li key={req.id} className="relative flex flex-wrap items-center gap-x-6 gap-y-3 px-3.5 py-3.5 before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+              <div className="min-w-0 flex-[1_1_16rem]">
+                <p className="break-words text-body-lg font-bold">{req.title}</p>
+                {req.message && <p className="mt-0.5 whitespace-pre-line break-words text-body">{req.message}</p>}
+                <p className="mt-0.5 text-caption tabular-nums text-muted-foreground">Answer before {formatLagosDateTime(req.deadline)}</p>
               </div>
-              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:shrink-0">
-                <Button
-                  className="gap-1 bg-success px-3 text-success-foreground hover:bg-success/90"
-                  onClick={() => answer(req, "yes")}
-                >
-                  <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> Yes, available
+              <div className="flex w-full flex-wrap gap-2 sm:w-auto">
+                <Button variant="dark" className="flex-[1_1_auto]" onClick={() => answer(req, "yes")}>
+                  <Check aria-hidden="true" /> Yes, available
                 </Button>
-                <Button
-                  variant="outline"
-                  className="gap-1 px-3 text-destructive"
-                  onClick={() => answer(req, "no")}
-                >
-                  <XCircle className="h-4 w-4" aria-hidden="true" /> Not available
+                <Button variant="outline" className="flex-[1_1_auto]" onClick={() => answer(req, "no")}>
+                  Not available
                 </Button>
               </div>
-            </div>
-          </div>
-        ))}
-      </div>
+            </li>
+          ))}
+        </Rows>
+      </Section>
 
       {/* Optional note + confirm */}
       <Dialog open={!!noteFor} onOpenChange={(open) => !open && setNoteFor(null)}>
         <DialogContent className="max-w-sm">
-          <DialogHeader>
-            <DialogTitle>{pendingResponse === "yes" ? "Confirm availability" : "Confirm unavailability"}</DialogTitle>
+          <DialogHeader className="mb-4">
+            <DialogTitle>{pendingResponse === "yes" ? "You are available" : "You are not available"}</DialogTitle>
             <DialogDescription>{noteFor?.title}</DialogDescription>
           </DialogHeader>
-          <div className="space-y-3">
-            <div className="space-y-2">
-              <Label htmlFor={noteId}>Note (optional)</Label>
-              <Textarea id={noteId} rows={2} value={note} onChange={(e) => setNote(e.target.value)}
-                placeholder={pendingResponse === "yes" ? "e.g. Available all days except Friday evening" : "e.g. Travelling for work that week"} />
-            </div>
-            <div className="flex gap-2">
-              <Button variant="outline" className="flex-1" onClick={() => setNoteFor(null)}>Cancel</Button>
-              <Button
-                className={cn("flex-1", pendingResponse === "yes" ? "bg-success text-success-foreground hover:bg-success/90" : "bg-destructive text-destructive-foreground hover:bg-destructive/90")}
-                disabled={respondMutation.isPending}
-                onClick={() => noteFor && respondMutation.mutate({ request: noteFor, response: pendingResponse, note })}
-              >
-                {respondMutation.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : "Confirm"}
-              </Button>
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor={noteId}>Note (optional)</Label>
+            <Textarea id={noteId} rows={2} value={note} onChange={(e) => setNote(e.target.value)}
+              placeholder={pendingResponse === "yes" ? "For example, all days except Friday evening" : "For example, travelling for work that week"} />
           </div>
+          <DialogFooter className="mt-5">
+            <Button variant="outline" onClick={() => setNoteFor(null)}>Cancel</Button>
+            <Button
+              variant="dark"
+              pending={respondMutation.isPending}
+              onClick={() => noteFor && respondMutation.mutate({ request: noteFor, response: pendingResponse, note })}
+            >
+              Confirm
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </>

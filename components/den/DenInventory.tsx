@@ -3,47 +3,36 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, Boxes, MoreHorizontal, Minus, PackagePlus, Plus } from "lucide-react"
+import { MoreHorizontal } from "lucide-react"
 import { toast } from "sonner"
 import DenBulkStock from "@/components/den/DenBulkStock"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
-import { StatCard } from "@/components/ui/stat-card"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import {
-  DEN_INVENTORY_KEY,
-  STOCK_MOVEMENT_LABEL,
-  availableStock,
-  compareInventoryItems,
-  formatQuantity,
-  parseAmount,
-  previewMovement,
-  stockLevel,
-  type DenInventoryItem,
-  type StockMovementType,
-} from "@/lib/den-inventory"
+import { DEN_INVENTORY_KEY, STOCK_MOVEMENT_LABEL, availableStock, compareInventoryItems, formatQuantity, parseAmount, previewMovement, stockLevel, type DenInventoryItem, type StockMovementType } from "@/lib/den-inventory"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { mustSave } from "@/lib/save-check"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
+import { FormWindow, Pair, PanelRow } from "@/components/nests/parts"
+import { Rows, Section } from "@/components/route/PageParts"
+import { useHoodAction } from "@/components/den/hood-action"
+import { Field } from "@/components/ui/field"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
   programName: string | null
   /** Head or platform admin: adds items, receives, counts and adjusts stock. */
   canManage: boolean
-  /** Head, sub-lead or platform admin: reserves stock, records usage without a programme. */
+  /** Head, sub-lead or platform admin: reserves stock, records usage without a Programme. */
   canCoordinate: boolean
-  /** A Den member: may record usage for a programme they are on. */
+  /** A Den member: may record usage for a Programme they are on. */
   isMember: boolean
   currentUserId: string | null
 }
@@ -199,12 +188,7 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
   const reservationHere = (itemId: string) => reservations.find(row => row.item_id === itemId && row.program_id === programId) ?? null
   const low = list.filter(item => stockLevel(item) === "low").length
   const out = list.filter(item => stockLevel(item) === "out").length
-  // "0" and "None" are answers, so they wait until the stock has been read.
   const known = items.data !== undefined
-  const unknownHint = items.isError ? "Could not check" : undefined
-  const figure = (value: number) => known ? value
-    : items.isError ? "—"
-      : <><span className="skeleton inline-block h-7 w-10 rounded-md" aria-hidden="true" /><span className="sr-only">Loading</span></>
   // Usage is tied to a programme for members; coordinators may also record it without one.
   const canUse = canCoordinate || (isMember && scoped)
 
@@ -219,7 +203,8 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
       title: `Retire ${item.name}?`,
       message: `It leaves the stock list${Number(item.quantity) > 0 ? `, with ${formatQuantity(item.quantity)} ${item.unit} still recorded` : ""}. Its history is kept.`,
       confirmText: "Retire item",
-      variant: "destructive",
+      // It is kept on record, so this is not a delete.
+      variant: "dark",
     })) retireItem.mutate(item)
   }
   const openMove = (item: DenInventoryItem, type: StockMovementType) => { setMoveForm({ amount: "", note: "" }); setMove({ item, type }) }
@@ -227,262 +212,202 @@ export default function DenInventory({ selectedProgram, programName, canManage, 
   const typed = move ? parseAmount(moveForm.amount, { allowNegative: move.type === "adjust", allowZero: move.type === "count" }) : null
   const preview = move && typed != null ? previewMovement(move.item, move.type, typed) : null
 
+  const standing = !known ? null : list.length === 0 ? null
+    : [out > 0 && `${out} out of stock`, low > 0 && `${low} running low`].filter(Boolean).join(", ")
+  // What is short comes first.
+  const rank = { out: 0, low: 1 } as Record<string, number>
+  const ordered = [...list].sort((a, b) => (rank[stockLevel(a)] ?? 2) - (rank[stockLevel(b)] ?? 2))
+  useHoodAction(canManage ? "Add item" : null, () => openItem(null))
+
   return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-3 gap-2 sm:gap-3 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
-        <StatCard label="Items" value={figure(list.length)} hint={known ? undefined : unknownHint} icon={Boxes} tone="primary" />
-        <StatCard label="Low stock" value={figure(low)} hint={known ? (low ? "At or below reorder level" : "None") : unknownHint} icon={AlertTriangle} tone={low ? "warning" : "neutral"} />
-        <StatCard label="Out of stock" value={figure(out)} hint={known ? (out ? "Nothing left" : "None") : unknownHint} icon={AlertTriangle} tone={out ? "destructive" : "neutral"} />
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-2 nav:px-0">
+        <div className="min-w-0 flex-1 basis-60 text-body">
+          {standing !== null && <p className={standing ? "font-semibold text-warning-text" : "text-muted-foreground"}>{standing || "Nothing is running low."}</p>}
+          <p className="text-muted-foreground">
+            {canUse
+              ? `Record what is used as it is used${programName ? `. It counts for ${programName}` : ""}.`
+              : isMember ? "Choose a programme you are on to record usage." : "Stock held by November (Den)."}
+          </p>
+        </div>
+        {canManage && <DenBulkStock currentUserId={currentUserId} existingNames={(items.data?.items ?? []).map(item => item.name)} />}
       </div>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <Boxes className="h-5 w-5" aria-hidden="true" />
-              Inventory
-              {programName && <Badge variant="outline">Usage and reservations for {programName}</Badge>}
-            </CardTitle>
-            <CardDescription>
-              {canUse
-                ? "Record what is used as it is used, and the count stays right."
-                : isMember ? "Choose a programme you are on to record usage." : "Stock held by November (Den)."}
-            </CardDescription>
-          </div>
-          {canManage && (
-            <div className="flex shrink-0 flex-wrap gap-2">
-              <DenBulkStock currentUserId={currentUserId} existingNames={(items.data?.items ?? []).map(item => item.name)} />
-              <Button size="sm" className="shrink-0" onClick={() => openItem(null)}>
-                <Plus aria-hidden="true" />
-                Add item
-              </Button>
-            </div>
-          )}
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={items}
-            isEmpty={list.length === 0}
-            errorTitle="Could not load inventory"
-            empty={<EmptyState icon={Boxes} title="No stock items yet" description={canManage ? "Add what the Den keeps (water, towels, glasses, tableware), then receive stock to set each count." : "The Team Lead adds stock items here."} className="py-10" />}
-          >
-            <ul className="divide-y rounded-xl border">
-              {list.map(item => {
-                const level = stockLevel(item)
-                const reserved = reservedFor(item.id)
-                const here = reservationHere(item.id)
-                return (
-                  <li key={item.id} className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-2 p-3 sm:flex sm:flex-nowrap">
-                    <div className="min-w-0 sm:flex-1">
-                      <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                        {item.name}
-                        {level === "out" && <Badge variant="destructive">Out of stock</Badge>}
-                        {level === "low" && <Badge className="border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-400">Low</Badge>}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {[item.category, item.storage_location].filter(Boolean).join(" · ") || "Uncategorised"}
-                        {Number(item.reorder_level) > 0 && ` · reorder at ${formatQuantity(item.reorder_level)}`}
-                        {reserved > 0 && ` · ${formatQuantity(reserved)} reserved, ${formatQuantity(availableStock(item, reserved))} free`}
-                        {here && ` · ${formatQuantity(here.quantity)} for this programme`}
-                      </p>
-                    </div>
-                    <p className={cn("shrink-0 text-right", level === "out" ? "text-destructive dark:text-red-400" : level === "low" ? "text-amber-600 dark:text-amber-400" : "")}>
-                      <span className="stat-figure text-xl font-bold tabular-nums">{formatQuantity(item.quantity)}</span>
-                      <span className="ml-1 text-xs text-muted-foreground">{item.unit}</span>
+      <Section title="Stock" count={known ? list.length : undefined}>
+        <ListState
+          query={items}
+          isEmpty={list.length === 0}
+          errorTitle="The stock did not load"
+          empty={<EmptyState title="No stock items yet" description={canManage ? "Add what the Den keeps, then receive stock to set each count." : "The Team Lead adds stock items here."} />}
+        >
+          <Rows>
+            {ordered.map(item => {
+              const level = stockLevel(item)
+              const reserved = reservedFor(item.id)
+              const here = reservationHere(item.id)
+              return (
+                <PanelRow key={item.id} className="flex flex-wrap items-center gap-x-4 gap-y-2.5">
+                  <div className="min-w-0 flex-[1_1_12rem]">
+                    <h3 className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-row">
+                      <span className="min-w-0 break-words">{item.name}</span>
+                      {level === "out" && <Badge variant="warning">Out of stock</Badge>}
+                      {level === "low" && <Badge variant="warning">Low</Badge>}
+                    </h3>
+                    <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                      {[
+                        item.category, item.storage_location,
+                        Number(item.reorder_level) > 0 && `reorder at ${formatQuantity(item.reorder_level)}`,
+                        reserved > 0 && `${formatQuantity(reserved)} reserved, ${formatQuantity(availableStock(item, reserved))} free`,
+                        here && `${formatQuantity(here.quantity)} for this programme`,
+                      ].filter(Boolean).join(", ") || "No category"}
                     </p>
-                    {/* On a phone the actions take their own full-width row, sized for a thumb. */}
-                    <div className="col-span-2 flex shrink-0 items-center gap-2 sm:col-span-1">
-                      {canUse && (
-                        <Button size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={level === "out"} onClick={() => openMove(item, "use")}>
-                          <Minus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                          Use
-                        </Button>
-                      )}
-                      {canManage && (
-                        <Button size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openMove(item, "receive")}>
-                          <PackagePlus className="mr-1 h-3.5 w-3.5" aria-hidden="true" />
-                          Receive
-                        </Button>
-                      )}
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button aria-label={`More for ${item.name}`} size="icon" variant="ghost" className="h-9 w-9 shrink-0">
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => setHistoryOf(item)}>History</DropdownMenuItem>
-                          {canCoordinate && scoped && (
-                            <DropdownMenuItem onSelect={() => { setReserveAmount(here ? formatQuantity(here.quantity) : ""); setReserve({ item, current: here }) }}>
-                              {here ? "Change reservation" : "Reserve for this programme"}
-                            </DropdownMenuItem>
-                          )}
-                          {canManage && (
-                            <>
-                              <DropdownMenuSeparator />
-                              <DropdownMenuItem onSelect={() => openMove(item, "count")}>Stock count</DropdownMenuItem>
-                              <DropdownMenuItem onSelect={() => openMove(item, "adjust")}>Adjust with a reason</DropdownMenuItem>
-                              <DropdownMenuItem onSelect={() => openItem(item)}>Edit item</DropdownMenuItem>
-                            </>
-                          )}
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          </ListState>
-        </CardContent>
-      </Card>
-
-      <Dialog open={Boolean(move)} dirty={Boolean(moveForm.amount.trim() || moveForm.note.trim())} onOpenChange={(open) => { if (!open) setMove(null) }}>
-        <DialogContent className="max-w-md">
-          {move && (
-            <>
-              <DialogHeader>
-                <DialogTitle>{MOVEMENT_COPY[move.type].title}: {move.item.name}</DialogTitle>
-                <DialogDescription>
-                  {formatQuantity(move.item.quantity)} {move.item.unit} in stock now
-                  {move.type === "use" && programName ? ` · for ${programName}` : ""}
-                  {move.type === "count" ? ". Enter what you counted; the difference is recorded for you." : ""}
-                </DialogDescription>
-              </DialogHeader>
-              <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (preview?.ok && !record.isPending) record.mutate() }}>
-                <div className="space-y-2">
-                  <Label htmlFor="den-stock-amount">{MOVEMENT_COPY[move.type].field} *</Label>
-                  <Input id="den-stock-amount" autoFocus inputMode="decimal" required value={moveForm.amount} onChange={(event) => setMoveForm({ ...moveForm, amount: event.target.value })} />
-                  <p className={cn("text-xs", preview && !preview.ok ? "text-destructive dark:text-red-400" : "text-muted-foreground")} aria-live="polite">
-                    {!moveForm.amount.trim() ? " "
-                      : !preview ? "Enter a number with at most two decimal places."
-                      : preview.ok ? `Stock will be ${formatQuantity(preview.after)} ${move.item.unit}${move.type === "count" && preview.change !== 0 ? ` (${preview.change > 0 ? "+" : ""}${formatQuantity(preview.change)} against the record)` : ""}.`
-                      : preview.reason}
-                  </p>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="den-stock-note">{move.type === "adjust" ? "Reason *" : "Note"}</Label>
-                  <Textarea id="den-stock-note" rows={2} maxLength={300} required={move.type === "adjust"} placeholder={move.type === "adjust" ? "e.g., Six glasses broken during set-up" : undefined} value={moveForm.note} onChange={(event) => setMoveForm({ ...moveForm, note: event.target.value })} />
-                </div>
-                <div className="flex flex-wrap justify-between gap-2">
-                  {canManage && move.type === "count" ? (
-                    <Button type="button" variant="ghost" onClick={() => openMove(move.item, "adjust")}>Adjust instead</Button>
-                  ) : <span />}
-                  <div className="flex gap-2">
-                    <DialogClose>Cancel</DialogClose>
-                    <Button type="submit" pending={record.isPending} disabled={!preview?.ok || (move.type === "adjust" && !moveForm.note.trim())}>{MOVEMENT_COPY[move.type].button}</Button>
                   </div>
-                </div>
-              </form>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+                  <p className="ml-auto shrink-0 text-right">
+                    <span className="text-title font-extrabold tabular-nums">{formatQuantity(item.quantity)}</span>
+                    <span className="ml-1 text-caption text-muted-foreground">{item.unit}</span>
+                  </p>
+                  {/* On a phone the actions take their own full-width row, sized for a thumb. */}
+                  <div className="flex w-full shrink-0 items-center gap-2 sm:w-auto">
+                    {canUse && <Button type="button" size="sm" variant="outline" className="flex-1 sm:flex-none" disabled={level === "out"} onClick={() => openMove(item, "use")}>Use</Button>}
+                    {canManage && <Button type="button" size="sm" variant="outline" className="flex-1 sm:flex-none" onClick={() => openMove(item, "receive")}>Receive</Button>}
+                    <DropdownMenu>
+                      <DropdownMenuTrigger asChild>
+                        <Button type="button" aria-label={`More for ${item.name}`} size="icon" variant="ghost" className="ml-auto"><MoreHorizontal aria-hidden="true" /></Button>
+                      </DropdownMenuTrigger>
+                      <DropdownMenuContent align="end">
+                        <DropdownMenuItem onSelect={() => setHistoryOf(item)}>History</DropdownMenuItem>
+                        {canCoordinate && scoped && (
+                          <DropdownMenuItem onSelect={() => { setReserveAmount(here ? formatQuantity(here.quantity) : ""); setReserve({ item, current: here }) }}>
+                            {here ? "Change reservation" : "Reserve for this programme"}
+                          </DropdownMenuItem>
+                        )}
+                        {canManage && (
+                          <>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem onSelect={() => openMove(item, "count")}>Stock count</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => openMove(item, "adjust")}>Adjust with a reason</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => openItem(item)}>Edit item</DropdownMenuItem>
+                          </>
+                        )}
+                      </DropdownMenuContent>
+                    </DropdownMenu>
+                  </div>
+                </PanelRow>
+              )
+            })}
+          </Rows>
+        </ListState>
+      </Section>
 
-      <Dialog open={Boolean(reserve)} onOpenChange={(open) => { if (!open) setReserve(null) }}>
-        <DialogContent className="max-w-md">
-          {reserve && (
-            <>
-              <DialogHeader>
-                <DialogTitle>Reserve {reserve.item.name}</DialogTitle>
-                <DialogDescription>
-                  For {programName ?? "this programme"}. {formatQuantity(availableStock(reserve.item, reservedFor(reserve.item.id) - Number(reserve.current?.quantity ?? 0)))} {reserve.item.unit} are free to reserve. Recording usage for the programme draws the reservation down.
-                </DialogDescription>
-              </DialogHeader>
-              <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (!saveReservation.isPending) saveReservation.mutate() }}>
-                <div className="space-y-2">
-                  <Label htmlFor="den-reserve-amount">Set aside ({reserve.item.unit})</Label>
-                  <Input id="den-reserve-amount" autoFocus inputMode="decimal" placeholder="0 releases the reservation" value={reserveAmount} onChange={(event) => setReserveAmount(event.target.value)} />
-                </div>
-                <div className="flex justify-end gap-2">
-                  <Button type="button" variant="outline" onClick={() => setReserve(null)}>Cancel</Button>
-                  <Button type="submit" pending={saveReservation.isPending}>Save</Button>
-                </div>
-              </form>
-            </>
-          )}
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={Boolean(move)}
+        onClose={() => setMove(null)}
+        dirty={Boolean(moveForm.amount.trim() || moveForm.note.trim())}
+        title={move ? `${MOVEMENT_COPY[move.type].title}: ${move.item.name}` : ""}
+        description={move && (
+          <>
+            {formatQuantity(move.item.quantity)} {move.item.unit} in stock now
+            {move.type === "use" && programName ? `, for ${programName}` : ""}
+            {move.type === "count" ? ". Enter what you counted; the difference is recorded for you." : ""}
+          </>
+        )}
+        onSubmit={() => { if (preview?.ok) record.mutate() }}
+        pending={record.isPending}
+        disabled={!move || !preview?.ok || (move.type === "adjust" && !moveForm.note.trim())}
+        submitLabel={move ? MOVEMENT_COPY[move.type].button : "Save"}
+      >
+        {move && (
+          <>
+            <Field
+              id="den-stock-amount" label={MOVEMENT_COPY[move.type].field} required
+              hint={(
+                <span aria-live="polite" className={preview && !preview.ok ? "font-semibold text-warning-text" : undefined}>
+                  {!moveForm.amount.trim() ? `In ${move.item.unit}`
+                    : !preview ? "Enter a number with at most two decimal places."
+                    : preview.ok ? `Stock will be ${formatQuantity(preview.after)} ${move.item.unit}${move.type === "count" && preview.change !== 0 ? ` (${preview.change > 0 ? "+" : ""}${formatQuantity(preview.change)} against the record)` : ""}.`
+                    : preview.reason}
+                </span>
+              )}
+            >
+              {control => <Input {...control} autoFocus inputMode="decimal" required value={moveForm.amount} onChange={(event) => setMoveForm({ ...moveForm, amount: event.target.value })} />}
+            </Field>
+            <Field id="den-stock-note" label={move.type === "adjust" ? "Reason" : "Note"} required={move.type === "adjust"}>
+              {control => <Textarea {...control} rows={2} maxLength={300} required={move.type === "adjust"} placeholder={move.type === "adjust" ? "Six glasses broken during set-up" : undefined} value={moveForm.note} onChange={(event) => setMoveForm({ ...moveForm, note: event.target.value })} />}
+            </Field>
+            {canManage && move.type === "count" && <Button type="button" variant="link" onClick={() => openMove(move.item, "adjust")}>Adjust instead</Button>}
+          </>
+        )}
+      </FormWindow>
 
-      <Dialog open={Boolean(itemDialog)} onOpenChange={(open) => { if (!open) setItemDialog(null) }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{itemDialog?.editing ? "Edit item" : "Add a stock item"}</DialogTitle>
-            <DialogDescription>
-              {itemDialog?.editing ? "The count is changed by recording a movement, not here." : "It starts at zero. Receive stock next to set the count."}
-            </DialogDescription>
-          </DialogHeader>
-          <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (itemForm.name.trim() && !saveItem.isPending) saveItem.mutate() }}>
-            <div className="grid gap-4 sm:grid-cols-[1fr_120px]">
-              <div className="space-y-2">
-                <Label htmlFor="den-item-name">Item *</Label>
-                <Input id="den-item-name" required maxLength={120} placeholder="e.g., Bottled water 50cl" value={itemForm.name} onChange={(event) => setItemForm({ ...itemForm, name: event.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-item-unit">Unit *</Label>
-                <Input id="den-item-unit" required maxLength={20} placeholder="pcs, packs" value={itemForm.unit} onChange={(event) => setItemForm({ ...itemForm, unit: event.target.value })} />
-              </div>
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="den-item-category">Category</Label>
-                <Input id="den-item-category" maxLength={60} placeholder="Drinks, Linen, Tableware" value={itemForm.category} onChange={(event) => setItemForm({ ...itemForm, category: event.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-item-reorder">Warn me at</Label>
-                <Input id="den-item-reorder" inputMode="decimal" placeholder="Reorder level" value={itemForm.reorder_level} onChange={(event) => setItemForm({ ...itemForm, reorder_level: event.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-item-location">Where it is kept</Label>
-              <Input id="den-item-location" maxLength={120} value={itemForm.storage_location} onChange={(event) => setItemForm({ ...itemForm, storage_location: event.target.value })} />
-            </div>
-            <div className="flex flex-wrap justify-between gap-2">
-              {itemDialog?.editing ? (
-                <Button type="button" variant="ghost" className="text-destructive hover:text-destructive" disabled={retireItem.isPending} onClick={() => void askToRetire(itemDialog.editing!)}>Retire item</Button>
-              ) : <span />}
-              <div className="flex gap-2">
-                <Button type="button" variant="outline" onClick={() => setItemDialog(null)}>Cancel</Button>
-                <Button type="submit" pending={saveItem.isPending} disabled={!itemForm.name.trim()}>{itemDialog?.editing ? "Save item" : "Add item"}</Button>
-              </div>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={Boolean(reserve)}
+        onClose={() => setReserve(null)}
+        title={`Reserve ${reserve?.item.name ?? "stock"}`}
+        description={reserve && (
+          <>For {programName ?? "this programme"}. {formatQuantity(availableStock(reserve.item, reservedFor(reserve.item.id) - Number(reserve.current?.quantity ?? 0)))} {reserve.item.unit} are free to reserve. Recording usage for the programme draws the reservation down.</>
+        )}
+        onSubmit={() => saveReservation.mutate()}
+        pending={saveReservation.isPending}
+        submitLabel="Save"
+      >
+        <Field id="den-reserve-amount" label={`Set aside (${reserve?.item.unit ?? ""})`} hint="0 releases the reservation.">
+          {control => <Input {...control} autoFocus inputMode="decimal" value={reserveAmount} onChange={(event) => setReserveAmount(event.target.value)} />}
+        </Field>
+      </FormWindow>
+
+      <FormWindow
+        open={Boolean(itemDialog)}
+        onClose={() => setItemDialog(null)}
+        title={itemDialog?.editing ? "Edit item" : "Add a stock item"}
+        description={itemDialog?.editing ? "The count is changed by recording a movement, not here." : "It starts at zero. Receive stock next to set the count."}
+        onSubmit={() => { if (itemForm.name.trim()) saveItem.mutate() }}
+        pending={saveItem.isPending}
+        disabled={!itemForm.name.trim()}
+        submitLabel={itemDialog?.editing ? "Save item" : "Add item"}
+      >
+        <Pair>
+          <Field id="den-item-name" label="Item" required>{control => <Input {...control} required maxLength={120} placeholder="Bottled water 50cl" value={itemForm.name} onChange={(event) => setItemForm({ ...itemForm, name: event.target.value })} />}</Field>
+          <Field id="den-item-unit" label="Unit" required>{control => <Input {...control} required maxLength={20} placeholder="pcs, packs" value={itemForm.unit} onChange={(event) => setItemForm({ ...itemForm, unit: event.target.value })} />}</Field>
+        </Pair>
+        <Pair>
+          <Field id="den-item-category" label="Category">{control => <Input {...control} maxLength={60} placeholder="Drinks, Linen, Tableware" value={itemForm.category} onChange={(event) => setItemForm({ ...itemForm, category: event.target.value })} />}</Field>
+          <Field id="den-item-reorder" label="Warn me at">{control => <Input {...control} inputMode="decimal" value={itemForm.reorder_level} onChange={(event) => setItemForm({ ...itemForm, reorder_level: event.target.value })} />}</Field>
+        </Pair>
+        <Field id="den-item-location" label="Where it is kept">{control => <Input {...control} maxLength={120} value={itemForm.storage_location} onChange={(event) => setItemForm({ ...itemForm, storage_location: event.target.value })} />}</Field>
+        {itemDialog?.editing && <Button type="button" variant="outline" disabled={retireItem.isPending} onClick={() => void askToRetire(itemDialog.editing!)}>Retire item</Button>}
+      </FormWindow>
 
       <Dialog open={Boolean(historyOf)} onOpenChange={(open) => { if (!open) setHistoryOf(null) }}>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>{historyOf?.name}: history</DialogTitle>
             <DialogDescription>Every change to this item&apos;s count, newest first.</DialogDescription>
           </DialogHeader>
-          <ListState
-            query={history}
-            isEmpty={(history.data ?? []).length === 0}
-            errorTitle="Could not load the history"
-            skeleton={<Skeleton className="h-24 rounded-xl" />}
-            empty={<p className="text-sm text-muted-foreground">Nothing recorded yet.</p>}
-          >
-            <ul className="divide-y rounded-xl border">
-              {(history.data ?? []).map(row => (
-                <li key={row.id} className="flex items-start gap-3 px-3 py-2 text-sm">
-                  <div className="min-w-0 flex-1">
-                    <p className="font-medium">
-                      {STOCK_MOVEMENT_LABEL[row.movement_type] ?? row.movement_type}
-                      <span className={cn("ml-2 tabular-nums", Number(row.change) < 0 ? "text-destructive dark:text-red-400" : "text-emerald-600 dark:text-emerald-400")}>
-                        {Number(row.change) > 0 ? "+" : ""}{formatQuantity(row.change)}
-                      </span>
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {row.author?.full_name ?? "An officer"} · {format(new Date(row.created_at), "d MMM yyyy, HH:mm")}
-                      {row.program?.name && ` · ${row.program.name}`}
-                    </p>
-                    {row.note && <p className="mt-0.5 text-xs">{row.note}</p>}
-                  </div>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">left {formatQuantity(row.balance_after)}</span>
-                </li>
-              ))}
-            </ul>
-          </ListState>
+          <div className="mt-3">
+            <ListState
+              query={history}
+              isEmpty={(history.data ?? []).length === 0}
+              errorTitle="The history did not load"
+              skeleton={<Skeleton className="h-24 rounded-lg" />}
+              empty={<p className="text-body text-muted-foreground">Nothing recorded yet.</p>}
+            >
+              <ul className="divide-y divide-border">
+                {(history.data ?? []).map(row => (
+                  <li key={row.id} className="flex items-start gap-3 py-3">
+                    <div className="min-w-0 flex-1 break-words text-caption text-muted-foreground">
+                      <p className="text-row text-foreground">
+                        {STOCK_MOVEMENT_LABEL[row.movement_type] ?? row.movement_type}
+                        <span className="ml-2 tabular-nums">{Number(row.change) > 0 ? "+" : ""}{formatQuantity(row.change)}</span>
+                      </p>
+                      <p>{[row.author?.full_name ?? "An officer", format(new Date(row.created_at), "d MMM yyyy, HH:mm"), row.program?.name].filter(Boolean).join(", ")}</p>
+                      {row.note && <p className="text-foreground">{row.note}</p>}
+                    </div>
+                    <span className="shrink-0 text-caption tabular-nums text-muted-foreground">left {formatQuantity(row.balance_after)}</span>
+                  </li>
+                ))}
+              </ul>
+            </ListState>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

@@ -8,29 +8,28 @@ import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import type { Database } from "@/types/supabase"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { DatePicker } from "@/components/ui/date-picker"
-import { ErrorState } from "@/components/ui/error-state"
 import { ListState } from "@/components/ui/list-state"
-import { Car, Plus, Edit, Trash2, ChevronDown, AlertTriangle, Gauge, UserRound } from "lucide-react"
+import { PanelNotice, PanelRow, WarningText } from "@/components/units/panel-parts"
+import { NumberPlate } from "@/components/route/NumberPlate"
+import { Rows, Section } from "@/components/route/PageParts"
+import { Pencil, Phone, Plus, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { NOTHING_SAVED, mustSave } from '@/lib/save-check'
 import { useProgrammes } from '@/lib/use-programmes'
 import { formatLagosTime } from '@/lib/lagos-date'
-import { motion, AnimatePresence } from "framer-motion"
+import TangoOperations from "@/components/tango/TangoOperations"
 import { KnownCheetahPicker } from "@/components/tango/FleetPicker"
 import { cheetahWithPlate } from "@/lib/fleet-reuse"
-import TangoOperations from "@/components/tango/TangoOperations"
 import { driverOptionLabel, driverShortBlocker, lagosDate, rethrowDriverError, useTangoDriverRoster } from "@/components/tango/DriversPanel"
 
 type Cheetah = {
@@ -91,7 +90,7 @@ type CheetahUpdatePayload = Omit<Database['public']['Tables']['cheetahs']['Updat
 const VEHICLE_STATUS_LABELS: Record<string, string> = {
   available: 'Available',
   in_use: 'In use',
-  maintenance: 'Maintenance',
+  maintenance: 'In maintenance',
   retired: 'Retired',
 }
 
@@ -104,16 +103,13 @@ function vehicleStatusLabel(status: string | null | undefined): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
+/** The phone's own list, in the shape of the other fields: 56px on a phone, 44 with a mouse. */
+const SELECT = 'h-14 w-full min-w-0 rounded-md border-[1.5px] border-input bg-card px-3 text-body-lg text-foreground sm:h-11'
+
 /** A whole number typed into the form, or null when it was left empty. */
 function wholeNumber(text: string): number | null {
   const value = Number.parseInt(text.trim(), 10)
   return Number.isFinite(value) && value >= 0 ? value : null
-}
-
-/** "Toyota Prado (2023) • EKY 21 JE", with whatever is on record. */
-function cheetahLine(cheetah: Pick<Cheetah, 'make' | 'model' | 'year' | 'registration_number' | 'reg_no'>): string {
-  const car = [cheetah.make, cheetah.model, cheetah.year ? `(${cheetah.year})` : null].filter(Boolean).join(' ')
-  return [car, cheetah.registration_number || cheetah.reg_no].filter(Boolean).join(' • ')
 }
 
 const blankCheetahForm = (): CheetahFormState => ({
@@ -142,7 +138,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // Adding starts from the Cheetahs already in the fleet; the empty form is for a new car.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [editingCheetah, setEditingCheetah] = useState<Cheetah | null>(null)
-  const [expandedFlower, setExpandedFlower] = useState<string | null>(null)
+  /** The Cheetah whose FLOWER check is open, and how much of it is ticked and not logged. */
+  const [checkingId, setCheckingId] = useState<string | null>(null)
+  const [ticked, setTicked] = useState(0)
 
   const [formData, setFormData] = useState<CheetahFormState>(blankCheetahForm)
   /** The form as it opened, to know whether closing would lose something. */
@@ -166,7 +164,6 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   const fleetKnown = cheetahsQuery.data !== undefined
   // A retired vehicle stays on the list but is not part of the working fleet.
   const inFleet = cheetahs.filter(cheetah => cheetah.status !== 'retired')
-  const countWith = (status: string) => (fleetKnown ? cheetahs.filter(cheetah => cheetah.status === status).length : '—')
 
   const { programmes: programs } = useProgrammes({ openOnly: true })
   // The vehicle form also lists the finished programme a vehicle is still on.
@@ -346,194 +343,136 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     else openCreateDialog()
   }
 
-  return (
-    <div className="space-y-6 page-enter">
-      <PageHeader
-        icon={Car}
-        title="Tango"
-        badge="Cheetah Fleet & Transport"
-        description="Cheetahs, their drivers and FLOWER safety checks."
-        actions={canAdd && (
-          <Button onClick={openAdd}>
-            <Plus aria-hidden="true" />
-            Add Cheetahs
-          </Button>
+  const vehicleOf = (cheetah: Cheetah) => cheetah.call_sign || cheetah.registration_number
+  const checking = cheetahs.find(cheetah => cheetah.id === checkingId) ?? null
+  const startCheck = (id: string) => { setTicked(0); setCheckingId(id) }
+  const inUse = cheetahs.filter(cheetah => cheetah.status === 'in_use').length
+  const inMaintenance = cheetahs.filter(cheetah => cheetah.status === 'maintenance').length
+  const uncheckedToday = flowerToday.data ? inFleet.filter(cheetah => !flowerToday.data[cheetah.id]).length : 0
+
+  const fleet = (
+    <Section
+      title="Fleet"
+      count={fleetKnown ? cheetahs.length : null}
+      actions={uncheckedToday > 0 && <WarningText>{uncheckedToday} not checked today</WarningText>}
+    >
+      <ListState query={cheetahsQuery} isEmpty={cheetahs.length === 0} errorTitle="The fleet could not be loaded" empty={(
+        <EmptyState title="No Cheetahs yet" description={canAdd ? 'Add the first one with the button at the top.' : 'Cheetahs added by the Tango team appear here.'} />
+      )}>
+        {flowerToday.isError && (
+          <PanelNotice className="mb-3" onRetry={() => void flowerToday.refetch()} retrying={flowerToday.isFetching}>{flowerToday.data ? "Today's FLOWER checks could not be refreshed and may be out of date." : "Today's FLOWER checks could not be loaded, so they are not shown below."}</PanelNotice>
         )}
-      />
+        <Rows>
+          {cheetahs.map((cheetah) => {
+            const log = flowerToday.data && cheetah.status !== 'retired' ? flowerToday.data[cheetah.id] ?? null : undefined
+            return (
+              <PanelRow key={cheetah.id} className="py-3 nav:flex nav:items-center nav:gap-4">
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <NumberPlate callSign={cheetah.call_sign || 'No call sign'} />
+                    {/* Beside the plate, not in it: the plate never wraps, and a long registration was cut off on a small phone. */}
+                    {(cheetah.registration_number || cheetah.reg_no) && <span className="min-w-0 break-words text-caption font-semibold tabular-nums">{cheetah.registration_number || cheetah.reg_no}</span>}
+                    <Badge variant={cheetah.status === 'available' ? 'success' : cheetah.status === 'maintenance' ? 'warning' : cheetah.status === 'in_use' ? 'secondary' : 'outline'}>
+                      {vehicleStatusLabel(cheetah.status)}
+                    </Badge>
+                  </div>
+                  {/* Only the plate is required, so each line says what is on record. */}
+                  {(cheetah.make || cheetah.model || cheetah.year) && <p className="mt-1.5 break-words text-row">{[cheetah.make, cheetah.model, cheetah.year].filter(Boolean).join(' ')}</p>}
+                  {(cheetah.color || cheetah.capacity || cheetah.mileage != null) && (
+                    <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                      {[cheetah.color, cheetah.capacity ? `${cheetah.capacity} passengers` : null, cheetah.mileage != null ? `${cheetah.mileage.toLocaleString()} mi` : null].filter(Boolean).join(', ')}
+                    </p>
+                  )}
+                  {cheetah.programs?.name && <p className="mt-0.5 break-words text-caption text-muted-foreground">Programme: {cheetah.programs.name}</p>}
+                  {cheetah.driver_name && (
+                    <p className="flex flex-wrap items-center gap-x-3 text-caption text-muted-foreground">
+                      <span className="min-w-0 break-words">{cheetah.default_driver_id ? 'Default driver' : 'Driver'}: {cheetah.driver_name}</span>
+                      {cheetah.driver_phone && (
+                        <a href={`tel:${cheetah.driver_phone}`} aria-label={`Call ${cheetah.driver_name}`} className="inline-flex min-h-11 items-center gap-1.5 font-semibold tabular-nums text-foreground underline underline-offset-4">
+                          <Phone className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />{cheetah.driver_phone}
+                        </a>
+                      )}
+                    </p>
+                  )}
+                  {/* The limit is the vehicle's age in miles (SOP TCNP.01.05), so a
+                      service does not clear it: "Service Due" said the wrong thing. */}
+                  {cheetah.mileage != null && cheetah.mileage >= 30000 && (
+                    <WarningText className="mt-1">{cheetah.mileage >= 35000 ? 'Over the 35,000 mi limit' : 'Near the 35,000 mi limit'}</WarningText>
+                  )}
+                </div>
+                <div className="mt-2 flex min-w-0 flex-wrap items-center gap-2 nav:mt-0 nav:justify-end">
+                  {log === null && <WarningText>FLOWER not done today</WarningText>}
+                  {log && <Badge variant={log.all_passed ? 'success' : 'warning'} className="whitespace-normal">{`FLOWER ${log.all_passed ? 'all clear' : 'not all clear'} ${formatLagosTime(log.performed_at)}`}</Badge>}
+                  <span className="ml-auto flex items-center gap-1 nav:ml-0">
+                    {canRunFlower && (
+                      <Button type="button" variant={log === null ? 'dark' : 'outline'} size="sm" aria-label={`FLOWER check for ${vehicleOf(cheetah)}`} onClick={() => startCheck(cheetah.id)}>
+                        {log ? 'Check again' : 'Start check'}
+                      </Button>
+                    )}
+                    {canManage && (
+                      <>
+                        <Button aria-label={`Edit ${vehicleOf(cheetah)}`} variant="ghost" size="icon" onClick={() => handleEdit(cheetah)}><Pencil aria-hidden="true" /></Button>
+                        <Button aria-label={`Delete ${vehicleOf(cheetah)}`} variant="ghost" size="icon" onClick={() => handleDelete(cheetah)}><Trash2 aria-hidden="true" /></Button>
+                      </>
+                    )}
+                  </span>
+                </div>
+              </PanelRow>
+            )
+          })}
+        </Rows>
+      </ListState>
+    </Section>
+  )
 
-      {/* Stats */}
-      <StatGrid>
-        <StatCard label="Total Fleet" value={fleetKnown ? inFleet.length : '—'} />
-        <StatCard label="Available" value={countWith('available')} tone="success" />
-        <StatCard label="In Use" value={countWith('in_use')} tone="info" />
-        <StatCard label="Maintenance" value={countWith('maintenance')} tone="warning" />
-      </StatGrid>
-
-      {cheetahsQuery.isError && !fleetKnown && (
-        <ErrorState
-          title="The fleet could not be loaded"
-          description="Cheetah names are missing below until it loads."
-          onRetry={() => { void cheetahsQuery.refetch() }}
-          retrying={cheetahsQuery.isFetching}
-          className="rounded-xl border py-6"
-        />
-      )}
-
-      {tangoAccess.loadFailed && !tangoAccess.isCommand && (
-        <ErrorState
-          title="Your Tango access could not be checked"
-          description="Vehicles are shown read-only until your unit membership loads."
-          onRetry={() => void queryClient.invalidateQueries({ queryKey: ['unit-access'] })}
-          className="rounded-xl border py-6"
-        />
-      )}
-
+  return (
+    <>
       <TangoOperations
         cheetahs={cheetahs}
         programs={programs}
+        description={fleetKnown
+          ? `Transport, ${inFleet.length} Cheetah${inFleet.length === 1 ? '' : 's'}, ${inUse} out${inMaintenance > 0 ? `, ${inMaintenance} in maintenance` : ''}`
+          : 'Transport'}
+        fleetCount={fleetKnown ? cheetahs.length : null}
+        fleet={fleet}
+        checks={flowerToday.data}
+        onStartCheck={canRunFlower ? startCheck : undefined}
+        actions={canAdd && (
+          <Button onClick={openAdd}><Plus aria-hidden="true" />Add Cheetahs</Button>
+        )}
+        quick={canAdd && (
+          <Button size="icon" aria-label="Add Cheetahs" onClick={openAdd}><Plus aria-hidden="true" /></Button>
+        )}
+        notices={(
+          <>
+            {cheetahsQuery.isError && !fleetKnown && (
+              <PanelNotice role="alert" className="mb-4" onRetry={() => { void cheetahsQuery.refetch() }} retrying={cheetahsQuery.isFetching}>The fleet could not be loaded, so the names of Cheetahs are missing.</PanelNotice>
+            )}
+            {tangoAccess.loadFailed && !tangoAccess.isCommand && (
+              <PanelNotice role="alert" className="mb-4" onRetry={() => void queryClient.invalidateQueries({ queryKey: ['unit-access'] })}>Your Tango access could not be checked. Everything is read only until it loads.</PanelNotice>
+            )}
+          </>
+        )}
       />
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center space-x-2">
-            <Car className="h-5 w-5" />
-            <span>Fleet</span>
-          </CardTitle>
-          <CardDescription>Every protocol Cheetah, retired ones included.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <ListState query={cheetahsQuery} isEmpty={cheetahs.length === 0} errorTitle="The fleet could not be loaded" empty={(
-            <div className="flex flex-col items-center justify-center py-12 text-center">
-              <Car className="h-12 w-12 text-muted-foreground/50" />
-              <p className="mt-4 text-sm font-medium">No vehicles yet</p>
-              <p className="text-xs text-muted-foreground">
-                {canAdd ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
-              </p>
-              {canAdd && (
-                <Button className="mt-4" onClick={openAdd}>
-                  <Plus className="mr-2 h-4 w-4" />
-                  Add Vehicle
-                </Button>
-              )}
+      <Dialog open={checking !== null} onOpenChange={(open) => { if (!open) setCheckingId(null) }} dirty={ticked > 0}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{checking ? `Check ${vehicleOf(checking)}` : 'Check'}</DialogTitle>
+            <DialogDescription>Do this before the car leaves.</DialogDescription>
+          </DialogHeader>
+          {checking && (
+            <div className="mt-4 space-y-6">
+              <FlowerChecklist flat onTicked={setTicked} cheetahId={checking.id} cheetahCallSign={vehicleOf(checking)} />
+              <CheetahPrerequisites flat cheetahId={checking.id} cheetahCallSign={vehicleOf(checking)} />
             </div>
-          )}>
-            {flowerToday.isError && (
-              <div role="status" className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-                <span>{flowerToday.data ? "Today's FLOWER checks could not be refreshed and may be out of date." : "Today's FLOWER checks could not be loaded, so they are not shown below."}</span>
-                <Button type="button" variant="outline" size="sm" pending={flowerToday.isFetching} onClick={() => void flowerToday.refetch()}>Retry</Button>
-              </div>
-            )}
-            <motion.div layout className="space-y-3">
-              <AnimatePresence>
-                {cheetahs.map((cheetah) => (
-                  <div key={cheetah.id}>
-                    <motion.div
-                      layout
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      exit={{ opacity: 0, scale: 0.95 }}
-                      transition={{ duration: 0.2 }}
-                      className="flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border p-4 transition-all hover:bg-accent hover:shadow-md hover:border-primary/30 sm:flex-row sm:items-center sm:justify-between"
-                    >
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate font-medium text-lg">
-                          {cheetah.call_sign || 'N/A'}
-                        </p>
-                        <p className="truncate text-sm text-muted-foreground">
-                          {cheetahLine(cheetah)}
-                        </p>
-                        {(cheetah.color || cheetah.capacity) && (
-                          <p className="mt-1 truncate text-xs text-muted-foreground">
-                            {[cheetah.color, cheetah.capacity ? `Capacity: ${cheetah.capacity} passengers` : null].filter(Boolean).join(' • ')}
-                          </p>
-                        )}
-                        {cheetah.programs?.name && (
-                          <p className="mt-1 truncate text-xs text-muted-foreground">Programme: {cheetah.programs.name}</p>
-                        )}
-                        {cheetah.driver_name && (
-                          <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                            <UserRound className="h-3 w-3 shrink-0" aria-hidden="true" />
-                            <span className="truncate">
-                              {cheetah.default_driver_id ? 'Default driver' : 'Driver'}: {cheetah.driver_name}
-                              {cheetah.driver_phone ? ` · ${cheetah.driver_phone}` : ''}
-                            </span>
-                          </p>
-                        )}
-                        {/* Mileage display + SOP 35k warning */}
-                        {cheetah.mileage != null && (
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                            <Gauge className="h-3 w-3 text-muted-foreground" />
-                            <span className="text-xs text-muted-foreground">{cheetah.mileage.toLocaleString()} mi</span>
-                            {cheetah.mileage >= 35000 && (
-                              // The limit is the vehicle's age in miles (SOP TCNP.01.05), so a
-                              // service does not clear it: "Service Due" said the wrong thing.
-                              <Badge variant="destructive" className="gap-1 text-[11px]">
-                                <AlertTriangle className="h-3 w-3" aria-hidden="true" />Over the 35,000 mi limit
-                              </Badge>
-                            )}
-                            {cheetah.mileage >= 30000 && cheetah.mileage < 35000 && (
-                              <Badge variant="outline" className="gap-1 border-warning/40 text-[11px] text-warning">
-                                <AlertTriangle className="h-3 w-3" aria-hidden="true" />Near the 35,000 mi limit
-                              </Badge>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">
-                        <Badge variant={cheetah.status === 'available' ? 'success' : cheetah.status === 'in_use' ? 'warning' : 'secondary'}>
-                          {vehicleStatusLabel(cheetah.status)}
-                        </Badge>
-                        {flowerToday.data && cheetah.status !== 'retired' && (() => {
-                          const log = flowerToday.data[cheetah.id]
-                          if (!log) return <Badge variant="outline" className="text-warning">FLOWER not done today</Badge>
-                          return (
-                            <Badge variant="outline" className={log.all_passed ? 'text-success' : 'text-destructive'}>
-                              FLOWER {log.all_passed ? 'all clear' : 'not all clear'} {formatLagosTime(log.performed_at)}
-                            </Badge>
-                          )
-                        })()}
-                        {canManage && (
-                          <>
-                            <Button aria-label={`Edit ${cheetah.call_sign || cheetah.registration_number}`} variant="ghost" size="icon" onClick={() => handleEdit(cheetah)} className="hover:bg-primary/10">
-                              <Edit className="h-4 w-4" />
-                            </Button>
-                            <Button aria-label={`Delete ${cheetah.call_sign || cheetah.registration_number}`} variant="ghost" size="icon" onClick={() => handleDelete(cheetah)} className="hover:bg-destructive/10">
-                              <Trash2 className="h-4 w-4 text-destructive" />
-                            </Button>
-                          </>
-                        )}
-                        {canRunFlower && (
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            aria-label={`FLOWER check for ${cheetah.call_sign || cheetah.registration_number}`}
-                            aria-expanded={expandedFlower === cheetah.id}
-                            onClick={() => setExpandedFlower(expandedFlower === cheetah.id ? null : cheetah.id)}
-                          >
-                            FLOWER check
-                            <ChevronDown className={`transition-transform ${expandedFlower === cheetah.id ? 'rotate-180' : ''}`} aria-hidden="true" />
-                          </Button>
-                        )}
-                      </div>
-                    </motion.div>
-                    {canRunFlower && expandedFlower === cheetah.id && (
-                      <div className="px-2 pb-3 space-y-2">
-                        <FlowerChecklist cheetahId={cheetah.id} cheetahCallSign={cheetah.call_sign || cheetah.registration_number} />
-                        <CheetahPrerequisites cheetahId={cheetah.id} cheetahCallSign={cheetah.call_sign || cheetah.registration_number} />
-                      </div>
-                    )}
-                  </div>
-                ))}
-              </AnimatePresence>
-            </motion.div>
-          </ListState>
-        </CardContent>
-      </Card>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* Add: the Cheetahs already in the fleet first */}
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add Cheetahs</DialogTitle>
             <DialogDescription>Tick the cars to use again on a programme, or create a new one.</DialogDescription>
@@ -552,228 +491,137 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{editingCheetah ? 'Edit Cheetah' : 'Add New Cheetah'}</DialogTitle>
+            <DialogTitle>{editingCheetah ? `Edit ${vehicleOf(editingCheetah)}` : 'Add a Cheetah'}</DialogTitle>
             <DialogDescription>
-              {editingCheetah ? 'Update Cheetah information' : 'Add a new Cheetah to the fleet'}
+              {editingCheetah ? 'What you change here shows on every journey it is on.' : 'It gets the next free call sign.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 mt-4">
-            <div className="space-y-2">
-              <Label htmlFor="registration_number">Registration Number *</Label>
-              <Input
-                id="registration_number"
-                required
-                placeholder="e.g., ABC-123-XY"
-                value={formData.registration_number}
-                onChange={(e) => setFormData({ ...formData, registration_number: e.target.value })}
-              />
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <Field id="registration_number" label="Registration number" required>
+              {control => <Input {...control} required placeholder="ABC-123-XY" value={formData.registration_number} onChange={(e) => setFormData({ ...formData, registration_number: e.target.value })} />}
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field id="make" label="Make">
+                {control => <Input {...control} placeholder="Toyota" value={formData.make} onChange={(e) => setFormData({ ...formData, make: e.target.value })} />}
+              </Field>
+              <Field id="model" label="Model">
+                {control => <Input {...control} placeholder="Land Cruiser" value={formData.model} onChange={(e) => setFormData({ ...formData, model: e.target.value })} />}
+              </Field>
+              <Field id="year" label="Year">
+                {control => <Input {...control} type="number" inputMode="numeric" placeholder="2023" min="1990" max={new Date().getFullYear() + 1} value={formData.year} onChange={(e) => setFormData({ ...formData, year: e.target.value })} />}
+              </Field>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="default_driver_id">Default driver</Label>
-              <select
-                id="default_driver_id"
-                className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 sm:h-10"
-                value={formData.default_driver_id}
-                onChange={(e) => setFormData({ ...formData, default_driver_id: e.target.value })}
-              >
-                <option value="">No default driver</option>
-                {/* While the roster is loading or failed, keep the saved driver visible
-                    instead of letting the select fall back to "No default driver". */}
-                {formData.default_driver_id && !drivers.some(driver => driver.id === formData.default_driver_id) && (
-                  <option value={formData.default_driver_id}>
-                    {formData.default_driver_id === editingCheetah?.default_driver_id && editingCheetah?.driver_name
-                      ? `${editingCheetah.driver_name} (current)`
-                      : 'Current driver'}
-                  </option>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field id="color" label="Colour">
+                {control => <Input {...control} placeholder="Black" value={formData.color} onChange={(e) => setFormData({ ...formData, color: e.target.value })} />}
+              </Field>
+              <Field id="capacity" label="Passengers">
+                {control => <Input {...control} type="number" inputMode="numeric" placeholder="4" min="1" max="20" value={formData.capacity} onChange={(e) => setFormData({ ...formData, capacity: e.target.value })} />}
+              </Field>
+              <Field id="mileage" label="Mileage">
+                {control => <Input {...control} type="number" min="0" placeholder="25000" inputMode="numeric" value={formData.mileage} onChange={(e) => setFormData({ ...formData, mileage: e.target.value })} />}
+              </Field>
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="status" label="Status">
+                {control => (
+                  <select {...control} className={SELECT} value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
+                    <option value="available">Available</option>
+                    <option value="in_use">In use</option>
+                    <option value="maintenance">Maintenance</option>
+                    <option value="retired">Retired</option>
+                  </select>
                 )}
-                {drivers
-                  .filter(driver => driver.status !== 'inactive' || driver.id === formData.default_driver_id)
-                  .map(driver => {
-                    // The current choice stays selectable so an edit never silently drops it.
-                    const reason = driver.id === editingCheetah?.default_driver_id ? null : driverShortBlocker(driver, null, today)
-                    return (
-                      <option key={driver.id} value={driver.id} disabled={Boolean(reason)}>
-                        {driverOptionLabel(driver, reason)}
-                      </option>
-                    )
-                  })}
-              </select>
-              <p className="text-xs text-muted-foreground">
-                {rosterQuery.isError
-                  ? 'Drivers could not be loaded. You can save the vehicle and pick a driver later.'
-                  : editingCheetah && !editingCheetah.default_driver_id && editingCheetah.driver_name && !formData.default_driver_id
-                    ? `Recorded as free text: ${editingCheetah.driver_name}${editingCheetah.driver_phone ? ` · ${editingCheetah.driver_phone}` : ''}. Pick a driver to link this vehicle to the driver list.`
-                    : 'Optional. Journeys allocated this Cheetah start with this driver. Drivers are managed in the Drivers tab.'}
-              </p>
+              </Field>
+              <Field id="fuel_status" label="Fuel">
+                {control => (
+                  <select {...control} className={SELECT} value={formData.fuel_status} onChange={(e) => setFormData({ ...formData, fuel_status: e.target.value })}>
+                    <option value="full">Full</option>
+                    <option value="three_quarters">Three quarters</option>
+                    <option value="half">Half</option>
+                    <option value="quarter">A quarter</option>
+                    <option value="empty">Empty</option>
+                  </select>
+                )}
+              </Field>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="program_id">Programme</Label>
-              <select
-                id="program_id"
-                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                value={formData.program_id}
-                onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
-              >
-                <option value="">Select programme (optional)</option>
-                {(tangoAccess.isProgrammeHop ? reuseProgrammes : formProgrammes).map((program) => (
-                  <option key={program.id} value={program.id}>
-                    {program.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-3">
-              <div className="space-y-2">
-                <Label htmlFor="make">Make</Label>
-                <Input
-                  id="make"
-                  placeholder="e.g., Toyota"
-                  value={formData.make}
-                  onChange={(e) => setFormData({ ...formData, make: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="model">Model</Label>
-                <Input
-                  id="model"
-                  placeholder="e.g., Land Cruiser"
-                  value={formData.model}
-                  onChange={(e) => setFormData({ ...formData, model: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="year">Year</Label>
-                <Input
-                  id="year"
-                  type="number"
-                  inputMode="numeric"
-                  placeholder="e.g., 2023"
-                  min="1990"
-                  max={new Date().getFullYear() + 1}
-                  value={formData.year}
-                  onChange={(e) => setFormData({ ...formData, year: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="mileage">Mileage</Label>
-                <Input
-                  id="mileage"
-                  type="number"
-                  min="0"
-                  placeholder="e.g., 25000"
-                  inputMode="numeric"
-                  value={formData.mileage}
-                  onChange={(e) => setFormData({ ...formData, mileage: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-3 nav:grid-cols-4">
-              <div className="space-y-2">
-                <Label htmlFor="color">Color</Label>
-                <Input
-                  id="color"
-                  placeholder="e.g., Black"
-                  value={formData.color}
-                  onChange={(e) => setFormData({ ...formData, color: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="capacity">Capacity</Label>
-                <Input
-                  id="capacity"
-                  type="number"
-                  inputMode="numeric"
-                  placeholder="e.g., 4"
-                  min="1"
-                  max="20"
-                  value={formData.capacity}
-                  onChange={(e) => setFormData({ ...formData, capacity: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="fuel_status">Fuel Status</Label>
-                <select
-                  id="fuel_status"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                  value={formData.fuel_status}
-                  onChange={(e) => setFormData({ ...formData, fuel_status: e.target.value })}
-                >
-                  <option value="full">Full</option>
-                  <option value="three_quarters">3/4 Full</option>
-                  <option value="half">Half</option>
-                  <option value="quarter">1/4</option>
-                  <option value="empty">Empty</option>
+            <Field
+              id="default_driver_id"
+              label="Default driver"
+              hint={rosterQuery.isError
+                ? 'Drivers could not be loaded. You can save the vehicle and pick a driver later.'
+                : editingCheetah && !editingCheetah.default_driver_id && editingCheetah.driver_name && !formData.default_driver_id
+                  ? `Recorded as free text: ${editingCheetah.driver_name}${editingCheetah.driver_phone ? `, ${editingCheetah.driver_phone}` : ''}. Pick a driver to link this vehicle to the driver list.`
+                  : 'Optional. Journeys allocated this Cheetah start with this driver. Drivers are managed in the Drivers tab.'}
+            >
+              {control => (
+                <select {...control} className={SELECT} value={formData.default_driver_id} onChange={(e) => setFormData({ ...formData, default_driver_id: e.target.value })}>
+                  <option value="">No default driver</option>
+                  {/* While the roster is loading or failed, keep the saved driver visible
+                      instead of letting the select fall back to "No default driver". */}
+                  {formData.default_driver_id && !drivers.some(driver => driver.id === formData.default_driver_id) && (
+                    <option value={formData.default_driver_id}>
+                      {formData.default_driver_id === editingCheetah?.default_driver_id && editingCheetah?.driver_name
+                        ? `${editingCheetah.driver_name} (current)`
+                        : 'Current driver'}
+                    </option>
+                  )}
+                  {drivers
+                    .filter(driver => driver.status !== 'inactive' || driver.id === formData.default_driver_id)
+                    .map(driver => {
+                      // The current choice stays selectable so an edit never silently drops it.
+                      const reason = driver.id === editingCheetah?.default_driver_id ? null : driverShortBlocker(driver, null, today)
+                      return (
+                        <option key={driver.id} value={driver.id} disabled={Boolean(reason)}>
+                          {driverOptionLabel(driver, reason)}
+                        </option>
+                      )
+                    })}
                 </select>
-              </div>
+              )}
+            </Field>
 
-              <div className="space-y-2">
-                <Label htmlFor="status">Status</Label>
-                <select
-                  id="status"
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
-                  value={formData.status}
-                  onChange={(e) => setFormData({ ...formData, status: e.target.value })}
-                >
-                  <option value="available">Available</option>
-                  <option value="in_use">In Use</option>
-                  <option value="maintenance">Maintenance</option>
-                  <option value="retired">Retired</option>
+            <Field id="program_id" label="Programme">
+              {control => (
+                <select {...control} className={SELECT} value={formData.program_id} onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}>
+                  <option value="">No programme</option>
+                  {(tangoAccess.isProgrammeHop ? reuseProgrammes : formProgrammes).map((program) => (
+                    <option key={program.id} value={program.id}>
+                      {program.name}
+                    </option>
+                  ))}
                 </select>
-              </div>
+              )}
+            </Field>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="last_maintenance" label="Last maintenance">
+                {control => <DatePicker {...control} value={formData.last_maintenance} onChange={(value) => setFormData({ ...formData, last_maintenance: value })} placeholder="Choose a date" />}
+              </Field>
+              <Field id="next_maintenance" label="Next maintenance">
+                {control => <DatePicker {...control} value={formData.next_maintenance} onChange={(value) => setFormData({ ...formData, next_maintenance: value })} placeholder="Choose a date" />}
+              </Field>
             </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="features">Features</Label>
-              <Textarea
-                id="features"
-                placeholder="e.g., GPS, Armored, Tinted windows..."
-                value={formData.features}
-                onChange={(e) => setFormData({ ...formData, features: e.target.value })}
-              />
-            </div>
+            <Field id="features" label="Features">
+              {control => <Textarea {...control} placeholder="GPS, armoured, tinted windows" value={formData.features} onChange={(e) => setFormData({ ...formData, features: e.target.value })} />}
+            </Field>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="last_maintenance">Last Maintenance</Label>
-                <DatePicker
-                  id="last_maintenance"
-                  value={formData.last_maintenance}
-                  onChange={(value) => setFormData({ ...formData, last_maintenance: value })}
-                  placeholder="Select date"
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="next_maintenance">Next Maintenance</Label>
-                <DatePicker
-                  id="next_maintenance"
-                  value={formData.next_maintenance}
-                  onChange={(value) => setFormData({ ...formData, next_maintenance: value })}
-                  placeholder="Select date"
-                />
-              </div>
-            </div>
-
-            <div className="flex justify-end space-x-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveMutation.isPending}>
-                {editingCheetah ? 'Update Cheetah' : 'Add Cheetah'}
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveMutation.isPending}>
+                {editingCheetah ? 'Save Cheetah' : 'Add Cheetah'}
               </Button>
-            </div>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   )
 }

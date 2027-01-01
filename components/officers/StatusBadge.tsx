@@ -1,32 +1,24 @@
-import { AlertCircle, Check, CheckCircle2, Clock, X, type LucideIcon } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { Badge, type BadgeProps } from "@/components/ui/badge"
 import { cn } from "@/lib/utils"
 
-type Tone = "success" | "warning" | "info" | "destructive" | "muted"
+type Look = { label: string; variant: BadgeProps["variant"] }
 
-// Token text on a light tint of the same token: readable in light and dark.
-const TONES: Record<Tone, string> = {
-  success: "border-success/30 bg-success/10 text-success",
-  warning: "border-warning/30 bg-warning/10 text-warning",
-  info: "border-info/30 bg-info/10 text-info",
-  destructive: "border-destructive/30 bg-destructive/10 text-destructive",
-  muted: "border-border bg-muted text-muted-foreground",
+// Amber is for what still waits on somebody. A decision already made is grey:
+// red is kept for Broken Arrow, deleting and a failed send.
+const ACCOUNT: Record<string, Look> = {
+  active: { label: "Active", variant: "success" },
+  pending: { label: "Awaiting approval", variant: "warning" },
+  declined: { label: "Declined", variant: "secondary" },
+  inactive: { label: "Inactive", variant: "secondary" },
 }
 
-const ACCOUNT = {
-  active: { label: "Active", tone: "success", icon: Check },
-  pending: { label: "Awaiting approval", tone: "warning", icon: Clock },
-  declined: { label: "Declined", tone: "destructive", icon: X },
-  inactive: { label: "Inactive", tone: "muted", icon: AlertCircle },
-} satisfies Record<string, { label: string; tone: Tone; icon: LucideIcon }>
-
-const RESET = {
-  pending: { label: "Waiting for approval", tone: "warning", icon: Clock },
-  approved: { label: "Approved, waiting for officer", tone: "info", icon: CheckCircle2 },
-  completed: { label: "Completed", tone: "success", icon: Check },
-  rejected: { label: "Rejected", tone: "destructive", icon: X },
-  expired: { label: "Expired", tone: "muted", icon: AlertCircle },
-} satisfies Record<string, { label: string; tone: Tone; icon: LucideIcon }>
+const RESET: Record<string, Look> = {
+  pending: { label: "Waiting for approval", variant: "warning" },
+  approved: { label: "Approved, waiting for officer", variant: "secondary" },
+  completed: { label: "Completed", variant: "success" },
+  rejected: { label: "Rejected", variant: "secondary" },
+  expired: { label: "Expired", variant: "secondary" },
+}
 
 /** One look for an officer's account status and for a password reset's. */
 export function StatusBadge({ status, kind = "account", className }: {
@@ -34,14 +26,7 @@ export function StatusBadge({ status, kind = "account", className }: {
   kind?: "account" | "reset"
   className?: string
 }) {
-  const known = (kind === "reset" ? RESET : ACCOUNT) as Record<string, { label: string; tone: Tone; icon: LucideIcon }>
-  const entry = known[status]
-  if (!entry) return <Badge variant="outline" className={className}>{status}</Badge>
-  const Icon = entry.icon
-  return (
-    <Badge variant="outline" className={cn("w-fit gap-1", TONES[entry.tone], className)}>
-      <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-      <span>{entry.label}</span>
-    </Badge>
-  )
+  const { label, variant } = (kind === "reset" ? RESET : ACCOUNT)[status] ?? { label: status, variant: "secondary" }
+  // "Awaiting approval" may take two lines: on one it ran over the button beside it on a phone.
+  return <Badge variant={variant} className={cn("whitespace-normal text-left", className)}>{label}</Badge>
 }

@@ -1,7 +1,7 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Camera, Crop, Loader2, Trash2, Upload } from 'lucide-react'
+import { Camera, Crop, Trash2, Upload } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { HeadshotCropDialog } from '@/components/profile/HeadshotCropDialog'
@@ -10,6 +10,7 @@ import { photoExtension, PHOTO_TOO_LARGE_MESSAGE } from '@/lib/photo-upload'
 import { makePhotoThumb } from '@/lib/photo-thumb-upload'
 import { looksLikeImage, PHOTO_CANNOT_OPEN_MESSAGE } from '@/lib/headshot-image'
 import { notifyError } from '@/lib/notify'
+import { cn } from '@/lib/utils'
 
 /** Width and height of the saved Papa photo. Every place it shows is a square or a circle. */
 const PAPA_PHOTO_SIZE = 800
@@ -112,12 +113,11 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
   }
 
   return (
-    <div className="flex flex-col items-center gap-5 py-4 text-center">
+    <div className="mt-4 flex flex-col items-center gap-5 text-center">
       <div>
-        <h3 className="text-lg font-semibold">Add a photo for {papa.title ? `${papa.title} ` : ''}{papa.full_name}</h3>
-        <p className="mt-1 text-sm text-muted-foreground">
-          Officers use this photo to recognise the Papa at arrival and on stage.
-          After you choose one, drag and zoom so the face fills the frame.
+        <h3 className="text-title-sm font-extrabold">{photoUrl ? 'Photo of' : 'Add a photo of'} {papa.title ? `${papa.title} ` : ''}{papa.full_name}</h3>
+        <p className="mx-auto mt-1 max-w-sm text-body text-muted-foreground">
+          Officers use it to know him at Eagle Square and at the Theatre. After you choose one, move and zoom it until the face fills the frame.
         </p>
       </div>
 
@@ -125,22 +125,24 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
         type="button"
         onClick={choosePhoto}
         disabled={busy}
-        className="relative flex h-44 w-44 items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-amber-500/40 bg-amber-500/5 text-amber-600 transition-colors hover:bg-amber-500/10 disabled:opacity-60"
+        aria-busy={busy || undefined}
+        className={cn(
+          'relative flex h-44 w-44 items-center justify-center overflow-hidden rounded-full bg-muted active:opacity-80',
+          !photoUrl && 'border-2 border-dashed border-input',
+        )}
         aria-label={photoUrl ? 'Replace photo' : 'Choose photo'}
       >
         {photoUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photoUrl} alt={papa.full_name} className="h-full w-full object-cover object-top" />
         ) : (
-          <span className="flex flex-col items-center gap-2 text-sm font-medium">
-            <Camera className="h-8 w-8" />
-            Tap to choose a photo
+          <span className="flex max-w-28 flex-col items-center gap-2 text-row">
+            <Camera className="h-7 w-7" aria-hidden="true" />
+            Choose a photo
           </span>
         )}
         {busy && (
-          <span className="absolute inset-0 flex items-center justify-center bg-background/70">
-            <Loader2 className="h-6 w-6 animate-spin" />
-          </span>
+          <span className="absolute inset-0 flex items-center justify-center bg-card/80 text-row" role="status">Working</span>
         )}
       </button>
 
@@ -156,24 +158,24 @@ export default function PapaPhotoStep({ papa, onUploaded, onDone, doneLabel }: P
         }}
       />
 
-      <div className="flex flex-wrap justify-center gap-2">
+      <div className="flex w-full flex-wrap justify-center gap-2 [&>*]:flex-[1_1_9rem] sm:[&>*]:flex-none">
         {photoUrl && (
-          <Button type="button" variant="outline" onClick={() => void reframeSaved()} disabled={busy} className="gap-1.5">
-            <Crop className="h-4 w-4" />
+          <Button type="button" variant="outline" onClick={() => void reframeSaved()} disabled={busy}>
+            <Crop aria-hidden="true" />
             Adjust framing
           </Button>
         )}
-        <Button type="button" variant="outline" onClick={choosePhoto} disabled={busy} className="gap-1.5">
-          <Upload className="h-4 w-4" />
+        <Button type="button" variant={photoUrl ? 'outline' : 'dark'} onClick={choosePhoto} disabled={busy}>
+          <Upload aria-hidden="true" />
           {photoUrl ? 'Replace photo' : 'Upload photo'}
         </Button>
         {photoUrl && (
-          <Button type="button" variant="ghost" onClick={remove} disabled={busy} className="gap-1.5 text-destructive">
-            <Trash2 className="h-4 w-4" />
+          <Button type="button" variant="destructive" onClick={remove} disabled={busy}>
+            <Trash2 aria-hidden="true" />
             Remove
           </Button>
         )}
-        <Button type="button" onClick={onDone} disabled={busy}>
+        <Button type="button" variant={photoUrl ? 'dark' : 'outline'} onClick={onDone} disabled={busy}>
           {photoUrl ? 'Continue' : (doneLabel ?? 'Skip for now')}
         </Button>
       </div>

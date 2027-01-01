@@ -35,11 +35,11 @@ export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
         disabled={!url || failed}
         onClick={event => { event.stopPropagation(); renew(); setOpen(true) }}
         aria-label={`Open photo from ${sender}${caption ? `: ${caption}` : ''}`}
-        className="relative block max-w-full overflow-hidden rounded-xl bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+        className="relative block max-w-full overflow-hidden rounded-lg bg-muted focus-visible:outline-offset-[-3px]"
         style={{ width: box.width, aspectRatio: `${box.width} / ${box.height}` }}
       >
         {failed ? (
-          <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-xs font-normal text-muted-foreground">
+          <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 px-3 text-center text-caption font-normal text-muted-foreground">
             <ImageOff className="h-5 w-5" aria-hidden="true" />This photo could not load
           </span>
         ) : url ? (
@@ -52,20 +52,20 @@ export function ChatPhoto({ photo, sender, caption, overlay }: Props) {
       </button>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent showClose={false} className="max-w-[min(96vw,64rem)] border-0 bg-black p-0 text-white sm:rounded-2xl">
+        <DialogContent showClose={false} className="max-w-[min(96vw,64rem)] border-0 bg-black p-0 text-white sm:rounded-xl">
           <DialogHeader className="sr-only"><DialogTitle>Photo from {sender}</DialogTitle><DialogDescription>{caption || 'Full size photo'}</DialogDescription></DialogHeader>
           <button type="button" onClick={() => setOpen(false)} aria-label="Close photo"
-            className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white">
+            className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus-visible:outline-white">
             <X className="h-5 w-5" aria-hidden="true" />
           </button>
           {(full || url) && (
             // The full photo, fetched now. The small copy already on screen fills the frame until it arrives.
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={full || url || undefined} alt={caption || `Photo from ${sender}`} className="max-h-[82dvh] w-full bg-contain bg-center bg-no-repeat object-contain"
+            <img src={full || url || undefined} alt={caption || `Photo from ${sender}`} className="max-h-[calc(var(--app-h)*0.82)] w-full bg-contain bg-center bg-no-repeat object-contain"
               style={{ aspectRatio: `${photo.width} / ${photo.height}`, backgroundImage: url && full && url !== full ? `url("${url}")` : undefined }} />
           )}
-          <div className="px-4 pb-4 pt-2 text-sm">
-            <p className="font-semibold">{sender}</p>
+          <div className="px-4 pb-4 pt-2.5 text-body">
+            <p className="font-bold">{sender}</p>
             {caption && <p className="mt-0.5 whitespace-pre-wrap text-white/85 [overflow-wrap:anywhere]">{caption}</p>}
           </div>
         </DialogContent>

@@ -1,22 +1,51 @@
 'use client'
 
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { Card, CardContent } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { Tabs, TabsContent } from '@/components/ui/tabs'
+import { Field } from '@/components/ui/field'
+import { Input, type InputProps } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Button } from '@/components/ui/button'
 import { DialogClose } from '@/components/ui/dialog'
 import { Lock } from 'lucide-react'
+import { HoodTabs } from '@/components/route/HoodTabs'
+import { cn } from '@/lib/utils'
+import { FormFooter, NativeSelect } from '@/components/journeys/FormParts'
 import { AssistantEditor, SpeakingSlotEditor } from '@/components/papas/PapaLists'
 import { filledRows, papaAssistants, speakingSlots } from '@/components/papas/briefing-values'
 import { micOptionsFor } from '@/lib/constants/papaBriefingFields'
 import { PASSPORT_COUNTRY_MAX, PASSPORT_NUMBER_MAX } from '@/lib/papa-privacy'
 import { toLocalInputValue } from '@/lib/den-work'
 
-/** Compact tab labels on phones so all five fit in a 3-column grid. */
-const PHONE_TAB = 'min-w-0 whitespace-normal px-1.5 text-xs sm:whitespace-nowrap sm:px-3 sm:text-sm'
+/** A box to tick, 44 high, with its words beside it. */
+function Tick({ id, label, hint, checked, onChange }: { id: string; label: string; hint?: string; checked: boolean; onChange: (checked: boolean) => void }) {
+  return (
+    <label htmlFor={id} className={cn('flex min-h-11 cursor-pointer items-start gap-3 rounded-md border-[1.5px] px-3 py-2.5', checked ? 'border-foreground' : 'border-input')}>
+      <input
+        type="checkbox"
+        id={id}
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        aria-describedby={hint ? `${id}_hint` : undefined}
+        className="h-5 w-5 shrink-0 accent-foreground"
+      />
+      <span className="min-w-0">
+        <span className="block text-body font-semibold">{label}</span>
+        {hint && <span id={`${id}_hint`} className="mt-0.5 block text-caption text-muted-foreground">{hint}</span>}
+      </span>
+    </label>
+  )
+}
+
+function Part({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <section className="space-y-4">
+      <h3 className="text-title-sm font-extrabold">{title}</h3>
+      {children}
+    </section>
+  )
+}
 
 type PapaFormData = {
   // Basic Info
@@ -170,7 +199,7 @@ export default function PapaFormTabs({
     // The browser only checks fields that are on the page, and the ones on
     // another tab are not: a Papa could be saved with no name.
     const missing = {
-      event_id: formData.event_id ? undefined : 'Choose the Programme he is coming for.',
+      event_id: formData.event_id ? undefined : 'Choose the programme he is coming for.',
       title: formData.title.trim() || isMusicMinister ? undefined : 'Enter his title, e.g. Pastor.',
       full_name: formData.full_name.trim() ? undefined : 'Enter his full name.',
     }
@@ -195,519 +224,232 @@ export default function PapaFormTabs({
     }
   }
 
-  const errorNote = (field: 'event_id' | 'title' | 'full_name') => errors[field]
-    ? <p id={`${field}_error`} role="alert" className="text-xs text-destructive">{errors[field]}</p>
-    : null
-  const errorProps = (field: 'event_id' | 'title' | 'full_name') => errors[field]
-    ? { 'aria-invalid': true as const, 'aria-describedby': `${field}_error` }
-    : {}
+  type TextKey = { [Key in keyof PapaFormData]: PapaFormData[Key] extends string ? Key : never }[keyof PapaFormData]
+  const line = (key: TextKey, label: string, props: InputProps = {}, error?: string) => (
+    <Field id={key} label={label} error={error} required={props.required}>
+      {(control) => (
+        <Input
+          {...control}
+          value={formData[key]}
+          onChange={(e) => setFormData({ ...formData, [key]: e.target.value })}
+          {...props}
+        />
+      )}
+    </Field>
+  )
+  const paragraph = (key: TextKey, label: string, placeholder: string, rows = 3) => (
+    <Field id={key} label={label}>
+      {(control) => (
+        <Textarea {...control} placeholder={placeholder} rows={rows} value={formData[key]} onChange={(e) => setFormData({ ...formData, [key]: e.target.value })} />
+      )}
+    </Field>
+  )
+  const tick = (key: 'is_music_minister' | 'uses_stage_props' | 'has_slides' | 'needs_clicker' | 'needs_water_on_stage' | 'needs_face_towels', label: string, hint?: string) => (
+    <Tick id={key} label={label} hint={hint} checked={formData[key]} onChange={checked => setFormData({ ...formData, [key]: checked })} />
+  )
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} className="mt-3">
       <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-        {/* Three columns on phones (two rows) so Speaking and Entourage stay visible at 360px. */}
-        <TabsList className="grid h-auto w-full grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-1 sm:grid-cols-5">
-          <TabsTrigger value="basic" className={PHONE_TAB}>Basic Info</TabsTrigger>
-          <TabsTrigger value="presentation" className={PHONE_TAB}>{isMusicMinister ? 'Stage' : 'Presentation'}</TabsTrigger>
-          <TabsTrigger value="preferences" className={PHONE_TAB}>Preferences</TabsTrigger>
-          <TabsTrigger value="speaking" className={PHONE_TAB}>{isMusicMinister ? 'Ministration' : 'Speaking'}</TabsTrigger>
-          <TabsTrigger value="entourage" className={PHONE_TAB}>Entourage</TabsTrigger>
-        </TabsList>
+        <HoodTabs
+          flush
+          label="Parts of the form"
+          items={[
+            { value: 'basic', label: 'Basic info' },
+            { value: 'presentation', label: isMusicMinister ? 'Stage' : 'Presentation' },
+            { value: 'preferences', label: 'Preferences' },
+            { value: 'speaking', label: isMusicMinister ? 'Ministration' : 'Speaking' },
+            { value: 'entourage', label: 'Entourage' },
+          ]}
+        />
 
-        {/* Basic Info Tab */}
-        <TabsContent value="basic" className="space-y-4">
-          <Card>
-            <CardContent className="pt-6 space-y-4">
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="event_id">Programme *</Label>
-                  <select
-                    id="event_id"
+        <TabsContent value="basic" className="space-y-6">
+          <div className="space-y-4">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field id="event_id" label="Programme" required error={errors.event_id}>
+                {(control) => (
+                  <NativeSelect
+                    {...control}
                     required
-                    {...errorProps('event_id')}
                     value={formData.event_id}
                     onChange={(e) => setFormData({ ...formData, event_id: e.target.value })}
-                    className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
                   >
-                    <option value="">Select Programme</option>
+                    <option value="">Choose a programme</option>
                     {events.map((event) => (
                       <option key={event.id} value={event.id}>
                         {event.name}
                       </option>
                     ))}
-                  </select>
-                  {errorNote('event_id')}
-                </div>
+                  </NativeSelect>
+                )}
+              </Field>
+              {line('title', 'Title', { required: !isMusicMinister, placeholder: isMusicMinister ? 'Leave blank if he has none' : 'Bishop, Pastor, Dr.' }, errors.title)}
+              {line('full_name', 'Full name', { required: true, placeholder: 'As it should be read out' }, errors.full_name)}
+              {line('nationality', 'Nationality', { placeholder: 'Nigerian, American' })}
+            </div>
+            {tick('is_music_minister', 'Music minister', 'All the music ministers of a programme share one chat, named Music Ministers. He gets no chat of his own, and the options only a speaker needs are left out.')}
+          </div>
 
-                <div className="space-y-2">
-                  <Label htmlFor="title">{isMusicMinister ? 'Title' : 'Title *'}</Label>
-                  <Input
-                    id="title"
-                    {...errorProps('title')}
-                    required={!isMusicMinister}
-                    placeholder={isMusicMinister ? 'Leave blank if he has none' : 'e.g., Bishop, Pastor, Dr.'}
-                    value={formData.title}
-                    onChange={(e) => setFormData({ ...formData, title: e.target.value })}
-                  />
-                  {errorNote('title')}
-                </div>
+          <Part title="Flight">
+            <div className="grid gap-4 md:grid-cols-2">
+              {line('flight_number', 'Flight number', { placeholder: 'BA123', onChange: (e) => setFormData({ ...formData, flight_number: e.target.value.toUpperCase() }) })}
+              {line('airline', 'Airline', { placeholder: 'British Airways' })}
+              {line('flight_departure_time', 'Departure time (your local time)', {
+                type: 'datetime-local',
+                onChange: (e) => {
+                  const newDeparture = e.target.value
+                  setFormData((prev) => {
+                    // Auto-clear arrival time if it now falls before the new departure time
+                    if (prev.flight_arrival_time && new Date(prev.flight_arrival_time) < new Date(newDeparture)) {
+                      return { ...prev, flight_departure_time: newDeparture, flight_arrival_time: '' }
+                    }
+                    return { ...prev, flight_departure_time: newDeparture }
+                  })
+                },
+              })}
+              {line('flight_arrival_time', 'Arrival time (your local time)', { type: 'datetime-local', min: formData.flight_departure_time || undefined })}
+              {line('arrival_city', 'Arrival city', { placeholder: 'Abuja' })}
+              {line('arrival_country', 'Arrival country', { placeholder: 'Nigeria' })}
+            </div>
+          </Part>
+
+          <Part title="Contact">
+            <div className="grid gap-4 md:grid-cols-2">
+              {line('phone', 'Phone', { type: 'tel', placeholder: '+234 800 000 0000' })}
+              {line('email', 'Email', { type: 'email', placeholder: 'name@example.com' })}
+            </div>
+          </Part>
+
+          {showPassport ? (
+            <fieldset className="rounded-lg bg-muted px-3.5 pb-4 pt-3">
+              {/* A legend cannot sit inside the box on every phone, so it is placed by hand. */}
+              <legend className="float-left flex w-full items-center gap-2 text-title-sm font-extrabold">
+                <Lock className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
+                Passport
+              </legend>
+              <p className="clear-left pt-0.5 text-caption text-muted-foreground">Only Command and Alpha leads can see or change these.</p>
+              <div className="mt-3 grid gap-4 md:grid-cols-3">
+                {line('passport_number', 'Passport number', { autoComplete: 'off', maxLength: PASSPORT_NUMBER_MAX })}
+                {line('passport_country', 'Issuing country', { autoComplete: 'off', maxLength: PASSPORT_COUNTRY_MAX, placeholder: 'Nigeria' })}
+                {line('passport_expiry', 'Passport expiry', { type: 'date' })}
               </div>
+            </fieldset>
+          ) : passportNotice ? (
+            <div className="rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">{passportNotice}</div>
+          ) : null}
 
-              <div className="space-y-2">
-                <Label htmlFor="full_name">Full Name *</Label>
-                <Input
-                  id="full_name"
-                  {...errorProps('full_name')}
-                  required
-                  placeholder="Full name of the guest"
-                  value={formData.full_name}
-                  onChange={(e) => setFormData({ ...formData, full_name: e.target.value })}
-                />
-                {errorNote('full_name')}
-              </div>
+          {paragraph('short_bio', 'Short bio', 'Who he is, for whoever introduces him', 4)}
+        </TabsContent>
 
-              <label
-                htmlFor="is_music_minister"
-                className="flex min-h-11 cursor-pointer items-start gap-3 rounded-lg border p-3 has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+        <TabsContent value="presentation" className="space-y-6">
+          <div className="grid gap-2.5 md:grid-cols-2">
+            {!isMusicMinister && tick('has_slides', 'Has slides')}
+            {!isMusicMinister && tick('needs_clicker', 'Needs a clicker')}
+            {tick('needs_water_on_stage', 'Needs water on stage')}
+            {tick('needs_face_towels', 'Needs face towels')}
+            {!isMusicMinister && tick('uses_stage_props', 'Uses stage props')}
+          </div>
+
+          {!isMusicMinister && formData.uses_stage_props && paragraph('stage_props_details', 'Stage props', 'Each prop, where it stands, and how to handle it')}
+
+          <Field id="water_temperature" label="Water temperature" className="md:max-w-sm">
+            {(control) => (
+              <NativeSelect
+                {...control}
+                value={formData.water_temperature}
+                onChange={(e) => setFormData({ ...formData, water_temperature: e.target.value })}
               >
-                <input
-                  type="checkbox"
-                  id="is_music_minister"
-                  checked={formData.is_music_minister}
-                  onChange={(e) => setFormData({ ...formData, is_music_minister: e.target.checked })}
-                  aria-describedby="is_music_minister_hint"
-                  className="mt-0.5 h-5 w-5 shrink-0"
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium">Music minister</span>
-                  <span id="is_music_minister_hint" className="block text-sm text-muted-foreground">
-                    All the music ministers of a Programme share one chat, named Music Ministers. He gets no chat of his own, and the options only a speaker needs are left out.
-                  </span>
-                </span>
-              </label>
+                <option value="Room Temperature">Room temperature</option>
+                <option value="Cold">Cold</option>
+                <option value="Warm">Warm</option>
+              </NativeSelect>
+            )}
+          </Field>
 
-              <div className="space-y-2">
-                <Label htmlFor="nationality">Nationality</Label>
-                <Input
-                  id="nationality"
-                  placeholder="e.g., Nigerian, American"
-                  value={formData.nationality}
-                  onChange={(e) => setFormData({ ...formData, nationality: e.target.value })}
-                />
-              </div>
+          <div className="space-y-1.5">
+            <Label id="mic_preference_label">Mic preference</Label>
+            <div role="radiogroup" aria-labelledby="mic_preference_label" className="grid grid-cols-1 gap-2.5 min-[360px]:grid-cols-2 sm:grid-cols-3">
+              {micOptions.map((option) => {
+                const selected = formData.mic_preference === option
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={selected}
+                    onClick={() => setFormData({ ...formData, mic_preference: selected ? '' : option })}
+                    className={cn('flex min-h-11 min-w-0 items-center gap-2.5 rounded-md border-[1.5px] bg-card px-3 py-2 text-left text-body', selected ? 'border-foreground font-bold' : 'border-input hover:bg-muted')}
+                  >
+                    <span className={cn('flex h-[1.125rem] w-[1.125rem] shrink-0 items-center justify-center rounded-full border-2', selected ? 'border-foreground' : 'border-input')}>
+                      {selected && <span className="h-2 w-2 rounded-full bg-foreground" />}
+                    </span>
+                    <span className="min-w-0 break-words">{option}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
 
-              {showPassport ? (
-                <fieldset className="space-y-3 rounded-lg border border-amber-500/30 bg-amber-500/[0.03] p-3">
-                  <legend className="flex items-center gap-1.5 px-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                    <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                    Passport (restricted)
-                  </legend>
-                  <p className="text-xs text-muted-foreground">Only Command and Alpha leads can see or change these.</p>
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <div className="space-y-2">
-                      <Label htmlFor="passport_number">Passport Number</Label>
-                      <Input
-                        id="passport_number"
-                        placeholder="Passport number"
-                        autoComplete="off"
-                        maxLength={PASSPORT_NUMBER_MAX}
-                        value={formData.passport_number}
-                        onChange={(e) => setFormData({ ...formData, passport_number: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="passport_country">Issuing Country</Label>
-                      <Input
-                        id="passport_country"
-                        placeholder="e.g., Nigeria"
-                        autoComplete="off"
-                        maxLength={PASSPORT_COUNTRY_MAX}
-                        value={formData.passport_country}
-                        onChange={(e) => setFormData({ ...formData, passport_country: e.target.value })}
-                      />
-                    </div>
-                    <div className="space-y-2">
-                      <Label htmlFor="passport_expiry">Passport Expiry</Label>
-                      <Input
-                        id="passport_expiry"
-                        type="date"
-                        value={formData.passport_expiry}
-                        onChange={(e) => setFormData({ ...formData, passport_expiry: e.target.value })}
-                      />
-                    </div>
-                  </div>
-                </fieldset>
-              ) : passportNotice ? (
-                <div className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">{passportNotice}</div>
-              ) : null}
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="email">Email</Label>
-                  <Input
-                    id="email"
-                    type="email"
-                    placeholder="email@example.com"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="phone">Phone</Label>
-                  <Input
-                    id="phone"
-                    type="tel"
-                    placeholder="+234 xxx xxx xxxx"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="flight_number">Flight Number</Label>
-                  <Input
-                    id="flight_number"
-                    placeholder="e.g., BA123"
-                    value={formData.flight_number}
-                    onChange={(e) => setFormData({ ...formData, flight_number: e.target.value.toUpperCase() })}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="airline">Airline</Label>
-                  <Input
-                    id="airline"
-                    placeholder="e.g., British Airways"
-                    value={formData.airline}
-                    onChange={(e) => setFormData({ ...formData, airline: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="flight_departure_time">Departure Time (your local time)</Label>
-                  <Input
-                    id="flight_departure_time"
-                    type="datetime-local"
-                    value={formData.flight_departure_time}
-                    onChange={(e) => {
-                      const newDeparture = e.target.value
-                      setFormData((prev) => {
-                        // Auto-clear arrival time if it now falls before the new departure time
-                        if (prev.flight_arrival_time && new Date(prev.flight_arrival_time) < new Date(newDeparture)) {
-                          return { ...prev, flight_departure_time: newDeparture, flight_arrival_time: '' }
-                        }
-                        return { ...prev, flight_departure_time: newDeparture }
-                      })
-                    }}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="flight_arrival_time">Arrival Time (your local time)</Label>
-                  <Input
-                    id="flight_arrival_time"
-                    type="datetime-local"
-                    min={formData.flight_departure_time || undefined}
-                    value={formData.flight_arrival_time}
-                    onChange={(e) => setFormData({ ...formData, flight_arrival_time: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="arrival_city">Arrival City</Label>
-                  <Input
-                    id="arrival_city"
-                    placeholder="e.g., Abuja"
-                    value={formData.arrival_city}
-                    onChange={(e) => setFormData({ ...formData, arrival_city: e.target.value })}
-                  />
-                </div>
-
-                <div className="space-y-2">
-                  <Label htmlFor="arrival_country">Arrival Country</Label>
-                  <Input
-                    id="arrival_country"
-                    placeholder="e.g., Nigeria"
-                    value={formData.arrival_country}
-                    onChange={(e) => setFormData({ ...formData, arrival_country: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="short_bio">Short Bio</Label>
-                <Textarea
-                  id="short_bio"
-                  placeholder="Brief biography of the guest..."
-                  rows={4}
-                  value={formData.short_bio}
-                  onChange={(e) => setFormData({ ...formData, short_bio: e.target.value })}
-                />
-              </div>
-            </CardContent>
-          </Card>
+          {!isMusicMinister && paragraph('presentation_style', 'Presentation style', 'Seated, walks the stage, uses a lectern')}
+          {paragraph('special_requirements', 'Special requirements', isMusicMinister ? 'Instruments, backing tracks, stage monitors, or anything else he needs' : 'Anything else he needs')}
         </TabsContent>
 
-        {/* Presentation Tab */}
-        <TabsContent value="presentation" className="space-y-4">
-          <Card>
-            <CardContent className="pt-6 space-y-4">
-              {!isMusicMinister && <>
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id="uses_stage_props"
-                    checked={formData.uses_stage_props}
-                    onChange={(e) => setFormData({ ...formData, uses_stage_props: e.target.checked })}
-                    className="h-5 w-5 shrink-0"
-                  />
-                  <Label htmlFor="uses_stage_props">Uses Stage Props</Label>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id="has_slides"
-                    checked={formData.has_slides}
-                    onChange={(e) => setFormData({ ...formData, has_slides: e.target.checked })}
-                    className="h-5 w-5 shrink-0"
-                  />
-                  <Label htmlFor="has_slides">Has Slides</Label>
-                </div>
-              </div>
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id="needs_clicker"
-                    checked={formData.needs_clicker}
-                    onChange={(e) => setFormData({ ...formData, needs_clicker: e.target.checked })}
-                    className="h-5 w-5 shrink-0"
-                  />
-                  <Label htmlFor="needs_clicker">Needs a Presentation Clicker</Label>
-                </div>
-              </div>
-
-              {formData.uses_stage_props && (
-                <div className="space-y-2">
-                  <Label htmlFor="stage_props_details">Stage Props Details</Label>
-                  <Textarea
-                    id="stage_props_details"
-                    placeholder="List every prop, placement, handling, or setup requirement..."
-                    rows={3}
-                    value={formData.stage_props_details}
-                    onChange={(e) => setFormData({ ...formData, stage_props_details: e.target.value })}
-                  />
-                </div>
-              )}
-              </>}
-
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id="needs_water_on_stage"
-                    checked={formData.needs_water_on_stage}
-                    onChange={(e) => setFormData({ ...formData, needs_water_on_stage: e.target.checked })}
-                    className="h-5 w-5 shrink-0"
-                  />
-                  <Label htmlFor="needs_water_on_stage">Needs Water On Stage</Label>
-                </div>
-
-                <div className="flex items-center space-x-2">
-                  <input
-                    type="checkbox"
-                    id="needs_face_towels"
-                    checked={formData.needs_face_towels}
-                    onChange={(e) => setFormData({ ...formData, needs_face_towels: e.target.checked })}
-                    className="h-5 w-5 shrink-0"
-                  />
-                  <Label htmlFor="needs_face_towels">Needs Face Towels</Label>
-                </div>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="water_temperature">Water Temperature</Label>
-                <select
-                  id="water_temperature"
-                  value={formData.water_temperature}
-                  onChange={(e) => setFormData({ ...formData, water_temperature: e.target.value })}
-                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <option value="Room Temperature">Room Temperature</option>
-                  <option value="Cold">Cold</option>
-                  <option value="Warm">Warm</option>
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <Label id="mic_preference_label">Mic Preference</Label>
-                <div role="radiogroup" aria-labelledby="mic_preference_label" className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                  {micOptions.map((option) => {
-                    const selected = formData.mic_preference === option
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        role="radio"
-                        aria-checked={selected}
-                        onClick={() => setFormData({ ...formData, mic_preference: selected ? '' : option })}
-                        className={`flex min-h-11 items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm transition-colors ${selected ? 'border-primary bg-primary/10 font-semibold text-primary' : 'border-input bg-background hover:bg-muted'}`}
-                      >
-                        <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded-full border ${selected ? 'border-primary' : 'border-muted-foreground/50'}`}>
-                          {selected && <span className="h-2 w-2 rounded-full bg-primary" />}
-                        </span>
-                        {option}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-
-              {!isMusicMinister && (
-                <div className="space-y-2">
-                  <Label htmlFor="presentation_style">Presentation Style</Label>
-                  <Textarea
-                    id="presentation_style"
-                    placeholder="Describe presentation style..."
-                    rows={3}
-                    value={formData.presentation_style}
-                    onChange={(e) => setFormData({ ...formData, presentation_style: e.target.value })}
-                  />
-                </div>
-              )}
-
-              <div className="space-y-2">
-                <Label htmlFor="special_requirements">Special Requirements</Label>
-                <Textarea
-                  id="special_requirements"
-                  placeholder={isMusicMinister ? 'Instruments, backing tracks, stage monitors, or anything else he needs...' : 'Any special requirements...'}
-                  rows={3}
-                  value={formData.special_requirements}
-                  onChange={(e) => setFormData({ ...formData, special_requirements: e.target.value })}
-                />
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        {/* Preferences Tab */}
         <TabsContent value="preferences" className="space-y-4">
-          <Card>
-            <CardContent className="pt-6 space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="food_preferences">Food Preferences</Label>
-                <Textarea
-                  id="food_preferences"
-                  placeholder="Preferred foods..."
-                  rows={3}
-                  value={formData.food_preferences}
-                  onChange={(e) => setFormData({ ...formData, food_preferences: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="dietary_restrictions">Dietary Restrictions</Label>
-                <Textarea
-                  id="dietary_restrictions"
-                  placeholder="Allergies, restrictions..."
-                  rows={3}
-                  value={formData.dietary_restrictions}
-                  onChange={(e) => setFormData({ ...formData, dietary_restrictions: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="accommodation_preferences">Accommodation Preferences</Label>
-                <Textarea
-                  id="accommodation_preferences"
-                  placeholder="Room preferences, special needs..."
-                  rows={3}
-                  value={formData.accommodation_preferences}
-                  onChange={(e) => setFormData({ ...formData, accommodation_preferences: e.target.value })}
-                />
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="additional_notes">Additional Notes</Label>
-                <Textarea
-                  id="additional_notes"
-                  placeholder="Any other notes..."
-                  rows={4}
-                  value={formData.additional_notes}
-                  onChange={(e) => setFormData({ ...formData, additional_notes: e.target.value })}
-                />
-              </div>
-            </CardContent>
-          </Card>
+          {paragraph('food_preferences', 'Food', 'What he likes')}
+          {paragraph('dietary_restrictions', 'Dietary restrictions', 'Allergies, and what he must not eat')}
+          {paragraph('accommodation_preferences', 'Nest', 'Room, floor, or anything he needs there')}
+          {paragraph('additional_notes', 'Notes', 'Anything else officers should know', 4)}
         </TabsContent>
 
-        {/* Speaking Tab */}
-        <TabsContent value="speaking" className="space-y-4">
-          <Card>
-            <CardContent className="pt-6 space-y-4">
-              <h3 className="text-sm font-medium">{isMusicMinister ? 'When He Ministers (Day & Time)' : 'Speaking Schedule (Day & Time)'}</h3>
-              {formData.speaking_schedule.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {isMusicMinister ? 'No times added yet.' : 'No speaking times added yet.'}
-                </p>
-              )}
-              <SpeakingSlotEditor
-                slots={formData.speaking_schedule}
-                isMusicMinister={isMusicMinister}
-                onChange={speaking_schedule => setFormData({ ...formData, speaking_schedule })}
-              />
-            </CardContent>
-          </Card>
+        <TabsContent value="speaking" className="space-y-3">
+          <h3 className="text-title-sm font-extrabold">{isMusicMinister ? 'When he ministers' : 'Speaking schedule'}</h3>
+          {formData.speaking_schedule.length === 0 && (
+            <p className="text-body text-muted-foreground">
+              {isMusicMinister ? 'No times added yet.' : 'No speaking times added yet.'}
+            </p>
+          )}
+          <SpeakingSlotEditor
+            slots={formData.speaking_schedule}
+            isMusicMinister={isMusicMinister}
+            onChange={speaking_schedule => setFormData({ ...formData, speaking_schedule })}
+          />
         </TabsContent>
 
-        {/* Entourage Tab */}
-        <TabsContent value="entourage" className="space-y-4">
-          <Card>
-            <CardContent className="pt-6 space-y-4">
-              <div className="space-y-2">
-                <Label htmlFor="entourage_count">Entourage Count</Label>
-                <Input
-                  id="entourage_count"
-                  type="number"
-                  min="0"
-                  value={formData.entourage_count}
-                  onChange={(e) => setFormData({ ...formData, entourage_count: Math.max(0, parseInt(e.target.value) || 0) })}
-                />
-              </div>
-
-              <h3 className="text-sm font-medium">{isMusicMinister ? 'Personal Assistants and Band' : 'Personal Assistants'}</h3>
-              {formData.personal_assistants.length === 0 && (
-                <p className="text-sm text-muted-foreground">
-                  {isMusicMinister ? 'Nobody added yet. Add assistants, instrumentalists or backing singers.' : 'No personal assistants added yet.'}
-                </p>
-              )}
-              <AssistantEditor
-                assistants={formData.personal_assistants}
-                isMusicMinister={isMusicMinister}
-                onChange={personal_assistants => setFormData({ ...formData, personal_assistants })}
+        <TabsContent value="entourage" className="space-y-6">
+          <Field id="entourage_count" label="People travelling with him" className="md:max-w-sm">
+            {(control) => (
+              <Input
+                {...control}
+                type="number"
+                inputMode="numeric"
+                min="0"
+                value={formData.entourage_count}
+                onChange={(e) => setFormData({ ...formData, entourage_count: Math.max(0, parseInt(e.target.value) || 0) })}
               />
-            </CardContent>
-          </Card>
+            )}
+          </Field>
+          <div className="space-y-3">
+            <h3 className="text-title-sm font-extrabold">{isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}</h3>
+            {formData.personal_assistants.length === 0 && (
+              <p className="text-body text-muted-foreground">
+                {isMusicMinister ? 'Nobody added yet. Add assistants, instrumentalists or backing singers.' : 'No personal assistants added yet.'}
+              </p>
+            )}
+            <AssistantEditor
+              assistants={formData.personal_assistants}
+              isMusicMinister={isMusicMinister}
+              onChange={personal_assistants => setFormData({ ...formData, personal_assistants })}
+            />
+          </div>
         </TabsContent>
       </Tabs>
 
-      {/* Form Actions */}
-      <div className="flex justify-end gap-2">
+      <FormFooter>
         <DialogClose>Cancel</DialogClose>
         <Button type="submit" pending={busy}>
           {isEditing ? 'Update' : 'Create'} Papa
         </Button>
-      </div>
+      </FormFooter>
     </form>
   )
 }

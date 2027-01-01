@@ -2,12 +2,11 @@
 
 import { useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
-import { ListPlus } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
+import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
+import { FormWindow } from "@/components/nests/parts"
 import { DEN_INVENTORY_KEY, parseStockLines } from "@/lib/den-inventory"
 import { friendlyErrorMessage, notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
@@ -48,43 +47,38 @@ export default function DenBulkStock({ currentUserId, existingNames }: { current
 
   return (
     <>
-      <Button size="sm" variant="outline" className="shrink-0" onClick={() => setOpen(true)}>
-        <ListPlus aria-hidden="true" />
-        Add several
-      </Button>
-      <Dialog open={open} onOpenChange={setOpen} dirty={Boolean(text.trim())}>
-        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Add several stock items</DialogTitle>
-            <DialogDescription>One item per line: name, unit, how many you have now, and when to warn you. Only the name is required. Write numbers without commas, or paste straight from a spreadsheet.</DialogDescription>
-          </DialogHeader>
-          <form className="mt-2 space-y-3" onSubmit={(event) => { event.preventDefault(); if (parsed.rows.length && !save.isPending) save.mutate() }}>
-            <div className="space-y-2">
-              <Label htmlFor="den-bulk-stock">Items</Label>
-              <Textarea
-                id="den-bulk-stock"
-                rows={8}
-                className="font-mono text-base sm:text-sm"
-                placeholder={"Bottled water 50cl, pcs, 120, 24\nFace towels, pcs, 40, 10\nGlass cups, pcs, 60"}
-                value={text}
-                onChange={(event) => setText(event.target.value)}
-              />
-            </div>
-            <p className="text-sm text-muted-foreground" aria-live="polite">
-              {parsed.rows.length ? `${parsed.rows.length} ${parsed.rows.length === 1 ? "item" : "items"} ready to add.` : "Nothing to add yet."}
-            </p>
-            {parsed.problems.length > 0 && (
-              <ul className="space-y-1 rounded-lg border border-warning/40 bg-warning/10 p-3 text-xs">
-                {parsed.problems.map(problem => <li key={problem}>{problem}</li>)}
-              </ul>
-            )}
-            <div className="flex justify-end gap-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={save.isPending} disabled={parsed.rows.length === 0}>Add {parsed.rows.length || ""} items</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>Add several</Button>
+      <FormWindow
+        open={open}
+        onClose={() => setOpen(false)}
+        title="Add several stock items"
+        description="One item per line: name, unit, how many you have now, and when to warn you. Only the name is required. Write numbers without commas, or paste straight from a spreadsheet."
+        dirty={Boolean(text.trim())}
+        onSubmit={() => { if (parsed.rows.length) save.mutate() }}
+        pending={save.isPending}
+        disabled={parsed.rows.length === 0}
+        submitLabel={parsed.rows.length ? `Add ${parsed.rows.length} ${parsed.rows.length === 1 ? "item" : "items"}` : "Add items"}
+      >
+        <Field label="Items" id="den-bulk-stock">
+          {control => (
+            <Textarea
+              {...control}
+              rows={8}
+              placeholder={"Bottled water 50cl, pcs, 120, 24\nFace towels, pcs, 40, 10\nGlass cups, pcs, 60"}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          )}
+        </Field>
+        <p className="text-caption text-muted-foreground" aria-live="polite">
+          {parsed.rows.length ? `${parsed.rows.length} ${parsed.rows.length === 1 ? "item" : "items"} ready to add.` : "Nothing to add yet."}
+        </p>
+        {parsed.problems.length > 0 && (
+          <ul className="space-y-1 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+            {parsed.problems.map(problem => <li key={problem} className="break-words">{problem}</li>)}
+          </ul>
+        )}
+      </FormWindow>
     </>
   )
 }

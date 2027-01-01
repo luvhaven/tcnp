@@ -66,8 +66,8 @@ export function ListState({ query, isEmpty, empty, skeleton, errorTitle, childre
   return (
     <>
       {(offline || query.isError) && (
-        <div role="status" className="mb-3 flex items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
-          <CloudOff className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
+        <div role="status" className="mb-3 flex items-center gap-2.5 rounded-lg bg-warning-wash px-3.5 py-2 text-body text-foreground">
+          <CloudOff className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
           <p className="min-w-0 flex-1">
             {offline ? "You are offline. This may be out of date." : "This could not be refreshed and may be out of date."}
           </p>

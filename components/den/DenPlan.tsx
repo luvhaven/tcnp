@@ -2,37 +2,25 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ArrowRight, CheckCircle2, CircleDashed, ClipboardCheck, Download, Users } from "lucide-react"
+import { Check, ChevronRight, Download } from "lucide-react"
 import { toast } from "sonner"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
 import DenCopySetup from "@/components/den/DenCopySetup"
 import { formatMoney, parseAmount } from "@/lib/den-inventory"
-import { Badge } from "@/components/ui/badge"
+import { Choice, Notice, Pair } from "@/components/nests/parts"
+import { Fact, Facts, Row, Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card } from "@/components/ui/card"
 import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
-import { StatCard } from "@/components/ui/stat-card"
 import { Textarea } from "@/components/ui/textarea"
 import type { DenTab } from "@/lib/den"
-import {
-  DEN_PLAN_KEY,
-  DEN_PLAN_STATUS_LABEL,
-  budgetStatus,
-  denPlanStatusOptions,
-  readinessChecks,
-  readinessScore,
-  readinessTone,
-  type DenPlanStatus,
-  type DenProgrammeSummary,
-} from "@/lib/den-plan"
+import { DEN_PLAN_KEY, DEN_PLAN_STATUS_LABEL, budgetStatus, denPlanStatusOptions, readinessChecks, readinessScore, type DenPlanStatus, type DenProgrammeSummary } from "@/lib/den-plan"
 import { friendlyErrorMessage, notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
@@ -43,35 +31,6 @@ type Props = {
   canArchive: boolean
   currentUserId: string | null
   onNavigate: (tab: DenTab) => void
-}
-
-const RING_TONE = {
-  success: "text-emerald-600 dark:text-emerald-400",
-  warning: "text-amber-600 dark:text-amber-400",
-  destructive: "text-destructive dark:text-red-400",
-} as const
-
-function ReadinessRing({ score }: { score: number }) {
-  const radius = 52
-  const circumference = 2 * Math.PI * radius
-  return (
-    <div className={cn("relative h-32 w-32 shrink-0", RING_TONE[readinessTone(score)])} role="img" aria-label={`Readiness ${score} percent`}>
-      <svg viewBox="0 0 120 120" className="h-full w-full -rotate-90">
-        <circle cx="60" cy="60" r={radius} fill="none" strokeWidth="10" className="stroke-muted" />
-        <circle
-          cx="60" cy="60" r={radius} fill="none" strokeWidth="10" strokeLinecap="round"
-          stroke="currentColor"
-          strokeDasharray={circumference}
-          strokeDashoffset={circumference * (1 - score / 100)}
-          className="transition-[stroke-dashoffset] duration-700 ease-out"
-        />
-      </svg>
-      <div className="absolute inset-0 flex flex-col items-center justify-center">
-        <span className="stat-figure text-3xl font-bold">{score}%</span>
-        <span className="text-xs text-muted-foreground">ready</span>
-      </div>
-    </div>
-  )
 }
 
 /**
@@ -140,13 +99,7 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
   })
 
   if (!scoped) {
-    return (
-      <Card>
-        <CardContent>
-          <ChooseProgramme icon={ClipboardCheck} description="Each programme has its own Den plan and readiness score." />
-        </CardContent>
-      </Card>
-    )
+    return <ChooseProgramme className="rounded-xl bg-card" description="Each programme has its own Den plan and readiness score." />
   }
   // Only when there is no plan to show: a refresh that fails must not take away the form being filled in.
   if (!summary.data) {
@@ -157,9 +110,9 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
         empty={null}
         errorTitle={friendlyErrorMessage(summary.error, "Could not load the Den plan")}
         skeleton={
-          <div className="grid gap-4 lg:grid-cols-3" aria-hidden="true">
-            <Skeleton className="h-64 rounded-2xl lg:col-span-2" />
-            <Skeleton className="h-64 rounded-2xl" />
+          <div className="space-y-4" aria-hidden="true">
+            <Skeleton className="h-8 w-56 max-w-full" />
+            <Skeleton className="h-64 rounded-xl" />
           </div>
         }
       >{null}</ListState>
@@ -168,7 +121,8 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
 
   const checks = readinessChecks(summary.data)
   const score = readinessScore(checks)
-  const outstanding = checks.filter(check => check.progress < 1).length
+  const toDo = checks.filter(check => check.progress < 1)
+  const inPlace = checks.filter(check => check.progress >= 1)
   const budgetState = budgetStatus(plan?.budget, summary.data.spend)
   const hasBudgetColumn = Boolean(plan && "budget" in plan)
 
@@ -184,177 +138,115 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
     }
   }
 
+  const checkRows = (list: typeof checks) => (
+    <Rows>
+      {list.map(check => (
+        <Row
+          key={check.key}
+          title={check.label}
+          detail={check.detail}
+          leading={check.progress >= 1 ? <Check className="h-5 w-5 shrink-0 text-success-text" strokeWidth={3} aria-hidden="true" /> : undefined}
+          onOpen={() => onNavigate(check.tab)}
+          trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+        />
+      ))}
+    </Rows>
+  )
+
   return (
     <div className="space-y-6">
-      <div className="grid gap-4 lg:grid-cols-3">
-        <Card className="lg:col-span-2">
-          <CardHeader>
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <ClipboardCheck className="h-5 w-5" aria-hidden="true" />
-              Readiness
-              {programName && <Badge variant="outline">{programName}</Badge>}
-              {plan && <Badge variant="secondary">{DEN_PLAN_STATUS_LABEL[plan.status]}</Badge>}
-            </CardTitle>
-            <CardDescription>
-              {outstanding === 0
-                ? "Everything the Den needs for this programme is in place."
-                : `${outstanding} ${outstanding === 1 ? "thing is" : "things are"} still to do. Select one to go where it is fixed.`}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-6 sm:flex-row sm:items-start">
-            <ReadinessRing score={score} />
-            <ul className="min-w-0 flex-1 space-y-1">
-              {checks.map(check => {
-                const done = check.progress >= 1
-                return (
-                  <li key={check.key}>
-                    <button
-                      type="button"
-                      onClick={() => onNavigate(check.tab)}
-                      className="group flex w-full items-center gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      {done
-                        ? <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true" />
-                        : <CircleDashed className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium">{check.label}</span>
-                        <span className="block text-xs text-muted-foreground">{check.detail}</span>
-                      </span>
-                      <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100" aria-hidden="true" />
-                    </button>
-                  </li>
-                )
-              })}
-            </ul>
-          </CardContent>
-        </Card>
-
-        <div className="grid grid-cols-2 content-start gap-3 lg:grid-cols-1">
-          <StatCard
-            label="Guests"
-            value={summary.data.guests}
-            hint={summary.data.entourage > 0 ? `plus ${summary.data.entourage} in their entourage` : "Ministers and special guests"}
-            icon={Users}
-            tone="primary"
-            onClick={() => onNavigate("guests")}
-          />
-          <StatCard
-            label="Den officers on programme"
-            value={summary.data.team_on_programme}
-            hint={summary.data.pending_additions > 0 ? `${summary.data.pending_additions} awaiting approval` : `${summary.data.floor_access} with floor access`}
-            icon={ClipboardCheck}
-            tone="info"
-            onClick={() => onNavigate("overview")}
-          />
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-2 nav:px-0">
+        <p className="min-w-0">
+          <span className="block text-title-lg font-extrabold tabular-nums">{score}% ready</span>
+          <span className="block text-body text-muted-foreground">
+            {toDo.length === 0 ? "Everything the Den needs is in place." : `${toDo.length} of ${checks.length} still to do.`}
+            {plan && ` ${DEN_PLAN_STATUS_LABEL[plan.status]}.`}
+          </span>
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {canCoordinate && <DenCopySetup targetProgram={selectedProgram} targetName={programName} />}
+          <Button type="button" variant="outline" pending={printing} onClick={runSheet}>
+            {!printing && <Download aria-hidden="true" />}Run sheet
+          </Button>
         </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <CardTitle className="text-base">{plan ? "Plan details" : "Open the Den plan"}</CardTitle>
-            <div className="flex flex-wrap gap-2">
-              {canCoordinate && <DenCopySetup targetProgram={selectedProgram} targetName={programName} />}
-              <Button type="button" variant="outline" size="sm" pending={printing} onClick={runSheet}>
-                {!printing && <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />}
-                Run sheet
-              </Button>
-            </div>
-          </div>
-          <CardDescription>
-            {plan
-              ? "Keep the plan's stage and service notes current so the whole team works from the same page."
-              : canCoordinate
-                ? "Opening the plan starts the Den's preparation for this programme."
-                : "The head of November (Den) or a Sub-Team Lead opens the plan for a programme."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!plan && !canCoordinate ? (
-            <EmptyState icon={ClipboardCheck} title="No Den plan for this programme yet" className="py-6" />
-          ) : (
+      {toDo.length > 0 && <Section title="Still to do" count={toDo.length}>{checkRows(toDo)}</Section>}
+
+      <Section title="Who it is for">
+        <Rows>
+          <Row
+            title={`${summary.data.guests} ${summary.data.guests === 1 ? "guest" : "guests"}`}
+            detail={summary.data.entourage > 0 ? `And ${summary.data.entourage} in their entourage` : "Ministers and special guests"}
+            onOpen={() => onNavigate("guests")}
+            trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+          />
+          <Row
+            title={`${summary.data.team_on_programme} Den ${summary.data.team_on_programme === 1 ? "officer" : "officers"}`}
+            detail={summary.data.pending_additions > 0 ? `${summary.data.pending_additions} awaiting approval` : `${summary.data.floor_access} with floor access`}
+            onOpen={() => onNavigate("team")}
+            trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+          />
+        </Rows>
+      </Section>
+
+      <Section title={plan ? "Plan details" : "Open the Den plan"}>
+        {!plan && !canCoordinate ? (
+          <EmptyState className="rounded-xl bg-card" title="No Den plan for this programme yet" description="The head of November (Den) or a Sub-Team Lead opens it." />
+        ) : (
+          <Card className="p-3.5 sm:p-5">
             <form
               className="space-y-4"
               onSubmit={(event) => { event.preventDefault(); if (canCoordinate && !savePlan.isPending) savePlan.mutate() }}
             >
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-2">
-                  <Label htmlFor="den-plan-status">Stage</Label>
-                  <Select
-                    value={form.status}
-                    disabled={!canCoordinate}
-                    onValueChange={(value) => setDraft({ ...form, status: value as DenPlanStatus })}
-                  >
-                    <SelectTrigger id="den-plan-status"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {denPlanStatusOptions(canArchive, plan?.status).map(status => (
-                        <SelectItem key={status} value={status} disabled={status === "archived" && !canArchive}>
-                          {DEN_PLAN_STATUS_LABEL[status]}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="den-plan-expected">Guests expected in the Den</Label>
-                  <Input
-                    id="den-plan-expected"
-                    type="number"
-                    min="0"
-                    inputMode="numeric"
-                    placeholder={`${summary.data.guests + summary.data.entourage} from guest profiles`}
-                    value={form.expected}
-                    disabled={!canCoordinate}
-                    onChange={(event) => setDraft({ ...form, expected: event.target.value })}
-                  />
-                </div>
-              </div>
-              {hasBudgetColumn && (
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-2">
-                    <Label htmlFor="den-plan-budget">Budget (NGN)</Label>
-                    <Input
-                      id="den-plan-budget"
-                      inputMode="decimal"
-                      placeholder="e.g., 1500000"
-                      value={form.budget}
-                      disabled={!canCoordinate}
-                      onChange={(event) => setDraft({ ...form, budget: event.target.value })}
-                    />
-                  </div>
-                  <div className="space-y-2">
-                    <p className="text-sm font-medium">Spent with vendors</p>
-                    <p className={cn(
-                      "flex min-h-10 items-center rounded-md border px-3 text-sm tabular-nums",
-                      budgetState.state === "over" && "border-destructive/50 text-destructive dark:text-red-400",
-                      budgetState.state === "near" && "border-amber-500/50 text-amber-700 dark:text-amber-400",
-                    )}>
-                      {formatMoney(summary.data.spend ?? 0)}
-                      {budgetState.used != null && ` · ${budgetState.used}% of budget`}
-                      {budgetState.state === "over" && " · over budget"}
-                    </p>
-                  </div>
-                </div>
-              )}
-              <div className="space-y-2">
-                <Label htmlFor="den-plan-notes">Service notes</Label>
-                <Textarea
-                  id="den-plan-notes"
-                  rows={4}
-                  maxLength={4000}
-                  placeholder="How the Den will run for this programme: service times, set-up, who covers what."
-                  value={form.notes}
-                  disabled={!canCoordinate}
-                  onChange={(event) => setDraft({ ...form, notes: event.target.value })}
+              {!plan && <p className="text-body text-muted-foreground">Opening the plan starts the Den&apos;s preparation for this programme.</p>}
+              <Pair>
+                <Choice
+                  id="den-plan-status" label="Stage" value={form.status} disabled={!canCoordinate}
+                  onChange={(value) => setDraft({ ...form, status: value as DenPlanStatus })}
+                  options={denPlanStatusOptions(canArchive, plan?.status).filter(status => status !== "archived" || canArchive || status === form.status).map(status => ({ value: status, label: DEN_PLAN_STATUS_LABEL[status] }))}
                 />
-              </div>
-              {changedByOthers && (
-                <p role="status" className="rounded-xl border border-warning/40 bg-warning/10 p-3 text-sm">
-                  Someone else saved this plan while you were typing. Your text is kept here: saving it replaces theirs, and discarding it shows theirs.
-                </p>
+                <Field label="Guests expected in the Den" id="den-plan-expected">
+                  {control => (
+                    <Input
+                      {...control} type="number" min="0" inputMode="numeric"
+                      placeholder={`${summary.data!.guests + summary.data!.entourage} from guest profiles`}
+                      value={form.expected} disabled={!canCoordinate}
+                      onChange={(event) => setDraft({ ...form, expected: event.target.value })}
+                    />
+                  )}
+                </Field>
+              </Pair>
+              {hasBudgetColumn && (
+                <Pair>
+                  <Field label="Budget (NGN)" id="den-plan-budget">
+                    {control => <Input {...control} inputMode="decimal" placeholder="1500000" value={form.budget} disabled={!canCoordinate} onChange={(event) => setDraft({ ...form, budget: event.target.value })} />}
+                  </Field>
+                  <Facts className="self-end">
+                    <Fact name="Spent with vendors">
+                      <span className="tabular-nums">{formatMoney(summary.data.spend ?? 0)}</span>
+                      {budgetState.used != null && (
+                        <span className={budgetState.state === "over" || budgetState.state === "near" ? "block text-caption text-warning-text" : "block text-caption font-normal text-muted-foreground"}>
+                          {budgetState.used}% of the budget{budgetState.state === "over" && ", over budget"}
+                        </span>
+                      )}
+                    </Fact>
+                  </Facts>
+                </Pair>
               )}
+              <Field label="Service notes" id="den-plan-notes">
+                {control => (
+                  <Textarea
+                    {...control} rows={4} maxLength={4000}
+                    placeholder="Service times, set-up, who covers what."
+                    value={form.notes} disabled={!canCoordinate}
+                    onChange={(event) => setDraft({ ...form, notes: event.target.value })}
+                  />
+                )}
+              </Field>
+              {changedByOthers && <Notice>Someone else saved this plan while you were typing. Your text is kept here: saving it replaces theirs, and discarding it shows theirs.</Notice>}
               {canCoordinate && (
-                <div className="flex justify-end gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   {dirty && <Button type="button" variant="outline" onClick={() => setDraft(null)}>Discard changes</Button>}
                   <Button type="submit" pending={savePlan.isPending} disabled={Boolean(plan) && !dirty}>
                     {plan ? "Save plan" : "Open Den plan"}
@@ -362,9 +254,11 @@ export default function DenPlan({ selectedProgram, programName, canCoordinate, c
                 </div>
               )}
             </form>
-          )}
-        </CardContent>
-      </Card>
+          </Card>
+        )}
+      </Section>
+
+      {inPlace.length > 0 && <Section title="In place" count={inPlace.length}>{checkRows(inPlace)}</Section>}
     </div>
   )
 }

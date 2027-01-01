@@ -40,7 +40,7 @@ test('an Echo officer on an open programme starts at the pre-op check', { skip }
 test('an officer still waiting for Echo access on the programme can read the inventory but not change it', { skip }, async t => {
   const { page } = await echo(t, { granted: false, address: '/echo?tab=equipment' })
   assert.match(page.text(), /Shure SM58/)
-  for (const name of ['Edit Shure SM58', 'Delete Shure SM58']) assert.equal(page.has(name), false, name)
+  for (const name of ['Edit Shure SM58', 'Delete Shure SM58', 'More for Shure SM58', 'Status of Shure SM58']) assert.equal(page.has(name), false, name)
 })
 
 test('with no open programme the page opens on the inventory', { skip }, async t => {
@@ -69,4 +69,11 @@ test('a look at the inventory keeps the ticks made so far', { skip }, async t =>
   assert.match(page.text(), /Shure SM58/)
   await open('Pre-op')
   assert.equal(ticked(), 1)
+})
+
+test('an Echo lead changes the status on the row, with edit and delete in its menu', { skip }, async t => {
+  const { page } = await echo(t, { granted: true, canCoordinate: true, address: '/echo?tab=equipment' })
+  assert.ok(page.has('Status of Shure SM58'))
+  assert.ok(page.has('More for Shure SM58'))
+  assert.ok(page.has('Add equipment'))
 })

@@ -1,25 +1,28 @@
 "use client"
 
-import { useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { format, isValid, parseISO } from "date-fns"
-import { Award, Eye, EyeOff, Loader2, Medal, Plus, Sparkles, Star, Trash2, TrendingUp, Trophy } from "lucide-react"
+import { MoreHorizontal } from "lucide-react"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
-import { ErrorState } from "@/components/ui/error-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
+import { Rows, Section, Segmented } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { OfficerPicker } from "@/components/compliance/OfficerPicker"
 import ComplianceAwards from "@/components/compliance/ComplianceAwards"
 import { complianceKeys, useActiveOfficers } from "@/components/compliance/compliance-queries"
@@ -49,14 +52,6 @@ type RecognitionRow = {
   created_at: string
   officer?: { full_name: string | null; photo_url: string | null } | null
   programs?: { name: string } | null
-}
-
-const AWARD_ICONS: Record<AwardType, typeof Award> = {
-  best_dressed: Sparkles,
-  most_improved: TrendingUp,
-  excellence: Trophy,
-  commendation: Medal,
-  other: Star,
 }
 
 function formatDay(value: string) {
@@ -91,6 +86,7 @@ export default function ComplianceRecognition({
   const confirm = useConfirm()
   const [scope, setScope] = useState<"all" | "mine">("all")
   const [dialogOpen, setDialogOpen] = useState(false)
+  const [formState, setFormState] = useState<RecognitionFormState>("untouched")
 
   const wallQuery = useQuery({
     queryKey: complianceKeys.recognitions,
@@ -139,121 +135,90 @@ export default function ComplianceRecognition({
 
   return (
     <div className="space-y-6">
-      <section aria-labelledby="recognition-wall-title" className="space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <h2 id="recognition-wall-title" className="flex items-center gap-2 text-lg font-semibold"><Trophy className="h-5 w-5 text-amber-500" aria-hidden="true" />Recognition wall</h2>
-            <p className="text-sm text-muted-foreground">Officers who set the standard.</p>
-          </div>
-          <div className="flex gap-2">
-            <div className="grid flex-1 grid-cols-2 rounded-lg border border-border/70 p-1 sm:flex-none" role="radiogroup" aria-label="Show recognitions">
-              {(["all", "mine"] as const).map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="radio"
-                  aria-checked={scope === value}
-                  onClick={() => setScope(value)}
-                  className={cn("min-h-10 rounded-md px-3 text-sm font-medium", scope === value ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
-                >
-                  {value === "all" ? "Everyone" : "Mine"}
-                </button>
-              ))}
-            </div>
-            {canRecognise && !notReady && (
-              <Button onClick={() => setDialogOpen(true)}><Plus aria-hidden="true" /> Recognise</Button>
-            )}
-          </div>
-        </div>
-
-        {wallQuery.isLoading ? (
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3" role="status" aria-label="Loading recognitions">
-            {Array.from({ length: 3 }).map((_, index) => <Skeleton key={index} className="h-36 w-full rounded-xl" />)}
-          </div>
-        ) : notReady ? (
-          <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-5">
-            <p className="font-medium text-amber-800 dark:text-amber-200">Recognitions are being set up</p>
-            <p className="mt-1 text-sm text-muted-foreground">The wall will appear here once the Compliance update is live.</p>
-          </div>
-        ) : wallQuery.isError ? (
-          <ErrorState title="Could not load recognitions" onRetry={() => void wallQuery.refetch()} retrying={wallQuery.isRefetching} />
-        ) : visible.length === 0 ? (
-          <EmptyState
-            icon={Award}
-            title={scope === "mine" ? "No recognitions for you yet" : "No recognitions yet"}
-            description={scope === "mine" ? "Keep setting the standard." : "Compliance recognises officers for outstanding grooming and conduct."}
-          />
+      <Section
+        title="Recognition wall"
+        count={wallQuery.data ? rows.length : null}
+        actions={canRecognise && !notReady && <Button variant="dark" onClick={() => setDialogOpen(true)}>Recognise an officer</Button>}
+      >
+        {notReady ? (
+          <EmptyState title="Recognitions are being set up" description="The wall will show here once the Compliance update is live." />
         ) : (
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-            {visible.map((row) => {
-              const Icon = AWARD_ICONS[row.award_type] ?? Star
-              const isMine = row.officer_id === currentUserId
-              return (
-                <li key={row.id} className="flex flex-col rounded-xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 via-card to-card p-4">
-                  <div className="flex items-start gap-3">
-                    {row.officer?.photo_url ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img src={row.officer.photo_url} alt="" className="h-11 w-11 shrink-0 rounded-full object-cover" loading="lazy" />
-                    ) : (
-                      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-amber-500/15 text-sm font-semibold text-amber-800 dark:text-amber-200" aria-hidden="true">
-                        {initials(row.officer?.full_name)}
-                      </span>
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-semibold">{row.officer?.full_name || "Officer"}{isMine && <span className="ml-1 text-xs font-normal text-muted-foreground">(you)</span>}</p>
-                      <p className="inline-flex items-center gap-1 text-xs font-medium text-amber-700 dark:text-amber-300"><Icon className="h-3.5 w-3.5" aria-hidden="true" />{awardTypeLabel(row.award_type)}</p>
-                    </div>
-                    {row.visibility === "private" && <Badge variant="outline" className="shrink-0 text-[10px]">Private</Badge>}
-                  </div>
-                  <p className="mt-3 break-words font-medium">{row.title}</p>
-                  {row.citation && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{row.citation}</p>}
-                  <p className="mt-3 text-xs text-muted-foreground">
-                    <time dateTime={row.awarded_on}>{formatDay(row.awarded_on)}</time>{row.programs?.name ? ` · ${row.programs.name}` : ""}
-                  </p>
-                  {canRecognise && !isMine && (
-                    <div className="mt-2 flex justify-end gap-1 border-t border-border/60 pt-2">
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        aria-label={row.visibility === "public" ? `Make ${row.title} private` : `Show ${row.title} on the wall`}
-                        title={row.visibility === "public" ? "Make private" : "Show on the wall"}
-                        disabled={visibilityMutation.isPending}
-                        onClick={() => visibilityMutation.mutate(row)}
-                      >
-                        {row.visibility === "public" ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="text-destructive"
-                        aria-label={`Remove recognition: ${row.title}`}
-                        onClick={async () => {
-                          const ok = await confirm({ title: "Remove recognition?", message: `"${row.title}" for ${row.officer?.full_name || "this officer"} will be removed.`, confirmText: "Remove" })
-                          if (ok) deleteMutation.mutate(row)
-                        }}
-                      >
-                        <Trash2 aria-hidden="true" />
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ul>
+          <ListState
+            query={wallQuery}
+            isEmpty={rows.length === 0}
+            empty={<EmptyState title="No recognitions yet" description="Officers recognised for grooming and conduct show here." />}
+            errorTitle="Could not load recognitions"
+          >
+            <Segmented
+              label="Show recognitions"
+              value={scope}
+              onChange={setScope}
+              options={[{ value: "all", label: "Everyone" }, { value: "mine", label: "Mine" }]}
+              className="mb-3 max-sm:flex"
+            />
+            {visible.length === 0 ? <EmptyState title="No recognitions for you yet" /> : (
+              <Rows aria-label="Recognition wall">
+                {visible.map((row) => {
+                  const isMine = row.officer_id === currentUserId
+                  const award = awardTypeLabel(row.award_type)
+                  return (
+                    <PanelRow key={row.id} className="flex items-start gap-3 py-3">
+                      <Avatar className="h-12 w-12">
+                        {row.officer?.photo_url ? <AvatarImage src={row.officer.photo_url} /> : <AvatarFallback aria-hidden="true">{initials(row.officer?.full_name)}</AvatarFallback>}
+                      </Avatar>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                          <h3 className="min-w-0 break-words text-row">{row.officer?.full_name || "Officer"}{isMine && <span className="font-normal text-muted-foreground"> (you)</span>}</h3>
+                          {row.visibility === "private" && <Badge variant="outline">Private</Badge>}
+                        </div>
+                        <p className="mt-0.5 break-words text-body font-semibold">{row.title}</p>
+                        <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                          {row.title !== award && `${award}, `}<time dateTime={row.awarded_on}>{formatDay(row.awarded_on)}</time>{row.programs?.name ? `, ${row.programs.name}` : ""}
+                        </p>
+                        {row.citation && <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-body">{row.citation}</p>}
+                      </div>
+                      {canRecognise && !isMine && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <Button variant="ghost" size="icon" className="-mr-2 -mt-1.5 shrink-0" aria-label={`More for ${row.title}, ${row.officer?.full_name || "officer"}`}><MoreHorizontal aria-hidden="true" /></Button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end">
+                            <DropdownMenuItem disabled={visibilityMutation.isPending} onSelect={() => visibilityMutation.mutate(row)}>
+                              {row.visibility === "public" ? "Make private" : "Show on the wall"}
+                            </DropdownMenuItem>
+                            <DropdownMenuSeparator />
+                            <DropdownMenuItem
+                              className="text-destructive-text focus:text-destructive-text"
+                              onSelect={async () => {
+                                const ok = await confirm({ title: "Remove recognition?", message: `"${row.title}" for ${row.officer?.full_name || "this officer"} will be removed.`, confirmText: "Remove", variant: "destructive" })
+                                if (ok) deleteMutation.mutate(row)
+                              }}
+                            >
+                              Remove recognition
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      )}
+                    </PanelRow>
+                  )
+                })}
+              </Rows>
+            )}
+          </ListState>
         )}
-      </section>
+      </Section>
 
       <ComplianceAwards canManage={canManageAwards} isUnitMember={isUnitMember} />
 
       {canRecognise && (
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogContent className="max-h-[92vh] max-w-lg overflow-y-auto p-4 sm:p-6">
+        <Dialog open={dialogOpen} dirty={formState === "changed"} onOpenChange={(open) => { if (formState !== "saving") setDialogOpen(open) }}>
+          <DialogContent className="max-w-lg">
             <DialogHeader>
               <DialogTitle>Recognise an officer</DialogTitle>
-              <DialogDescription>The officer is notified. Public recognitions appear on the wall for every officer.</DialogDescription>
+              <DialogDescription>The officer is told.</DialogDescription>
             </DialogHeader>
             {dialogOpen && (
-              <RecognitionForm programs={programs} currentUserId={currentUserId} onDone={() => setDialogOpen(false)} />
+              <RecognitionForm programs={programs} currentUserId={currentUserId} onState={setFormState} onDone={() => setDialogOpen(false)} />
             )}
           </DialogContent>
         </Dialog>
@@ -262,13 +227,17 @@ export default function ComplianceRecognition({
   )
 }
 
+type RecognitionFormState = "untouched" | "changed" | "saving"
+
 function RecognitionForm({
   programs,
   currentUserId,
+  onState,
   onDone,
 }: {
   programs: readonly Programme[]
   currentUserId: string | null | undefined
+  onState: (state: RecognitionFormState) => void
   onDone: () => void
 }) {
   const queryClient = useQueryClient()
@@ -283,6 +252,7 @@ function RecognitionForm({
     awarded_on: lagosToday(),
     isPublic: true,
   })
+  const [started] = useState(form)
 
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -310,6 +280,9 @@ function RecognitionForm({
   })
 
   const titleProblem = recognitionTitleProblem(form.title)
+  const state: RecognitionFormState = saveMutation.isPending ? "saving" : JSON.stringify(form) !== JSON.stringify(started) ? "changed" : "untouched"
+  useEffect(() => { onState(state) }, [state, onState])
+  useEffect(() => () => onState("untouched"), [onState])
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -318,76 +291,60 @@ function RecognitionForm({
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Officer</legend>
+    <form onSubmit={submit} className="mt-4 space-y-4">
+      <fieldset>
+        <legend className="mb-1.5 text-caption font-semibold">Officer</legend>
         {officersQuery.isError ? (
-          <p role="alert" className="rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-sm">
-            Could not load officers.{" "}
-            <button type="button" className="font-medium underline" onClick={() => void officersQuery.refetch()}>Try again</button>
-          </p>
+          <PanelNotice role="alert" onRetry={() => { void officersQuery.refetch() }} retrying={officersQuery.isFetching}>The officers did not load.</PanelNotice>
         ) : officersQuery.isLoading ? (
-          <div className="skeleton h-40 rounded-lg" role="status" aria-label="Loading officers" />
+          <div role="status" aria-label="Loading officers"><Skeleton className="h-40 rounded-lg" /></div>
         ) : (
           <OfficerPicker id="recognition-officer" officers={officers} value={form.officer_id} onChange={(officerId) => setForm((current) => ({ ...current, officer_id: officerId }))} />
         )}
       </fieldset>
-      <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="recognition-type">Award</Label>
-          <Select value={form.award_type} onValueChange={(value) => setForm((current) => ({ ...current, award_type: value as AwardType }))}>
-            <SelectTrigger id="recognition-type" aria-label="Award"><SelectValue /></SelectTrigger>
+      <div className="grid gap-4 min-[400px]:grid-cols-2">
+        <Field id="recognition-type" label="Award">
+          {(control) => (
+            <Select value={form.award_type} onValueChange={(value) => setForm((current) => ({ ...current, award_type: value as AwardType }))}>
+              <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {AWARD_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          )}
+        </Field>
+        <Field id="recognition-date" label="Date">
+          {(control) => <Input {...control} type="date" value={form.awarded_on} onChange={(event) => setForm((current) => ({ ...current, awarded_on: event.target.value }))} />}
+        </Field>
+      </div>
+      <Field id="recognition-title" label="Title" hint="Leave it blank to use the award name." error={titleProblem ?? undefined}>
+        {(control) => <Input {...control} maxLength={120} value={form.title} onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))} placeholder={awardTypeLabel(form.award_type)} />}
+      </Field>
+      <Field id="recognition-citation" label="What did they do well?">
+        {(control) => <Textarea {...control} rows={3} maxLength={1000} value={form.citation} onChange={(event) => setForm((current) => ({ ...current, citation: event.target.value }))} />}
+      </Field>
+      <Field id="recognition-programme" label="Programme">
+        {(control) => (
+          <Select value={form.program_id || "none"} onValueChange={(value) => setForm((current) => ({ ...current, program_id: value === "none" ? "" : value }))}>
+            <SelectTrigger {...control}><SelectValue /></SelectTrigger>
             <SelectContent>
-              {AWARD_TYPES.map((type) => <SelectItem key={type.value} value={type.value}>{type.label}</SelectItem>)}
+              <SelectItem value="none">No programme</SelectItem>
+              {programs.map((programme) => <SelectItem key={programme.id} value={programme.id}>{programme.name}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="recognition-date">Date</Label>
-          <Input id="recognition-date" type="date" value={form.awarded_on} onChange={(event) => setForm((current) => ({ ...current, awarded_on: event.target.value }))} />
-        </div>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="recognition-title">Title</Label>
-        <Input
-          id="recognition-title"
-          maxLength={120}
-          value={form.title}
-          onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
-          placeholder={awardTypeLabel(form.award_type)}
-          aria-invalid={titleProblem ? true : undefined}
-          aria-describedby={titleProblem ? "recognition-title-problem" : undefined}
-        />
-        {titleProblem && <p id="recognition-title-problem" className="text-xs text-destructive">{titleProblem}</p>}
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="recognition-citation">Citation</Label>
-        <Textarea id="recognition-citation" rows={3} maxLength={1000} value={form.citation} onChange={(event) => setForm((current) => ({ ...current, citation: event.target.value }))} placeholder="What did they do well?" />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="recognition-programme">Programme</Label>
-        <Select value={form.program_id || "none"} onValueChange={(value) => setForm((current) => ({ ...current, program_id: value === "none" ? "" : value }))}>
-          <SelectTrigger id="recognition-programme" aria-label="Programme"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="none">No programme</SelectItem>
-            {programs.map((programme) => <SelectItem key={programme.id} value={programme.id}>{programme.name}</SelectItem>)}
-          </SelectContent>
-        </Select>
-      </div>
-      <label htmlFor="recognition-public" className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-border/70 px-3 py-2">
-        <span>
-          <span className="block text-sm font-medium">Show on the wall</span>
-          <span className="block text-xs text-muted-foreground">Off: only the officer, Compliance leads and Command see it.</span>
+        )}
+      </Field>
+      <label htmlFor="recognition-public" className="flex min-h-11 items-center justify-between gap-3 rounded-lg bg-muted px-3.5 py-2.5">
+        <span className="min-w-0">
+          <span className="block text-row">Show on the wall</span>
+          <span className="block text-caption text-muted-foreground">Off: only the officer, Compliance leads and Command see it.</span>
         </span>
         <Switch id="recognition-public" checked={form.isPublic} onCheckedChange={(checked) => setForm((current) => ({ ...current, isPublic: checked }))} />
       </label>
-      <div className="flex gap-2 pt-1">
-        <Button type="button" variant="outline" className="flex-1" onClick={onDone}>Cancel</Button>
-        <Button type="submit" className="flex-1" disabled={saveMutation.isPending || !form.officer_id || Boolean(titleProblem)}>
-          {saveMutation.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}
-          Save
-        </Button>
-      </div>
+      <DialogFooter>
+        <DialogClose size="lg">Cancel</DialogClose>
+        <Button type="submit" size="lg" disabled={!form.officer_id || Boolean(titleProblem)} pending={saveMutation.isPending}>Recognise</Button>
+      </DialogFooter>
     </form>
   )
 }

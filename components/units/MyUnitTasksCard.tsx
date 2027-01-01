@@ -1,19 +1,19 @@
 "use client"
 
-import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, ArrowRight, Check, ClipboardList } from "lucide-react"
+import { Check, Clock } from "lucide-react"
 import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
+import { RouteLink } from "@/components/route/ActionSign"
+import { Row, Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { ErrorState } from "@/components/ui/error-state"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { compareDenTasks, isTaskOverdue, type DenTask } from "@/lib/den-work"
 import { unitWorkRoute } from "@/lib/notification-route"
 import { notifyError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
 
 // ── Pure helpers (exported for tests/unit-tasks.test.cjs) ──
 
@@ -104,70 +104,56 @@ export default function MyUnitTasksCard({ currentUserId: givenUserId, excludeUni
   if (!userId) return null
   if (tasks.isError && !tasks.data) {
     return (
-      <section aria-labelledby="my-unit-tasks" className={cn("rounded-2xl border bg-card p-4 shadow-xs", className)}>
-        <h2 id="my-unit-tasks" className="text-sm font-semibold">My tasks</h2>
-        <ErrorState className="py-6" title="Could not load your tasks" onRetry={() => tasks.refetch()} retrying={tasks.isRefetching} />
-      </section>
+      <Section title="My tasks" className={className}>
+        <Card className="p-0"><ErrorState title="Could not load your tasks" onRetry={() => tasks.refetch()} retrying={tasks.isRefetching} /></Card>
+      </Section>
     )
   }
 
   const groups = groupMyTasks(tasks.data ?? [], { excludeUnits })
   if (groups.length === 0) return null
-  const overdue = groups.reduce((sum, group) => sum + group.overdue, 0)
 
   return (
-    <section aria-labelledby="my-unit-tasks" className={cn("rounded-2xl border bg-card p-4 shadow-xs sm:p-5", className)}>
-      <h2 id="my-unit-tasks" className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-        <ClipboardList className="h-4 w-4 text-primary" aria-hidden="true" />
-        My tasks
-        {overdue > 0 && <Badge variant="destructive">{overdue} overdue</Badge>}
-      </h2>
-
-      <div className="mt-3 space-y-4">
+    <div className={className}>
+      <div className="space-y-6">
         {groups.map(group => (
-          <div key={group.slug}>
-            <div className="mb-1.5 flex items-center justify-between gap-2">
-              <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{group.name}</h3>
-              <Link
-                href={group.route}
-                className="inline-flex min-h-11 items-center gap-1 px-1 text-xs font-medium text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                aria-label={`Open ${group.name} tasks`}
-              >
-                Open
-                <ArrowRight className="h-3 w-3" aria-hidden="true" />
-              </Link>
-            </div>
-            <ul className="divide-y rounded-xl border">
+          <Section
+            key={group.slug}
+            title={<>My {group.name} tasks{group.overdue > 0 && <span className="text-body font-bold text-warning-text"> {group.overdue} overdue</span>}</>}
+            actions={<RouteLink href={group.route} aria-label={`Open ${group.name} tasks`} className="-my-1.5 inline-flex min-h-11 min-w-11 items-center justify-end text-row text-primary-text">Open</RouteLink>}
+          >
+            <Rows>
               {group.tasks.map(task => {
                 const late = isTaskOverdue(task)
+                const due = task.due_at ? format(new Date(task.due_at), "EEE d MMM, HH:mm") : null
                 return (
-                  <li key={task.id} className="flex items-center gap-3 p-3">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">{task.title}</p>
-                      <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive")}>
-                        {late && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
-                        {task.due_at ? `${late ? "Overdue: " : "Due "}${format(new Date(task.due_at), "EEE d MMM, HH:mm")}` : "No deadline"}
-                        {task.status === "blocked" && <span className="font-normal">· Blocked</span>}
-                        {task.project?.program?.name && <span className="font-normal text-muted-foreground">· {task.project.program.name}</span>}
-                      </p>
-                    </div>
-                    <Button
-                      variant="outline" className="h-11 shrink-0"
-                      aria-label={`Mark ${task.title} done`}
-                      pending={complete.isPending && complete.variables?.id === task.id}
-                      disabled={complete.isPending}
-                      onClick={() => complete.mutate(task)}
-                    >
-                      <Check className="mr-1 h-4 w-4" aria-hidden="true" />
-                      Done
-                    </Button>
-                  </li>
+                  <Row
+                    key={task.id}
+                    title={task.title}
+                    detail={<span className="flex flex-wrap items-center gap-x-2">
+                      {late ? <span className="inline-flex items-center gap-1 font-bold text-warning-text"><Clock className="h-4 w-4 shrink-0" aria-hidden="true" />Overdue: {due}</span> : due ? `Due ${due}` : "No deadline"}
+                      {task.status === "blocked" && <span className="font-bold text-warning-text">Blocked</span>}
+                      {task.project?.program?.name && <span>{task.project.program.name}</span>}
+                    </span>}
+                    trailing={(
+                      <Button
+                        variant="outline"
+                        aria-label={`Mark ${task.title} done`}
+                        pending={complete.isPending && complete.variables?.id === task.id}
+                        disabled={complete.isPending}
+                        onClick={() => complete.mutate(task)}
+                      >
+                        <Check aria-hidden="true" />
+                        Done
+                      </Button>
+                    )}
+                  />
                 )
               })}
-            </ul>
-          </div>
+            </Rows>
+          </Section>
         ))}
       </div>
-    </section>
+    </div>
   )
 }

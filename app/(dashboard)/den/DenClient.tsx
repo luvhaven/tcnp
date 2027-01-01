@@ -1,14 +1,13 @@
 "use client"
 
-import { useEffect, useRef, useState } from "react"
+import { useState } from "react"
 import dynamic from "next/dynamic"
 import { useSearchParams } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import {
-  BarChart3, Boxes, CalendarDays, ClipboardCheck, ClipboardList, FileText, FolderOpen, Home,
-  LayoutDashboard, MapPin, Store, Users, UtensilsCrossed, type LucideIcon,
-} from "lucide-react"
+import { Plus } from "lucide-react"
 import { DenProgrammeProvider } from "@/components/den/ChooseProgramme"
+import { HoodActionProvider, type HoodAction } from "@/components/den/hood-action"
+import DenFloorAccess from "@/components/den/DenFloorAccess"
 import DenGuide from "@/components/den/DenGuide"
 import DenLocations from "@/components/den/DenLocations"
 import DenMenus from "@/components/den/DenMenus"
@@ -19,21 +18,24 @@ import DenPlan from "@/components/den/DenPlan"
 import DenReports from "@/components/den/DenReports"
 import DenRepository from "@/components/den/DenRepository"
 import DenRoster from "@/components/den/DenRoster"
+import DenTeam from "@/components/den/DenTeam"
 import DenWork from "@/components/den/DenWork"
 import PapaMealOrders from "@/components/den/PapaMealOrders"
 import VendorDirectory from "@/components/den/VendorDirectory"
 import { OfficerProfileDialog, type OfficerProfileData } from "@/components/officers/OfficerProfileDialog"
-import { Label } from "@/components/ui/label"
-import { PageHeader } from "@/components/ui/page-header"
-import { Skeleton } from "@/components/ui/skeleton"
+import { Notice } from "@/components/nests/parts"
+import { HoodTabs } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Toolbar } from "@/components/route/PageParts"
+import { Button } from "@/components/ui/button"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Tabs, TabsContent } from "@/components/ui/tabs"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import type { DenTeamMember } from "@/hooks/useDenTeam"
 import { useCanWorkUnitProgramme, useUnitAccess } from "@/hooks/useUnitAccess"
 import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
-import { ErrorState } from "@/components/ui/error-state"
-import { DEN_TABS, resolveDenProgramme, resolveDenTab, type DenTab } from "@/lib/den"
+import { DEN_GROUPS, DEN_TABS, denGroupOf, resolveDenProgramme, resolveDenTab } from "@/lib/den"
 import {
   canDeleteMenus, canDeleteVendors, canEditMenus, canEditVendors, canManageDenLocations,
   canManagePostings, canTakeMealOrders, programmeWorkNotice,
@@ -46,38 +48,8 @@ import { isAdmin } from "@/lib/utils"
 // loaded when that tab is first opened rather than with the page.
 const DenDashboard = dynamic(() => import("@/components/den/DenDashboard"), {
   ssr: false,
-  loading: () => <Skeleton className="h-64 rounded-2xl" />,
+  loading: () => <Skeleton className="h-64 rounded-xl" />,
 })
-
-const TAB_LABEL: Record<DenTab, string> = {
-  overview: "Overview",
-  dashboard: "Dashboard",
-  plan: "Programme plan",
-  work: "Tasks & Checklists",
-  roster: "Roster",
-  guests: "Papas & needs",
-  service: "Menus & Orders",
-  vendors: "Vendors",
-  inventory: "Inventory",
-  locations: "Locations",
-  repository: "Repository",
-  reports: "Reports",
-}
-
-const TAB_ICON: Record<DenTab, LucideIcon> = {
-  overview: LayoutDashboard,
-  dashboard: BarChart3,
-  plan: ClipboardCheck,
-  work: ClipboardList,
-  roster: CalendarDays,
-  guests: Users,
-  service: UtensilsCrossed,
-  vendors: Store,
-  inventory: Boxes,
-  locations: MapPin,
-  repository: FolderOpen,
-  reports: FileText,
-}
 
 function toProfile(member: DenTeamMember): OfficerProfileData {
   return {
@@ -120,6 +92,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
     if (seenUrl.programme !== urlProgramme && urlProgramme) setChosenProgram(urlProgramme)
     setSeenUrl({ tab: urlTab, programme: urlProgramme })
   }
+  const [action, setAction] = useState<HoodAction | null>(null)
   const [profile, setProfile] = useState<OfficerProfileData | null>(null)
 
   const programsQuery = useProgrammes()
@@ -188,19 +161,6 @@ export default function DenClient({ initialDens, initialDensError = false, initi
     writeAddress("programme", next)
   }
 
-  // On a phone the tabs are one swipeable row; keep the open one in sight.
-  const tabListRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const list = tabListRef.current
-    const active = list?.querySelector<HTMLElement>('[data-state="active"]')
-    if (!list || !active || list.scrollWidth <= list.clientWidth) return
-    // Measured against the row itself and set directly: an animated scroll is
-    // cancelled when the tab takes focus, and never runs in a background tab.
-    const target = active.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft
-      - (list.clientWidth - active.offsetWidth) / 2
-    list.scrollLeft = Math.max(0, target)
-  }, [tab])
-
   // Den lounges only, under their own key: sharing ['nests'] with the Nests
   // page seeded that page with this (den-only) list. A failed server read is
   // not a fresh empty list, so it seeds nothing and the client fetches.
@@ -220,204 +180,101 @@ export default function DenClient({ initialDens, initialDensError = false, initi
     : programs.find(program => program.id === selectedProgram)?.name ?? null
   const openProfile = (member: DenTeamMember) => setProfile(toProfile(member))
 
+  const userId = currentUser?.id ?? null
+  const group = denGroupOf(tab)
+
+  const panel = () => {
+    switch (tab) {
+      case "service": return (
+        <div className="space-y-6">
+          {floorNotice && <Notice>{floorNotice}</Notice>}
+          <PapaMealOrders canOrder={canTakeOrders} selectedProgram={selectedProgram} currentUserId={userId} />
+          <DenMenus canEdit={canEditProgrammeMenus} canDelete={canRemoveMenus} selectedProgram={selectedProgram} currentUserId={userId} />
+        </div>
+      )
+      case "vendors": return (
+        <VendorDirectory canEdit={canManageVendors} canDelete={canRemoveVendors} canRate={denUnit.isMember} currentUserId={userId} programs={programs} selectedProgram={selectedProgram} />
+      )
+      case "inventory": return (
+        <DenInventory selectedProgram={selectedProgram} programName={programName} canManage={denUnit.canManage} canCoordinate={denUnit.canCoordinate} isMember={denUnit.isMember} currentUserId={userId} />
+      )
+      case "locations": return (
+        <DenLocations densQuery={densQuery} programs={programs} selectedProgram={selectedProgram} canManage={canManage} canPostOfficersFor={canPostOfficersFor} onOpenProfile={openProfile} />
+      )
+      case "dashboard": return <DenDashboard onNavigate={selectTab} />
+      case "plan": return (
+        <DenPlan selectedProgram={selectedProgram} programName={programName} canCoordinate={denUnit.canCoordinate} canArchive={denUnit.canManage} currentUserId={userId} onNavigate={selectTab} />
+      )
+      case "repository": return <DenRepository canManage={denUnit.canManage} currentUserId={userId} selectedProgram={selectedProgram} programName={programName} />
+      case "reports": return (
+        <DenReports selectedProgram={selectedProgram} programName={programName} programs={programs} canCoordinate={denUnit.canCoordinate} canManage={denUnit.canManage} isMember={denUnit.isMember} currentUserId={userId} />
+      )
+      case "work": return <DenWork selectedProgram={selectedProgram} programName={programName} canCoordinate={denUnit.canCoordinate} canManage={denUnit.canManage} currentUserId={userId} />
+      case "roster": return <DenRoster selectedProgram={selectedProgram} programName={programName} dens={dens} canCoordinate={denUnit.canCoordinate} currentUserId={userId} />
+      case "team": return (
+        <div className="space-y-6">
+          {canManageTeam && <DenFloorAccess selectedProgram={selectedProgram} programName={programName} currentUserId={userId} />}
+          <DenTeam canManage={canManageTeam} onOpenProfile={openProfile} />
+        </div>
+      )
+      case "guests": return (
+        <DenGuests selectedProgram={selectedProgram} programName={programName} currentUserId={userId} canManage={denUnit.canManage} canEditNeeds={denUnit.canCoordinate || work.den} />
+      )
+      default: return (
+        <DenOverview dens={densQuery.data} densFailed={densQuery.isError} selectedProgram={selectedProgram} onNavigate={selectTab} currentUserId={userId} />
+      )
+    }
+  }
+
   return (
     <DenProgrammeProvider value={{ programs, loaded: programsLoaded, failed: programsQuery.isError, retry: () => { void programsQuery.refetch() }, select: selectProgram }}>
-    <div className="space-y-5 page-enter">
-      <PageHeader
-        icon={Home}
-        title="November (Den)"
-        badge="VIP Lounge & Den"
-        description="Guest hospitality in one place: plan the programme, run the floor, keep what was learned."
-        // The programme is the page's one global control, so it sits with the
-        // title: beside it on wide screens, directly under it on a phone.
-        actions={
-          // On a phone the picker gets the whole row and the guide sits under it.
-          <div className="flex w-full flex-col items-start gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <div className="flex w-full items-center gap-2 sm:order-2 sm:w-auto">
-              <Label htmlFor="den-program-filter" className="shrink-0 text-sm text-muted-foreground">Programme</Label>
-              <Select value={selectedProgram} onValueChange={selectProgram}>
-                <SelectTrigger id="den-program-filter" className="min-w-0 flex-1 sm:w-[260px] sm:flex-none">
-                  <SelectValue placeholder="All programmes" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All programmes</SelectItem>
-                  {programs.map(program => (
-                    <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="-ml-3 sm:order-1 sm:ml-0">
-              <DenGuide isLead={denUnit.canCoordinate} />
-            </div>
-          </div>
-        }
+    <HoodActionProvider value={setAction}>
+    <Tabs value={group.value} onValueChange={(next) => selectTab(DEN_GROUPS.find(entry => entry.value === next)?.tabs[0].value ?? "overview")} className="space-y-4">
+      <PageHood
+        title="Den"
+        description={programName ?? (selectedProgram === "all" ? "All programmes" : "Guest hospitality")}
+        actions={action && <Button type="button" onClick={action.open}><Plus aria-hidden="true" />{action.label}</Button>}
+        quick={action && <Button type="button" size="icon" aria-label={action.label} onClick={action.open}><Plus aria-hidden="true" /></Button>}
+        tabs={<HoodTabs label="Den sections" items={DEN_GROUPS.map(({ value, label }) => ({ value, label }))} />}
       />
 
-      {/* The Locations tab says so itself. */}
+      {/* The programme is the page's one global control. */}
+      <Toolbar className="gap-x-2">
+        <div className="min-w-[11rem] flex-1 nav:w-[19rem] nav:flex-none">
+          <Select value={selectedProgram} onValueChange={selectProgram}>
+            <SelectTrigger id="den-program-filter" aria-label="Programme" className="h-11">
+              {/* The address names the programme before its name is read: never an empty box. */}
+              <SelectValue placeholder="All programmes">{selectedProgram !== "all" && !programName ? (programsQuery.isError ? "Programme not known" : "Loading programme") : undefined}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All programmes</SelectItem>
+              {programs.map(program => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </div>
+        <DenGuide isLead={denUnit.canCoordinate} />
+      </Toolbar>
+
+      {/* Without a chosen programme each tab says so itself. */}
+      {programsQuery.isError && !programsLoaded && selectedProgram !== "all" && (
+        <Notice onRetry={() => { void programsQuery.refetch() }} retrying={programsQuery.isFetching}>The programmes could not be loaded.</Notice>
+      )}
+      {/* The Dens tab says so itself. */}
       {densQuery.isError && tab !== "locations" && (
-        <ErrorState
-          title="Could not load Den locations"
-          description="Check your connection and try again."
-          onRetry={() => { void densQuery.refetch() }}
-          retrying={densQuery.isFetching}
-          className="rounded-2xl border"
-        />
+        <Notice onRetry={() => { void densQuery.refetch() }} retrying={densQuery.isFetching}>The Den locations could not be loaded.</Notice>
       )}
-
       {denUnit.loadFailed && (
-        <ErrorState
-          title="Could not check your unit access"
-          description="Den controls stay hidden until your membership loads."
-          onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}
-          className="rounded-2xl border"
-        />
+        <Notice onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}>Your unit access could not be checked. Den controls stay hidden until it loads.</Notice>
       )}
 
-      <Tabs value={tab} onValueChange={selectTab} className="space-y-4">
-        {/* A phone gets one swipeable row (the open tab is kept in view, and
-            the row bleeds to the screen edge so it reads as scrollable);
-            from tablet width up every tab is visible and they wrap. */}
-        <TabsList
-          ref={tabListRef}
-          aria-label="November (Den) sections"
-          className="-mx-3 flex w-auto justify-start gap-1 rounded-none px-3 [scrollbar-width:none] sm:mx-0 sm:h-auto sm:w-full sm:flex-wrap sm:rounded-lg sm:px-1 [&::-webkit-scrollbar]:hidden"
-        >
-          {tabs.map(value => {
-            const Icon = TAB_ICON[value]
-            return (
-              <TabsTrigger key={value} value={value} className="gap-1.5 px-3 py-2 sm:py-1.5">
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {TAB_LABEL[value]}
-              </TabsTrigger>
-            )
-          })}
-        </TabsList>
-
-        <TabsContent value="overview">
-          <DenOverview
-            dens={densQuery.data}
-            densFailed={densQuery.isError}
-            selectedProgram={selectedProgram}
-            programName={programName}
-            canManageTeam={canManageTeam}
-            onNavigate={selectTab}
-            onOpenProfile={openProfile}
-            currentUserId={currentUser?.id ?? null}
-          />
-        </TabsContent>
-
-        <TabsContent value="service">
-          <div className="space-y-6">
-            {floorNotice && (
-              <p role="status" className="rounded-xl border border-warning/30 bg-warning/10 p-3 text-sm">
-                {floorNotice}
-              </p>
-            )}
-            <DenMenus canEdit={canEditProgrammeMenus} canDelete={canRemoveMenus} selectedProgram={selectedProgram} currentUserId={currentUser?.id ?? null} />
-            <PapaMealOrders canOrder={canTakeOrders} selectedProgram={selectedProgram} currentUserId={currentUser?.id ?? null} />
-          </div>
-        </TabsContent>
-
-        <TabsContent value="vendors">
-          <VendorDirectory
-            canEdit={canManageVendors}
-            canDelete={canRemoveVendors}
-            canRate={denUnit.isMember}
-            currentUserId={currentUser?.id ?? null}
-            programs={programs}
-            selectedProgram={selectedProgram}
-          />
-        </TabsContent>
-
-        <TabsContent value="inventory">
-          <DenInventory
-            selectedProgram={selectedProgram}
-            programName={programName}
-            canManage={denUnit.canManage}
-            canCoordinate={denUnit.canCoordinate}
-            isMember={denUnit.isMember}
-            currentUserId={currentUser?.id ?? null}
-          />
-        </TabsContent>
-
-        <TabsContent value="locations">
-          <DenLocations
-            densQuery={densQuery}
-            programs={programs}
-            selectedProgram={selectedProgram}
-            canManage={canManage}
-            canPostOfficersFor={canPostOfficersFor}
-            onOpenProfile={openProfile}
-          />
-        </TabsContent>
-
-        <TabsContent value="dashboard">
-          <DenDashboard onNavigate={selectTab} />
-        </TabsContent>
-
-        <TabsContent value="plan">
-          <DenPlan
-            selectedProgram={selectedProgram}
-            programName={programName}
-            canCoordinate={denUnit.canCoordinate}
-            canArchive={denUnit.canManage}
-            currentUserId={currentUser?.id ?? null}
-            onNavigate={selectTab}
-          />
-        </TabsContent>
-
-        <TabsContent value="repository">
-          <DenRepository
-            canManage={denUnit.canManage}
-            currentUserId={currentUser?.id ?? null}
-            selectedProgram={selectedProgram}
-            programName={programName}
-          />
-        </TabsContent>
-
-        <TabsContent value="reports">
-          <DenReports
-            selectedProgram={selectedProgram}
-            programName={programName}
-            programs={programs}
-            canCoordinate={denUnit.canCoordinate}
-            canManage={denUnit.canManage}
-            isMember={denUnit.isMember}
-            currentUserId={currentUser?.id ?? null}
-          />
-        </TabsContent>
-
-        <TabsContent value="work">
-          <DenWork
-            selectedProgram={selectedProgram}
-            programName={programName}
-            canCoordinate={denUnit.canCoordinate}
-            canManage={denUnit.canManage}
-            currentUserId={currentUser?.id ?? null}
-          />
-        </TabsContent>
-
-        <TabsContent value="roster">
-          <DenRoster
-            selectedProgram={selectedProgram}
-            programName={programName}
-            dens={dens}
-            canCoordinate={denUnit.canCoordinate}
-            currentUserId={currentUser?.id ?? null}
-          />
-        </TabsContent>
-
-        <TabsContent value="guests">
-          <DenGuests
-            selectedProgram={selectedProgram}
-            programName={programName}
-            currentUserId={currentUser?.id ?? null}
-            canManage={denUnit.canManage}
-            canEditNeeds={denUnit.canCoordinate || work.den}
-          />
-        </TabsContent>
-      </Tabs>
+      <TabsContent value={group.value}>
+        {group.tabs.length > 1 ? (
+          <Tabs value={tab} onValueChange={selectTab}>
+            <HoodTabs flush label={group.label} items={group.tabs.map(({ value, label }) => ({ value, label }))} />
+            <TabsContent value={tab}>{panel()}</TabsContent>
+          </Tabs>
+        ) : panel()}
+      </TabsContent>
 
       <OfficerProfileDialog
         officer={profile}
@@ -425,7 +282,8 @@ export default function DenClient({ initialDens, initialDensError = false, initi
         onOpenChange={(open) => { if (!open) setProfile(null) }}
         canManage={Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))}
       />
-    </div>
+    </Tabs>
+    </HoodActionProvider>
     </DenProgrammeProvider>
   )
 }

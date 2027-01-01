@@ -3,15 +3,14 @@
 import { useState, useMemo, type ReactNode } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { PanelNotice, TickBox } from '@/components/units/panel-parts'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { CheckCircle2, Circle, ClipboardCheck, AlertTriangle, Volume2 } from 'lucide-react'
+import { TriangleAlert } from 'lucide-react'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
-import { cn } from '@/lib/utils'
 import { formatLagosDateTime, formatLagosTime } from '@/lib/lagos-date'
 import { isOpenProgramme } from '@/lib/use-programmes'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
@@ -62,7 +61,7 @@ export default function EOChecklist({ programs, programsFailed = false, onRetryP
     )
 
     return (
-        <Card className="border-border/50 overflow-hidden min-w-0">
+        <section aria-labelledby="eo-check-title" className="min-w-0 rounded-xl bg-card p-4 text-card-foreground [--sf:var(--card)] nav:p-5">
             {/* Not keyed by programme: the body resets itself when switching between
                 two programmes, but keeps ticks made before the first choice. */}
             <ChecklistBody
@@ -72,10 +71,10 @@ export default function EOChecklist({ programs, programsFailed = false, onRetryP
                 programsFailed={programsFailed && programs.length === 0}
                 onRetryPrograms={onRetryPrograms}
                 picker={programs.length > 0 && (
-                    <div className="mt-2 space-y-1">
-                        <Label htmlFor="eo-checklist-program" className="text-xs text-muted-foreground">Programme</Label>
+                    <div className="mt-3 space-y-1.5 nav:max-w-md">
+                        <Label htmlFor="eo-checklist-program">Programme</Label>
                         <Select value={programId} onValueChange={setChosenId}>
-                            <SelectTrigger id="eo-checklist-program" className="h-9 w-full text-xs" aria-label="Programme for this equipment check">
+                            <SelectTrigger id="eo-checklist-program" className="w-full" aria-label="Programme for this equipment check">
                                 <SelectValue placeholder="Choose a programme" />
                             </SelectTrigger>
                             <SelectContent>
@@ -89,7 +88,7 @@ export default function EOChecklist({ programs, programsFailed = false, onRetryP
                     </div>
                 )}
             />
-        </Card>
+        </section>
     )
 }
 
@@ -192,7 +191,7 @@ function ChecklistBody({
             queryClient.setQueryData<EoCheck>(lastKey, { performed_at: performedAt, performed_by_name: performedByName, checks, all_passed: allChecked })
             setChecks(NO_TICKS)
             toast.success('Equipment check logged', {
-                description: `${program ? `${program.name} · ` : ''}${allChecked ? 'All equipment is ready' : `${checkedCount}/${EO_ITEMS.length} items checked`}`,
+                description: `${program ? `${program.name}: ` : ''}${allChecked ? 'All equipment is ready' : `${checkedCount}/${EO_ITEMS.length} items checked`}`,
             })
         } catch (err) {
             notifyError(err, 'The check could not be saved. Your ticks are still here.')
@@ -203,104 +202,73 @@ function ChecklistBody({
 
     return (
         <>
-            <CardHeader className="pb-3 bg-gradient-to-r from-primary/5 to-transparent">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <CardTitle className="flex min-w-0 flex-wrap items-center gap-2 text-sm font-semibold">
-                        <Volume2 className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
-                        EO Pre-Op Equipment Check
-                        <Badge variant="secondary" className="text-[11px] font-mono">TCNP.01.10</Badge>
-                    </CardTitle>
-                    <div className="flex items-center gap-2">
-                        {/* From what was logged today, never from the ticks below. */}
-                        {!statusKnown ? (
-                            <Badge variant="outline" className="text-muted-foreground">{lastQuery.isError || programsFailed ? 'Last check not known' : 'Reading the last check'}</Badge>
-                        ) : status === 'ready' ? (
-                            <Badge variant="outline" className="border-success/30 bg-success/10 text-success">
-                                <CheckCircle2 className="h-3 w-3 mr-1" aria-hidden="true" />Ready today
-                            </Badge>
-                        ) : (
-                            <Badge variant="outline" className="border-warning/40 bg-warning/10 text-warning">
-                                <AlertTriangle className="h-3 w-3 mr-1" aria-hidden="true" />{status === 'part' ? 'Not complete today' : 'Not checked today'}
-                            </Badge>
-                        )}
-                    </div>
-                </div>
-                {picker}
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                <h2 id="eo-check-title" className="text-title-sm">Equipment check before the operation</h2>
+                {/* From what was logged today, never from the ticks below. */}
+                {!statusKnown ? (
+                    <Badge variant="secondary">{lastQuery.isError || programsFailed ? 'Last check not known' : 'Reading the last check'}</Badge>
+                ) : status === 'ready' ? (
+                    <Badge variant="success">Ready today</Badge>
+                ) : (
+                    <Badge variant="warning">
+                        <TriangleAlert className="h-4 w-4" aria-hidden="true" />{status === 'part' ? 'Not complete today' : 'Not checked today'}
+                    </Badge>
+                )}
+            </div>
+            <p className="mt-1 text-caption text-muted-foreground">
                 {last && (
-                    <p className="text-xs text-muted-foreground mt-1">
-                        Last check: <span className="font-medium text-foreground">{passedCount(last)}/{EO_ITEMS.length}</span>, {status === 'none' ? formatLagosDateTime(last.performed_at) : `today at ${formatLagosTime(last.performed_at)}`}, by {last.performed_by_name || 'an officer'}
-                    </p>
+                    <>Last check: <span className="font-semibold tabular-nums text-foreground">{passedCount(last)}/{EO_ITEMS.length}</span>, {status === 'none' ? formatLagosDateTime(last.performed_at) : `today at ${formatLagosTime(last.performed_at)}`}, by {last.performed_by_name || 'an officer'}. </>
                 )}
-                {lastQuery.isError && !last && (
-                    <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                        The last check could not be loaded.
-                        <Button variant="outline" size="sm" onClick={() => { void lastQuery.refetch() }} pending={lastQuery.isFetching}>Try again</Button>
-                    </p>
-                )}
-                {status === 'part' && checkedCount === 0 && (
-                    <Button variant="outline" size="sm" className="mt-2" onClick={() => setChecks(EO_ITEMS.map((_, idx) => Boolean(last?.checks?.[idx])))}>
-                        Continue today&apos;s check
-                    </Button>
-                )}
-                {programsFailed ? (
-                    <p role="status" className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-                        The programmes could not be loaded, so this check cannot be logged yet.
-                        {onRetryPrograms && <Button variant="outline" size="sm" onClick={onRetryPrograms}>Try again</Button>}
-                    </p>
-                ) : !hasPrograms && (
-                    <p className="text-xs text-muted-foreground mt-1">No programmes yet. This check will be logged without one.</p>
-                )}
-            </CardHeader>
-            <CardContent className="p-4 space-y-2">
-                {EO_ITEMS.map((item, idx) => {
-                    const checked = checks[idx]
-                    return (
+                {!programsFailed && !hasPrograms && 'No programmes yet. This check will be logged without one. '}
+                SOP TCNP.01.10.
+            </p>
+            {picker}
+            {lastQuery.isError && !last && (
+                <PanelNotice className="mt-3" retryLabel="Try again" onRetry={() => { void lastQuery.refetch() }} retrying={lastQuery.isFetching}>
+                    The last check could not be loaded.
+                </PanelNotice>
+            )}
+            {programsFailed && (
+                <PanelNotice className="mt-3" retryLabel="Try again" onRetry={onRetryPrograms}>
+                    The programmes could not be loaded, so this check cannot be logged yet.
+                </PanelNotice>
+            )}
+            {status === 'part' && checkedCount === 0 && (
+                <Button type="button" variant="outline" className="mt-3" onClick={() => setChecks(EO_ITEMS.map((_, idx) => Boolean(last?.checks?.[idx])))}>
+                    Continue today&apos;s check
+                </Button>
+            )}
+
+            <ul role="list" className="mt-2 divide-y divide-border">
+                {EO_ITEMS.map((item, idx) => (
+                    <li key={idx}>
                         <button
-                            key={idx}
                             type="button"
                             role="checkbox"
-                            aria-checked={checked}
+                            aria-checked={checks[idx]}
                             onClick={() => handleToggle(idx)}
-                            className={cn(
-                                'w-full min-h-11 flex items-start gap-2.5 rounded-lg border p-2.5 text-left text-xs transition-all',
-                                checked
-                                    ? 'bg-success/5 border-success/30'
-                                    : 'bg-muted/20 border-border/30 hover:bg-muted/50'
-                            )}
+                            className="flex min-h-14 w-full items-center gap-3 py-2.5 text-left hover:bg-muted/50 focus-visible:outline-offset-[-3px]"
                         >
-                            {checked
-                                ? <CheckCircle2 className="h-3.5 w-3.5 text-success flex-shrink-0 mt-0.5" aria-hidden="true" />
-                                : <Circle className="h-3.5 w-3.5 text-muted-foreground flex-shrink-0 mt-0.5" aria-hidden="true" />
-                            }
-                            <span className={cn('leading-snug', checked ? 'text-muted-foreground line-through' : 'text-foreground')}>{item}</span>
+                            <TickBox ticked={checks[idx]} />
+                            <span className="min-w-0 flex-1 break-words text-row font-normal">{item}</span>
                         </button>
-                    )
-                })}
+                    </li>
+                ))}
+            </ul>
 
-                {/* Progress bar */}
-                <div className="pt-1">
-                    <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                        <div
-                            className={cn('h-full rounded-full transition-all duration-500', allChecked ? 'bg-success' : 'bg-primary')}
-                            style={{ width: `${(checkedCount / EO_ITEMS.length) * 100}%` }}
-                        />
-                    </div>
-                </div>
-
-                {needsProgramme && !programsFailed && (
-                    <p className="text-xs text-warning">Choose the programme this check is for before logging it.</p>
-                )}
-                <Button
-                    size="sm"
-                    onClick={handleSubmit}
-                    pending={saving}
-                    disabled={checkedCount === 0 || needsProgramme}
-                    className="w-full min-h-11 gap-1 text-xs sm:min-h-9"
-                >
-                    {!saving && <ClipboardCheck className="h-3 w-3" aria-hidden="true" />}
-                    {`Log equipment check (${checkedCount}/${EO_ITEMS.length})`}
-                </Button>
-            </CardContent>
+            {needsProgramme && !programsFailed && (
+                <p className="mt-2 text-caption font-semibold text-warning-text">Choose the programme this check is for before logging it.</p>
+            )}
+            <Button
+                type="button"
+                size="lg"
+                onClick={handleSubmit}
+                pending={saving}
+                disabled={checkedCount === 0 || needsProgramme}
+                className="mt-3 w-full sm:w-auto"
+            >
+                {`Log equipment check (${checkedCount}/${EO_ITEMS.length})`}
+            </Button>
         </>
     )
 }

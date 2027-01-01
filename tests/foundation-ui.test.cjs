@@ -36,7 +36,7 @@ test('the shared parts, in a real React tree', { skip: !JSDOM && 'Install the is
     cache.set(file, mod.exports)
     const source = ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText
     vm.runInNewContext(source, {
-      module: mod, exports: mod.exports, window, document, navigator: window.navigator, console, process, performance: window.performance, setTimeout, clearTimeout, Date, URLSearchParams, Event: window.Event,
+      module: mod, exports: mod.exports, window, document, navigator: window.navigator, console, process, performance: window.performance, setTimeout, clearTimeout, Date, URLSearchParams, Event: window.Event, MutationObserver: window.MutationObserver,
       requestAnimationFrame: globalThis.requestAnimationFrame, cancelAnimationFrame: globalThis.cancelAnimationFrame,
       require(name) {
         if (name === '@/lib/monitoring/report-error') return { reportError: error => reported.push(error.message) }
@@ -118,6 +118,29 @@ test('the shared parts, in a real React tree', { skip: !JSDOM && 'Install the is
     assert.deepEqual(answers, [false, false], 'with nothing to lose it closes at once')
   })
 
+  await t.test('a dialog opened from a menu holds the keyboard, and its button gets it back', async () => {
+    const { Dialog, DialogContent, DialogTitle } = load('components/ui/dialog.tsx')
+    const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } = load('components/ui/dropdown-menu.tsx')
+    const Page = () => {
+      const [open, setOpen] = React.useState(false)
+      return h('div', null,
+        h(DropdownMenu, null, h(DropdownMenuTrigger, null, 'More'), h(DropdownMenuContent, null, h(DropdownMenuItem, { onSelect: () => setOpen(true) }, 'Edit'))),
+        h(Dialog, { open, onOpenChange: setOpen }, h(DialogContent, null, h(DialogTitle, null, 'Edit it'), h('input', { 'aria-label': 'Name' }))))
+    }
+    const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 60)) })
+    await mount(h(Page))
+    await act(async () => button('More').focus())
+    await press('Enter')
+    await settle()
+    await click([...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent === 'Edit'))
+    await settle()
+    assert.ok(document.querySelector('[role="dialog"]').contains(document.activeElement), 'in the dialog')
+    await press('Escape')
+    await settle()
+    assert.equal(document.querySelector('[role="dialog"]'), null)
+    assert.equal(document.activeElement, button('More'))
+  })
+
   await t.test('two dialogs removed together leave the page able to scroll', async () => {
     const nested = h(Dialog, { open: true }, h(DialogContent, null, h(DialogTitle, null, 'Outer'), h(Dialog, { open: true }, h(DialogContent, null, h(DialogTitle, null, 'Inner')))))
     await mount(nested)
@@ -162,17 +185,6 @@ test('the shared parts, in a real React tree', { skip: !JSDOM && 'Install the is
       assert.match(document.getElementById('root').textContent, /Something went wrong/)
       assert.ok(reported.includes('helper broke'))
     } finally { console.error = quiet; window.removeEventListener('error', swallow) }
-  })
-
-  await t.test('a figure is real from the first paint and settles on its new value', async () => {
-    const { CountUp } = load('components/ui/count-up.tsx')
-    assert.match(require('react-dom/server').renderToString(h(CountUp, { value: 1234 })), />1,234</)
-    await mount(h(CountUp, { value: 12 }))
-    const figure = document.querySelector('.stat-figure')
-    assert.equal(figure.textContent, '12')
-    await act(async () => root.render(h(CountUp, { value: 40 })))
-    await new Promise(resolve => setTimeout(resolve, 700))
-    assert.equal(figure.textContent, '40')
   })
 
   await t.test('date pickers follow the form, read a date as that day, and never send a broken time', async () => {
@@ -285,7 +297,7 @@ test('session replay is not part of what every page downloads first', () => {
   assert.doesNotMatch(init, /replayIntegration/)
   assert.match(start, /import\('@\/lib\/monitoring\/sentry-replay'\)/)
   for (const mask of ['maskAllText: true', 'maskAllInputs: true', 'blockAllMedia: true']) assert.ok(start.includes(mask), mask)
-  for (const file of ['components/providers/ConfirmProvider.tsx', 'components/providers/CelebrateProvider.tsx', 'components/providers/SafeProviders.tsx', 'components/ui/count-up.tsx']) {
+  for (const file of ['components/providers/ConfirmProvider.tsx', 'components/providers/CelebrateProvider.tsx', 'components/providers/SafeProviders.tsx']) {
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /framer-motion/, file)
   }
 })

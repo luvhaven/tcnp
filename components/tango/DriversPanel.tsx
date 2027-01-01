@@ -2,19 +2,22 @@
 
 import { FormEvent, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Edit3, IdCard, Loader2, Phone, Plus, Search, ShieldAlert, Trash2, UserRound, UsersRound } from "lucide-react"
+import { Pencil, Phone, Plus, Trash2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
+import { NumberPlate } from "@/components/route/NumberPlate"
+import { Rows, SearchField, Section, Toolbar } from "@/components/route/PageParts"
+import { PanelRow, WarningText } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from "@/lib/notify"
@@ -93,10 +96,10 @@ export function formatDay(isoDate: string | null | undefined): string {
   return new Intl.DateTimeFormat("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }).format(date)
 }
 
-export function licenceBadge(state: string, expiresOn: string | null | undefined): { label: string; variant: "success" | "warning" | "destructive" | "secondary" } {
+export function licenceBadge(state: string, expiresOn: string | null | undefined): { label: string; variant: "success" | "warning" | "secondary" } {
   if (state === "valid") return { label: `Licence valid to ${formatDay(expiresOn)}`, variant: "success" }
   if (state === "expiring") return { label: `Licence expires ${formatDay(expiresOn)}`, variant: "warning" }
-  if (state === "expired") return { label: `Licence expired ${formatDay(expiresOn)}`, variant: "destructive" }
+  if (state === "expired") return { label: `Licence expired ${formatDay(expiresOn)}`, variant: "warning" }
   return { label: "No licence on record", variant: "secondary" }
 }
 
@@ -646,24 +649,18 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
 
   if (!canView && accessLoading) {
     return (
-      <div className="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="Checking your Tango access">
-        {[0, 1].map((key) => <Skeleton key={key} className="h-28 rounded-xl" />)}
+      <div className="space-y-px overflow-hidden rounded-xl" aria-busy="true" aria-label="Checking your Tango access">
+        {[0, 1, 2].map((key) => <Skeleton key={key} className="h-[76px] rounded-none" />)}
       </div>
     )
   }
 
   if (!canView && accessFailed) {
-    return <ErrorState title="Your Tango access could not be checked" onRetry={onRetryAccess} className="rounded-xl border" />
+    return <ErrorState title="Your Tango access could not be checked" onRetry={onRetryAccess} />
   }
 
   if (!canView) {
-    return (
-      <div className="rounded-xl border border-dashed p-8 text-center">
-        <UsersRound className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
-        <p className="mt-3 text-sm font-medium">Drivers are visible to Tango members and Command</p>
-        <p className="mt-1 text-xs text-muted-foreground">Your assigned journeys still show the driver for each Cheetah.</p>
-      </div>
-    )
+    return <EmptyState title="Drivers are visible to Tango members and Command" description="Your assigned journeys still show the driver for each Cheetah." />
   }
 
   const assignmentNeeded = programmeNeededUntil(selectedProgram, assignmentForm.ends_on ? `${assignmentForm.ends_on}T23:59:59+01:00` : null)
@@ -679,222 +676,213 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
   })
 
   return (
-    <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:flex sm:items-center sm:justify-between">
-        <div className="col-span-2 flex flex-wrap items-center gap-2 text-sm">
-          {rosterQuery.data !== undefined && <Badge variant="outline">{roster.length} driver{roster.length === 1 ? "" : "s"}</Badge>}
+    <div className="space-y-6">
+      <div className="space-y-3">
+        <Toolbar>
+          <SearchField label="Search drivers" placeholder={hopOnly ? "Name or phone" : "Name, phone or partner"} value={search} onChange={(event) => setSearch(event.target.value)} />
           {licenceIssues > 0 && (
-            <Badge variant="warning" className="gap-1"><ShieldAlert className="h-3 w-3" aria-hidden="true" />{licenceIssues} licence issue{licenceIssues === 1 ? "" : "s"}</Badge>
+            <WarningText>{licenceIssues} licence issue{licenceIssues === 1 ? "" : "s"}</WarningText>
           )}
-        </div>
-        <div className="relative col-span-2 sm:w-72">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input aria-label="Search drivers" placeholder={hopOnly ? "Search name or phone" : "Search name, phone or partner"} value={search} onChange={(event) => setSearch(event.target.value)} className="h-11 pl-9 sm:h-9" />
-        </div>
-        {canAdd && (
-          <Button type="button" onClick={openAdd} className="col-span-2 gap-2 sm:col-span-1"><Plus className="h-4 w-4" aria-hidden="true" />Add drivers</Button>
+          {canAdd && (
+            <Button type="button" onClick={openAdd} className="ml-auto max-sm:w-full"><Plus aria-hidden="true" />Add drivers</Button>
+          )}
+        </Toolbar>
+
+        {canEdit && !canSeeLicences && (
+          <p className="px-2 text-caption text-muted-foreground nav:px-0">
+            Licence numbers are kept by the Tango head and sub-leads. You can see each driver&apos;s licence state here.
+          </p>
         )}
+
+        <ListState
+          query={rosterQuery}
+          isEmpty={roster.length === 0}
+          errorTitle="Drivers could not be loaded"
+          empty={<EmptyState title="No drivers yet" description={canAdd ? "Add drivers so they can be put on a programme and given journeys." : "The Tango head and sub-leads add drivers here."} />}
+        >
+          {filtered.length === 0 ? (
+            <EmptyState title={<>No driver matches &ldquo;{search.trim()}&rdquo;</>} action={<Button type="button" variant="outline" onClick={() => setSearch("")}>Clear the search</Button>} />
+          ) : (
+            <Rows aria-label="Drivers">
+              {filtered.map((driver) => {
+                const state = licenceState(driver.licence_expires_on, today)
+                const badge = licenceBadge(state, driver.licence_expires_on)
+                const partner = partnerById.get(driver.partner_id ?? "")
+                const vehicles = cheetahs.filter((cheetah: any) => cheetah.default_driver_id === driver.id)
+                const licence = licenceByDriver.get(driver.id)
+                const photo = summaries.data?.photoById.get(driver.id)
+                const rated = summaries.data?.ratingById.get(driver.id)
+                const DriverFace = hopOnly ? "div" : "button"
+                return (
+                  <PanelRow key={driver.id} className="flex flex-wrap items-center gap-x-3 py-1.5">
+                    {/* Not a button for a programme's HOP: the profile is ratings and trips they may not read. */}
+                    <DriverFace {...(hopOnly ? {} : { type: "button" as const, onClick: () => setProfileDriver(driver) })} className="flex min-w-0 flex-[1_1_18rem] items-start gap-3 rounded-md py-1.5 text-left focus-visible:outline-offset-[-3px]">
+                      {photo
+                        ? <img src={photo} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
+                        : <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-muted text-caption font-bold" aria-hidden="true">{driver.full_name.slice(0, 1)}</span>}
+                      <span className="min-w-0 flex-1">
+                        <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                          <span className="min-w-0 break-words text-row">{driver.full_name}</span>
+                          {rated && <Stars value={rated.total / rated.count} label={`${driver.full_name}'s rating`} />}
+                          {driver.status !== "available" && <Badge variant={driver.status === "suspended" ? "warning" : "secondary"}>{DRIVER_STATUS_LABELS[driver.status] ?? driver.status}</Badge>}
+                        </span>
+                        <span className="mt-0.5 block break-words text-caption text-muted-foreground">
+                          {[ENGAGEMENT_LABELS[driver.engagement_type] ?? driver.engagement_type, partner?.name, vehicles.length ? `Default for ${vehicles.map(vehicleLabel).join(", ")}` : null].filter(Boolean).join(". ")}
+                        </span>
+                        <span className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-caption">
+                          <Badge variant={badge.variant} className="whitespace-normal">{badge.label}</Badge>
+                          {driver.licence_class && <span className="text-muted-foreground">Class {driver.licence_class}</span>}
+                          {driver.licence_verified && <span className="text-muted-foreground">Card seen</span>}
+                          {canSeeLicences && licence?.licence_number && <span className="tabular-nums text-muted-foreground">No. {licence.licence_number}</span>}
+                        </span>
+                        {!hopOnly && <span className="sr-only">Profile and history</span>}
+                      </span>
+                    </DriverFace>
+                    <span className="flex min-w-0 flex-1 basis-auto flex-wrap items-center justify-end gap-1 min-[360px]:pl-[52px] sm:pl-0">
+                      <a href={`tel:${driver.phone}`} aria-label={`Call ${driver.full_name}`} className="mr-auto inline-flex min-h-11 items-center gap-1.5 text-caption font-semibold tabular-nums underline underline-offset-4 sm:mx-2">
+                        <Phone className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />{driver.phone}
+                      </a>
+                      {canEdit && (
+                        <>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${driver.full_name}`} onClick={() => openEdit(driver)}><Pencil aria-hidden="true" /></Button>
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${driver.full_name}`} onClick={async () => {
+                            if (await confirm({ message: `Remove ${driver.full_name}? Their programme roster rows go too. Journeys keep the name and phone they were driven with. To keep the record, set the status to Inactive instead.`, confirmText: "Remove driver", variant: "destructive" })) deleteDriver.mutate(driver.id)
+                          }}><Trash2 aria-hidden="true" /></Button>
+                        </>
+                      )}
+                    </span>
+                  </PanelRow>
+                )
+              })}
+            </Rows>
+          )}
+        </ListState>
       </div>
 
-      {canEdit && !canSeeLicences && (
-        <p className="rounded-lg border bg-muted/30 p-3 text-xs text-muted-foreground">
-          Licence numbers are kept by the Tango head and sub-leads. You can see each driver&apos;s licence state here.
-        </p>
-      )}
-
-      <ListState
-        query={rosterQuery}
-        isEmpty={roster.length === 0}
-        errorTitle="Drivers could not be loaded"
-        skeleton={<div className="grid gap-3 sm:grid-cols-2">{[0, 1, 2, 3].map((key) => <Skeleton key={key} className="h-28 rounded-xl" />)}</div>}
-        empty={<div className="rounded-xl border border-dashed py-12 text-center">
-          <UserRound className="mx-auto h-8 w-8 text-muted-foreground/40" aria-hidden="true" />
-          <p className="mt-3 text-sm font-medium">No drivers recorded</p>
-          <p className="mt-1 text-xs text-muted-foreground">{canAdd ? "Add drivers so they can be rostered and allocated to journeys." : "The Tango head and sub-leads add drivers here."}</p>
-        </div>}
+      <Section
+        title="Programme roster"
+        actions={programs.length > 0 && (
+          <Select value={selectedProgramId} onValueChange={setProgramId}>
+            <SelectTrigger aria-label="Programme" className="h-11 w-auto max-w-full"><SelectValue placeholder="Choose programme" /></SelectTrigger>
+            <SelectContent>{programs.map((program: any) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
       >
-      {filtered.length === 0 ? (
-        <p className="rounded-xl border border-dashed py-10 text-center text-sm text-muted-foreground">No driver matches &ldquo;{search.trim()}&rdquo;.</p>
-      ) : (
-        <ul className="grid gap-3 sm:grid-cols-2" aria-label="Drivers">
-          {filtered.map((driver) => {
-            const state = licenceState(driver.licence_expires_on, today)
-            const badge = licenceBadge(state, driver.licence_expires_on)
-            const partner = partnerById.get(driver.partner_id ?? "")
-            const vehicles = cheetahs.filter((cheetah: any) => cheetah.default_driver_id === driver.id)
-            const licence = licenceByDriver.get(driver.id)
-            return (
-              <li key={driver.id} className="min-w-0 rounded-xl border bg-card p-4">
-                <div className="flex items-start justify-between gap-3 large-text:flex-wrap">
-                  <div className="flex min-w-0 items-start gap-3 large-text:flex-1 large-text:basis-44">
-                  {summaries.data?.photoById.get(driver.id)
-                    ? <img src={summaries.data.photoById.get(driver.id)} alt="" className="h-11 w-11 shrink-0 rounded-full border object-cover" />
-                    : <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground" aria-hidden="true">{driver.full_name.slice(0, 1)}</span>}
-                  <div className="min-w-0">
-                    <p className="truncate font-semibold">{driver.full_name}</p>
-                    <a href={`tel:${driver.phone}`} className="mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 text-sm text-success underline-offset-2 hover:underline sm:min-h-0" aria-label={`Call ${driver.full_name}`}>
-                      <Phone className="h-3.5 w-3.5" aria-hidden="true" />{driver.phone}
-                    </a>
-                    {!hopOnly && <div className="mt-1 flex flex-wrap items-center gap-2">
-                      {(() => { const r = summaries.data?.ratingById.get(driver.id); return <Stars value={r ? r.total / r.count : null} label={`${driver.full_name}'s rating`} /> })()}
-                      <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setProfileDriver(driver)}>Profile and history</Button>
-                    </div>}
-                  </div>
-                  </div>
-                  {canEdit && (
-                    <div className="flex shrink-0 gap-1">
-                      <Button type="button" variant="ghost" size="icon" aria-label={`Edit ${driver.full_name}`} onClick={() => openEdit(driver)}><Edit3 className="h-4 w-4" /></Button>
-                      <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${driver.full_name}`} onClick={async () => {
-                        if (await confirm({ message: `Remove ${driver.full_name}? Their programme roster rows go too. Journeys keep the name and phone they were driven with. To keep the record, set the status to Inactive instead.`, confirmText: "Remove driver", variant: "destructive" })) deleteDriver.mutate(driver.id)
-                      }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                    </div>
-                  )}
+        {programs.length === 0 ? (
+          <p className="px-2 text-body text-muted-foreground nav:px-0">No programme is planned or active.</p>
+        ) : (
+          <div className="space-y-3">
+            <ListState
+              query={assignmentsQuery}
+              isEmpty={programAssignments.length === 0}
+              errorTitle="The roster could not be loaded"
+              skeleton={<Skeleton className="h-20 rounded-xl" />}
+              empty={<EmptyState title={`No drivers on ${selectedProgram?.name ?? "this programme"} yet`} description={canEdit ? "Add the first one below." : undefined} />}
+            >
+              <Rows aria-label="Programme roster">
+                {programAssignments.map((assignment: any) => {
+                  const driver = driverById.get(assignment.driver_id)
+                  const state = licenceState(driver?.licence_expires_on, today)
+                  const badge = licenceBadge(state, driver?.licence_expires_on)
+                  const needed = programmeNeededUntil(selectedProgram, assignment.ends_at) ?? programNeeded
+                  const warning = ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status) ? driverBlocker(driver, needed, today) : null
+                  const reactivationBlocker = rosterReactivationBlocker(assignment, programAssignments)
+                  return (
+                    <PanelRow key={assignment.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-row">{driver?.full_name ?? "Driver"} · {ASSIGNMENT_ROLE_LABELS[assignment.role] ?? assignment.role}</p>
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
+                          {assignment.cheetah_id ? <NumberPlate callSign={vehicleLabel(cheetahById.get(assignment.cheetah_id))} /> : <span>No vehicle</span>}
+                          {(assignment.starts_at || assignment.ends_at) && <span>{assignment.starts_at ? `From ${formatDay(lagosDate(assignment.starts_at))}` : "Until"}{assignment.starts_at && assignment.ends_at ? " to" : ""} {formatDay(lagosDate(assignment.ends_at))}</span>}
+                          {!warning && <Badge variant={badge.variant} className="whitespace-normal">{badge.label}</Badge>}
+                        </div>
+                        {warning && <WarningText className="mt-1">{warning}</WarningText>}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        {canEdit ? (
+                          <Select value={assignment.status} onValueChange={(status) => updateAssignment.mutate({ id: assignment.id, status })}>
+                            <SelectTrigger aria-label={`Roster status for ${driver?.full_name ?? "driver"}`} className="h-11 min-w-0 flex-1 sm:w-40 sm:flex-none"><SelectValue /></SelectTrigger>
+                            <SelectContent>{Object.entries(ASSIGNMENT_STATUS_LABELS).map(([value, label]) => {
+                              const blocked = Boolean(reactivationBlocker) && ACTIVE_ASSIGNMENT_STATUSES.includes(value)
+                              return <SelectItem key={value} value={value} disabled={blocked}>{blocked ? `${label} (${reactivationBlocker})` : label}</SelectItem>
+                            })}</SelectContent>
+                          </Select>
+                        ) : (
+                          <Badge variant="outline">{ASSIGNMENT_STATUS_LABELS[assignment.status] ?? assignment.status}</Badge>
+                        )}
+                        {canEdit && (
+                          <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${driver?.full_name ?? "driver"} from the roster`} onClick={async () => {
+                            if (await confirm({ title: "Remove from the roster?", message: `${driver?.full_name ?? "This driver"} will be taken off the ${selectedProgram?.name ?? "programme"} roster.`, confirmText: "Remove", variant: "destructive" })) removeAssignment.mutate(assignment.id)
+                          }}><Trash2 aria-hidden="true" /></Button>
+                        )}
+                      </div>
+                    </PanelRow>
+                  )
+                })}
+              </Rows>
+            </ListState>
+
+            {canEdit && (
+              <form onSubmit={handleAssignmentSubmit} className="rounded-xl bg-card p-4 [--sf:var(--card)]" aria-label="Add a driver to this programme">
+                <h3 className="text-title-sm">Add a driver to this programme</h3>
+                <div className="mt-3 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  <Field id="roster-driver" label="Driver">
+                    {(control) => (
+                      <Select value={assignmentForm.driver_id || "none"} onValueChange={(value) => setAssignmentForm((current) => ({ ...current, driver_id: value === "none" ? "" : value }))}>
+                        <SelectTrigger {...control} aria-label="Roster driver"><SelectValue placeholder="Choose driver" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">Choose driver</SelectItem>
+                          {roster.filter((driver) => !assignedDriverIds.has(driver.id)).map((driver) => {
+                            const reason = driverShortBlocker(driver, assignmentNeeded, today)
+                            return <SelectItem key={driver.id} value={driver.id} disabled={Boolean(reason)}>{driverOptionLabel(driver, reason)}</SelectItem>
+                          })}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field id="roster-cheetah" label="Cheetah (optional)">
+                    {(control) => (
+                      <Select value={assignmentForm.cheetah_id || "none"} onValueChange={(value) => setAssignmentForm((current) => ({ ...current, cheetah_id: value === "none" ? "" : value }))}>
+                        <SelectTrigger {...control} aria-label="Roster Cheetah"><SelectValue placeholder="No vehicle" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="none">No vehicle yet</SelectItem>
+                          {cheetahs.filter((cheetah: any) => cheetah.status !== "retired").map((cheetah: any) => {
+                            const taken = assignmentForm.role === "primary" && primaryCheetahIds.has(cheetah.id)
+                            return <SelectItem key={cheetah.id} value={cheetah.id} disabled={taken}>{taken ? `${vehicleLabel(cheetah)} (has a primary driver)` : vehicleLabel(cheetah)}</SelectItem>
+                          })}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field id="roster-role" label="Role">
+                    {(control) => (
+                      <Select value={assignmentForm.role} onValueChange={(value) => setAssignmentForm((current) => ({
+                        ...current,
+                        role: value,
+                        // A Cheetah that already has a primary cannot take a second one.
+                        cheetah_id: value === "primary" && primaryCheetahIds.has(current.cheetah_id) ? "" : current.cheetah_id,
+                      }))}>
+                        <SelectTrigger {...control} aria-label="Roster role"><SelectValue /></SelectTrigger>
+                        <SelectContent>{Object.entries(ASSIGNMENT_ROLE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <Field id="roster-starts" label="From (optional)">{(control) => <Input {...control} type="date" value={assignmentForm.starts_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, starts_on: event.target.value }))} />}</Field>
+                  <Field id="roster-ends" label="To (optional)">{(control) => <Input {...control} type="date" value={assignmentForm.ends_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, ends_on: event.target.value }))} />}</Field>
+                  <Button type="submit" variant="dark" pending={addAssignment.isPending} className="self-end">Add to roster</Button>
                 </div>
-                <div className="mt-3 flex flex-wrap gap-1.5">
-                  <Badge variant={badge.variant} className="whitespace-normal">{badge.label}</Badge>
-                  <Badge variant={driver.status === "available" ? "outline" : driver.status === "off_duty" ? "secondary" : "destructive"}>{DRIVER_STATUS_LABELS[driver.status] ?? driver.status}</Badge>
-                  {driver.licence_class && <Badge variant="outline">Class {driver.licence_class}</Badge>}
-                  {driver.licence_verified && <Badge variant="outline" className="gap-1"><IdCard className="h-3 w-3" aria-hidden="true" />Verified</Badge>}
-                </div>
-                <p className="mt-2 break-words text-xs text-muted-foreground">
-                  {[ENGAGEMENT_LABELS[driver.engagement_type] ?? driver.engagement_type, partner?.name, vehicles.length ? `Default for ${vehicles.map(vehicleLabel).join(", ")}` : null].filter(Boolean).join(" · ")}
+                <p className="mt-3 text-caption text-muted-foreground">
+                  Suspended or inactive drivers, and licences that lapse before {assignmentNeeded ? formatDay(assignmentNeeded) : "the programme ends"}, cannot be rostered. A driver with no licence on record can be rostered.
                 </p>
-                {canSeeLicences && licence?.licence_number && (
-                  <p className="mt-1 text-xs text-muted-foreground">Licence no. <span className="font-mono">{licence.licence_number}</span></p>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-      </ListState>
-
-      <Card>
-        <CardHeader className="space-y-3">
-          <div>
-            <CardTitle className="text-base">Programme driver roster</CardTitle>
-            <CardDescription>Who drives for each programme, and with which Cheetah.</CardDescription>
+              </form>
+            )}
           </div>
-          {programs.length > 0 && (
-            <Select value={selectedProgramId} onValueChange={setProgramId}>
-              <SelectTrigger aria-label="Programme" className="h-11 sm:h-9 sm:max-w-sm"><SelectValue placeholder="Choose programme" /></SelectTrigger>
-              <SelectContent>{programs.map((program: any) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}</SelectContent>
-            </Select>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {programs.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No programme is planned or active.</p>
-          ) : (
-            <>
-              {canEdit && (
-                <form onSubmit={handleAssignmentSubmit} className="grid gap-3 rounded-xl border bg-muted/20 p-3 sm:grid-cols-2 lg:grid-cols-[1.4fr_1fr_.8fr_auto] lg:items-end" aria-label="Add a driver to this programme">
-                  <div className="space-y-2">
-                    <Label htmlFor="roster-driver">Driver</Label>
-                    <Select value={assignmentForm.driver_id || "none"} onValueChange={(value) => setAssignmentForm((current) => ({ ...current, driver_id: value === "none" ? "" : value }))}>
-                      <SelectTrigger id="roster-driver" aria-label="Roster driver" className="h-11 sm:h-9"><SelectValue placeholder="Choose driver" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">Choose driver</SelectItem>
-                        {roster.filter((driver) => !assignedDriverIds.has(driver.id)).map((driver) => {
-                          const reason = driverShortBlocker(driver, assignmentNeeded, today)
-                          return <SelectItem key={driver.id} value={driver.id} disabled={Boolean(reason)}>{driverOptionLabel(driver, reason)}</SelectItem>
-                        })}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="roster-cheetah">Cheetah (optional)</Label>
-                    <Select value={assignmentForm.cheetah_id || "none"} onValueChange={(value) => setAssignmentForm((current) => ({ ...current, cheetah_id: value === "none" ? "" : value }))}>
-                      <SelectTrigger id="roster-cheetah" aria-label="Roster Cheetah" className="h-11 sm:h-9"><SelectValue placeholder="No vehicle" /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">No vehicle yet</SelectItem>
-                        {cheetahs.filter((cheetah: any) => cheetah.status !== "retired").map((cheetah: any) => {
-                          const taken = assignmentForm.role === "primary" && primaryCheetahIds.has(cheetah.id)
-                          return <SelectItem key={cheetah.id} value={cheetah.id} disabled={taken}>{taken ? `${vehicleLabel(cheetah)} (has a primary driver)` : vehicleLabel(cheetah)}</SelectItem>
-                        })}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="roster-role">Role</Label>
-                    <Select value={assignmentForm.role} onValueChange={(value) => setAssignmentForm((current) => ({
-                      ...current,
-                      role: value,
-                      // A Cheetah that already has a primary cannot take a second one.
-                      cheetah_id: value === "primary" && primaryCheetahIds.has(current.cheetah_id) ? "" : current.cheetah_id,
-                    }))}>
-                      <SelectTrigger id="roster-role" aria-label="Roster role" className="h-11 sm:h-9"><SelectValue /></SelectTrigger>
-                      <SelectContent>{Object.entries(ASSIGNMENT_ROLE_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                    </Select>
-                  </div>
-                  <Button type="submit" disabled={addAssignment.isPending} className="gap-2">{addAssignment.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Plus className="h-4 w-4" aria-hidden="true" />}Add to roster</Button>
-                  <div className="grid grid-cols-2 large-text:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3 sm:col-span-2 lg:col-span-4 lg:max-w-md">
-                    <div className="space-y-2"><Label htmlFor="roster-starts">From (optional)</Label><Input id="roster-starts" type="date" value={assignmentForm.starts_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, starts_on: event.target.value }))} className="h-11 sm:h-9" /></div>
-                    <div className="space-y-2"><Label htmlFor="roster-ends">To (optional)</Label><Input id="roster-ends" type="date" value={assignmentForm.ends_on} onChange={(event) => setAssignmentForm((current) => ({ ...current, ends_on: event.target.value }))} className="h-11 sm:h-9" /></div>
-                  </div>
-                  <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
-                    Suspended or inactive drivers, and licences that lapse before {assignmentNeeded ? formatDay(assignmentNeeded) : "the programme ends"}, cannot be rostered. A driver with no licence on record can be rostered.
-                  </p>
-                </form>
-              )}
-
-              <ListState
-                query={assignmentsQuery}
-                isEmpty={programAssignments.length === 0}
-                errorTitle="The roster could not be loaded"
-                skeleton={<Skeleton className="h-20 rounded-xl" />}
-                empty={<p className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">No drivers rostered for {selectedProgram?.name ?? "this programme"} yet.</p>}
-              >
-                <ul className="space-y-2" aria-label="Programme roster">
-                  {programAssignments.map((assignment: any) => {
-                    const driver = driverById.get(assignment.driver_id)
-                    const state = licenceState(driver?.licence_expires_on, today)
-                    const needed = programmeNeededUntil(selectedProgram, assignment.ends_at) ?? programNeeded
-                    const warning = ACTIVE_ASSIGNMENT_STATUSES.includes(assignment.status) ? driverBlocker(driver, needed, today) : null
-                    const reactivationBlocker = rosterReactivationBlocker(assignment, programAssignments)
-                    return (
-                      <li key={assignment.id} className="flex min-w-0 flex-col gap-3 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">{driver?.full_name ?? "Driver"} · {ASSIGNMENT_ROLE_LABELS[assignment.role] ?? assignment.role}</p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {[assignment.cheetah_id ? vehicleLabel(cheetahById.get(assignment.cheetah_id)) : "No vehicle", assignment.starts_at || assignment.ends_at ? `${formatDay(lagosDate(assignment.starts_at)) || "…"} – ${formatDay(lagosDate(assignment.ends_at)) || "…"}` : null].filter(Boolean).join(" · ")}
-                          </p>
-                          <div className="mt-1.5 flex flex-wrap gap-1.5">
-                            <Badge variant={licenceBadge(state, driver?.licence_expires_on).variant} className="whitespace-normal">{licenceBadge(state, driver?.licence_expires_on).label}</Badge>
-                            {warning && <Badge variant="destructive" className="whitespace-normal">{warning}</Badge>}
-                          </div>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          {canEdit ? (
-                            <Select value={assignment.status} onValueChange={(status) => updateAssignment.mutate({ id: assignment.id, status })}>
-                              <SelectTrigger aria-label={`Roster status for ${driver?.full_name ?? "driver"}`} className="h-11 w-36 sm:h-9"><SelectValue /></SelectTrigger>
-                              <SelectContent>{Object.entries(ASSIGNMENT_STATUS_LABELS).map(([value, label]) => {
-                                const blocked = Boolean(reactivationBlocker) && ACTIVE_ASSIGNMENT_STATUSES.includes(value)
-                                return <SelectItem key={value} value={value} disabled={blocked}>{blocked ? `${label} (${reactivationBlocker})` : label}</SelectItem>
-                              })}</SelectContent>
-                            </Select>
-                          ) : (
-                            <Badge variant="outline">{ASSIGNMENT_STATUS_LABELS[assignment.status] ?? assignment.status}</Badge>
-                          )}
-                          {canEdit && (
-                            <Button type="button" variant="ghost" size="icon" aria-label={`Remove ${driver?.full_name ?? "driver"} from the roster`} onClick={async () => {
-                              if (await confirm({ title: "Remove from the roster?", message: `${driver?.full_name ?? "This driver"} will be taken off the ${selectedProgram?.name ?? "programme"} roster.`, confirmText: "Remove", variant: "destructive" })) removeAssignment.mutate(assignment.id)
-                            }}><Trash2 className="h-4 w-4 text-destructive" /></Button>
-                          )}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
-              </ListState>
-            </>
-          )}
-        </CardContent>
-      </Card>
+        )}
+      </Section>
 
       {/* Add: the drivers already on record first */}
       <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Add drivers</DialogTitle>
             <DialogDescription>Tick the drivers to use again on a programme, or create a new one.</DialogDescription>
@@ -924,80 +912,84 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       </Dialog>
 
       <Dialog open={dialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)} onOpenChange={(open) => { setDialogOpen(open); if (!open) { setEditingId(null); setJoinProgramId(""); setForm(emptyDriverForm) } }}>
-        <DialogContent className="max-h-[90vh] max-w-xl overflow-y-auto">
+        <DialogContent className="max-w-xl">
           <DialogHeader>
             <DialogTitle>{editingId ? "Edit driver" : "Add driver"}</DialogTitle>
             <DialogDescription>
               {joinProgramId
                 ? `Once saved, the driver also joins the roster for ${programs.find((program: any) => program.id === joinProgramId)?.name ?? "the programme"}.`
-                : "Drivers can be rostered for a programme and picked when a Cheetah is allocated to a journey."}
+                : "Drivers can be put on a programme and picked when a Cheetah is given to a journey."}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleDriverSubmit} className="mt-2 space-y-4">
-            <div className="space-y-2"><Label htmlFor="driver-name">Full name *</Label><Input id="driver-name" required autoComplete="off" value={form.full_name} onChange={(event) => setForm((current) => ({ ...current, full_name: event.target.value }))} /></div>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-2"><Label htmlFor="driver-phone">Phone *</Label><Input id="driver-phone" type="tel" required inputMode="tel" placeholder="+234…" value={form.phone} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} /></div>
-              <div className="space-y-2"><Label htmlFor="driver-alt-phone">Other phone</Label><Input id="driver-alt-phone" type="tel" inputMode="tel" value={form.alt_phone} onChange={(event) => setForm((current) => ({ ...current, alt_phone: event.target.value }))} /></div>
+          <form onSubmit={handleDriverSubmit} className="mt-4 space-y-4">
+            <Field id="driver-name" label="Full name" required>{(control) => <Input {...control} required autoComplete="off" value={form.full_name} onChange={(event) => setForm((current) => ({ ...current, full_name: event.target.value }))} />}</Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="driver-phone" label="Phone" required>{(control) => <Input {...control} type="tel" required inputMode="tel" placeholder="+234…" value={form.phone} onChange={(event) => setForm((current) => ({ ...current, phone: event.target.value }))} />}</Field>
+              <Field id="driver-alt-phone" label="Other phone">{(control) => <Input {...control} type="tel" inputMode="tel" value={form.alt_phone} onChange={(event) => setForm((current) => ({ ...current, alt_phone: event.target.value }))} />}</Field>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="space-y-2">
-                <Label htmlFor="driver-engagement">Engagement</Label>
-                <Select value={form.engagement_type} onValueChange={(value) => setForm((current) => ({ ...current, engagement_type: value }))}>
-                  <SelectTrigger id="driver-engagement" aria-label="Engagement"><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(ENGAGEMENT_LABELS).filter(([value]) => !hopOnly || value !== "partner").map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
-              {!hopOnly && <div className="space-y-2">
-                <Label htmlFor="driver-partner">Fleet partner</Label>
-                <Select value={form.partner_id || "none"} onValueChange={(value) => setForm((current) => ({ ...current, partner_id: value === "none" ? "" : value }))} disabled={form.engagement_type === "internal"}>
-                  <SelectTrigger id="driver-partner" aria-label="Fleet partner"><SelectValue placeholder="None" /></SelectTrigger>
-                  <SelectContent><SelectItem value="none">None</SelectItem>{partners.map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>}
-              <div className="space-y-2">
-                <Label htmlFor="driver-status">Status</Label>
-                <Select value={form.status} onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}>
-                  <SelectTrigger id="driver-status" aria-label="Driver status"><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(DRIVER_STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Field id="driver-engagement" label="Engagement">
+                {(control) => (
+                  <Select value={form.engagement_type} onValueChange={(value) => setForm((current) => ({ ...current, engagement_type: value }))}>
+                    <SelectTrigger {...control} aria-label="Engagement"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(ENGAGEMENT_LABELS).filter(([value]) => !hopOnly || value !== "partner").map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              {!hopOnly && <Field id="driver-partner" label="Fleet partner">
+                {(control) => (
+                  <Select value={form.partner_id || "none"} onValueChange={(value) => setForm((current) => ({ ...current, partner_id: value === "none" ? "" : value }))} disabled={form.engagement_type === "internal"}>
+                    <SelectTrigger {...control} aria-label="Fleet partner"><SelectValue placeholder="None" /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">None</SelectItem>{partners.map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>}
+              <Field id="driver-status" label="Status">
+                {(control) => (
+                  <Select value={form.status} onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}>
+                    <SelectTrigger {...control} aria-label="Driver status"><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(DRIVER_STATUS_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
-            <div className="space-y-2"><Label htmlFor="driver-notes">Notes</Label><Textarea id="driver-notes" value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} placeholder="Languages, routes they know, availability…" /></div>
+            <Field id="driver-notes" label="Notes">{(control) => <Textarea {...control} value={form.notes} onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))} placeholder="Languages, roads they know, when they are free" />}</Field>
 
             {canSeeLicences ? (
               <>
-              <fieldset disabled={!licenceReady} className="space-y-3 rounded-xl border p-3">
-                <legend className="px-1 text-sm font-semibold">Driving licence</legend>
-                <p className="text-xs text-muted-foreground">Only the Tango head and sub-leads see the licence number. Others see whether it is valid.</p>
-                {!licenceReady && (licencesQuery.isError ? (
-                  <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The licence could not be loaded, so it will be left as it is. You can still save the other details.</p>
-                ) : (
-                  <p role="status" className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />Loading the licence on record…</p>
-                ))}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="space-y-2"><Label htmlFor="licence-number">Licence number</Label><Input id="licence-number" autoComplete="off" value={form.licence_number} onChange={(event) => setLicenceIdentity("licence_number", event.target.value)} /></div>
-                  <div className="space-y-2"><Label htmlFor="licence-class">Class</Label><Input id="licence-class" autoComplete="off" value={form.licence_class} onChange={(event) => setForm((current) => ({ ...current, licence_class: event.target.value }))} placeholder="e.g. E" /></div>
-                  <div className="space-y-2"><Label htmlFor="licence-issued">Issued on</Label><Input id="licence-issued" type="date" value={form.issued_on} onChange={(event) => setForm((current) => ({ ...current, issued_on: event.target.value }))} /></div>
-                  <div className="space-y-2"><Label htmlFor="licence-expires">Expires on</Label><Input id="licence-expires" type="date" value={form.expires_on} onChange={(event) => setLicenceIdentity("expires_on", event.target.value)} /></div>
-                </div>
-                <label className="flex min-h-[44px] items-center gap-3 text-sm">
-                  <input type="checkbox" className="h-5 w-5" checked={form.licence_verified} onChange={(event) => setForm((current) => ({ ...current, licence_verified: event.target.checked }))} />
-                  I have seen the physical licence
-                </label>
-                {existingLicence?.verified_at && (
-                  <p className="text-xs text-muted-foreground">Changing the number or expiry date clears the verification. Tick it again once you have seen the new card.</p>
-                )}
-              </fieldset>
-              {!licenceReady && licencesQuery.isError && <Button type="button" variant="outline" size="sm" pending={licencesQuery.isFetching} onClick={() => void licencesQuery.refetch()}>Load the licence again</Button>}
+                <fieldset disabled={!licenceReady} className="min-w-0 space-y-3 rounded-lg bg-muted p-4">
+                  <legend className="sr-only">Driving licence</legend>
+                  <h3 className="text-title-sm" aria-hidden="true">Driving licence</h3>
+                  <p className="text-caption text-muted-foreground">Only the Tango head and sub-leads see the licence number. Others see whether it is valid.</p>
+                  {!licenceReady && (licencesQuery.isError ? (
+                    <WarningText role="alert">The licence could not be loaded, so it will be left as it is. You can still save the other details.</WarningText>
+                  ) : (
+                    <p role="status" className="text-caption text-muted-foreground">Loading the licence on record…</p>
+                  ))}
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <Field id="licence-number" label="Licence number">{(control) => <Input {...control} autoComplete="off" value={form.licence_number} onChange={(event) => setLicenceIdentity("licence_number", event.target.value)} />}</Field>
+                    <Field id="licence-class" label="Class">{(control) => <Input {...control} autoComplete="off" value={form.licence_class} onChange={(event) => setForm((current) => ({ ...current, licence_class: event.target.value }))} placeholder="E" />}</Field>
+                    <Field id="licence-issued" label="Issued on">{(control) => <Input {...control} type="date" value={form.issued_on} onChange={(event) => setForm((current) => ({ ...current, issued_on: event.target.value }))} />}</Field>
+                    <Field id="licence-expires" label="Expires on">{(control) => <Input {...control} type="date" value={form.expires_on} onChange={(event) => setLicenceIdentity("expires_on", event.target.value)} />}</Field>
+                  </div>
+                  <label className="flex min-h-11 items-center gap-3 text-body font-semibold">
+                    <input type="checkbox" className="h-6 w-6 shrink-0 accent-foreground" checked={form.licence_verified} onChange={(event) => setForm((current) => ({ ...current, licence_verified: event.target.checked }))} />
+                    I have seen the physical licence
+                  </label>
+                  {existingLicence?.verified_at && (
+                    <p className="text-caption text-muted-foreground">Changing the number or expiry date clears the verification. Tick it again once you have seen the new card.</p>
+                  )}
+                </fieldset>
+                {!licenceReady && licencesQuery.isError && <Button type="button" variant="outline" size="sm" pending={licencesQuery.isFetching} onClick={() => void licencesQuery.refetch()}>Load the licence again</Button>}
               </>
             ) : (
-              <p className="rounded-lg bg-muted/40 p-3 text-xs text-muted-foreground">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo;, but can still be assigned.</p>
+              <p className="rounded-lg bg-muted p-4 text-caption">Licence details are added by the Tango head or a sub-lead. Until then the driver shows &ldquo;No licence on record&rdquo;, but can still be assigned.</p>
             )}
 
-            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveDriver.isPending}>{editingId ? "Save driver" : "Add driver"}</Button>
-            </div>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveDriver.isPending}>{editingId ? "Save driver" : "Add driver"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

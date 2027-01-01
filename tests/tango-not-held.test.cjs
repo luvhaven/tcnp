@@ -31,10 +31,10 @@ async function openTango(t, tab, rows = ROWS) {
     '@/components/recognition/StarInput': nothing, '@/components/units/UnitTasks': nothing, '@/components/units/UnitProgrammeTeam': nothing, '@/components/units/UnitTeam': nothing,
     '@/components/units/unit-work-tabs': { canSeeUnitWork: () => false },
   }))
-  return { db, text: page.doc.getElementById(`tab-${tab}`).textContent }
+  return { db, page, text: page.doc.getElementById(`tab-${tab}`).textContent }
 }
 
-for (const tab of ['board', 'allocations', 'feedback']) {
+for (const tab of ['board', 'allocations']) {
   test(`Tango ${tab}: a trip that never ran is gone, every other one stays`, skip, async t => {
     const { text, db } = await openTango(t, tab)
     assert.doesNotMatch(text, /Trip Never/)
@@ -43,9 +43,18 @@ for (const tab of ['board', 'allocations', 'feedback']) {
   })
 }
 
+test('Tango feedback: a trip that never ran cannot be given any, every other one can', skip, async t => {
+  const { page, db } = await openTango(t, 'feedback')
+  await page.click('Give feedback')
+  const text = page.text()
+  assert.doesNotMatch(text, /Trip Never/)
+  for (const id of ['Onroad', 'Leaving', 'Running']) assert.match(text, new RegExp(`Trip ${id}`))
+  assert.equal(db.writes().length, 0)
+})
+
 test('with only trips that never ran, the board says nothing is moving', skip, async t => {
   const { text, db } = await openTango(t, 'board', [journey('Never')])
-  assert.match(text, /No active transport movements/)
+  assert.match(text, /No trips to run/)
   for (const table of ['journeys', 'journey_cheetahs']) {
     const { columns } = db.calls.find(call => call.table === table)
     for (const needed of [/programs:programs!program_id\(status,end_date\)/, /\betd\b/, /\bscheduled_departure\b/, /\bcreated_at\b/]) assert.match(columns, needed, `${table} reads what the rule needs`)

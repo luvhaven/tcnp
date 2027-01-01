@@ -1,8 +1,9 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { PlayCircle, RefreshCcw } from "lucide-react"
+import { Play, RefreshCcw } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { PanelNotice } from "@/components/units/panel-parts"
 import { loadYouTubeApi } from "@/components/training/youtube-player"
 
 /** A YouTube lesson whose watched time is recorded as it plays. */
@@ -125,9 +126,9 @@ export default function TrackedYouTubeLesson({
 
   return (
     <div className="space-y-2">
-      <div className="aspect-video overflow-hidden rounded-xl bg-black">
+      <div className="aspect-video overflow-hidden rounded-lg bg-hood">
         {playerError ? (
-          <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-xs text-white">
+          <div role="alert" className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center text-caption text-hood-foreground">
             <p>{playerError}</p>
             <Button type="button" variant="secondary" size="sm" onClick={() => { setPlayerError(null); setAttempt((n) => n + 1) }}>
               <RefreshCcw aria-hidden="true" /> Try again
@@ -139,30 +140,29 @@ export default function TrackedYouTubeLesson({
           <button
             type="button"
             onClick={() => setStarted(true)}
-            className="group relative block h-full w-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+            className="relative block h-full w-full focus-visible:outline-offset-[-3px]"
             aria-label={`Play ${title}`}
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- YouTube's own thumbnail; the image optimiser adds nothing here */}
-            <img src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`} alt="" loading="lazy" className="h-full w-full object-cover opacity-80 transition-opacity group-hover:opacity-100" />
+            <img src={`https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`} alt="" loading="lazy" className="h-full w-full object-cover" />
             <span className="absolute inset-0 grid place-items-center">
-              <span className="grid h-14 w-14 place-items-center rounded-full bg-black/70 text-white shadow-lg transition-transform group-hover:scale-105">
-                <PlayCircle className="h-8 w-8" aria-hidden="true" />
+              <span className="grid h-14 w-14 place-items-center rounded-full bg-hood text-hood-foreground">
+                <Play className="ml-0.5 h-6 w-6 fill-current" aria-hidden="true" />
               </span>
             </span>
           </button>
         )}
       </div>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-success transition-[width]" style={{ width: `${percent}%` }} /></div>
-        <span className="w-9 text-right font-mono tabular-nums">{percent}%</span>
+      <div className="flex items-center gap-2 text-caption text-muted-foreground">
+        <div aria-hidden="true" className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} /></div>
+        <span className="shrink-0 tabular-nums">{percent}% watched</span>
       </div>
       {notSaving && (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/10 p-2.5 text-xs">
-          <p className="min-w-0 flex-1">Your progress is not saving. Keep this lesson open: it is tried again while the video plays.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => { void flushRef.current(true) }}>Save now</Button>
-        </div>
+        <PanelNotice role="alert" retryLabel="Save now" onRetry={() => { void flushRef.current(true) }}>
+          Your progress is not saving. Keep this lesson open: it is tried again while the video plays.
+        </PanelNotice>
       )}
-      <p className="text-xs text-muted-foreground">Completion is recorded after at least 90% of the lesson has been watched in this window.</p>
+      <p className="text-caption text-muted-foreground">A lesson counts as done once 90% of it has been watched here.</p>
     </div>
   )
 }

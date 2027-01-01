@@ -243,10 +243,10 @@ test('participation screen: counts opened programmes per officer and explains ea
   const rows = ui.officerNames()
   // Most programmes first; a deactivated officer is listed only if they took part.
   assert.equal(rows.length, 4)
-  assert.match(rows[0], /Ada Two.*2programmes/)
-  assert.match(rows[1], /Ben One.*1programme/)
-  assert.match(rows[2], /Old Hand.*Deactivated.*1programme/)
-  assert.match(rows[3], /Zed None.*0programmes/)
+  assert.match(rows[0], /Ada Two.*2Programmes/)
+  assert.match(rows[1], /Ben One.*1Programme/)
+  assert.match(rows[2], /Old Hand.*Deactivated.*1Programme/)
+  assert.match(rows[3], /Zed None.*0Programmes/)
   assert.ok(!ui.text().includes('Gone Quiet'))
   // The planned programme is not counted until it opens.
   assert.ok(!ui.text().includes('Mens Conference 2027'))
@@ -262,8 +262,8 @@ test('participation screen: counts opened programmes per officer and explains ea
 test('participation screen: programme, unit, search and planned-programme filters', { skip: !JSDOM }, async t => {
   const ui = await renderParticipation(t, () => ({ body: sample() }))
   await ui.choose('participation-program', 'wofbec27')
-  assert.match(ui.officerNames()[0], /Ada Two.*1programme/)
-  assert.match(ui.officerNames().join('|'), /Ben One.*0programmes/)
+  assert.match(ui.officerNames()[0], /Ada Two.*1Programme/)
+  assert.match(ui.officerNames().join('|'), /Ben One.*0Programmes/)
   await ui.choose('participation-program', 'all')
 
   await ui.choose('participation-unit', 'Tango Oscar')
@@ -285,7 +285,7 @@ test('participation screen: programme, unit, search and planned-programme filter
   await ui.click(ui.document.getElementById('participation-upcoming'))
   assert.ok(ui.text().includes('Mens Conference 2027'))
   assert.ok(ui.text().includes('not yet opened'))
-  assert.match(ui.officerNames().join('|'), /Zed None.*1programme/)
+  assert.match(ui.officerNames().join('|'), /Zed None.*1Programme/)
 
   await ui.choose('participation-period', 'custom')
   const from = ui.document.getElementById('participation-from'), to = ui.document.getElementById('participation-to')
@@ -300,7 +300,7 @@ test('participation screen: before the first programme opens it offers the plann
   assert.ok(ui.text().includes('One programme is planned'))
   await ui.click(ui.button('Show planned programmes'))
   assert.ok(ui.text().includes('WOFBEC 2027'))
-  assert.match(ui.officerNames()[0], /Ada Two.*1programme/)
+  assert.match(ui.officerNames()[0], /Ada Two.*1Programme/)
 })
 
 test('participation screen: a refused or failed load says so and lists nobody', { skip: !JSDOM }, async t => {

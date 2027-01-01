@@ -3,26 +3,25 @@ import { officerAccountStatus, officerRoleLabel } from '@/lib/officer-directory'
 
 import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
+import { Check, Circle, Copy, Mail, Phone } from "lucide-react"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { callName } from "@/lib/call-name"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { EmptyState } from "@/components/ui/empty-state"
+import { ErrorState } from "@/components/ui/error-state"
+import { Field } from "@/components/ui/field"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Fact, Facts } from "@/components/route/PageParts"
 import { computeProfileCompletion } from "@/lib/profile-completion"
 import { normalizeOscarLabel } from "@/lib/utils"
 import { SECOND_OSCAR_SLUGS, oscarLabel, unitSlugForOscarLabel } from "@/lib/second-oscar"
+import { OfficerMenu, officerInitials, officerName, teamLabel } from "@/components/officers/OfficerRows"
 import { StatusBadge } from "@/components/officers/StatusBadge"
-import { ErrorState } from "@/components/ui/error-state"
 import { formatLagosDate, formatLagosDateTime } from "@/lib/lagos-date"
-import { CompletionRing } from "@/components/profile/CompletionRing"
-import {
-  User, Mail, Phone, Cake, Award, Calendar,
-  Activity, CheckCircle2, Circle,
-  Edit, Trash2, UserCheck, UserX, Copy, Sparkles, Compass
-} from "lucide-react"
-
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 
@@ -187,37 +186,6 @@ export function OfficerProfileDialog({
 
   if (!mergedOfficer) return null
 
-  const getInitials = (name?: string | null, email?: string | null) => {
-    if (name) {
-      const parts = name.trim().split(" ")
-      return (parts.length >= 2 ? parts[0][0] + parts[parts.length - 1][0] : parts[0].slice(0, 2)).toUpperCase()
-    }
-    return (email ?? "??").slice(0, 2).toUpperCase()
-  }
-
-  const formatRole = officerRoleLabel
-
-  const getRoleColor = (role: string) => {
-    switch (role) {
-      case 'dev_admin':
-      case 'super_admin':
-        return 'bg-primary/8 text-primary border-primary/30'
-      case 'admin':
-        return 'bg-info/10 text-info border-info/30'
-      case 'captain':
-      case 'vice_captain':
-        return 'bg-success/10 text-success border-success/30'
-      case 'command':
-      case 'head_of_command':
-      case 'head_of_operations':
-      case 'hod':
-      case 'hop':
-        return 'bg-info/10 text-info border-info/30'
-      default:
-        return 'bg-secondary text-secondary-foreground'
-    }
-  }
-
   const copyToClipboard = async (text: string, label: string) => {
     try {
       await navigator.clipboard.writeText(text)
@@ -259,660 +227,250 @@ export function OfficerProfileDialog({
     }
   }
 
-  const formattedJoinDate = mergedOfficer.created_at ? formatLagosDate(mergedOfficer.created_at) : "—"
-  const formattedLastSeen = mergedOfficer.last_seen ? formatLagosDateTime(mergedOfficer.last_seen) : "Never recorded"
+  const formattedJoinDate = mergedOfficer.created_at ? formatLagosDate(mergedOfficer.created_at) : "Not recorded"
+  const formattedLastSeen = mergedOfficer.is_online ? "Online now" : mergedOfficer.last_seen ? formatLagosDateTime(mergedOfficer.last_seen) : "Never recorded"
   const accountStatus = officerAccountStatus(mergedOfficer)
+  const team = teamLabel(mergedOfficer.team)
 
   const titleAssignments = details?.titleAssignments || []
   const dutyAssignments = details?.dutyAssignments || []
   // "Could not be read" must never be shown as "none".
   const readFailed = (part: "titlesFailed" | "dutiesFailed" | "secondOscarFailed") => !details || Boolean(details[part])
   const retry = <T extends string>(title: T) => (
-    <ErrorState className="py-6" title={title} onRetry={() => { void refetchDetails() }} retrying={fetchingDetails} />
+    <ErrorState title={title} onRetry={() => { void refetchDetails() }} retrying={fetchingDetails} />
   )
+  const loading = (label: string) => (
+    <div role="status" className="space-y-3 py-3">
+      <span className="sr-only">{label}</span>
+      {[0, 1, 2].map(line => <Skeleton key={line} className="h-10 w-full" />)}
+    </div>
+  )
+  const homeKnown = Boolean(mergedOfficer.local_government_area?.trim() && mergedOfficer.state?.trim() && mergedOfficer.nearest_bus_stop_landmark?.trim())
+  const nothing = (text: string) => <span className="font-normal text-muted-foreground">{text}</span>
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[calc(100dvh-1.5rem)] w-[calc(100vw-1.5rem)] max-w-2xl flex flex-col gap-0 overflow-hidden p-0 sm:max-h-[calc(100dvh-2rem)] sm:w-[calc(100vw-2rem)] sm:rounded-2xl border-primary/20 shadow-2xl">
-        {/* The banner and actions scroll too: fixed, they filled most of a phone. */}
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        {/* Header Cover Banner */}
-        <div className="relative p-6 pr-14 bg-gradient-to-br from-primary/20 via-primary/5 to-background border-b overflow-hidden">
-          <div className="absolute -right-12 -top-12 h-44 w-44 rounded-full bg-primary/8 blur-2xl pointer-events-none" />
-          <div className="absolute left-1/3 -bottom-10 h-32 w-32 rounded-full bg-info/10 blur-xl pointer-events-none" />
-
-          <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="relative shrink-0">
-                <Avatar className="h-20 w-20 border-3 border-background shadow-xl ring-2 ring-primary/20">
-                  {mergedOfficer.photo_url ? (
-                    <AvatarImage src={mergedOfficer.photo_url} full alt={mergedOfficer.full_name || "Officer"} className="object-cover" />
-                  ) : (
-                    <AvatarFallback className="text-xl font-bold bg-primary/20 text-primary">
-                      {getInitials(mergedOfficer.full_name, mergedOfficer.email)}
-                    </AvatarFallback>
-                  )}
-                </Avatar>
-                <span
-                  title={mergedOfficer.is_online ? "Online right now" : "Currently offline"}
-                  className={`absolute bottom-0 right-0 h-4 w-4 rounded-full border-2 border-background ring-1 ring-black/10 ${
-                    mergedOfficer.is_online ? "bg-success" : "bg-muted-foreground"
-                  }`}
-                />
-              </div>
-
-              <div className="min-w-0 space-y-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <DialogTitle className="text-xl font-bold tracking-tight text-foreground">
-                    {mergedOfficer.full_name || "Unnamed Officer"}
-                  </DialogTitle>
-                  <StatusBadge status={accountStatus.toLowerCase()} />
-                </div>
-
-                <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-                  <Mail className="h-3.5 w-3.5 shrink-0" />
-                  <span className="min-w-0 break-all">{mergedOfficer.email}</span>
-                </p>
-
-                <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                  <Badge variant="outline" className={`text-xs uppercase font-semibold tracking-wider ${getRoleColor(mergedOfficer.role)}`}>
-                    {formatRole(mergedOfficer.role)}
-                  </Badge>
-
-                  {mergedOfficer.oscar && (
-                    <Badge variant="secondary" className="text-xs font-medium">
-                      {normalizeOscarLabel(mergedOfficer.oscar)}
-                    </Badge>
-                  )}
-                  {secondOscars.map((second) => (
-                    <Badge key={second.slug} variant="secondary" className="text-xs font-medium">
-                      {oscarLabel(second.slug)}
-                    </Badge>
-                  ))}
-
-                  {mergedOfficer.team && (
-                    <Badge variant="outline" className="text-xs uppercase border-primary/40 text-primary bg-primary/5">
-                      {mergedOfficer.is_team_head ? "★ Head of " : ""}{mergedOfficer.team}
-                    </Badge>
-                  )}
-                </div>
-              </div>
+      <DialogContent className="flex max-h-[calc(var(--app-h)-2.5rem)] max-w-2xl flex-col overflow-hidden p-0 [--sf:var(--card)] sm:max-h-[calc(var(--app-h)-2rem)] sm:p-0">
+        {/* All of it scrolls: with a fixed head, little was left of a phone. Close stays in its corner. */}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+          <div className="flex items-start gap-3.5 pr-10">
+            <Avatar className="h-[76px] w-[76px] shrink-0">
+              {mergedOfficer.photo_url ? (
+                <AvatarImage src={mergedOfficer.photo_url} full alt={mergedOfficer.full_name || "Officer"} />
+              ) : (
+                <AvatarFallback className="text-title">{officerInitials(mergedOfficer.full_name || mergedOfficer.email)}</AvatarFallback>
+              )}
+            </Avatar>
+            <div className="min-w-0 flex-1 self-center">
+              <DialogTitle>{mergedOfficer.full_name || "Unnamed Officer"}</DialogTitle>
+              <p className="mt-1 break-words text-caption text-muted-foreground">
+                {[officerRoleLabel(mergedOfficer.role), normalizeOscarLabel(mergedOfficer.oscar), ...secondOscars.map((second) => oscarLabel(second.slug)), team && (mergedOfficer.is_team_head ? `${team}, Team Head` : team)].filter(Boolean).join(", ")}
+              </p>
+              <p className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <StatusBadge status={accountStatus.toLowerCase()} />
+                {mergedOfficer.is_online && <span className="text-caption font-semibold">Online now</span>}
+              </p>
             </div>
-
-            {/* Completion indicator */}
-            {detailsLoaded && <div className="hidden sm:flex flex-col items-center justify-center shrink-0 bg-background/90 backdrop-blur-md px-3.5 py-2.5 rounded-xl border border-border/60 shadow-sm min-w-[90px]">
-              <CompletionRing percent={completion.percent} size={54} strokeWidth={5} showLabel={false} />
-              <span className={`text-xs font-semibold mt-1 ${completion.isComplete ? "text-success" : "text-muted-foreground"}`}>
-                {completion.isComplete ? "Complete" : `${completion.percent}% done`}
-              </span>
-            </div>}
           </div>
-        </div>
 
-        {/* Quick Action Bar for Admins & Communication */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5 bg-muted/40 border-b text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            {mergedOfficer.phone && (
-              <Button
-                size="sm"
+          <div className="mt-4 flex flex-wrap gap-2 [&>*]:flex-[1_1_7rem]">
+            {mergedOfficer.phone && <Button variant="dark" asChild className="min-w-0"><a href={`tel:${mergedOfficer.phone}`}><Phone aria-hidden="true" /><span className="min-w-0 truncate">Call{mergedOfficer.full_name?.trim() ? ` ${callName(mergedOfficer.full_name)}` : ""}</span></a></Button>}
+            <Button variant="outline" asChild><a href={`mailto:${mergedOfficer.email}`}><Mail aria-hidden="true" />Email</a></Button>
+            {canManage && onEdit && <Button variant="outline" onClick={() => { onOpenChange(false); onEdit(mergedOfficer) }}>Edit</Button>}
+            {canManage && (onAssignTitle || onToggleActivation || onDelete) && (
+              <OfficerMenu
+                name={officerName(mergedOfficer)}
                 variant="outline"
-                className="h-8 gap-1.5 text-xs text-success hover:text-success"
-                asChild
-              >
-                <a href={`tel:${mergedOfficer.phone}`}>
-                  <Phone className="h-3.5 w-3.5" />
-                  <span>Call ({mergedOfficer.phone})</span>
-                </a>
-              </Button>
+                className="!flex-none"
+                items={[
+                  onAssignTitle && { label: "Role and title", run: () => { onOpenChange(false); onAssignTitle(mergedOfficer) } },
+                  onToggleActivation && { label: accountStatus === "Active" ? "Deactivate" : "Activate", run: () => onToggleActivation(mergedOfficer) },
+                  onDelete && mergedOfficer.role !== 'dev_admin' && { label: "Delete", danger: true, run: () => { onOpenChange(false); onDelete(mergedOfficer) } },
+                ]}
+              />
             )}
-            <Button
-              size="sm"
-              variant="outline"
-              className="h-8 gap-1.5 text-xs text-info hover:text-info"
-              asChild
-            >
-              <a href={`mailto:${mergedOfficer.email}`}>
-                <Mail className="h-3.5 w-3.5" />
-                <span>Send Email</span>
-              </a>
-            </Button>
           </div>
 
-          {canManage && (
-            <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
-              {onEdit && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 gap-1 text-xs"
-                  onClick={() => {
-                    onOpenChange(false)
-                    onEdit(mergedOfficer)
-                  }}
-                >
-                  <Edit className="h-3.5 w-3.5" />
-                  <span>Edit</span>
-                </Button>
-              )}
-
-              {onAssignTitle && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="h-8 gap-1 text-xs text-primary hover:text-primary"
-                  onClick={() => {
-                    onOpenChange(false)
-                    onAssignTitle(mergedOfficer)
-                  }}
-                >
-                  <Award className="h-3.5 w-3.5" />
-                  <span>Titles</span>
-                </Button>
-              )}
-
-              {onToggleActivation && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className={`h-8 gap-1 text-xs ${
-                    accountStatus === "Active" ? "text-warning hover:text-warning" : "text-success hover:text-success"
-                  }`}
-                  onClick={() => onToggleActivation(mergedOfficer)}
-                >
-                  {accountStatus === "Active" ? (
-                    <>
-                      <UserX className="h-3.5 w-3.5" />
-                      <span>Deactivate</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserCheck className="h-3.5 w-3.5" />
-                      <span>Activate</span>
-                    </>
-                  )}
-                </Button>
-              )}
-
-              {onDelete && mergedOfficer.role !== 'dev_admin' && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="h-8 w-8 p-0 text-muted-foreground hover:text-destructive hover:bg-destructive/10"
-                  onClick={() => {
-                    onOpenChange(false)
-                    onDelete(mergedOfficer)
-                  }}
-                  title="Delete officer"
-                  aria-label={`Delete ${mergedOfficer.full_name || mergedOfficer.email}`}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Modal Body / Tabs */}
-        <div className="space-y-4 p-4 sm:p-6">
-          <Tabs defaultValue="overview" className="w-full">
-            <TabsList className="mb-4 grid w-full grid-cols-2 sm:grid-cols-4">
-              <TabsTrigger value="overview" className="text-xs">Overview</TabsTrigger>
-              <TabsTrigger value="personal" className="text-xs">Personal</TabsTrigger>
-              <TabsTrigger value="titles" className="text-xs">Titles & Roles</TabsTrigger>
-              <TabsTrigger value="duties" className="text-xs">Duty Operations</TabsTrigger>
+          <Tabs defaultValue="overview" className="mt-3">
+            <TabsList aria-label="About this officer">
+              <TabsTrigger value="overview">Overview</TabsTrigger>
+              <TabsTrigger value="personal">Personal</TabsTrigger>
+              <TabsTrigger value="titles">Titles and roles</TabsTrigger>
+              <TabsTrigger value="duties">Duties</TabsTrigger>
             </TabsList>
 
-            {/* TAB 1: OVERVIEW */}
-            <TabsContent value="overview" className="space-y-4 mt-0">
-              <div className="grid gap-4 sm:grid-cols-2">
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <User className="h-4 w-4 text-primary" /> Identity, Oscar & Team
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2.5 text-xs">
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Full name:</span>
-                      <span className="font-medium">{mergedOfficer.full_name || "—"}</span>
-                    </div>
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Oscar:</span>
-                      {canManage ? (
+            <TabsContent value="overview" className="mt-2 space-y-5">
+              <Facts className="border-b border-border">
+                <Fact name="Phone">
+                  {mergedOfficer.phone ? (
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 break-words tabular-nums">{mergedOfficer.phone}</span>
+                      <Button aria-label="Copy phone number" size="icon" variant="ghost" className="-my-1.5 shrink-0" onClick={() => copyToClipboard(mergedOfficer.phone!, "Phone")}><Copy aria-hidden="true" /></Button>
+                    </span>
+                  ) : nothing("Not provided")}
+                </Fact>
+                <Fact name="Email">
+                  <span className="flex items-center justify-between gap-2">
+                    <span className="min-w-0 break-all">{mergedOfficer.email}</span>
+                    <Button aria-label="Copy email" size="icon" variant="ghost" className="-my-1.5 shrink-0" onClick={() => copyToClipboard(mergedOfficer.email, "Email")}><Copy aria-hidden="true" /></Button>
+                  </span>
+                </Fact>
+                <Fact name="Last online">{formattedLastSeen}</Fact>
+                <Fact name="Joined">{formattedJoinDate}</Fact>
+                {!canManage && (
+                  <>
+                    <Fact name="Oscar">{normalizeOscarLabel(mergedOfficer.oscar) || nothing("None")}</Fact>
+                    <Fact name="Second Oscar">{secondOscars.length > 0 ? secondOscars.map((second) => oscarLabel(second.slug)).join(", ") : nothing("None")}</Fact>
+                    <Fact name="Team" detail={mergedOfficer.is_team_head && team ? "Team Head" : undefined}>{team ?? nothing("Unassigned")}</Fact>
+                  </>
+                )}
+              </Facts>
+
+              {canManage && (
+                <section aria-labelledby="officer-assignment" className="rounded-lg bg-muted p-3.5">
+                  <h3 id="officer-assignment" className="text-title-sm font-extrabold">Oscar and team</h3>
+                  <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                    <Field label="Oscar">
+                      {control => (
                         <Select value={assignmentDraft.oscar} onValueChange={(oscar) => setAssignmentDraft((draft) => ({ ...draft, oscar }))}>
-                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Oscar"><SelectValue placeholder="Select Oscar" /></SelectTrigger>
+                          <SelectTrigger {...control}><SelectValue placeholder="Choose an Oscar" /></SelectTrigger>
                           <SelectContent>{OSCAR_UNITS.map((unit) => <SelectItem key={unit} value={unit}>{unit}</SelectItem>)}</SelectContent>
                         </Select>
-                      ) : <span className="font-medium">{normalizeOscarLabel(mergedOfficer.oscar) || "—"}</span>}
-                    </div>
-                    <div className="flex justify-between items-center gap-2 py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Second Oscar:</span>
-                      {canManage ? (
+                      )}
+                    </Field>
+                    <Field label="Team">
+                      {control => (
+                        <Select value={assignmentDraft.team || "unassigned"} onValueChange={(value) => setAssignmentDraft((draft) => ({ ...draft, team: value === "unassigned" ? "" : value }))}>
+                          <SelectTrigger {...control}><SelectValue placeholder="Choose a team" /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="unassigned">Unassigned</SelectItem>
+                            {PROTOCOL_TEAMS.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </Field>
+                    <Field
+                      label="Second Oscar"
+                      className="sm:col-span-2"
+                      hint={secondOscars.length > 1 ? `Also in ${secondOscars.slice(1).map((second) => oscarLabel(second.slug)).join(", ")}. Saving a second Oscar here replaces these.` : undefined}
+                      error={!loadingDetails && readFailed("secondOscarFailed") ? (
+                        <>
+                          We couldn&apos;t load the second Oscar, so it can&apos;t be changed yet.{" "}
+                          <button type="button" className="hit-area underline underline-offset-4" disabled={fetchingDetails} onClick={() => { void refetchDetails() }}>Try again</button>
+                        </>
+                      ) : undefined}
+                    >
+                      {control => (
                         <Select value={secondDraft ?? NO_SECOND_OSCAR} onValueChange={setSecondDraft} disabled={secondDraft === null}>
-                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Second Oscar"><SelectValue placeholder="None" /></SelectTrigger>
+                          <SelectTrigger {...control}><SelectValue placeholder="None" /></SelectTrigger>
                           <SelectContent>
                             <SelectItem value={NO_SECOND_OSCAR}>None</SelectItem>
                             {SECOND_OSCAR_SLUGS.filter((slug) => slug !== firstOscarSlug).map((slug) => <SelectItem key={slug} value={slug}>{oscarLabel(slug)}</SelectItem>)}
                           </SelectContent>
                         </Select>
-                      ) : <span className="font-medium">{secondOscars.length > 0 ? secondOscars.map((second) => oscarLabel(second.slug)).join(", ") : "—"}</span>}
-                    </div>
-                    {canManage && !loadingDetails && readFailed("secondOscarFailed") && (
-                      <p role="alert" className="text-xs text-destructive">
-                        We couldn&apos;t load the second Oscar, so it can&apos;t be changed yet.{" "}
-                        <button type="button" className="font-medium underline" disabled={fetchingDetails} onClick={() => { void refetchDetails() }}>Try again</button>
-                      </p>
-                    )}
-                    {canManage && secondOscars.length > 1 && (
-                      <p className="text-xs leading-snug text-muted-foreground">
-                        Also in {secondOscars.slice(1).map((second) => oscarLabel(second.slug)).join(", ")}. Saving a second Oscar here replaces these.
-                      </p>
-                    )}
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Team:</span>
-                      {canManage ? (
-                        <Select value={assignmentDraft.team || "unassigned"} onValueChange={(team) => setAssignmentDraft((draft) => ({ ...draft, team: team === "unassigned" ? "" : team }))}>
-                          <SelectTrigger className="h-8 w-44 text-xs" aria-label="Team"><SelectValue placeholder="Select team" /></SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="unassigned">Unassigned</SelectItem>
-                            {PROTOCOL_TEAMS.map((team) => <SelectItem key={team.value} value={team.value}>{team.label}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                      ) : <span className="font-medium capitalize">
-                        {mergedOfficer.team ? (
-                          <>
-                            {mergedOfficer.is_team_head ? "★ " : ""}Team {mergedOfficer.team}
-                          </>
-                        ) : (
-                          "Unassigned"
-                        )}
-                      </span>}
-                    </div>
-                    {canManage && (
-                      <div className="flex justify-end pt-1">
-                        <Button size="sm" onClick={saveAssignment} disabled={savingAssignment || !assignmentDraft.oscar || secondDraft === firstOscarSlug || (!secondChanged && assignmentDraft.oscar === (mergedOfficer.oscar || "") && (assignmentDraft.team || "") === (mergedOfficer.team || ""))}>
-                          {savingAssignment ? "Saving…" : "Save assignment"}
-                        </Button>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center py-1">
-                      <span className="text-muted-foreground">Account role:</span>
-                      <Badge variant="secondary" className="text-xs">
-                        {formatRole(mergedOfficer.role)}
-                      </Badge>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <Phone className="h-4 w-4 text-primary" /> Contact & Connectivity
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2.5 text-xs">
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Email:</span>
-                      <div className="flex items-center gap-1.5 font-medium">
-                        <span className="truncate max-w-[150px] sm:max-w-[180px]">{mergedOfficer.email}</span>
-                        <Button aria-label="Copy email"
-                          size="icon"
-                          variant="ghost"
-                          className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground"
-                          onClick={() => copyToClipboard(mergedOfficer.email, "Email")}
-                        >
-                          <Copy className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Phone:</span>
-                      <div className="flex items-center gap-1.5 font-medium">
-                        <span>{mergedOfficer.phone || "Not provided"}</span>
-                        {mergedOfficer.phone && (
-                          <Button aria-label="Copy phone number"
-                            size="icon"
-                            variant="ghost"
-                            className="h-9 w-9 p-0 text-muted-foreground hover:text-foreground"
-                            onClick={() => copyToClipboard(mergedOfficer.phone!, "Phone")}
-                          >
-                            <Copy className="h-3 w-3" />
-                          </Button>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Last seen online:</span>
-                      <span className="font-medium flex items-center gap-1.5">
-                        <span className={`h-2 w-2 rounded-full ${mergedOfficer.is_online ? "bg-success" : "bg-muted-foreground"}`} />
-                        {formattedLastSeen}
-                      </span>
-                    </div>
-                    <div className="flex justify-between items-center py-1">
-                      <span className="text-muted-foreground">Account created:</span>
-                      <span className="font-medium">{formattedJoinDate}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-              </div>
+                      )}
+                    </Field>
+                  </div>
+                  <Button variant="dark" className="mt-4 w-full sm:w-auto" pending={savingAssignment} onClick={saveAssignment} disabled={!assignmentDraft.oscar || secondDraft === firstOscarSlug || (!secondChanged && assignmentDraft.oscar === (mergedOfficer.oscar || "") && (assignmentDraft.team || "") === (mergedOfficer.team || ""))}>
+                    {savingAssignment ? "Saving…" : "Save assignment"}
+                  </Button>
+                </section>
+              )}
 
               {/* Birthday and address come with the details, so nothing is counted before them. */}
-              {!detailsLoaded ? (loadingDetails
-                ? <p role="status" className="py-4 text-center text-xs text-muted-foreground">Loading the rest of this profile…</p>
-                : retry("We couldn't load the rest of this profile")
-              ) : <Card className="border-border/60">
-                <CardHeader className="pb-2">
-                  <div className="flex items-center justify-between">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <Sparkles className="h-4 w-4 text-warning" /> Profile completion
-                    </CardTitle>
-                    <Badge
-                      variant="outline"
-                      className={`text-xs font-semibold ${
-                        completion.isComplete
-                          ? "bg-success/10 text-success border-success/30"
-                          : "bg-warning/10 text-warning border-warning/30"
-                      }`}
-                    >
-                      {completion.percent}% complete
-                    </Badge>
-                  </div>
-                </CardHeader>
-                <CardContent className="pt-2">
-                  <div className="grid gap-2 sm:grid-cols-2 text-xs">
-                    <div className="flex items-center gap-2">
-                      {mergedOfficer.photo_url ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                      ) : (
-                        <Circle className="h-3.5 w-3.5 text-warning shrink-0" />
-                      )}
-                      <span>Headshot Photo</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {mergedOfficer.full_name ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                      ) : (
-                        <Circle className="h-3.5 w-3.5 text-warning shrink-0" />
-                      )}
-                      <span>Full Name</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {mergedOfficer.phone ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                      ) : (
-                        <Circle className="h-3.5 w-3.5 text-warning shrink-0" />
-                      )}
-                      <span>Phone Number</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {mergedOfficer.date_of_birth ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                      ) : (
-                        <Circle className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
-                      )}
-                      <span>Birthday</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {mergedOfficer.local_government_area?.trim() && mergedOfficer.state?.trim() && mergedOfficer.nearest_bus_stop_landmark?.trim() ? (
-                        <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />
-                      ) : (
-                        <Circle className="h-3.5 w-3.5 text-muted-foreground/50 shrink-0" />
-                      )}
-                      <span>Home location</span>
-                    </div>
-                  </div>
-                </CardContent>
-              </Card>}
+              {!detailsLoaded ? (loadingDetails ? loading("Loading the rest of this profile…") : retry("We couldn't load the rest of this profile")) : (
+                <section aria-labelledby="officer-completion">
+                  <h3 id="officer-completion" className="text-title-sm font-extrabold">Profile <span className="font-semibold tabular-nums text-muted-foreground">{completion.percent}% complete</span></h3>
+                  <ul className="mt-1.5 grid gap-x-4 sm:grid-cols-2">
+                    {([
+                      ["Headshot photo", mergedOfficer.photo_url],
+                      ["Full name", mergedOfficer.full_name],
+                      ["Phone number", mergedOfficer.phone],
+                      ["Birthday", mergedOfficer.date_of_birth],
+                      ["Home location", homeKnown],
+                    ] as const).map(([label, given]) => (
+                      <li key={label} className="flex min-h-9 items-center gap-2 text-body">
+                        {given
+                          ? <><Check className="h-[1.125rem] w-[1.125rem] shrink-0 text-success-text" aria-hidden="true" />{label}</>
+                          : <><Circle className="h-[1.125rem] w-[1.125rem] shrink-0 text-muted-foreground" aria-hidden="true" /><span>{label}<span className="text-muted-foreground">, missing</span></span></>}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
             </TabsContent>
 
-            {/* TAB 2: PERSONAL */}
-            <TabsContent value="personal" className="space-y-4 mt-0">
-              {!detailsLoaded ? (loadingDetails
-                ? <p role="status" className="py-8 text-center text-xs text-muted-foreground">Loading personal details…</p>
-                : retry("We couldn't load this officer's personal details")
-              ) : <>
-              <div className="grid gap-4">
-                {/* Personal Information */}
-                <Card>
-                  <CardHeader className="pb-3">
-                    <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                      <Cake className="h-4 w-4 text-primary" /> Personal details
-                    </CardTitle>
-                  </CardHeader>
-                  <CardContent className="space-y-2.5 text-xs">
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Birthday:</span>
-                      <span className="font-medium">{birthdayFormatted || "Not specified"}</span>
-                    </div>
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">Gender:</span>
-                      <span className="font-medium capitalize">{mergedOfficer.gender || "Not specified"}</span>
-                    </div>
-                    <div className="flex justify-between items-center py-1 border-b border-border/40">
-                      <span className="text-muted-foreground">City:</span>
-                      <span className="font-medium">{mergedOfficer.city || "Not specified"}</span>
-                    </div>
-                    <div className="flex justify-between items-start py-1 border-b border-border/40">
-                      <span className="text-muted-foreground shrink-0">Local government area:</span>
-                      <span className="font-medium text-right ml-2">{mergedOfficer.local_government_area || "Not specified"}</span>
-                    </div>
-                    <div className="flex justify-between items-start py-1 border-b border-border/40">
-                      <span className="text-muted-foreground shrink-0">State:</span>
-                      <span className="font-medium text-right ml-2">{mergedOfficer.state || "Not specified"}</span>
-                    </div>
-                    <div className="flex justify-between items-start py-1">
-                      <span className="text-muted-foreground">Nearest bus stop / landmark:</span>
-                      <span className="font-medium text-right ml-2">{mergedOfficer.nearest_bus_stop_landmark || "Not specified"}</span>
-                    </div>
-                    {mergedOfficer.address && (
-                      <div className="flex justify-between items-start py-1 border-t border-border/40">
-                        <span className="text-muted-foreground shrink-0">Previous address:</span>
-                        <span className="font-medium text-right ml-2">{mergedOfficer.address}</span>
-                      </div>
-                    )}
-                  </CardContent>
-                </Card>
-
-              </div>
-
-              {/* Bio */}
-              <Card>
-                <CardHeader className="pb-2">
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <User className="h-4 w-4 text-primary" /> About this officer
-                  </CardTitle>
-                </CardHeader>
-                <CardContent className="text-xs">
-                  <p className="text-muted-foreground leading-relaxed italic">
-                    {mergedOfficer.bio ? `"${mergedOfficer.bio}"` : "No biography provided yet."}
-                  </p>
-                </CardContent>
-              </Card>
-              </>}
+            <TabsContent value="personal" className="mt-2 space-y-5">
+              {!detailsLoaded ? (loadingDetails ? loading("Loading personal details…") : retry("We couldn't load this officer's personal details")) : (
+                <>
+                  <Facts className="border-b border-border">
+                    <Fact name="Birthday">{birthdayFormatted || nothing("Not given")}</Fact>
+                    <Fact name="Gender">{mergedOfficer.gender ? mergedOfficer.gender.charAt(0).toUpperCase() + mergedOfficer.gender.slice(1) : nothing("Not given")}</Fact>
+                    <Fact name="City">{mergedOfficer.city || nothing("Not given")}</Fact>
+                    <Fact name="Local government area">{mergedOfficer.local_government_area || nothing("Not given")}</Fact>
+                    <Fact name="State">{mergedOfficer.state || nothing("Not given")}</Fact>
+                    <Fact name="Nearest bus stop or landmark">{mergedOfficer.nearest_bus_stop_landmark || nothing("Not given")}</Fact>
+                    {mergedOfficer.address && <Fact name="Previous address">{mergedOfficer.address}</Fact>}
+                  </Facts>
+                  <section aria-labelledby="officer-about">
+                    <h3 id="officer-about" className="text-title-sm font-extrabold">About</h3>
+                    <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-body">{mergedOfficer.bio || <span className="text-muted-foreground">No biography yet.</span>}</p>
+                  </section>
+                </>
+              )}
             </TabsContent>
 
-            {/* TAB 3: TITLES & PROGRAMME ROLES */}
-            <TabsContent value="titles" className="space-y-4 mt-0">
-              <Card>
-                <CardHeader className="pb-3">
-                  <div className="flex items-center justify-between">
-                    <div>
-                      <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                        <Award className="h-4 w-4 text-primary" /> Title & programme assignments
-                      </CardTitle>
-                      <CardDescription className="text-xs">
-                        Official titles and programme roles assigned to this officer.
-                      </CardDescription>
-                    </div>
-                    {canManage && onAssignTitle && (
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="h-8 gap-1 text-xs"
-                        onClick={() => {
-                          onOpenChange(false)
-                          onAssignTitle(mergedOfficer)
-                        }}
-                      >
-                        <Award className="h-3.5 w-3.5" />
-                        <span>Manage Titles</span>
-                      </Button>
-                    )}
-                  </div>
-                </CardHeader>
-                <CardContent className="text-xs">
-                  {loadingDetails ? (
-                    <div className="py-8 text-center text-muted-foreground">
-                      Loading assignments…
-                    </div>
-                  ) : readFailed("titlesFailed") ? retry("We couldn't load this officer's titles") : titleAssignments.length === 0 ? (
-                    <div className="py-8 text-center border border-dashed rounded-lg">
-                      <Award className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                      <p className="font-medium text-foreground">No titles held</p>
-                      <p className="text-muted-foreground text-xs mt-0.5">
-                        Operating under general call sign: {normalizeOscarLabel(mergedOfficer.oscar) || formatRole(mergedOfficer.role)}
-                      </p>
-                    </div>
+            <TabsContent value="titles" className="mt-2">
+              {loadingDetails ? loading("Loading titles…") : readFailed("titlesFailed") ? retry("We couldn't load this officer's titles") : (
+                <>
+                  {titleAssignments.length === 0 ? (
+                    <EmptyState title="No titles held" description={`Works as ${normalizeOscarLabel(mergedOfficer.oscar) || officerRoleLabel(mergedOfficer.role)}.`} />
                   ) : (
-                    <div className="space-y-2.5">
+                    <ul className="divide-y divide-border">
                       {titleAssignments.map((assignment: any) => (
-                        <div
-                          key={assignment.id}
-                          className="flex items-center justify-between p-3 rounded-lg border bg-card hover:bg-muted/40 transition-colors"
-                        >
-                          <div className="space-y-1">
-                            <div className="flex items-center gap-2">
-                              <span className="font-semibold text-foreground">
-                                {assignment.official_titles?.name || "Assigned Role"}
-                              </span>
-                              {assignment.official_titles?.is_team_lead && (
-                                <Badge variant="secondary" className="text-xs bg-warning/10 text-warning">
-                                  Team Lead
-                                </Badge>
-                              )}
-                              {assignment.is_active ? (
-                                <Badge variant="outline" className="text-xs bg-success/10 text-success border-success/30">
-                                  Active
-                                </Badge>
-                              ) : (
-                                <Badge variant="outline" className="text-xs text-muted-foreground">
-                                  Past
-                                </Badge>
-                              )}
-                            </div>
-                            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                              <span>Programme: {assignment.programs?.name || "None (general title)"}</span>
-                              {assignment.programs?.status && (
-                                <Badge variant="outline" className="text-xs capitalize">
-                                  {assignment.programs.status}
-                                </Badge>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="text-right text-xs text-muted-foreground">
-                            <span>
-                              {assignment.assigned_at
-                                ? formatLagosDate(assignment.assigned_at)
-                                : "—"}
-                            </span>
-                            {assignment.assigned_by_user?.full_name && (
-                              <p className="truncate max-w-[120px]">
-                                by {assignment.assigned_by_user.full_name}
-                              </p>
+                        <li key={assignment.id} className="flex min-h-[60px] items-center justify-between gap-3 py-2.5">
+                          <div className="min-w-0">
+                            <p className="break-words text-row">{assignment.official_titles?.name || "Assigned role"}{assignment.official_titles?.is_team_lead && <span className="font-normal text-muted-foreground">, Team Lead</span>}</p>
+                            <p className="break-words text-caption text-muted-foreground">{assignment.programs?.name ? `${assignment.programs.name}${assignment.programs.status ? `, ${assignment.programs.status}` : ''}` : "General title, no programme"}</p>
+                            {assignment.assigned_at && (
+                              <p className="break-words text-caption text-muted-foreground">Given {formatLagosDate(assignment.assigned_at)}{assignment.assigned_by_user?.full_name ? ` by ${assignment.assigned_by_user.full_name}` : ''}</p>
                             )}
                           </div>
-                        </div>
+                          {assignment.is_active ? <Badge variant="success">Active</Badge> : <Badge variant="secondary">Past</Badge>}
+                        </li>
                       ))}
-                    </div>
+                    </ul>
                   )}
-                </CardContent>
-              </Card>
+                  {canManage && onAssignTitle && <Button variant="outline" className="mt-3" onClick={() => { onOpenChange(false); onAssignTitle(mergedOfficer) }}>Manage titles</Button>}
+                </>
+              )}
             </TabsContent>
 
-            {/* TAB 4: DUTY OPERATIONS */}
-            <TabsContent value="duties" className="space-y-4 mt-0">
-              <Card>
-                <CardHeader className="pb-3">
-                  <CardTitle className="text-sm font-semibold flex items-center gap-2">
-                    <Compass className="h-4 w-4 text-primary" /> Duty Officer (DO) journeys
-                  </CardTitle>
-                  <CardDescription className="text-xs">
-                    Recent journeys this officer was the duty officer for.
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="text-xs">
-                  {loadingDetails ? (
-                    <div className="py-8 text-center text-muted-foreground">
-                      Loading journeys…
-                    </div>
-                  ) : readFailed("dutiesFailed") ? retry("We couldn't load this officer's duties") : dutyAssignments.length === 0 ? (
-                    <div className="py-8 text-center border border-dashed rounded-lg">
-                      <Activity className="h-8 w-8 text-muted-foreground/40 mx-auto mb-2" />
-                      <p className="font-medium text-foreground">No recent journeys</p>
-                      <p className="text-muted-foreground text-xs mt-0.5">
-                        This officer has not been a duty officer on a journey yet.
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="space-y-2.5">
-                      {dutyAssignments.map((duty: any) => {
-                        const journey = duty.journeys
-                        return (
-                          <div
-                            key={duty.id}
-                            className="p-3 rounded-lg border bg-card hover:bg-muted/40 transition-colors space-y-2"
-                          >
-                            <div className="flex items-center justify-between">
-                              <div className="flex items-center gap-2">
-                                <span className="font-semibold text-foreground">
-                                  {journey?.origin || "Origin"} → {journey?.destination || "Destination"}
-                                </span>
-                                {duty.is_lead && (
-                                  <Badge className="text-xs bg-primary text-primary-foreground">
-                                    Lead DO
-                                  </Badge>
-                                )}
-                              </div>
-                              <Badge
-                                variant="outline"
-                                className={`text-xs capitalize ${
-                                  duty.status === 'acknowledged'
-                                    ? 'bg-success/10 text-success border-success/30'
-                                    : 'bg-warning/10 text-warning border-warning/30'
-                                }`}
-                              >
-                                {duty.status || "Pending"}
-                              </Badge>
-                            </div>
-
-                            <div className="flex flex-wrap items-center justify-between text-xs text-muted-foreground gap-2 pt-1 border-t border-border/30">
-                              <div>
-                                {journey?.papas?.full_name ? (
-                                  <span>Papa: <strong className="text-foreground">{journey.papas.title ? `${journey.papas.title} ` : ''}{journey.papas.full_name}</strong></span>
-                                ) : (
-                                  <span>Papa: not recorded</span>
-                                )}
-                              </div>
-                              <div className="flex items-center gap-1.5">
-                                <Calendar className="h-3 w-3" />
-                                <span>
-                                  {journey?.scheduled_departure
-                                    ? formatLagosDateTime(journey.scheduled_departure)
-                                    : "No departure time"}
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-                  )}
-                </CardContent>
-              </Card>
+            <TabsContent value="duties" className="mt-2">
+              {loadingDetails ? loading("Loading journeys…") : readFailed("dutiesFailed") ? retry("We couldn't load this officer's duties") : dutyAssignments.length === 0 ? (
+                <EmptyState title="No recent journeys" description="This officer has not been a duty officer on a journey yet." />
+              ) : (
+                <ul aria-label="Recent journeys as a duty officer" className="divide-y divide-border">
+                  {dutyAssignments.map((duty: any) => {
+                    const journey = duty.journeys
+                    const papa = journey?.papas
+                    return (
+                      <li key={duty.id} className="flex min-h-[60px] items-center justify-between gap-3 py-2.5">
+                        <div className="min-w-0">
+                          <p className="break-words text-row">{papa?.full_name ? `${papa.title ? `${papa.title} ` : ''}${papa.full_name}` : "Papa not recorded"}</p>
+                          <p className="break-words text-caption text-muted-foreground">{journey?.origin || "Origin not given"} to {journey?.destination || "destination not given"}</p>
+                          <p className="text-caption tabular-nums text-muted-foreground">{journey?.scheduled_departure ? formatLagosDateTime(journey.scheduled_departure) : "No departure time"}{duty.is_lead && <b className="font-semibold text-foreground">, Lead DO</b>}</p>
+                        </div>
+                        {duty.status === 'acknowledged'
+                          ? <Badge variant="success">Accepted</Badge>
+                          : <Badge variant="warning">{duty.status ? duty.status.charAt(0).toUpperCase() + duty.status.slice(1) : "Pending"}</Badge>}
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
             </TabsContent>
           </Tabs>
-        </div>
         </div>
       </DialogContent>
     </Dialog>

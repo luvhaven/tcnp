@@ -4,26 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
-import {
-  Archive,
-  BookOpen,
-  CalendarCheck,
-  Check,
-  CheckCircle2,
-  ChevronRight,
-  ClipboardCheck,
-  Clock3,
-  GraduationCap,
-  Pencil,
-  PlayCircle,
-  Plus,
-  Search,
-  ShieldCheck,
-  Trash2,
-  UserPlus,
-  UserRoundCheck,
-  Users,
-} from "lucide-react"
+import { Check, ChevronLeft, MoreHorizontal, Trash2 } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { cn } from "@/lib/utils"
@@ -34,13 +15,19 @@ import { canManageTraining } from "@/lib/site-unit-permissions"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ErrorState } from "@/components/ui/error-state"
+import { Card } from "@/components/ui/card"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { EmptyState } from "@/components/ui/empty-state"
 import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TabsContent } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { Row, Rows, SearchField, Section } from "@/components/route/PageParts"
+import { PanelRow, WarningText } from "@/components/units/panel-parts"
+import { together } from "@/components/training/combined-query"
 import SessionAttendance from "@/components/training/SessionAttendance"
 import TrackedYouTubeLesson from "@/components/training/TrackedYouTubeLesson"
 import { lessonDone, nextLessonOrder } from "@/components/training/training-logic"
@@ -88,16 +75,51 @@ function personName(id: string | null | undefined, names: Map<string, string>) {
   return names.get(id) || "Protocol officer"
 }
 
-function statusTone(status: string) {
-  if (["completed", "present", "published", "active"].includes(status)) return "bg-success/15 text-success"
-  if (["overdue", "absent", "cancelled"].includes(status)) return "bg-destructive/10 text-destructive"
-  if (["submitted", "in_progress", "excused"].includes(status)) return "bg-warning/15 text-warning"
-  return "bg-muted text-muted-foreground"
+/** "in_review" as an officer reads it. */
+const words = (value: string) => {
+  const text = value.replaceAll("_", " ")
+  return text.charAt(0).toUpperCase() + text.slice(1)
 }
 
-export default function TrainingOperations({ focus = null }: { focus?: TrainingFocus | null }) {
-  const sectionRef = useRef<HTMLElement>(null)
-  const [tab, setTab] = useState("courses")
+/** How much of a course is done. The number beside it says it; the bar is only the picture. */
+function Bar({ percent, className }: { percent: number; className?: string }) {
+  return <div aria-hidden="true" className={cn("h-1.5 min-w-0 overflow-hidden rounded-full bg-muted", className)}><div className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} /></div>
+}
+
+const courseFormOf = (course: TrainingCourse | null) => course ? {
+  title: course.title,
+  description: course.description || "",
+  visibility: course.visibility,
+  target_unit_id: course.visibility === "target_unit" ? course.target_unit_id || "" : "",
+  status: course.status,
+  estimated_minutes: course.estimated_minutes ? String(course.estimated_minutes) : "",
+} : EMPTY_COURSE
+const lessonFormOf = (lesson: TrainingLesson | null) => lesson ? {
+  title: lesson.title,
+  description: lesson.description || "",
+  youtube: lesson.youtube_video_id || "",
+  duration_minutes: lesson.duration_minutes ? String(lesson.duration_minutes) : "",
+  is_required: String(lesson.is_required),
+} : EMPTY_LESSON
+const evaluationFormOf = (evaluation: Evaluation) => ({
+  subject_user_id: evaluation.subject_user_id,
+  member_stage: evaluation.member_stage,
+  training_schedule_id: evaluation.training_schedule_id || "",
+  due_at: evaluation.due_at ? evaluation.due_at.slice(0, 16) : "",
+  score: evaluation.score?.toString() || "",
+  reflection: typeof evaluation.responses?.reflection === "string" ? evaluation.responses.reflection : "",
+  feedback: evaluation.feedback || "",
+  strengths: evaluation.strengths || "",
+  growth_areas: evaluation.growth_areas || "",
+})
+const differs = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b)
+
+/** The Training page's tabs this file fills; the page draws them in its hood. */
+export const TRAINING_OPERATION_TABS = ["courses", "attendance", "evaluations"] as const
+export const TRAINING_LEADER_TABS = ["progress", "members"] as const
+
+export default function TrainingOperations({ tab, focus = null }: { tab: string; focus?: TrainingFocus | null }) {
+  const sectionRef = useRef<HTMLDivElement>(null)
   const { data: currentUser } = useCurrentUser()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -117,7 +139,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
   const [assignmentForm, setAssignmentForm] = useState({ user_id: "", due_at: "" })
   const [evaluationForm, setEvaluationForm] = useState(EMPTY_EVALUATION)
 
-  const { data: trainingUnit } = useQuery({
+  const trainingUnitQuery = useQuery({
     queryKey: ["unit", "training"],
     queryFn: async () => {
       const { data, error } = await (supabase as any).from("units").select("id, slug, name").eq("slug", "training").maybeSingle()
@@ -125,6 +147,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
       return data as UnitRow | null
     },
   })
+  const trainingUnit = trainingUnitQuery.data
 
   const { data: units = [] } = useQuery({
     queryKey: ["units-lite", "training-courses"],
@@ -143,14 +166,6 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
   const lessonsQuery = useTrainingLessons()
   const courses = useMemo(() => coursesQuery.data ?? [], [coursesQuery.data])
   const lessons = useMemo(() => lessonsQuery.data ?? [], [lessonsQuery.data])
-  const coursesLoading = coursesQuery.isLoading || lessonsQuery.isLoading
-  const coursesFailed = coursesQuery.isError || lessonsQuery.isError
-  const coursesRetrying = coursesQuery.isFetching || lessonsQuery.isFetching
-  const retryCourses = () => {
-    if (coursesQuery.isError) void coursesQuery.refetch()
-    if (lessonsQuery.isError) void lessonsQuery.refetch()
-  }
-
   // The officer's own record. Leaders used to download everyone's progress,
   // attendance and assignments here, whichever tab was open; each tab now reads
   // only the course or session it shows (see useCourseProgress, SessionAttendance).
@@ -201,7 +216,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
 
   const officers = useMemo(() => officersQuery.data ?? [], [officersQuery.data])
 
-  const { data: memberships = [] } = useQuery({
+  const membershipsQuery = useQuery({
     queryKey: ["unit-members", "training", trainingUnit?.id],
     enabled: Boolean(trainingUnit?.id && canManage),
     queryFn: async () => {
@@ -214,6 +229,8 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
       return (data || []) as UnitMembership[]
     },
   })
+
+  const memberships = useMemo(() => membershipsQuery.data ?? [], [membershipsQuery.data])
 
   const nameById = new Map<string, string>()
   for (const person of evaluationPeople) if (person.full_name) nameById.set(person.id, person.full_name)
@@ -242,23 +259,9 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
     return !query || `${person?.full_name || ""} ${person?.email || ""}`.toLowerCase().includes(query)
   })
 
-  const courseStats = (() => {
-    const published = courses.filter((course) => course.status === "published").length
-    const totalLessons = lessons.length
-    const completed = completedLessonIds.size
-    return { published, totalLessons, completed }
-  })()
-
   const openCourse = (course: TrainingCourse | null) => {
     setEditingCourse(course)
-    setCourseForm(course ? {
-      title: course.title,
-      description: course.description || "",
-      visibility: course.visibility,
-      target_unit_id: course.visibility === "target_unit" ? course.target_unit_id || "" : "",
-      status: course.status,
-      estimated_minutes: course.estimated_minutes ? String(course.estimated_minutes) : "",
-    } : EMPTY_COURSE)
+    setCourseForm(courseFormOf(course))
     setCourseOpen(true)
   }
 
@@ -301,13 +304,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
 
   const openLesson = (lesson: TrainingLesson | null) => {
     setEditingLesson(lesson)
-    setLessonForm(lesson ? {
-      title: lesson.title,
-      description: lesson.description || "",
-      youtube: lesson.youtube_video_id || "",
-      duration_minutes: lesson.duration_minutes ? String(lesson.duration_minutes) : "",
-      is_required: String(lesson.is_required),
-    } : EMPTY_LESSON)
+    setLessonForm(lessonFormOf(lesson))
     setLessonOpen(true)
   }
 
@@ -498,17 +495,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
 
   const openEvaluation = (evaluation: Evaluation) => {
     setEditingEvaluation(evaluation)
-    setEvaluationForm({
-      subject_user_id: evaluation.subject_user_id,
-      member_stage: evaluation.member_stage,
-      training_schedule_id: evaluation.training_schedule_id || "",
-      due_at: evaluation.due_at ? evaluation.due_at.slice(0, 16) : "",
-      score: evaluation.score?.toString() || "",
-      reflection: typeof evaluation.responses?.reflection === "string" ? evaluation.responses.reflection : "",
-      feedback: evaluation.feedback || "",
-      strengths: evaluation.strengths || "",
-      growth_areas: evaluation.growth_areas || "",
-    })
+    setEvaluationForm(evaluationFormOf(evaluation))
   }
 
   const changeMemberLevel = async (userId: string, name: string, accessLevel: string) => {
@@ -523,22 +510,17 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
     updateMemberLevel.mutate({ userId, accessLevel })
   }
 
-  // Opened from "For you" at the top of the page.
-  const [openedFocus, setOpenedFocus] = useState<TrainingFocus | null>(null)
+  // Opened from "For you", which moves the page to the right tab. One already
+  // there when this mounts was answered before the officer went to another tab.
+  const [openedFocus, setOpenedFocus] = useState<TrainingFocus | null>(focus)
   if (focus && focus !== openedFocus) {
     setOpenedFocus(focus)
-    if (focus.courseId) {
-      setTab("courses")
-      setActiveCourseId(focus.courseId)
-    }
+    if (focus.courseId) setActiveCourseId(focus.courseId)
     const evaluation = evaluations.find((item) => item.id === focus.evaluationId)
-    if (evaluation) {
-      setTab("evaluations")
-      openEvaluation(evaluation)
-    }
+    if (evaluation) openEvaluation(evaluation)
   }
   useEffect(() => {
-    if (focus) sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+    if (focus) sectionRef.current?.scrollIntoView({ block: "start" })
   }, [focus])
 
   const canEditEvaluation = Boolean(editingEvaluation && (canManage || editingEvaluation.evaluator_id === currentUser?.id))
@@ -548,181 +530,269 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
     && ["assigned", "in_review"].includes(editingEvaluation.status)
   )
 
+  const shownHere = ([...TRAINING_OPERATION_TABS, ...(canManage ? TRAINING_LEADER_TABS : [])] as readonly string[]).includes(tab)
+  const courseLibrary = together(coursesQuery, lessonsQuery)
+  const coursePercent = (course: TrainingCourse) => {
+    const own = lessons.filter((lesson) => lesson.course_id === course.id)
+    const done = own.filter((lesson) => completedLessonIds.has(lesson.id)).length
+    return { count: own.length, percent: own.length ? Math.round((done / own.length) * 100) : 0 }
+  }
+
   return (
-    <section ref={sectionRef} className="scroll-mt-20 space-y-5" aria-labelledby="training-operations-heading">
-      <div className="overflow-hidden rounded-[1.6rem] border border-primary/15 bg-card/80 shadow-[0_24px_70px_-48px_hsl(var(--primary))]">
-        <div className="grid gap-6 p-5 sm:p-7 lg:grid-cols-[1.35fr_.65fr]">
-          <div className="max-w-2xl">
-            <p className="mb-2 text-xs font-semibold tracking-[0.18em] text-primary">LEARNING OPERATIONS</p>
-            <h2 id="training-operations-heading" className="text-balance text-2xl font-semibold tracking-tight sm:text-3xl">Build capable teams, then prove readiness.</h2>
-            <p className="mt-2 max-w-[62ch] text-sm leading-6 text-muted-foreground">Unit-specific courses, attendance and structured evaluations in one accountable learning record.</p>
-          </div>
-          <div className="grid grid-cols-3 gap-px large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] overflow-hidden rounded-2xl bg-border/70">
-            {[
-              [courseStats.published, "live courses"],
-              [courseStats.totalLessons, "lessons"],
-              [courseStats.completed, "you completed"],
-            ].map(([value, label]) => (
-              <div key={label} className="bg-background/90 px-3 py-4 text-center">
-                <p className="font-mono text-xl font-semibold tabular-nums">{value}</p>
-                <p className="mt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      <Tabs value={tab} onValueChange={setTab} className="space-y-5">
-        <TabsList className={cn("grid h-auto w-full gap-1 rounded-xl bg-muted/60 p-1 sm:inline-flex sm:w-auto sm:justify-start", canManage ? "grid-cols-2" : "grid-cols-3")}>
-          <TabsTrigger value="courses" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:min-h-9 sm:text-sm"><BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />Courses</TabsTrigger>
-          <TabsTrigger value="attendance" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:min-h-9 sm:text-sm"><CalendarCheck className="h-4 w-4 shrink-0" aria-hidden="true" />Attendance</TabsTrigger>
-          <TabsTrigger value="evaluations" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:min-h-9 sm:text-sm"><ClipboardCheck className="h-4 w-4 shrink-0" aria-hidden="true" />Evaluations</TabsTrigger>
-          {canManage && <TabsTrigger value="progress" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:min-h-9 sm:text-sm"><UserRoundCheck className="h-4 w-4 shrink-0" aria-hidden="true" />Learner progress</TabsTrigger>}
-          {canManage && <TabsTrigger value="members" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:min-h-9 sm:text-sm"><Users className="h-4 w-4 shrink-0" aria-hidden="true" />Members</TabsTrigger>}
-        </TabsList>
-
-        <TabsContent value="courses" className="mt-0 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold tracking-tight">Course library</h3>
-              <p className="text-sm text-muted-foreground">YouTube-hosted lessons with individual completion records.</p>
-            </div>
-            {canManage && <Button onClick={() => openCourse(null)} className="gap-2"><Plus className="h-4 w-4" />New course</Button>}
-          </div>
-
-          {coursesLoading ? (
-            <div className="grid gap-3 lg:grid-cols-[.72fr_1.28fr]"><div className="skeleton h-72 rounded-2xl" /><div className="skeleton h-72 rounded-2xl" /></div>
-          ) : coursesFailed ? (
-            <ErrorState title="Could not load courses" className="rounded-2xl border" onRetry={retryCourses} retrying={coursesRetrying} />
-          ) : courses.length === 0 ? (
-            <div className="empty-state rounded-2xl border py-12"><GraduationCap className="h-10 w-10" /><p className="font-medium">No courses published</p><p className="text-sm text-muted-foreground">Training leaders can build the first course from here.</p></div>
-          ) : (
-            <div className="grid gap-4 lg:grid-cols-[minmax(15rem,.72fr)_minmax(0,1.28fr)]">
-              <div className="space-y-2">
+    <div ref={sectionRef} hidden={!shownHere} className="scroll-mt-24">
+      <TabsContent value="courses" className="mt-0">
+        <Section
+          title="Courses"
+          count={coursesQuery.data ? courses.length : null}
+          actions={canManage && <Button variant="dark" onClick={() => openCourse(null)}>New course</Button>}
+        >
+          <ListState
+            query={courseLibrary}
+            isEmpty={courses.length === 0}
+            empty={<EmptyState title="No courses yet" description={canManage ? "Create the first course, then add its lessons." : "New courses show here as soon as they are published."} />}
+            errorTitle="Could not load courses"
+          >
+            <div className="min-w-0 lg:grid lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start lg:gap-4">
+              {/* A phone shows the list, then the one course that was opened. A wide screen shows both. */}
+              <Rows aria-label="Courses" className={cn(activeCourseId && "hidden lg:block")}>
                 {courses.map((course) => {
-                  const courseLessons = lessons.filter((lesson) => lesson.course_id === course.id)
-                  const complete = courseLessons.filter((lesson) => completedLessonIds.has(lesson.id)).length
-                  const percent = courseLessons.length ? Math.round((complete / courseLessons.length) * 100) : 0
-                  const active = selectedCourse?.id === course.id
+                  const { count, percent } = coursePercent(course)
                   return (
-                    <button
+                    <Row
                       key={course.id}
-                      type="button"
-                      onClick={() => setActiveCourseId(course.id)}
-                      className={cn("w-full rounded-xl border px-4 py-3 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring", active ? "border-primary/40 bg-primary/8 shadow-sm" : "bg-card/60 hover:border-primary/25 hover:bg-muted/40")}
-                    >
-                      <div className="flex items-start justify-between gap-3"><p className="font-medium leading-5">{course.title}</p><ChevronRight className={cn("mt-0.5 h-4 w-4 shrink-0 text-muted-foreground transition-transform", active && "translate-x-0.5 text-primary")} /></div>
-                      <div className="mt-2 flex items-center justify-between text-xs text-muted-foreground"><span>{courseLessons.length} lessons</span><span className="font-mono tabular-nums">{percent}%</span></div>
-                      <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-[width] duration-500" style={{ width: `${percent}%` }} /></div>
-                    </button>
+                      title={course.title}
+                      detail={`${count} lesson${count === 1 ? "" : "s"}${course.status === "published" ? "" : `, ${course.status}`}`}
+                      trailing={percent === 100 ? <Badge variant="success">Done</Badge> : <span className="text-row tabular-nums">{percent}%</span>}
+                      className={cn(selectedCourse?.id === course.id && "lg:bg-primary-wash lg:shadow-[inset_4px_0_0_hsl(var(--marker))] lg:[--sf:var(--primary-wash)]")}
+                      onOpen={() => setActiveCourseId(course.id)}
+                    />
                   )
                 })}
-              </div>
+              </Rows>
 
               {selectedCourse && (
-                <article className="overflow-hidden rounded-2xl border bg-card/70">
-                  <header className="border-b px-5 py-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div><div className="flex flex-wrap items-center gap-2"><h4 className="text-lg font-semibold tracking-tight">{selectedCourse.title}</h4><Badge className={cn("border-0 text-xs", statusTone(selectedCourse.status))}>{selectedCourse.status}</Badge>{selectedCourse.target_unit_id && <Badge variant="outline" className="text-xs">{units.find((unit) => unit.id === selectedCourse.target_unit_id)?.name || "Unit specific"}</Badge>}</div><p className="mt-1 max-w-[65ch] text-sm text-muted-foreground">{selectedCourse.description || "A focused learning path for protocol readiness."}</p></div>
-                      {canManage && <div className="flex flex-wrap gap-2"><Button size="sm" variant="outline" className="gap-1.5" onClick={() => setAssignmentOpen(true)}><UserPlus className="h-3.5 w-3.5" />Assign</Button><Button size="sm" variant="outline" className="gap-1.5" onClick={() => openLesson(null)}><Plus className="h-3.5 w-3.5" />Add lesson</Button>
-                        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => openCourse(selectedCourse)}><Pencil className="h-3.5 w-3.5" />Edit course</Button>
-                        {selectedCourse.status !== "archived" && <Button size="sm" variant="outline" className="gap-1.5" pending={archiveCourse.isPending} onClick={async () => {
-                          const ok = await confirm({ title: "Archive this course?", message: `Officers will no longer see "${selectedCourse.title}". Their records are kept, and you can publish it again from Edit course.`, confirmText: "Archive course" })
-                          if (ok) archiveCourse.mutate(selectedCourse.id)
-                        }}>{!archiveCourse.isPending && <Archive className="h-3.5 w-3.5" />}Archive</Button>}</div>}
-                    </div>
-                    <div className="mt-4 flex items-center gap-3"><div className="h-2 flex-1 overflow-hidden rounded-full bg-muted"><div className="h-full bg-primary transition-[width] duration-500" style={{ width: `${selectedPercent}%` }} /></div><span className="font-mono text-xs tabular-nums text-muted-foreground">{selectedPercent}%</span></div>
-                  </header>
-                  <div className="divide-y">
-                    {selectedLessons.length === 0 ? <div className="p-8 text-center text-sm text-muted-foreground">No lessons have been added yet.</div> : selectedLessons.map((lesson, index) => {
-                      const complete = completedLessonIds.has(lesson.id)
-                      const progressRow = progress.find((item) => item.lesson_id === lesson.id)
-                      const safeVideo = lesson.youtube_video_id && YOUTUBE_ID.test(lesson.youtube_video_id) ? lesson.youtube_video_id : null
-                      return (
-                        <div key={lesson.id} className="grid gap-4 p-4 sm:p-5 xl:grid-cols-[minmax(0,1fr)_15rem]">
-                          <div className="flex gap-3">
-                            <div className={cn("mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-semibold", complete ? "bg-success/15 text-success" : "bg-muted text-muted-foreground")}>{complete ? <Check className="h-4 w-4" /> : index + 1}</div>
-                            <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><p className="font-medium">{lesson.title}</p>{lesson.is_required && <span className="text-xs font-semibold uppercase tracking-wide text-primary">required</span>}{canManage && <Button variant="ghost" size="sm" className="gap-1.5" aria-label={`Edit lesson: ${lesson.title}`} onClick={() => openLesson(lesson)}><Pencil className="h-3.5 w-3.5" />Edit</Button>}</div>{lesson.description && <p className="mt-1 text-sm leading-5 text-muted-foreground">{lesson.description}</p>}<div className="mt-2 flex items-center gap-3 text-xs text-muted-foreground">{lesson.duration_minutes ? <span className="inline-flex items-center gap-1"><Clock3 className="h-3.5 w-3.5" />{lesson.duration_minutes} min</span> : null}{safeVideo ? <span className="inline-flex items-center gap-1"><PlayCircle className="h-3.5 w-3.5" />Tracked video lesson</span> : null}</div><Badge variant={complete ? "success" : "outline"} className="mt-3 gap-1.5">{complete ? <CheckCircle2 className="h-3.5 w-3.5" /> : <PlayCircle className="h-3.5 w-3.5" />}{complete ? "Completed" : `${progressRow?.percent_complete || 0}% watched`}</Badge></div>
-                          </div>
-                          {safeVideo ? <TrackedYouTubeLesson lessonId={lesson.id} videoId={safeVideo} title={lesson.title} initialPercent={progressRow?.percent_complete || 0} onWatch={recordLessonWatch} /> : <div className="grid min-h-28 place-items-center rounded-xl bg-muted/50 text-center text-xs text-muted-foreground"><span>No valid video attached</span></div>}
+                <div className={cn("min-w-0", !activeCourseId && "hidden lg:block")}>
+                  <Button type="button" variant="ghost" className="-ml-2 mb-2 px-2 lg:hidden" onClick={() => setActiveCourseId(null)}><ChevronLeft aria-hidden="true" />All courses</Button>
+                  <Card className="[--sf:var(--card)]">
+                    <div className="px-3.5 py-3.5">
+                      <div className="flex items-start gap-2">
+                        <div className="min-w-0 flex-1">
+                          <h3 className="break-words text-title">{selectedCourse.title}</h3>
+                          <p className="mt-1 break-words text-caption text-muted-foreground">
+                            {[
+                              selectedCourse.status !== "published" && words(selectedCourse.status),
+                              selectedCourse.target_unit_id && (units.find((unit) => unit.id === selectedCourse.target_unit_id)?.name || "One unit only"),
+                              selectedCourse.estimated_minutes ? `About ${selectedCourse.estimated_minutes} minutes` : null,
+                              `${selectedCompleted} of ${selectedLessons.length} lessons done`,
+                            ].filter(Boolean).join(", ")}
+                          </p>
                         </div>
-                      )
-                    })}
-                  </div>
-                </article>
+                        {canManage && (
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <Button variant="ghost" size="icon" className="-mr-1.5 -mt-1.5 shrink-0" aria-label={`More for course ${selectedCourse.title}`} pending={archiveCourse.isPending}>{!archiveCourse.isPending && <MoreHorizontal aria-hidden="true" />}</Button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                              <DropdownMenuItem onSelect={() => openCourse(selectedCourse)}>Edit course</DropdownMenuItem>
+                              {selectedCourse.status !== "archived" && (
+                                <DropdownMenuItem onSelect={async () => {
+                                  const ok = await confirm({ title: "Archive this course?", message: `Officers will no longer see "${selectedCourse.title}". Their records are kept, and you can publish it again from Edit course.`, confirmText: "Archive course" })
+                                  if (ok) archiveCourse.mutate(selectedCourse.id)
+                                }}>Archive course</DropdownMenuItem>
+                              )}
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        )}
+                      </div>
+                      {selectedCourse.description && <p className="mt-2 max-w-prose whitespace-pre-line break-words text-body">{selectedCourse.description}</p>}
+                      <div className="mt-3 flex items-center gap-3"><Bar percent={selectedPercent} className="flex-1" /><span className="text-caption font-semibold tabular-nums">{selectedPercent}%</span></div>
+                      {canManage && (
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          <Button variant="outline" onClick={() => setAssignmentOpen(true)}>Assign to an officer</Button>
+                          <Button variant="outline" onClick={() => openLesson(null)}>Add lesson</Button>
+                        </div>
+                      )}
+                    </div>
+                    {selectedLessons.length === 0 ? <p className="border-t border-border px-3.5 py-6 text-center text-body text-muted-foreground">No lessons have been added yet.</p> : (
+                      <ol className="border-t border-border">
+                        {selectedLessons.map((lesson, index) => {
+                          const complete = completedLessonIds.has(lesson.id)
+                          const progressRow = progress.find((item) => item.lesson_id === lesson.id)
+                          const safeVideo = lesson.youtube_video_id && YOUTUBE_ID.test(lesson.youtube_video_id) ? lesson.youtube_video_id : null
+                          return (
+                            <PanelRow key={lesson.id} className="grid gap-3 py-4 xl:grid-cols-[minmax(0,1fr)_18rem]">
+                              <div className="flex min-w-0 items-start gap-2">
+                                <span className="grid h-6 w-6 shrink-0 place-items-center text-row tabular-nums">{complete ? <Check className="h-5 w-5 text-success-text" strokeWidth={3} aria-hidden="true" /> : `${index + 1}.`}</span>
+                                <div className="min-w-0 flex-1">
+                                  <h4 className="break-words text-row leading-6">{lesson.title}</h4>
+                                  <p className="text-caption text-muted-foreground">{[complete && "Done", lesson.is_required ? "Required" : "Optional", lesson.duration_minutes ? `${lesson.duration_minutes} min` : null].filter(Boolean).join(", ")}</p>
+                                  {lesson.description && <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-body">{lesson.description}</p>}
+                                </div>
+                                {canManage && <Button variant="ghost" className="-my-2.5 shrink-0" aria-label={`Edit lesson: ${lesson.title}`} onClick={() => openLesson(lesson)}>Edit</Button>}
+                              </div>
+                              {safeVideo
+                                ? <TrackedYouTubeLesson lessonId={lesson.id} videoId={safeVideo} title={lesson.title} initialPercent={progressRow?.percent_complete || 0} onWatch={recordLessonWatch} />
+                                : <p className="rounded-lg bg-muted px-3.5 py-3 text-caption">No video is attached to this lesson yet.</p>}
+                            </PanelRow>
+                          )
+                        })}
+                      </ol>
+                    )}
+                  </Card>
+                </div>
               )}
             </div>
-          )}
-        </TabsContent>
+          </ListState>
+        </Section>
+      </TabsContent>
 
-        {canManage && <TabsContent value="progress" className="mt-0 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="text-lg font-semibold tracking-tight">Learner progress</h3><p className="text-sm text-muted-foreground">See who has started, what is complete and when each assignment is due.</p></div><Select value={selectedCourse?.id || ""} onValueChange={setActiveCourseId}><SelectTrigger className="w-full sm:w-[20rem]" aria-label="Course"><SelectValue placeholder="Choose a course" /></SelectTrigger><SelectContent>{courses.map((course) => <SelectItem key={course.id} value={course.id}>{course.title}</SelectItem>)}</SelectContent></Select></div>
-          {learnersQuery.isError || learnerProgressQuery.isError || coursesFailed ? (
-            <ErrorState title="Could not load learner progress" className="rounded-2xl border" onRetry={() => { if (learnersQuery.isError) void learnersQuery.refetch(); if (learnerProgressQuery.isError) void learnerProgressQuery.refetch(); retryCourses() }} retrying={learnersQuery.isFetching || learnerProgressQuery.isFetching || coursesRetrying} />
-          ) : coursesLoading || (selectedCourse && (learnersQuery.isPending || learnerProgressQuery.isPending)) ? (
-            <div className="skeleton h-40 rounded-2xl" role="status" aria-label="Loading learner progress" />
-          ) : !selectedCourse ? (
-            <div className="empty-state rounded-2xl border"><BookOpen className="h-9 w-9" /><p className="font-medium">Create a course first</p></div>
-          ) : learners.length === 0 ? (
-            <div className="empty-state rounded-2xl border"><UserPlus className="h-9 w-9" /><p className="font-medium">No learners assigned</p><p className="text-sm text-muted-foreground">Assign this course to begin tracking individual completion.</p><Button variant="outline" onClick={() => setAssignmentOpen(true)}>Assign learner</Button></div>
-          ) : (
-            <div className="overflow-hidden rounded-2xl border bg-card/70">
-              <div className="grid grid-cols-[minmax(0,1fr)_auto] border-b bg-muted/35 px-4 py-2 text-[11px] font-semibold uppercase tracking-wide text-muted-foreground sm:grid-cols-[minmax(0,1fr)_8rem_8rem]"><span>Learner</span><span>Progress</span><span className="hidden sm:block">Due</span></div>
-              <div className="divide-y">
+      <TabsContent value="attendance" className="mt-0">
+        <SessionAttendance canManage={canManage} currentUserId={currentUser?.id} officersQuery={officersQuery} units={units} />
+      </TabsContent>
+
+      <TabsContent value="evaluations" className="mt-0">
+        <Section
+          title="Evaluations"
+          count={evaluationsQuery.data ? evaluations.length : null}
+          actions={canManage && <Button variant="dark" onClick={() => { setEvaluationForm(EMPTY_EVALUATION); setEvaluationOpen(true) }}>Start evaluation</Button>}
+        >
+          <ListState
+            query={evaluationsQuery}
+            isEmpty={evaluations.length === 0}
+            empty={<EmptyState title="No evaluations yet" description="Requests and feedback show here." />}
+            errorTitle="Could not load evaluations"
+          >
+            <Rows>
+              {evaluations.map((evaluation) => {
+                const late = Boolean(evaluation.due_at && ["assigned", "in_review"].includes(evaluation.status) && new Date(evaluation.due_at) < new Date())
+                const day = evaluation.due_at ? `due ${formatLagosDate(evaluation.due_at)}` : "no due date"
+                return (
+                  <Row
+                    key={evaluation.id}
+                    title={personName(evaluation.subject_user_id, nameById)}
+                    detail={<>{words(evaluation.member_stage)} member review, {late ? <span className="font-semibold text-warning-text">was {day}</span> : day}</>}
+                    trailing={(
+                      <span className="flex flex-col items-end gap-0.5">
+                        {evaluation.score != null && <span className="text-row tabular-nums">{evaluation.score} of 100</span>}
+                        <Badge variant={evaluation.status === "completed" ? "success" : "outline"}>{words(evaluation.status)}</Badge>
+                      </span>
+                    )}
+                    onOpen={() => openEvaluation(evaluation)}
+                  />
+                )
+              })}
+            </Rows>
+          </ListState>
+        </Section>
+      </TabsContent>
+
+      {canManage && <TabsContent value="progress" className="mt-0">
+        <Section
+          title="Learner progress"
+          count={learnersQuery.data ? learners.length : null}
+          actions={selectedCourse && <Button variant="dark" onClick={() => setAssignmentOpen(true)}>Assign to an officer</Button>}
+        >
+          {courses.length > 0 && (
+            <Select value={selectedCourse?.id || ""} onValueChange={setActiveCourseId}>
+              <SelectTrigger className="mb-3 w-full sm:w-[22rem]" aria-label="Course"><SelectValue placeholder="Choose a course" /></SelectTrigger>
+              <SelectContent>{courses.map((course) => <SelectItem key={course.id} value={course.id}>{course.title}</SelectItem>)}</SelectContent>
+            </Select>
+          )}
+          <ListState
+            query={courseLibrary}
+            isEmpty={!selectedCourse}
+            empty={<EmptyState title="Create a course first" description="Then assign it to officers and follow them here." />}
+            errorTitle="Could not load learner progress"
+          >
+            <ListState
+              query={together(learnersQuery, learnerProgressQuery)}
+              isEmpty={learners.length === 0}
+              empty={<EmptyState title="No learners yet" description="Assign this course to an officer to follow how far they are." />}
+              errorTitle="Could not load learner progress"
+            >
+              <Rows>
                 {learners.map((assignment) => {
                   const officer = officers.find((item) => item.id === assignment.user_id)
                   const complete = doneByLearner.get(assignment.user_id) ?? 0
                   const percent = selectedLessons.length ? Math.round((complete / selectedLessons.length) * 100) : 0
                   const overdue = Boolean(assignment.due_at && new Date(assignment.due_at) < new Date() && percent < 100)
-                  const statusKey = percent === 100 ? "completed" : overdue ? "overdue" : assignment.status
-                  const statusLabel = statusKey.replaceAll("_", " ")
                   const dueLabel = formatLagosDate(assignment.due_at)
                   return (
-                    <div key={assignment.id} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_8rem_8rem]">
-                      <div className="min-w-0">
-                        <p className="truncate text-sm font-medium">{officer?.full_name || officer?.email || "Protocol officer"}</p>
-                        <p className="text-xs text-muted-foreground">{complete} of {selectedLessons.length} lessons</p>
-                        <div className="mt-1 flex flex-wrap items-center gap-1.5 sm:hidden"><Badge className={cn("border-0 px-1.5 py-0 text-[11px]", statusTone(statusKey))}>{statusLabel}</Badge>{dueLabel && <span className={cn("text-xs", overdue ? "font-medium text-destructive" : "text-muted-foreground")}>Due {dueLabel}</span>}</div>
+                    <PanelRow key={assignment.id} className="flex min-h-[60px] items-center gap-3 py-2.5">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words text-row">{officer?.full_name || officer?.email || "Protocol officer"}</p>
+                        {overdue && <WarningText className="mt-0.5">Overdue since {dueLabel}</WarningText>}
+                        <p className="mt-0.5 text-caption text-muted-foreground">
+                          {[`${complete} of ${selectedLessons.length} lessons`, percent < 100 && words(assignment.status).toLowerCase(), !overdue && dueLabel && `due ${dueLabel}`].filter(Boolean).join(", ")}
+                        </p>
                       </div>
-                      <div className="flex items-center gap-2"><div className="h-1.5 w-14 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary" style={{ width: `${percent}%` }} /></div><span className="w-8 text-right font-mono text-xs tabular-nums">{percent}%</span></div>
-                      <div className="hidden sm:block"><Badge className={cn("border-0 text-xs", statusTone(statusKey))}>{statusLabel}</Badge>{dueLabel && <p className="mt-1 text-xs text-muted-foreground">{dueLabel}</p>}</div>
-                    </div>
+                      {percent === 100 ? <Badge variant="success">Completed</Badge> : (
+                        <div className="flex shrink-0 items-center gap-2.5"><Bar percent={percent} className="hidden w-24 sm:block" /><span className="text-row tabular-nums">{percent}%</span></div>
+                      )}
+                    </PanelRow>
                   )
                 })}
-              </div>
-            </div>
-          )}
-        </TabsContent>}
+              </Rows>
+            </ListState>
+          </ListState>
+        </Section>
+      </TabsContent>}
 
-        <TabsContent value="attendance" className="mt-0">
-          <SessionAttendance canManage={canManage} currentUserId={currentUser?.id} officersQuery={officersQuery} units={units} />
-        </TabsContent>
+      {canManage && <TabsContent value="members" className="mt-0">
+        <Section
+          title="Training members"
+          count={membershipsQuery.data ? memberships.length : null}
+          actions={<Button variant="dark" onClick={() => setMemberOpen(true)}>Add member</Button>}
+        >
+          <SearchField label="Find a Training team member" value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} placeholder="Name or email" className="mb-3" />
+          <ListState
+            query={together(trainingUnitQuery, membershipsQuery)}
+            isEmpty={filteredMembers.length === 0}
+            empty={<EmptyState title={memberSearch.trim() ? "No member matches that search" : "No Training members yet"} />}
+            errorTitle="Could not load the Training members"
+          >
+            <Rows>
+              {filteredMembers.map((membership) => {
+                const officer = officers.find((item) => item.id === membership.user_id)
+                const name = officer?.full_name || officer?.email || "Protocol officer"
+                return (
+                  <PanelRow key={membership.user_id} className="flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-2 py-2.5">
+                    <div className="min-w-0 flex-[1_1_10rem]">
+                      <p className="break-words text-row">{name}</p>
+                      <p className="break-words text-caption text-muted-foreground">{officer?.oscar || "Training Unit"}</p>
+                    </div>
+                    <div className="ml-auto flex items-center gap-1">
+                      <Select value={membership.access_level} disabled={updateMemberLevel.isPending} onValueChange={(accessLevel) => { void changeMemberLevel(membership.user_id, officer?.full_name || "this officer", accessLevel) }}>
+                        <SelectTrigger className="h-11 w-32" aria-label={`Access level for ${officer?.full_name || "this officer"}`}><SelectValue /></SelectTrigger>
+                        <SelectContent>{Object.entries(LEVEL_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                      </Select>
+                      <Button variant="ghost" size="icon" className="text-destructive-text" aria-label={`Remove ${officer?.full_name || "member"}`} onClick={async () => {
+                        const ok = await confirm({ title: "Remove Training access?", message: `${officer?.full_name || "This officer"} will no longer have Training Unit access.`, confirmText: "Remove access", variant: "destructive" })
+                        if (ok) removeMember.mutate(membership.user_id)
+                      }}><Trash2 aria-hidden="true" /></Button>
+                    </div>
+                  </PanelRow>
+                )
+              })}
+            </Rows>
+          </ListState>
+        </Section>
+      </TabsContent>}
 
-        <TabsContent value="evaluations" className="mt-0 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="text-lg font-semibold tracking-tight">Member evaluations</h3><p className="text-sm text-muted-foreground">Structured review for new and existing protocol members.</p></div>{canManage && <Button onClick={() => setEvaluationOpen(true)} className="gap-2"><Plus className="h-4 w-4" />Start evaluation</Button>}</div>
-          {evaluationsQuery.isLoading ? <div className="grid gap-3 md:grid-cols-2"><div className="skeleton h-28 rounded-2xl" /><div className="skeleton h-28 rounded-2xl" /></div> : evaluationsQuery.isError ? <ErrorState title="Could not load evaluations" className="rounded-2xl border" onRetry={() => { void evaluationsQuery.refetch() }} retrying={evaluationsQuery.isFetching} /> : evaluations.length === 0 ? <div className="empty-state rounded-2xl border"><ClipboardCheck className="h-9 w-9" /><p className="font-medium">No evaluations due</p><p className="text-sm text-muted-foreground">New evaluation requests and feedback will appear here.</p></div> : <div className="grid gap-3 md:grid-cols-2">{evaluations.map((evaluation) => <button key={evaluation.id} type="button" onClick={() => openEvaluation(evaluation)} className="rounded-2xl border bg-card/70 p-4 text-left transition hover:-translate-y-0.5 hover:border-primary/30 hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><div className="flex items-start justify-between gap-3"><div className="min-w-0"><p className="truncate font-medium">{personName(evaluation.subject_user_id, nameById)}</p><p className="mt-0.5 text-xs capitalize text-muted-foreground">{evaluation.member_stage} member review</p></div><Badge className={cn("border-0 capitalize", statusTone(evaluation.status))}>{evaluation.status.replace(/_/g, " ")}</Badge></div><div className="mt-4 flex items-center justify-between text-xs text-muted-foreground"><span>{evaluation.due_at ? `Due ${formatLagosDate(evaluation.due_at)}` : "No due date"}</span>{evaluation.score != null && <span className="font-mono font-semibold tabular-nums text-foreground">{evaluation.score}/100</span>}</div></button>)}</div>}
-        </TabsContent>
-
-        {canManage && <TabsContent value="members" className="mt-0 space-y-4">
-          <div className="flex flex-wrap items-end justify-between gap-3"><div><h3 className="text-lg font-semibold tracking-tight">Training team access</h3><p className="text-sm text-muted-foreground">Heads manage this workspace without receiving platform-admin powers.</p></div><Button onClick={() => setMemberOpen(true)} className="gap-2"><UserRoundCheck className="h-4 w-4" />Add member</Button></div>
-          <div className="rounded-2xl border bg-card/70 p-4"><div className="relative mb-3 max-w-sm"><Search className="absolute left-3 top-2.5 h-4 w-4 text-muted-foreground" /><Input value={memberSearch} onChange={(event) => setMemberSearch(event.target.value)} className="pl-9" placeholder="Find a Training team member" aria-label="Find a Training team member" /></div><div className="divide-y">{filteredMembers.length === 0 ? <p className="py-8 text-center text-sm text-muted-foreground">No Training team members found.</p> : filteredMembers.map((membership) => { const officer = officers.find((item) => item.id === membership.user_id); return <div key={membership.user_id} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium">{officer?.full_name || officer?.email || "Protocol officer"}</p><p className="text-xs text-muted-foreground">{officer?.oscar || "Training Unit"}</p></div><div className="flex items-center gap-2"><Select value={membership.access_level} disabled={updateMemberLevel.isPending} onValueChange={(accessLevel) => { void changeMemberLevel(membership.user_id, officer?.full_name || "this officer", accessLevel) }}><SelectTrigger className="h-8 w-28" aria-label={`Access level for ${officer?.full_name || "this officer"}`}><SelectValue /></SelectTrigger><SelectContent>{Object.entries(LEVEL_LABEL).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select><Button variant="ghost" size="icon" className="h-8 w-8 text-destructive" aria-label={`Remove ${officer?.full_name || "member"}`} onClick={async () => { const ok = await confirm({ title: "Remove Training access?", message: `${officer?.full_name || "This officer"} will no longer have Training Unit access.`, confirmText: "Remove access", variant: "destructive" }); if (ok) removeMember.mutate(membership.user_id) }}><Trash2 className="h-4 w-4" /></Button></div></div> })}</div></div>
-        </TabsContent>}
-      </Tabs>
-
-      <Dialog open={courseOpen} onOpenChange={setCourseOpen}>
+      <Dialog open={courseOpen} dirty={differs(courseForm, courseFormOf(editingCourse))} onOpenChange={(open) => { if (!saveCourse.isPending) setCourseOpen(open) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingCourse ? "Edit course" : "Create a course"}</DialogTitle>
-            <DialogDescription>Publish a targeted self-paced learning path.</DialogDescription>
+            <DialogDescription>Lessons officers work through in their own time.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(event: FormEvent) => { event.preventDefault(); saveCourse.mutate() }} className="space-y-4">
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); saveCourse.mutate() }} className="mt-4 space-y-4">
             <Field label="Course title" required>
               {(control) => <Input {...control} required value={courseForm.title} onChange={(event) => setCourseForm({ ...courseForm, title: event.target.value })} />}
             </Field>
             <Field label="Description">
               {(control) => <Textarea {...control} rows={3} value={courseForm.description} onChange={(event) => setCourseForm({ ...courseForm, description: event.target.value })} />}
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Who can see it">
                 {(control) => (
                   <Select value={courseForm.visibility} onValueChange={(visibility) => setCourseForm({ ...courseForm, visibility, target_unit_id: visibility === "target_unit" ? courseForm.target_unit_id : "" })}>
@@ -753,18 +823,21 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
                 </Select>
               )}
             </Field>
-            <Button className="w-full" pending={saveCourse.isPending}>{editingCourse ? "Save course" : "Create course"}</Button>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveCourse.isPending}>{editingCourse ? "Save course" : "Create course"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={assignmentOpen} onOpenChange={setAssignmentOpen}>
+      <Dialog open={assignmentOpen} onOpenChange={(open) => { if (!assignCourse.isPending) setAssignmentOpen(open) }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Assign course</DialogTitle>
-            <DialogDescription>{selectedCourse ? `Give a learner access to ${selectedCourse.title} and set an optional due date.` : "Choose a course first."}</DialogDescription>
+            <DialogDescription>{selectedCourse ? `Give an officer ${selectedCourse.title}, with a due date if there is one.` : "Choose a course first."}</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(event: FormEvent) => { event.preventDefault(); assignCourse.mutate() }} className="space-y-4">
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); assignCourse.mutate() }} className="mt-4 space-y-4">
             <Field label="Learner" required>
               {(control) => (
                 <Select value={assignmentForm.user_id} onValueChange={(user_id) => setAssignmentForm({ ...assignmentForm, user_id })}>
@@ -773,31 +846,34 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
                 </Select>
               )}
             </Field>
-            <Field label="Due date (optional)">
+            <Field label="Due date">
               {(control) => <Input {...control} type="datetime-local" value={assignmentForm.due_at} onChange={(event) => setAssignmentForm({ ...assignmentForm, due_at: event.target.value })} />}
             </Field>
-            <Button className="w-full" disabled={!assignmentForm.user_id} pending={assignCourse.isPending}>{!assignCourse.isPending && <UserPlus aria-hidden="true" />}Assign course</Button>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" disabled={!assignmentForm.user_id} pending={assignCourse.isPending}>Assign course</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={lessonOpen} onOpenChange={setLessonOpen}>
+      <Dialog open={lessonOpen} dirty={differs(lessonForm, lessonFormOf(editingLesson))} onOpenChange={(open) => { if (!saveLesson.isPending) setLessonOpen(open) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>{editingLesson ? "Edit lesson" : "Add a lesson"}</DialogTitle>
-            <DialogDescription>Videos remain on YouTube and load through privacy-enhanced embeds.</DialogDescription>
+            <DialogDescription>Officers watch the lesson here and the app records how much they have seen.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(event: FormEvent) => { event.preventDefault(); saveLesson.mutate() }} className="space-y-4">
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); saveLesson.mutate() }} className="mt-4 space-y-4">
             <Field label="Lesson title" required>
               {(control) => <Input {...control} required value={lessonForm.title} onChange={(event) => setLessonForm({ ...lessonForm, title: event.target.value })} />}
             </Field>
             <Field label="Description">
               {(control) => <Textarea {...control} rows={2} value={lessonForm.description} onChange={(event) => setLessonForm({ ...lessonForm, description: event.target.value })} />}
             </Field>
-            <Field label="YouTube URL or video ID" required hint="Only validated YouTube links are embedded.">
+            <Field label="YouTube URL or video ID" required hint="The video stays on YouTube and plays here.">
               {(control) => <Input {...control} required value={lessonForm.youtube} onChange={(event) => setLessonForm({ ...lessonForm, youtube: event.target.value })} placeholder="https://youtu.be/…" />}
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Duration (minutes)">
                 {(control) => <Input {...control} type="number" min="0" value={lessonForm.duration_minutes} onChange={(event) => setLessonForm({ ...lessonForm, duration_minutes: event.target.value })} />}
               </Field>
@@ -810,18 +886,21 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
                 )}
               </Field>
             </div>
-            <Button className="w-full" pending={saveLesson.isPending}>{editingLesson ? "Save lesson" : "Add lesson"}</Button>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveLesson.isPending}>{editingLesson ? "Save lesson" : "Add lesson"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={memberOpen} onOpenChange={setMemberOpen}>
+      <Dialog open={memberOpen} onOpenChange={(open) => { if (!saveMember.isPending) setMemberOpen(open) }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Add Training team member</DialogTitle>
-            <DialogDescription>Access stays scoped to the Training workspace.</DialogDescription>
+            <DialogDescription>They get access to Training only.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(event: FormEvent) => { event.preventDefault(); saveMember.mutate() }} className="space-y-4">
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); saveMember.mutate() }} className="mt-4 space-y-4">
             <Field label="Officer" required>
               {(control) => (
                 <Select value={memberForm.user_id} onValueChange={(user_id) => setMemberForm({ ...memberForm, user_id })}>
@@ -838,18 +917,21 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
                 </Select>
               )}
             </Field>
-            <Button className="w-full" disabled={!memberForm.user_id} pending={saveMember.isPending}>Grant access</Button>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" disabled={!memberForm.user_id} pending={saveMember.isPending}>Give access</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={evaluationOpen} onOpenChange={setEvaluationOpen}>
+      <Dialog open={evaluationOpen} onOpenChange={(open) => { if (!createEvaluation.isPending) setEvaluationOpen(open) }}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Start member evaluation</DialogTitle>
-            <DialogDescription>Create a visible review flow with a clear due date.</DialogDescription>
+            <DialogDescription>The member writes a reflection first, then you review it.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(event: FormEvent) => { event.preventDefault(); createEvaluation.mutate() }} className="space-y-4">
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); createEvaluation.mutate() }} className="mt-4 space-y-4">
             <Field label="Member" required>
               {(control) => (
                 <Select value={evaluationForm.subject_user_id} onValueChange={(subject_user_id) => setEvaluationForm({ ...evaluationForm, subject_user_id })}>
@@ -858,7 +940,7 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
                 </Select>
               )}
             </Field>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Member stage">
                 {(control) => (
                   <Select value={evaluationForm.member_stage} onValueChange={(member_stage) => setEvaluationForm({ ...evaluationForm, member_stage })}>
@@ -875,35 +957,42 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
               {(control) => (
                 <Select value={evaluationForm.training_schedule_id || "none"} onValueChange={(value) => setEvaluationForm({ ...evaluationForm, training_schedule_id: value === "none" ? "" : value })}>
                   <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                  <SelectContent><SelectItem value="none">General evaluation</SelectItem>{schedules.map((schedule) => <SelectItem key={schedule.id} value={schedule.id}>{schedule.topic} · {formatLagosDate(schedule.session_date)}</SelectItem>)}</SelectContent>
+                  <SelectContent><SelectItem value="none">General evaluation</SelectItem>{schedules.map((schedule) => <SelectItem key={schedule.id} value={schedule.id}>{schedule.topic}, {formatLagosDate(schedule.session_date)}</SelectItem>)}</SelectContent>
                 </Select>
               )}
             </Field>
-            <Button className="w-full" pending={createEvaluation.isPending}>Open evaluation</Button>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={createEvaluation.isPending}>Start evaluation</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(editingEvaluation)} onOpenChange={(open) => !open && setEditingEvaluation(null)}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <Dialog
+        open={Boolean(editingEvaluation)}
+        dirty={Boolean(editingEvaluation) && differs(evaluationForm, evaluationFormOf(editingEvaluation!))}
+        onOpenChange={(open) => { if (!open && !saveEvaluation.isPending && !saveReflection.isPending) setEditingEvaluation(null) }}
+      >
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>Member evaluation</DialogTitle>
-            <DialogDescription>{editingEvaluation ? (editingEvaluation.subject_user_id === currentUser?.id ? `Your ${editingEvaluation.member_stage} member review` : `${personName(editingEvaluation.subject_user_id, nameById)} · ${editingEvaluation.member_stage} member review`) : "Review"}</DialogDescription>
+            <DialogDescription>{editingEvaluation ? (editingEvaluation.subject_user_id === currentUser?.id ? `Your ${editingEvaluation.member_stage} member review` : `${personName(editingEvaluation.subject_user_id, nameById)}, ${editingEvaluation.member_stage} member review`) : "Review"}</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (canEditEvaluation) saveEvaluation.mutate() }} className="space-y-4">
+          <form onSubmit={(event: FormEvent) => { event.preventDefault(); if (canEditEvaluation) saveEvaluation.mutate() }} className="mt-4 space-y-4">
             <div className="space-y-2">
               <Field label="Member reflection" hint={canSubmitReflection ? "At least 10 characters." : editingEvaluation?.responses?.reflection_submitted_at ? "Submitted" : undefined}>
                 {(control) => <Textarea {...control} rows={4} disabled={!canSubmitReflection} value={evaluationForm.reflection} onChange={(event) => setEvaluationForm({ ...evaluationForm, reflection: event.target.value })} placeholder="What was learned, applied and found challenging?" />}
               </Field>
-              {canSubmitReflection && <Button type="button" variant="outline" className="w-full" disabled={evaluationForm.reflection.trim().length < 10} pending={saveReflection.isPending} onClick={() => saveReflection.mutate()}>{!saveReflection.isPending && <ClipboardCheck aria-hidden="true" />}Submit my reflection</Button>}
+              {canSubmitReflection && <Button type="button" variant={canEditEvaluation ? "outline" : "default"} size="lg" className="w-full" disabled={evaluationForm.reflection.trim().length < 10} pending={saveReflection.isPending} onClick={() => saveReflection.mutate()}>Submit my reflection</Button>}
             </div>
             {canEditEvaluation && (
               <>
-                <div className="border-t pt-4"><p className="text-sm font-semibold">Evaluator review</p><p className="text-xs text-muted-foreground">Reviewer notes remain private until this evaluation is completed.</p></div>
-                <Field label="Score (0–100)">
+                <div className="border-t border-border pt-4"><h3 className="text-title-sm">Your review</h3><p className="mt-0.5 text-caption text-muted-foreground">The member sees it once the evaluation is completed.</p></div>
+                <Field label="Score, out of 100">
                   {(control) => <Input {...control} type="number" min="0" max="100" value={evaluationForm.score} onChange={(event) => setEvaluationForm({ ...evaluationForm, score: event.target.value })} />}
                 </Field>
-                <div className="grid gap-3 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Strengths">
                     {(control) => <Textarea {...control} rows={3} value={evaluationForm.strengths} onChange={(event) => setEvaluationForm({ ...evaluationForm, strengths: event.target.value })} />}
                   </Field>
@@ -914,13 +1003,16 @@ export default function TrainingOperations({ focus = null }: { focus?: TrainingF
                 <Field label="Reviewer feedback">
                   {(control) => <Textarea {...control} rows={4} value={evaluationForm.feedback} onChange={(event) => setEvaluationForm({ ...evaluationForm, feedback: event.target.value })} />}
                 </Field>
-                <Button className="w-full" pending={saveEvaluation.isPending}>{!saveEvaluation.isPending && <ShieldCheck aria-hidden="true" />}Complete evaluation</Button>
+                <DialogFooter>
+                  <DialogClose size="lg">Cancel</DialogClose>
+                  <Button type="submit" size="lg" pending={saveEvaluation.isPending}>Complete evaluation</Button>
+                </DialogFooter>
               </>
             )}
-            {!canEditEvaluation && !canSubmitReflection ? <Button type="button" variant="outline" className="w-full" onClick={() => setEditingEvaluation(null)}>Close review</Button> : null}
+            {!canEditEvaluation && !canSubmitReflection ? <Button type="button" variant="outline" size="lg" className="w-full" onClick={() => setEditingEvaluation(null)}>Close</Button> : null}
           </form>
         </DialogContent>
       </Dialog>
-    </section>
+    </div>
   )
 }

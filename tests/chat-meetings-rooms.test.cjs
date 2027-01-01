@@ -50,7 +50,8 @@ function panel(agree, query = {}) {
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: 'me' } }) },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async question => { questions.push(question); return agree } },
     '@/lib/utils': { privilegedAccessLabel: () => null },
-    '@/components/ui/avatar': ui, '@/components/ui/button': ui, '@/components/ui/input': ui, '@/components/ui/dialog': ui,
+    '@/components/ui/avatar': ui, '@/components/ui/button': ui, '@/components/ui/badge': ui, '@/components/ui/dialog': ui, '@/components/ui/tabs': ui,
+    '@/components/route/HoodTabs': ui, '@/components/route/PageParts': ui,
   }, { fetch: async (url, init) => { requests.push(init.method); return { ok: true, json: async () => ({}) } } })
   const render = () => { cursor = 0; return nodes(ChatMembersPanel({ room: { kind: 'program', label: 'Convention', programId: 'one', papaId: null, team: null }, open: true, onOpenChange() {} })) }
   return { requests, questions, render, remove: () => render().find(node => node.props?.['aria-label'] === 'Remove Ada Obi from this chat') }

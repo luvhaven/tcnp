@@ -43,7 +43,7 @@ test('a tap reloads the app once and shows that it is working', () => {
   const busy = render()
   assert.equal(busy.props.disabled, true)
   assert.equal(busy.props['aria-label'], 'Refreshing the app')
-  assert.match(busy.props.children.props.className, /animate-spin/)
+  assert.match(busy.props.children[0].props.className, /animate-spin/)
   // A second tap while it reloads does nothing more.
   busy.props.onClick()
   assert.equal(state.reloads, 1)
@@ -58,13 +58,16 @@ test('without a connection it explains instead of replacing the app with an erro
   assert.equal(render().props.disabled, false)
 })
 
-test('it sits in the top bar on every signed-in page, big enough to tap', () => {
+test('it is in every hood on desktop and in the account and More menus on a phone, big enough to tap', () => {
   const header = read('components/layout/header.tsx')
   assert.match(header, /import RefreshButton from "@\/components\/layout\/RefreshButton"/)
   // Between Install and the bell.
-  assert.match(header, /<InstallButton \/>\n\s+<RefreshButton \/>\n\s+<NotificationCenter \/>/)
+  assert.match(header, /<InstallButton \/>\n\s+<RefreshButton \/>\n\s+<\/div>\n\s+<NotificationCenter \/>/)
+  assert.match(header, /<RefreshButton row \/>/)
+  assert.match(read('components/layout/sidebar.tsx'), /<RefreshButton row \/>/)
   const button = read('components/layout/RefreshButton.tsx')
-  assert.match(button, /h-10 w-10/)
+  assert.match(button, /h-11 w-11/)
+  assert.match(button, /min-h-11/)
   // A plain reload: no new request loops, timers or listeners.
   assert.doesNotMatch(button, /setInterval|setTimeout|useEffect|fetch\(/)
 })

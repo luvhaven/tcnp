@@ -73,8 +73,9 @@ test('if the reload did not help, the button reloads at once instead of asking f
 
 test('any other crash is unchanged: try again first, and nothing reloads by itself', { skip }, async t => {
   const { page, reloads, retries } = await openError(t, new Error('boom'))
-  assert.match(page.text(), /Something went wrong/)
+  assert.match(page.text(), /This page did not load/)
   await page.click(page.button('Try again'))
   assert.deepEqual([reloads.length, retries.length], [0, 1])
+  // A try that failed turns the same button into a reload.
   assert.ok(page.has('Reload page'))
 })

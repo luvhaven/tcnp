@@ -323,14 +323,18 @@ async function renderPapas(t, { role, memberships, hasAdminAccess = false, other
   const doc = dom.window.document
   const button = label => [...doc.querySelectorAll('button')].find(node => node.getAttribute('aria-label') === label || node.textContent.trim() === label)
   const settle = async () => { for (let i = 0; i < 5; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)) }) }
-  return { doc, act, button, settle, requests, writes, messages, window: dom.window, queryClient, control }
+  // A row opens the Papa in the side panel; the full profile and the form are opened from there.
+  const row = name => [...doc.querySelectorAll('li button')].find(node => node.textContent.includes(name))
+  const press = async node => { await act(async () => node.click()); await settle() }
+  const openProfile = async name => { await press(row(name)); await press(button('Open profile')) }
+  const openForm = async name => { await press(row(name)); await press(button(`Edit ${name}`) ?? button('Add flight details')) }
+  return { doc, act, button, row, openProfile, openForm, settle, requests, writes, messages, window: dom.window, queryClient, control }
 }
 
 test('Papas page: an Alpha member never requests or sees a passport', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'viewer', memberships: [{ slug: 'alpha', access_level: 'member' }] })
-  await ui.act(async () => ui.button('View Grace Okafor').click())
-  await ui.settle()
-  assert.ok(ui.doc.body.textContent.includes('Papa Details'))
+  await ui.openProfile('Grace Okafor')
+  assert.ok(ui.doc.body.textContent.includes('Papa details'))
   assert.ok(!ui.doc.body.textContent.includes('Passport'))
   assert.ok(!ui.requests.some(r => r.table === 'papa_private_details'), 'no private read for a member')
   assert.ok(!ui.button('Add Papa'), 'members do not manage Papas')
@@ -342,8 +346,7 @@ test('Papas page: an Alpha member never requests or sees a passport', { skip: !J
 test('Papas page: an Alpha head reads and can edit the passport, but does not manage Papas', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'head_alpha_oscar', memberships: [{ slug: 'alpha', access_level: 'head' }] })
   assert.ok(!ui.button('Add Papa'))
-  await ui.act(async () => ui.button('View Grace Okafor').click())
-  await ui.settle()
+  await ui.openProfile('Grace Okafor')
   const read = ui.requests.find(r => r.table === 'papa_private_details')
   assert.ok(read, 'passport fetched on demand')
   assert.deepEqual(read.ops.find(op => op[0] === 'eq'), ['eq', 'papa_id', 'papa-1'])
@@ -357,8 +360,7 @@ test('Papas page: an Alpha head reads and can edit the passport, but does not ma
 test('Papas page: Command edits a Papa; passport is upserted separately and never sent to papas', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'command', memberships: [] })
   assert.ok(ui.button('Add Papa'))
-  await ui.act(async () => ui.button('Edit Grace Okafor').click())
-  await ui.settle()
+  await ui.openForm('Grace Okafor')
   const number = ui.doc.getElementById('passport_number')
   assert.ok(number, 'passport fields shown to Command once loaded')
   assert.equal(number.value, 'A0001')
@@ -382,8 +384,7 @@ test('Papas page: Command edits a Papa; passport is upserted separately and neve
 
 test('Papas page: a Tango member sees no passport fields and triggers no private read', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'tango_oscar', memberships: [{ slug: 'tango', access_level: 'head' }] })
-  await ui.act(async () => ui.button('View Grace Okafor').click())
-  await ui.settle()
+  await ui.openProfile('Grace Okafor')
   assert.ok(!ui.doc.body.textContent.includes('Passport'))
   assert.ok(!ui.requests.some(r => r.table === 'papa_private_details'))
 })
@@ -401,8 +402,7 @@ test('passport saves mark every other private cache entry stale, not their own',
 
 test('Papas page: a failed passport refetch never resets the open edit form', { skip: !JSDOM }, async t => {
   const ui = await renderPapas(t, { role: 'command', memberships: [] })
-  await ui.act(async () => ui.button('Edit Grace Okafor').click())
-  await ui.settle()
+  await ui.openForm('Grace Okafor')
   const number = ui.doc.getElementById('passport_number')
   assert.equal(number.value, 'A0001')
   const fullName = ui.doc.getElementById('full_name')
@@ -451,10 +451,10 @@ test('Papas page: Papas on record are found and put on a programme without filli
   const ui = await renderPapas(t, { role: 'command', memberships: [], programs, others })
   await ui.act(async () => ui.button('Add Papa').click()); await ui.settle()
   const programme = ui.doc.getElementById('known-papa-programme')
-  assert.deepEqual([...programme.options].map(option => option.textContent), ['Select programme', 'Retreat'], 'a finished programme takes nobody new')
+  assert.deepEqual([...programme.options].map(option => option.textContent), ['Choose a programme', 'Retreat'], 'a finished programme takes nobody new')
   assert.equal(programme.value, 'p2', 'the only open programme is chosen already')
   const rows = () => [...ui.doc.querySelectorAll('ul[aria-label="Papas on record"] li')]
-  assert.deepEqual(rows().map(row => row.querySelector('.font-medium').textContent), ['Bishop Grace Okafor', 'Ned Obi', 'Pastor Tolu Bello'], 'each person once')
+  assert.deepEqual(rows().map(row => row.querySelector('.text-body.font-bold').textContent), ['Bishop Grace Okafor', 'Ned Obi', 'Pastor Tolu Bello'], 'each person once')
   assert.equal(rows()[1].querySelector('input').disabled, true); assert.match(rows()[1].textContent, /Already added/)
   await ui.act(async () => rows()[0].querySelector('input').click())
   await enter(ui, ui.doc.getElementById('known-papa-search'), 'easter tolu')
@@ -503,11 +503,11 @@ test('Papas page: a music minister is labelled, found by it, and can be changed 
   const ui = await renderPapas(t, { role: 'command', memberships: [], programs: [{ id: 'p1', name: 'Retreat' }], others: [tolu] })
   assert.equal(ui.doc.body.textContent.split('Music minister').length - 1, 1, 'only on him')
   // Slides and props filled in before he was marked are neither shown nor counted.
-  assert.match(ui.doc.body.textContent, /Mic: Handheld/); assert.doesNotMatch(ui.doc.body.textContent, /Slides Ready/)
-  assert.match(ui.doc.body.textContent, /Stage Directives\s*0|0\s*Stage Directives/)
-  await enter(ui, ui.doc.querySelector('input[placeholder*="Search"]'), 'music minister'); await ui.settle()
-  assert.ok(ui.button('Edit Tolu Bello')); assert.equal(ui.button('Edit Grace Okafor'), undefined)
-  await ui.act(async () => ui.button('Edit Tolu Bello').click()); await ui.settle()
+  assert.match(ui.doc.body.textContent, /Mic: Handheld/); assert.doesNotMatch(ui.doc.body.textContent, /slides|props/i)
+  assert.match(ui.doc.body.textContent, /2 guests/); assert.doesNotMatch(ui.doc.body.textContent, /with stage needs/)
+  await enter(ui, ui.doc.querySelector('input[aria-label="Search Papas"]'), 'music minister'); await ui.settle()
+  assert.ok(ui.row('Tolu Bello')); assert.equal(ui.row('Grace Okafor'), undefined)
+  await ui.openForm('Tolu Bello')
   const box = ui.doc.getElementById('is_music_minister')
   assert.equal(box.checked, true)
   await ui.act(async () => box.click())

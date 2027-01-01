@@ -2,7 +2,7 @@ const test = require('node:test'), assert = require('node:assert/strict')
 const { JSDOM, plain, loader, database, mount } = require('./planning-harness.cjs')
 const skip = { skip: !JSDOM }
 
-test('Edit Journey sends what the planner changed, never the times', () => {
+test('Edit journey sends what the planner changed, never the times', () => {
   const { BLANK_JOURNEY_FORM: blank, changedJourneyFields } = loader()('components/journeys/journey-form.ts')
   const before = { ...blank, origin: 'Nest', destination: 'Theatre', etd: '2026-12-28T09:00', eta: '2026-12-28T10:00', notes: 'Gate 2' }
   assert.deepEqual(plain(changedJourneyFields(before, before)), {})
@@ -52,6 +52,21 @@ test('the Journeys page offers the call signs My Operations would', () => {
   assert.ok(!availableCallSigns({ ...journey, status: 'broken_arrow' }).includes('broken_arrow'))
 })
 
+test('a row shows the one planned time that matters now, and says so when he has not left', () => {
+  const { plannedTimeOf, phaseOf } = loader()('components/journeys/journey-facts.ts')
+  const now = new Date('2026-12-28T10:00:00Z'), row = (status, etd, eta) => plain(plannedTimeOf({ status, etd, eta }, now))
+  assert.deepEqual(row('planned', '2026-12-28T12:00:00Z', '2026-12-28T13:00:00Z'), { time: '13:00', detail: 'Leaves in 2 h', late: false }, 'Lagos time')
+  assert.deepEqual(row('planned', '2026-12-28T09:00:00Z', null), { time: '10:00', detail: 'Late by 1 h', late: true })
+  assert.equal(row('planned', '2026-12-26T09:00:00Z', null).detail, 'Not left yet, Sat 26 Dec', 'days late: the date says it')
+  assert.deepEqual(row('planned', '2026-12-29T09:00:00Z', null), { time: '10:00', detail: 'Leaves tomorrow', late: false })
+  assert.deepEqual(row('cocktail', '2026-12-28T09:00:00Z', '2026-12-28T13:00:00Z'), { time: '14:00', detail: 'Arrives in 3 h', late: false })
+  assert.equal(row('cocktail', null, '2026-12-28T09:30:00Z').detail, 'Due 30 min ago')
+  assert.equal(row('broken_arrow', null, '2026-12-28T13:00:00Z').detail, 'Planned', 'nobody knows that he arrives then')
+  assert.equal(row('cocktail', '2026-12-28T09:00:00Z', null).detail, 'Planned to leave', 'nobody recorded that he left then')
+  assert.equal(row('planned', null, null), null); assert.equal(row('completed', '2026-12-28T09:00:00Z', null), null)
+  assert.deepEqual(['broken_arrow', 'planning', 'chapman', 'red_cocktail'].map(phaseOf), ['broken_arrow', 'planned', 'moving', 'moving'])
+})
+
 const JOURNEYS = [
   { id: 'j1', status: 'planned', created_at: '2026-12-01T10:00:00Z', etd: '2026-12-28T09:00:00Z', eta: '2026-12-28T10:00:00Z', program_id: 'p1', papa_id: 'grace', papas: { full_name: 'Grace', title: '' }, assigned_do_id: 'ada', assigned_duty_officer_id: 'ada', origin: 'Nest', destination: 'Theatre', notes: 'First' },
   { id: 'j2', status: 'planned', created_at: '2026-12-01T10:00:00Z', etd: '2026-12-28T11:00:00Z', eta: null, program_id: 'p1', papa_id: 'tolu', papas: { full_name: 'Tolu', title: '' }, origin: 'Theatre', destination: 'Nest', notes: 'Second' },
@@ -73,7 +88,11 @@ async function openJourneys(t, { teams = async () => ({ ok: true, json: async ()
   }), { fetch: async (url, init) => { requests.push([url, init?.method ?? 'GET', init?.body]); return teams(url, init) } })
   /** Another phone changed a journey: the page reads again after its one-second pause. */
   const realtime = async () => { changed.forEach(tell => tell()); await page.act(async () => new Promise(resolve => setTimeout(resolve, 1050))); await page.settle() }
-  return { page, db, requests, realtime, team: () => page.doc.querySelector('[data-team]')?.dataset.team }
+  /** Tapping a row opens its panel; the journey's own actions are there. */
+  const row = async name => { const node = [...page.doc.querySelectorAll('li > button')].find(button => button.textContent.includes(name)); assert.ok(node, `row of ${name}`); await page.act(async () => node.click()); await page.settle() }
+  const edit = async name => { await row(name); await page.click(`Edit journey for ${name}`) }
+  const status = async name => { await row(name); await page.click(`Update status of ${name}`) }
+  return { page, db, requests, realtime, row, edit, status, team: () => page.doc.querySelector('[data-team]')?.dataset.team }
 }
 
 test('editing another journey while the first team is still loading never mixes the two', skip, async t => {
@@ -84,17 +103,17 @@ test('editing another journey while the first team is still loading never mixes 
     const row = url.includes('journey_id=j1') ? member('ada', 'Ada') : url.includes('journey_id=j2') ? member('bola', 'Bola') : null
     return { ok: true, json: async () => ({ officers: [], duty_officers: row ? [row] : [] }) }
   }
-  const { page, db, team } = await openJourneys(t, { teams })
-  await page.click('Edit')
+  const { page, db, team, edit } = await openJourneys(t, { teams })
+  await edit('Grace')
   assert.equal(page.doc.getElementById('edit_notes').value, 'First', 'opens at once with its own details')
   await page.click('Cancel')
-  await page.click('Edit', 1)
+  await edit('Tolu')
   assert.equal(page.doc.getElementById('edit_notes').value, 'Second')
   answerFirst(); await page.settle()
   assert.equal(team(), 'bola', 'the late answer for the first journey is dropped')
 
   await page.set('edit_notes', 'Second, changed')
-  assert.deepEqual(page.dirty(), [true], 'closing asks first')
+  assert.equal(page.dirty().at(-1), true, 'closing asks first')
   await page.submit()
   const [write] = db.writes()
   assert.deepEqual(write.filters.find(([, column]) => column === 'id'), ['eq', 'id', 'j2'])
@@ -103,8 +122,8 @@ test('editing another journey while the first team is still loading never mixes 
 
 test('a duty team that could not be read is said to be unknown, and is not saved over', skip, async t => {
   const teams = async url => url.includes('journey_id=') ? { ok: false, status: 500, json: async () => ({}) } : { ok: true, json: async () => ({ officers: [] }) }
-  const { page, db, requests } = await openJourneys(t, { teams })
-  await page.click('Edit')
+  const { page, db, requests, edit } = await openJourneys(t, { teams })
+  await edit('Grace')
   assert.match(page.text(), /duty team of this journey could not be loaded/)
   await page.set('edit_notes', 'Changed')
   await page.submit()
@@ -115,8 +134,8 @@ test('a duty team that could not be read is said to be unknown, and is not saved
 test('two taps send one report, and a report kept on the phone is not called received', skip, async t => {
   const sent = []
   let answer
-  const { page } = await openJourneys(t, { send: report => { sent.push(report); return new Promise(resolve => { answer = resolve }) } })
-  await page.click('Update status of Grace')
+  const { page, status } = await openJourneys(t, { send: report => { sent.push(report); return new Promise(resolve => { answer = resolve }) } })
+  await status('Grace')
   const button = page.buttons('First Course')[0]
   assert.ok(button)
   await page.act(async () => { button.click(); button.click() })
@@ -161,9 +180,9 @@ test('finished journeys load page by page, and a reload keeps every page', skip,
 })
 
 test('a journey that has just been finished is not turned into a cancelled one', skip, async t => {
-  const { page, db } = await openJourneys(t, { answer: call => call.action === 'update' ? { data: [] } : undefined })
+  const { page, db, status } = await openJourneys(t, { answer: call => call.action === 'update' ? { data: [] } : undefined })
   assert.ok(!db.calls.some(call => call.range), 'finished journeys are not read until their tab is opened')
-  await page.click('Update status of Grace'); await page.click('Cancel journey')
+  await status('Grace'); await page.click('Cancel journey')
   const [write] = db.writes()
   assert.deepEqual(write.filters.find(([, column]) => column === 'status'), ['not', 'status', 'in', '(completed,cancelled)'])
   assert.ok(page.said.some(([kind, message]) => kind === 'error' && /Nothing was changed/.test(message)), JSON.stringify(page.said))
@@ -172,12 +191,13 @@ test('a journey that has just been finished is not turned into a cancelled one',
 
 test('the call-sign dialog closes when the journey is finished on another phone', skip, async t => {
   let over = false
-  const { page, realtime } = await openJourneys(t, { answer: call => over && call.table === 'journeys' ? { data: [JOURNEYS[1]] } : undefined })
-  await page.click('Update status of Grace')
-  assert.equal(page.dirty().length, 1)
+  const { page, realtime, status } = await openJourneys(t, { answer: call => over && call.table === 'journeys' ? { data: [JOURNEYS[1]] } : undefined })
+  await status('Grace')
+  assert.ok(page.buttons('First Course').length)
   over = true
   await realtime()
   assert.equal(page.dirty().length, 0, 'no step is offered after the end')
+  assert.equal(page.buttons('First Course').length, 0, 'the dialog itself is gone')
 })
 
 test('the timeline says when it could not be loaded, and never shows another journey', skip, async t => {

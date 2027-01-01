@@ -118,7 +118,9 @@ test('the DO card offers each where it applies, shows it, and pauses the clock o
   assert.match(card, /onSend\('vanguard', 'At Eagle Square, waiting for Papa’s flight to land'\)/)
   // The place travels with the report, so Command and the unit read where.
   assert.match(card, /onSend\('arrived', arrivalName\)/)
-  assert.match(card, /\{position && <CallSignChip callSign=\{position\.key\} variant="soft"/)
+  // The position is the call sign shown in large; the journey status stays beside it.
+  assert.match(card, /<h3 className="[^"]*">\{position \? getCallSignLabel\(position\.key\) : routeSign\(status\)\.word\}<\/h3>/)
+  assert.match(card, /\{position && !isPlanned && <CallSignChip callSign=\{status\}/)
   assert.match(card, /arrivedAt=\{arrivedName\}/)
   // A wrong tap can be taken back by saying the Cheetah is still moving.
   assert.match(card, /const canResume = arrived && \['first_course', 'cocktail', 'dessert'\]\.includes\(status\)/)

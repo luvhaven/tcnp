@@ -96,3 +96,14 @@ test('a device that already has TCNP is offered "Open TCNP", not told to install
   assert.match(page, /if \(hasApp\) \{ router\.push\('\/login'\); return \}/)
   assert.match(page, /hasApp \? 'Open TCNP' : 'Install web app'/)
 })
+
+test('the large convoy pictures are published, and are not downloaded by every phone that installs the app', () => {
+  const sheet = fs.readFileSync('components/landing/PublicSheet.tsx', 'utf8')
+  const pictures = [...sheet.matchAll(/export const CONVOY\w* = '([^']+)'/g)].map(match => match[1])
+  assert.equal(pictures.length, 2)
+  for (const picture of pictures) {
+    // The service worker saves everything in public/ except this folder.
+    assert.ok(picture.startsWith('/noprecache/'), picture)
+    assert.ok(fs.existsSync(`public${picture}`), picture)
+  }
+})

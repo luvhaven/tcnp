@@ -1,29 +1,10 @@
 "use client"
 
-import { useEffect, useMemo, useState, type FormEvent } from "react"
+import { memo, useCallback, useEffect, useMemo, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
-import {
-  Activity,
-  Bell,
-  CalendarHeart,
-  Check,
-  ChevronRight,
-  CircleDot,
-  Clock3,
-  Gift,
-  HandHeart,
-  HeartHandshake,
-  Loader2,
-  LockKeyhole,
-  Megaphone,
-  PartyPopper,
-  Plus,
-  Search,
-  ShieldCheck,
-  Sparkles,
-} from "lucide-react"
+import { Search } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
@@ -33,16 +14,23 @@ import { formatLagosDate } from "@/lib/lagos-date"
 import { mustSave } from "@/lib/save-check"
 import { useProgrammes } from "@/lib/use-programmes"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { together } from "@/components/training/combined-query"
 import { defaultCampaign, overlapSentence, upcomingWatches } from "@/components/welfare/welfare-logic"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Card } from "@/components/ui/card"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { TabsContent } from "@/components/ui/tabs"
 import { Textarea } from "@/components/ui/textarea"
+import { Row, Rows, Section, Segmented } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow, TickBox, WarningText } from "@/components/units/panel-parts"
 
 const supabase = createClient()
 
@@ -100,12 +88,33 @@ type WelfareCelebration = {
   created_by: string | null
 }
 
-const CASE_TYPES = {
-  visit: { label: "Visit", icon: HeartHandshake, tone: "bg-sky-500/10 text-sky-700 dark:text-sky-300" },
-  charity: { label: "Charity", icon: HandHeart, tone: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" },
-  member_support: { label: "Member support", icon: ShieldCheck, tone: "bg-primary/10 text-primary" },
-  emergency: { label: "Emergency", icon: Activity, tone: "bg-rose-500/10 text-rose-700 dark:text-rose-300" },
-} as const
+const CASE_TYPES: Record<WelfareCase["case_type"], string> = {
+  visit: "Visit",
+  charity: "Charity",
+  member_support: "Member support",
+  emergency: "Emergency",
+}
+
+/** The tabs of the Welfare page this file fills. */
+export const WELFARE_OPERATION_TABS = ["prayer", "care", "celebrations"] as const
+
+/** "in_progress" as an officer reads it. */
+const words = (value: string) => {
+  const text = value.replaceAll("_", " ")
+  return text.charAt(0).toUpperCase() + text.slice(1)
+}
+/** Finished work gets the tick; everything else is a plain word. */
+function StatusWord({ status }: { status: string }) {
+  if (["completed", "resolved", "confirmed", "published"].includes(status)) return <Badge variant="success">{words(status)}</Badge>
+  return <Badge variant={["cancelled", "closed"].includes(status) ? "secondary" : "outline"}>{words(status)}</Badge>
+}
+const WHO_SEES: Record<string, string> = { welfare_only: "Welfare team only", assigned: "Assigned officers only" }
+
+const EMPTY_CAMPAIGN = { title: "", kind: "prayer_chain", program_id: "", training_schedule_id: "", starts_at: "", ends_at: "", description: "" }
+const EMPTY_CASE = { case_type: "visit" as WelfareCase["case_type"], title: "", description: "", target_user_id: "", beneficiary_name: "", event_at: "", privacy: "welfare_only", assigned_to: "" }
+const EMPTY_CELEBRATION = { celebration_type: "birthday" as WelfareCelebration["celebration_type"], target_user_id: "", celebrant_name: "", event_date: "", title: "", message: "", status: "draft" }
+const EMPTY_SLOT = { label: "", team_name: "", subject_user_id: "", notes: "", status: "scheduled" }
+const differs = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b)
 
 function formatDateTime(value: string | null, timeZone = "Africa/Lagos") {
   if (!value) return "Not scheduled"
@@ -127,17 +136,45 @@ function lagosDateTime(value: string) {
   return new Date(`${value.length === 16 ? `${value}:00` : value}+01:00`)
 }
 
-function statusClass(status: string) {
-  if (["active", "in_progress", "published", "completed", "resolved", "confirmed"].includes(status)) return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-  if (["cancelled", "closed"].includes(status)) return "border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-  return "border-border bg-muted/60 text-muted-foreground"
-}
+const nameOf = (officer: Officer | undefined) => officer?.full_name || officer?.email || "Officer"
 
-export default function WelfareOperations() {
+/** One care item. There can be 120, each with its own status list, so a row is drawn again only when it changes, not at each letter typed in a form. */
+const CareRow = memo(function CareRow({ item, forName, ownerName, canUpdate, saving, onStatus }: {
+  item: WelfareCase
+  forName: string
+  ownerName?: string
+  canUpdate: boolean
+  saving: boolean
+  onStatus: (id: string, status: string) => void
+}) {
+  return (
+    <PanelRow className="flex flex-wrap items-start gap-x-4 gap-y-2.5 py-3">
+      <div className="min-w-0 flex-[1_1_15rem]">
+        <p className="break-words text-row">{item.title}</p>
+        <p className="mt-0.5 break-words text-caption text-muted-foreground">
+          {CASE_TYPES[item.case_type] ?? words(item.case_type)} for {forName}{item.event_at && `, ${formatDateTime(item.event_at)}`}
+        </p>
+        {item.description && <p className="mt-1.5 line-clamp-3 max-w-prose break-words text-body">{item.description}</p>}
+        {(ownerName || WHO_SEES[item.privacy]) && <p className="mt-1.5 break-words text-caption text-muted-foreground">{[ownerName && `Coordinated by ${ownerName}`, WHO_SEES[item.privacy] && `Seen by: ${WHO_SEES[item.privacy].toLowerCase()}`].filter(Boolean).join(". ")}</p>}
+      </div>
+      {canUpdate ? (
+        <Select value={item.status} disabled={saving} onValueChange={(status) => onStatus(item.id, status)}>
+          <SelectTrigger className="h-11 w-full sm:w-44" aria-label={`Status of ${item.title}`}><SelectValue /></SelectTrigger>
+          <SelectContent>{["open", "planned", "in_progress", "resolved", "closed", "cancelled"].map((status) => <SelectItem key={status} value={status}>{words(status)}</SelectItem>)}</SelectContent>
+        </Select>
+      ) : <StatusWord status={item.status} />}
+    </PanelRow>
+  )
+})
+
+/**
+ * Prayer, Care and Celebrations: three tabs of the Welfare page, and above
+ * them (and above the menus) the officer's own next prayer watch.
+ */
+export default function WelfareOperations({ tab, onTabChange }: { tab: string; onTabChange: (tab: string) => void }) {
   const { data: currentUser } = useCurrentUser()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
-  const [activeTab, setActiveTab] = useState("prayer")
   const [selectedCampaignId, setSelectedCampaignId] = useState<string | null>(null)
   const [campaignDialogOpen, setCampaignDialogOpen] = useState(false)
   const [slotDialogOpen, setSlotDialogOpen] = useState(false)
@@ -148,16 +185,18 @@ export default function WelfareOperations() {
   const [watchSearch, setWatchSearch] = useState("")
   const [caseFilter, setCaseFilter] = useState("all")
   const [celebrationFilter, setCelebrationFilter] = useState("all")
-  const [campaignForm, setCampaignForm] = useState({ title: "", kind: "prayer_chain", program_id: "", training_schedule_id: "", starts_at: "", ends_at: "", description: "" })
-  const [slotForm, setSlotForm] = useState({ label: "", team_name: "", subject_user_id: "", notes: "", status: "scheduled" })
-  const [caseForm, setCaseForm] = useState({ case_type: "visit" as WelfareCase["case_type"], title: "", description: "", target_user_id: "", beneficiary_name: "", event_at: "", privacy: "welfare_only", assigned_to: "" })
-  const [celebrationForm, setCelebrationForm] = useState({ celebration_type: "birthday" as WelfareCelebration["celebration_type"], target_user_id: "", celebrant_name: "", event_date: "", title: "", message: "", status: "draft" })
+  const [campaignForm, setCampaignForm] = useState(EMPTY_CAMPAIGN)
+  const [slotForm, setSlotForm] = useState(EMPTY_SLOT)
+  const [openedSlotForm, setOpenedSlotForm] = useState(EMPTY_SLOT)
+  const [openedMemberIds, setOpenedMemberIds] = useState<string[]>([])
+  const [caseForm, setCaseForm] = useState(EMPTY_CASE)
+  const [celebrationForm, setCelebrationForm] = useState(EMPTY_CELEBRATION)
 
   useEffect(() => {
-    const openCelebrations = () => setActiveTab("celebrations")
+    const openCelebrations = () => onTabChange("celebrations")
     window.addEventListener("welfare-open-celebrations", openCelebrations)
     return () => window.removeEventListener("welfare-open-celebrations", openCelebrations)
-  }, [])
+  }, [onTabChange])
 
   // Prayer campaigns, care items and celebrations are written by
   // can_manage_unit('welfare'): the Welfare head and platform admins.
@@ -261,11 +300,11 @@ export default function WelfareOperations() {
   const slotMembers = slotMembersQuery.data ?? []
   const cases = casesQuery.data ?? []
   const celebrations = celebrationsQuery.data ?? []
-  const officers = officersQuery.data ?? []
+  const officers = useMemo(() => officersQuery.data ?? [], [officersQuery.data])
+  const officerById = useMemo(() => new Map(officers.map((officer) => [officer.id, officer])), [officers])
   const myWatches = upcomingWatches((myWatchesQuery.data ?? []).filter((watch) => watch.prayer_campaigns?.status !== "cancelled"), new Date())
   const nextWatch = myWatches[0] ?? null
   const openCases = cases.filter((item) => !["resolved", "closed", "cancelled"].includes(item.status)).length
-  const publishedCelebrations = celebrations.filter((item) => item.status === "published").length
   const filteredCases = caseFilter === "all" ? cases : cases.filter((item) => item.case_type === caseFilter)
   const filteredCelebrations = celebrationFilter === "all" ? celebrations : celebrations.filter((item) => item.celebration_type === celebrationFilter)
 
@@ -319,7 +358,7 @@ export default function WelfareOperations() {
       toast.success("Prayer chain created with hourly watches")
       setSelectedCampaignId(campaignId)
       setCampaignDialogOpen(false)
-      setCampaignForm({ title: "", kind: "prayer_chain", program_id: "", training_schedule_id: "", starts_at: "", ends_at: "", description: "" })
+      setCampaignForm(EMPTY_CAMPAIGN)
       invalidatePrayer()
     },
     onError: (error: Error) => notifyError(error, "Could not create prayer chain"),
@@ -397,7 +436,7 @@ export default function WelfareOperations() {
     onSuccess: () => {
       toast.success("Care item created")
       setCaseDialogOpen(false)
-      setCaseForm({ case_type: "visit", title: "", description: "", target_user_id: "", beneficiary_name: "", event_at: "", privacy: "welfare_only", assigned_to: "" })
+      setCaseForm(EMPTY_CASE)
       queryClient.invalidateQueries({ queryKey: ["welfare-care-cases"] })
     },
     onError: (error: Error) => notifyError(error, "Could not create care item"),
@@ -413,6 +452,9 @@ export default function WelfareOperations() {
     },
     onError: (error: Error) => notifyError(error, "Could not update care item"),
   })
+
+  const { mutate: saveCaseStatus } = updateCaseStatusMutation
+  const changeCaseStatus = useCallback((id: string, status: string) => saveCaseStatus({ id, status }), [saveCaseStatus])
 
   const createCelebrationMutation = useMutation({
     mutationFn: async () => {
@@ -433,7 +475,7 @@ export default function WelfareOperations() {
     onSuccess: () => {
       toast.success(celebrationForm.status === "published" ? "Celebration published" : "Celebration saved")
       setCelebrationDialogOpen(false)
-      setCelebrationForm({ celebration_type: "birthday", target_user_id: "", celebrant_name: "", event_date: "", title: "", message: "", status: "draft" })
+      setCelebrationForm(EMPTY_CELEBRATION)
       queryClient.invalidateQueries({ queryKey: ["welfare-celebrations"] })
     },
     onError: (error: Error) => notifyError(error, "Could not save celebration"),
@@ -458,15 +500,19 @@ export default function WelfareOperations() {
   })
 
   const openWatch = (watch: MyWatch) => {
-    setActiveTab("prayer")
+    onTabChange("prayer")
     setSelectedCampaignId(watch.campaign_id)
     requestAnimationFrame(() => document.getElementById("prayer-campaign-detail")?.scrollIntoView({ behavior: "smooth", block: "start" }))
   }
 
   const openSlot = (slot: PrayerSlot) => {
     setEditingSlot(slot)
-    setSlotForm({ label: slot.label, team_name: slot.team_name ?? "", subject_user_id: slot.subject_user_id ?? "", notes: slot.notes ?? "", status: slot.status })
-    setSelectedMemberIds(slotMembers.filter((member) => member.slot_id === slot.id).map((member) => member.user_id))
+    const form = { label: slot.label, team_name: slot.team_name ?? "", subject_user_id: slot.subject_user_id ?? "", notes: slot.notes ?? "", status: slot.status }
+    const members = slotMembers.filter((member) => member.slot_id === slot.id).map((member) => member.user_id)
+    setSlotForm(form)
+    setOpenedSlotForm(form)
+    setSelectedMemberIds(members)
+    setOpenedMemberIds(members)
     setWatchSearch("")
     setSlotDialogOpen(true)
   }
@@ -492,102 +538,444 @@ export default function WelfareOperations() {
     createCelebrationMutation.mutate()
   }
 
-  // Load failures are shown per tab with a retry, so "nothing here" is never shown for "couldn't check".
-  const prayerFailed = campaignsQuery.isError || slotsQuery.isError || slotMembersQuery.isError
-  const prayerRetrying = campaignsQuery.isFetching || slotsQuery.isFetching || slotMembersQuery.isFetching
-  const retryPrayer = () => {
-    void campaignsQuery.refetch()
-    if (slotsQuery.isError) void slotsQuery.refetch()
-    if (slotMembersQuery.isError) void slotMembersQuery.refetch()
-  }
-  const stats: Array<[number | null, string]> = [
-    [myWatchesQuery.data ? myWatches.length : null, "My watches"],
-    [casesQuery.isError ? null : openCases, "Open care"],
-    [celebrationsQuery.isError ? null : publishedCelebrations, "Published"],
-  ]
-
   const watchSearchQuery = watchSearch.trim().toLowerCase()
   const watchOfficers = watchSearchQuery
     ? officers.filter((officer) => `${officer.full_name ?? ""} ${officer.email ?? ""}`.toLowerCase().includes(watchSearchQuery))
     : officers
 
+  // The officer's own watch comes before the meals and the prayer chains.
+  const onWatchTab = tab === "menus" || tab === "prayer"
+  const watchFailed = myWatchesQuery.isError && !myWatchesQuery.data
+  const nothingHere = !(WELFARE_OPERATION_TABS as readonly string[]).includes(tab) && !(onWatchTab && (nextWatch || watchFailed))
+
   return (
-    <section id="welfare-operations" className="scroll-mt-24 space-y-5" aria-labelledby="welfare-operations-title">
-      <div className="flex min-w-0 flex-col gap-3 rounded-2xl border border-rose-500/15 bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0">
-          <h2 id="welfare-operations-title" className="flex items-center gap-2 text-base font-semibold tracking-tight"><Sparkles className="h-4 w-4 shrink-0 text-rose-500" aria-hidden="true" /> Care operations</h2>
-          <p className="mt-0.5 text-sm text-muted-foreground">Prayer, practical support and team milestones in one private workspace.</p>
-        </div>
-        <div className="grid grid-cols-3 gap-2 sm:min-w-[18.75rem] large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
-          {stats.map(([value, label]) => <div key={label} className="min-w-0 rounded-xl border border-border/70 bg-background/70 px-3 py-2"><p className="text-lg font-semibold tracking-tight tabular-nums">{value ?? <><span aria-hidden="true">–</span><span className="sr-only">Unavailable</span></>}</p><p className="truncate text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p></div>)}
-        </div>
-      </div>
-
-      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-5">
-        {/* The one thing an officer must not miss: when their own watch is. */}
-        {nextWatch ? (
-          <section aria-labelledby="my-next-watch" className="flex flex-col gap-3 rounded-2xl border border-primary/40 bg-primary/5 p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <h3 id="my-next-watch" className="text-sm font-semibold">Your next prayer watch</h3>
-              <p className="mt-0.5 font-medium">{formatLagosDate(nextWatch.start_at)}, {formatWatch(nextWatch.start_at, nextWatch.prayer_campaigns?.timezone)} – {formatWatch(nextWatch.end_at, nextWatch.prayer_campaigns?.timezone)}</p>
-              <p className="text-sm text-muted-foreground">{[nextWatch.prayer_campaigns?.title, nextWatch.label, nextWatch.team_name].filter(Boolean).join(" · ")}</p>
-              {nextWatch.notes && <p className="mt-1 whitespace-pre-line text-sm">{nextWatch.notes}</p>}
-              {myWatches.length > 1 && <p className="mt-1 text-xs text-muted-foreground">{myWatches.length - 1} more after this.</p>}
+    <div id="welfare-operations" hidden={nothingHere} className="scroll-mt-24 space-y-6">
+      {/* The one thing an officer must not miss: when their own watch is. */}
+      {onWatchTab && (nextWatch ? (
+        <Section title="Your next prayer watch">
+          <Card className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 p-3.5 [--sf:var(--card)]">
+            <div className="min-w-0 flex-[1_1_15rem]">
+              <p className="break-words text-title">{formatLagosDate(nextWatch.start_at)}</p>
+              <p className="break-words text-title-sm tabular-nums">{formatWatch(nextWatch.start_at, nextWatch.prayer_campaigns?.timezone)} to {formatWatch(nextWatch.end_at, nextWatch.prayer_campaigns?.timezone)}</p>
+              <p className="mt-1 break-words text-caption text-muted-foreground">{[nextWatch.prayer_campaigns?.title, nextWatch.label, nextWatch.team_name].filter(Boolean).join(", ")}</p>
+              {nextWatch.notes && <p className="mt-1.5 whitespace-pre-line break-words text-body">{nextWatch.notes}</p>}
+              {myWatches.length > 1 && <p className="mt-1.5 text-caption font-semibold">{myWatches.length - 1} more after this</p>}
             </div>
-            <Button variant="outline" onClick={() => openWatch(nextWatch)}>Open watch</Button>
-          </section>
-        ) : myWatchesQuery.isError && !myWatchesQuery.data ? (
-          <ErrorState className="rounded-2xl border py-6" title="Could not check your prayer watches" onRetry={() => { void myWatchesQuery.refetch() }} retrying={myWatchesQuery.isFetching} />
-        ) : null}
+            <Button variant="dark" className="max-sm:w-full" onClick={() => openWatch(nextWatch)}>Open watch</Button>
+          </Card>
+        </Section>
+      ) : watchFailed ? (
+        <PanelNotice onRetry={() => { void myWatchesQuery.refetch() }} retrying={myWatchesQuery.isFetching}>Your prayer watches could not be checked.</PanelNotice>
+      ) : null)}
 
-        <TabsList className="h-auto w-full justify-start overflow-x-auto rounded-xl p-1 sm:w-auto">
-          <TabsTrigger value="prayer"><Clock3 className="mr-2 h-4 w-4" />Prayer</TabsTrigger>
-          <TabsTrigger value="care"><HeartHandshake className="mr-2 h-4 w-4" />Care</TabsTrigger>
-          <TabsTrigger value="celebrations"><Gift className="mr-2 h-4 w-4" />Celebrations</TabsTrigger>
-        </TabsList>
+      <TabsContent value="prayer" className="mt-0">
+        <Section
+          title="Prayer chains"
+          count={campaignsQuery.data ? campaigns.length : null}
+          actions={canManage && <Button variant="dark" onClick={() => setCampaignDialogOpen(true)}>New prayer chain</Button>}
+        >
+          <ListState
+            query={campaignsQuery}
+            isEmpty={campaigns.length === 0}
+            empty={<EmptyState title="No prayer chains yet" description={canManage ? "Create a chain and the app prepares its hourly watches." : "Watches you are put on will show here."} />}
+            errorTitle="Could not load the prayer chains"
+          >
+            <div className="min-w-0 lg:grid lg:grid-cols-[19rem_minmax(0,1fr)] lg:items-start lg:gap-4">
+              {/* A phone picks the chain from a list; a wide screen has room for all of them. */}
+              <div className="mb-3 lg:hidden">
+                <Select value={selectedCampaign?.id ?? ""} onValueChange={setSelectedCampaignId}>
+                  <SelectTrigger aria-label="Prayer chain"><SelectValue placeholder="Choose a prayer chain" /></SelectTrigger>
+                  <SelectContent>{campaigns.map((campaign) => <SelectItem key={campaign.id} value={campaign.id}>{campaign.title}, {formatDateTime(campaign.starts_at, campaign.timezone)}</SelectItem>)}</SelectContent>
+                </Select>
+              </div>
+              <Rows aria-label="Prayer chains" className="hidden max-h-[70vh] overflow-y-auto lg:block">
+                {campaigns.map((campaign) => (
+                  <Row
+                    key={campaign.id}
+                    title={campaign.title}
+                    detail={`${formatDateTime(campaign.starts_at, campaign.timezone)}, ${words(campaign.status).toLowerCase()}`}
+                    selected={selectedCampaign?.id === campaign.id}
+                    onOpen={() => setSelectedCampaignId(campaign.id)}
+                  />
+                ))}
+              </Rows>
 
-        <TabsContent value="prayer" className="space-y-5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h3 className="text-lg font-semibold">Prayer campaigns</h3><p className="text-sm text-muted-foreground">Hourly watches for WOFBEC, trainings, events and daily team prayer.</p></div>{canManage && <Button className="gap-2" onClick={() => setCampaignDialogOpen(true)}><Plus className="h-4 w-4" /> New prayer chain</Button>}</div>
-          {campaignsQuery.isLoading ? <div className="flex min-h-36 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin text-muted-foreground" /></div> : prayerFailed ? <ErrorState title="Could not load prayer campaigns" className="rounded-3xl border" onRetry={retryPrayer} retrying={prayerRetrying} /> : campaigns.length === 0 ? <div className="rounded-3xl border border-dashed px-6 py-14 text-center"><Clock3 className="mx-auto h-9 w-9 text-muted-foreground/45" /><p className="mt-4 font-semibold">No prayer campaigns yet</p><p className="mt-1 text-sm text-muted-foreground">Create a chain and the app will prepare its hourly watches automatically.</p></div> : <div className="grid gap-4 lg:grid-cols-[minmax(240px,0.72fr)_minmax(0,1.6fr)]">
-            <div className="space-y-2">
-              {campaigns.map((campaign) => {
-                const active = selectedCampaign?.id === campaign.id
-                const assigned = active ? slots.filter((slot) => slotMembers.some((member) => member.slot_id === slot.id)).length : 0
-                return <button key={campaign.id} type="button" onClick={() => { setSelectedCampaignId(campaign.id); if (window.matchMedia("(max-width: 1023px)").matches) requestAnimationFrame(() => document.getElementById("prayer-campaign-detail")?.scrollIntoView({ behavior: "smooth", block: "start" })) }} className={cn("w-full rounded-2xl border p-4 text-left transition-all active:bg-muted/60", active ? "border-rose-500/35 bg-rose-500/5 shadow-sm" : "border-border/70 bg-card hover:border-border")}><div className="flex items-start gap-3"><div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-300"><Clock3 className="h-4 w-4" /></div><div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{campaign.title}</p><p className="mt-0.5 text-xs text-muted-foreground">{formatDateTime(campaign.starts_at, campaign.timezone)}</p><div className="mt-2 flex items-center justify-between"><Badge variant="outline" className={statusClass(campaign.status)}>{campaign.status}</Badge>{active && slotsQuery.data && slotMembersQuery.data && <span className="text-[11px] text-muted-foreground">{assigned}/{slots.length} assigned</span>}</div></div><ChevronRight className={cn("mt-2 h-4 w-4 text-muted-foreground transition-transform", active && "rotate-90")} /></div></button>
+              {selectedCampaign && (
+                <Card id="prayer-campaign-detail" className="scroll-mt-[calc(var(--strip-h)+1rem)] [--sf:var(--card)]">
+                  <div className="border-b border-border px-3.5 py-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+                      <h3 className="min-w-0 break-words text-title-sm">{selectedCampaign.title}</h3>
+                      <StatusWord status={selectedCampaign.status} />
+                    </div>
+                    <p className="mt-1 break-words text-caption text-muted-foreground">{words(selectedCampaign.kind)}, {formatDateTime(selectedCampaign.starts_at, selectedCampaign.timezone)} to {formatDateTime(selectedCampaign.ends_at, selectedCampaign.timezone)}</p>
+                    {selectedCampaign.description && <p className="mt-2 max-w-prose whitespace-pre-line break-words text-body">{selectedCampaign.description}</p>}
+                    {slotsQuery.data && slotMembersQuery.data && slots.length > 0 && (
+                      <p className="mt-2 text-caption font-semibold tabular-nums">{slots.filter((slot) => slotMembers.some((member) => member.slot_id === slot.id)).length} of {slots.length} watches have someone on them</p>
+                    )}
+                  </div>
+                  <ListState
+                    query={together(slotsQuery, slotMembersQuery)}
+                    isEmpty={slots.length === 0}
+                    empty={<EmptyState title="This chain has no watches" />}
+                    errorTitle="Could not load the watches"
+                    skeleton={<p className="p-6 text-center text-body text-muted-foreground">Loading watches</p>}
+                  >
+                    <Rows className="rounded-none">
+                      {slots.map((slot) => {
+                        const members = slotMembers.filter((member) => member.slot_id === slot.id)
+                        const mine = members.some((member) => member.user_id === currentUser?.id)
+                        return (
+                          <PanelRow key={slot.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 py-3", mine && "bg-primary-wash shadow-[inset_4px_0_0_hsl(var(--marker))] [--sf:var(--primary-wash)]")}>
+                            <div className="min-w-0 flex-[1_1_12rem]">
+                              <p className="break-words text-row tabular-nums">{formatWatch(slot.start_at, selectedCampaign.timezone)} to {formatWatch(slot.end_at, selectedCampaign.timezone)}</p>
+                              <p className={cn("break-words text-caption", !mine && "text-muted-foreground")}>{[mine ? "Your watch" : null, slot.label, slot.team_name].filter(Boolean).join(", ")}</p>
+                              {members.length === 0
+                                ? <WarningText className="mt-1">Nobody on this watch yet</WarningText>
+                                : <p className="mt-1 break-words text-body">{members.slice(0, 5).map((member) => nameOf(officerById.get(member.user_id))).join(", ")}{members.length > 5 && ` and ${members.length - 5} more`}</p>}
+                            </div>
+                            {["completed", "missed", "active"].includes(slot.status) && (slot.status === "missed" ? <Badge variant="warning">Missed</Badge> : <StatusWord status={slot.status} />)}
+                            {canManage && <Button type="button" variant="outline" aria-label={`Assign ${slot.label}`} onClick={() => openSlot(slot)}>Assign</Button>}
+                          </PanelRow>
+                        )
+                      })}
+                    </Rows>
+                  </ListState>
+                </Card>
+              )}
+            </div>
+          </ListState>
+        </Section>
+      </TabsContent>
+
+      <TabsContent value="care" className="mt-0">
+        <Section
+          title="Care"
+          count={casesQuery.data ? filteredCases.length : null}
+          actions={canManage && <Button variant="dark" onClick={() => setCaseDialogOpen(true)}>New care item</Button>}
+        >
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Select value={caseFilter} onValueChange={setCaseFilter}>
+              <SelectTrigger aria-label="Kind of care" className="h-11 w-auto min-w-[11rem]"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All care</SelectItem>
+                {Object.entries(CASE_TYPES).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            {casesQuery.data && cases.length > 0 && <p className="text-caption text-muted-foreground">{openCases} still open</p>}
+          </div>
+          <ListState
+            query={casesQuery}
+            isEmpty={filteredCases.length === 0}
+            empty={<EmptyState title={cases.length === 0 ? "No care items yet" : "No care items of this kind"} description={cases.length === 0 ? "Visits, charity and support for members show here." : undefined} />}
+            errorTitle="Could not load care items"
+          >
+            <Rows>
+              {filteredCases.map((item) => {
+                const owner = item.assigned_to ? officerById.get(item.assigned_to) : undefined
+                return (
+                  <CareRow
+                    key={item.id}
+                    item={item}
+                    forName={(item.target_user_id && officerById.get(item.target_user_id)?.full_name) || item.beneficiary_name || "someone not named"}
+                    ownerName={owner && nameOf(owner)}
+                    canUpdate={canManage || (Boolean(currentUser?.id) && item.assigned_to === currentUser?.id)}
+                    saving={updateCaseStatusMutation.isPending}
+                    onStatus={changeCaseStatus}
+                  />
+                )
               })}
+            </Rows>
+          </ListState>
+        </Section>
+      </TabsContent>
+
+      <TabsContent value="celebrations" className="mt-0">
+        <Section
+          title="Celebrations"
+          count={celebrationsQuery.data ? filteredCelebrations.length : null}
+          actions={canManage && <Button variant="dark" onClick={() => setCelebrationDialogOpen(true)}>New celebration</Button>}
+        >
+          <Segmented
+            className="mb-3"
+            label="Kind of celebration"
+            value={celebrationFilter}
+            onChange={setCelebrationFilter}
+            options={[{ value: "all", label: "All" }, { value: "birthday", label: "Birthdays" }, { value: "wedding", label: "Weddings" }]}
+          />
+          <ListState
+            query={celebrationsQuery}
+            isEmpty={filteredCelebrations.length === 0}
+            empty={<EmptyState title={celebrationFilter === "all" ? "No celebrations yet" : `No ${celebrationFilter}s yet`} description="Birthday posts and wedding announcements show here." />}
+            errorTitle="Could not load celebrations"
+          >
+            <Rows>
+              {filteredCelebrations.map((item) => {
+                const target = officers.find((officer) => officer.id === item.target_user_id)
+                const day = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${item.event_date}T00:00:00Z`))
+                return (
+                  <PanelRow key={item.id} className="flex flex-wrap items-start gap-x-4 gap-y-2.5 py-3.5">
+                    <div className="min-w-0 flex-[1_1_15rem]">
+                      <p className="break-words text-title-sm">{item.title}</p>
+                      <p className="mt-0.5 break-words text-caption text-muted-foreground">{words(item.celebration_type)} of {target?.full_name || item.celebrant_name || "a team member"}, {day}</p>
+                      {item.message && <p className="mt-1.5 line-clamp-4 max-w-prose whitespace-pre-line break-words text-body">{item.message}</p>}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      {canManage && <StatusWord status={item.status} />}
+                      {canManage && item.status !== "published" && (
+                        <Button type="button" variant="outline" aria-label={`Publish ${item.title} to the team`} disabled={publishCelebrationMutation.isPending} onClick={async () => { if (await confirmPublish(item.title)) publishCelebrationMutation.mutate(item.id) }}>Publish to team</Button>
+                      )}
+                    </div>
+                  </PanelRow>
+                )
+              })}
+            </Rows>
+          </ListState>
+        </Section>
+      </TabsContent>
+
+      <Dialog open={campaignDialogOpen} dirty={differs(campaignForm, EMPTY_CAMPAIGN)} onOpenChange={(open) => { if (createCampaignMutation.isPending) return; setCampaignDialogOpen(open); if (!open) setCampaignForm(EMPTY_CAMPAIGN) }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Create a prayer chain</DialogTitle>
+            <DialogDescription>The app makes one-hour watches from the start to the end time. All times are Lagos time.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitCampaign} className="mt-4 space-y-4">
+            <Field id="prayer-title" label="Title" required>
+              {(control) => <Input {...control} value={campaignForm.title} onChange={(event) => setCampaignForm((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. WOFBEC overnight prayer chain" />}
+            </Field>
+            <Field id="prayer-kind" label="Kind of prayer">
+              {(control) => (
+                <Select value={campaignForm.kind} onValueChange={(value) => setCampaignForm((current) => ({ ...current, kind: value }))}>
+                  <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="prayer_chain">Event prayer chain</SelectItem><SelectItem value="event">Event prayer</SelectItem><SelectItem value="training">Training prayer</SelectItem><SelectItem value="daily_member">Daily member prayer</SelectItem></SelectContent>
+                </Select>
+              )}
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="prayer-start" label="Starts" required>
+                {(control) => <Input {...control} type="datetime-local" value={campaignForm.starts_at} onChange={(event) => setCampaignForm((current) => ({ ...current, starts_at: event.target.value }))} />}
+              </Field>
+              <Field id="prayer-end" label="Ends" required>
+                {(control) => <Input {...control} type="datetime-local" value={campaignForm.ends_at} onChange={(event) => setCampaignForm((current) => ({ ...current, ends_at: event.target.value }))} />}
+              </Field>
+              <Field id="prayer-program" label="Programme">
+                {(control) => (
+                  <Select value={campaignForm.program_id || "none"} onValueChange={(value) => setCampaignForm((current) => ({ ...current, program_id: value === "none" ? "" : value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">No programme</SelectItem>{programmes.map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="prayer-training" label="Training">
+                {(control) => (
+                  <Select value={campaignForm.training_schedule_id || "none"} onValueChange={(value) => setCampaignForm((current) => ({ ...current, training_schedule_id: value === "none" ? "" : value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">No training</SelectItem>{(schedulesQuery.data ?? []).map((schedule) => <SelectItem key={schedule.id} value={schedule.id}>{schedule.topic}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
-            <div id="prayer-campaign-detail" className="scroll-mt-4 overflow-hidden rounded-3xl border border-border/70 bg-card">
-              {selectedCampaign ? <><div className="border-b border-border/70 p-5 sm:p-6"><div className="flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><Badge variant="outline" className={statusClass(selectedCampaign.status)}>{selectedCampaign.status}</Badge><span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{selectedCampaign.kind.replaceAll("_", " ")}</span></div><h3 className="mt-3 text-xl font-semibold">{selectedCampaign.title}</h3>{selectedCampaign.description && <p className="mt-1 max-w-xl text-sm leading-6 text-muted-foreground">{selectedCampaign.description}</p>}</div><div className="rounded-xl bg-muted/60 px-3 py-2 text-right text-xs text-muted-foreground"><p>{formatDateTime(selectedCampaign.starts_at, selectedCampaign.timezone)}</p><p>to {formatDateTime(selectedCampaign.ends_at, selectedCampaign.timezone)}</p></div></div></div><div className="divide-y divide-border/60">
-                {!slotsQuery.data || !slotMembersQuery.data ? <p role="status" className="p-6 text-center text-sm text-muted-foreground">Loading watches</p> : slots.length === 0 ? <p className="p-6 text-center text-sm text-muted-foreground">This chain has no watches.</p> : slots.map((slot) => {
-                  const members = slotMembers.filter((member) => member.slot_id === slot.id)
-                  const mine = members.some((member) => member.user_id === currentUser?.id)
-                  return <div key={slot.id} className={cn("flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:px-6", mine && "bg-rose-500/5")}><div className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-full border", slot.status === "completed" ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-600" : "border-border bg-background text-muted-foreground")}>{slot.status === "completed" ? <Check className="h-4 w-4" /> : <CircleDot className="h-4 w-4" />}</div><div className="min-w-0 flex-1"><div className="flex flex-wrap items-center gap-2"><p className="font-medium">{slot.label}</p>{mine && <Badge className="border-0 bg-rose-500/15 text-rose-700 dark:text-rose-300">Your watch</Badge>}{slot.team_name && <Badge variant="outline">{slot.team_name}</Badge>}</div><p className="mt-0.5 text-xs text-muted-foreground">{formatWatch(slot.start_at, selectedCampaign.timezone)} – {formatWatch(slot.end_at, selectedCampaign.timezone)}</p><div className="mt-2 flex flex-wrap gap-1.5">{members.length === 0 ? <span className="text-xs text-amber-700 dark:text-amber-300">Awaiting assignment</span> : members.slice(0, 5).map((member) => { const officer = officers.find((item) => item.id === member.user_id); return <span key={member.user_id} className="rounded-full bg-muted px-2 py-1 text-[11px] font-medium">{officer?.full_name || officer?.email || "Officer"}</span> })}{members.length > 5 && <span className="rounded-full bg-muted px-2 py-1 text-[11px]">+{members.length - 5}</span>}</div></div>{canManage && <Button size="sm" variant="outline" aria-label={`Assign ${slot.label}`} onClick={() => openSlot(slot)}>Assign</Button>}</div>
-                })}
-              </div></> : <div className="p-10 text-center text-sm text-muted-foreground">Select a prayer campaign.</div>}
+            <Field id="prayer-description" label="Prayer focus">
+              {(control) => <Textarea {...control} rows={3} value={campaignForm.description} onChange={(event) => setCampaignForm((current) => ({ ...current, description: event.target.value }))} placeholder="Focus, scripture, guidance or special instructions" />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={createCampaignMutation.isPending}>Create hourly watches</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={slotDialogOpen} dirty={differs(slotForm, openedSlotForm) || differs([...selectedMemberIds].sort(), [...openedMemberIds].sort())} onOpenChange={(open) => { if (!saveSlotMutation.isPending) setSlotDialogOpen(open) }}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Assign prayer watch</DialogTitle>
+            <DialogDescription>{editingSlot && `${formatWatch(editingSlot.start_at)} to ${formatWatch(editingSlot.end_at)}`}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={(event) => { event.preventDefault(); if (!slotForm.label.trim()) return toast.error("Add a watch label"); saveSlotMutation.mutate() }} className="mt-4 space-y-4">
+            {/* Who prays is what this form is opened for, so it comes first. */}
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Label htmlFor="watch-team-search">Prayer team</Label>
+                <span className="text-caption text-muted-foreground" aria-live="polite">{selectedMemberIds.length} selected</span>
+              </div>
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" aria-hidden="true" />
+                <Input id="watch-team-search" type="search" value={watchSearch} onChange={(event) => setWatchSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }} placeholder="Officer name" aria-label="Search the prayer team list by name" className="pl-11" />
+              </div>
+              <div className="max-h-56 overflow-y-auto overscroll-contain rounded-lg border-[1.5px] border-input">
+                {officersQuery.isError && !officersQuery.data ? (
+                  <ErrorState title="Could not load officers" onRetry={() => { void officersQuery.refetch() }} retrying={officersQuery.isFetching} />
+                ) : watchOfficers.length === 0 ? (
+                  <p className="p-6 text-center text-body text-muted-foreground">{watchSearchQuery ? "No officers match that search." : "No active officers found."}</p>
+                ) : (
+                  <ul className="divide-y divide-border">
+                    {watchOfficers.map((officer) => {
+                      const selected = selectedMemberIds.includes(officer.id)
+                      return (
+                        <li key={officer.id}>
+                          <button type="button" aria-pressed={selected} onClick={() => setSelectedMemberIds((current) => selected ? current.filter((id) => id !== officer.id) : [...current, officer.id])} className="flex min-h-[52px] w-full items-center gap-3 px-3 py-2 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]">
+                            <TickBox ticked={selected} />
+                            <span className="min-w-0">
+                              <span className="block break-words text-row">{officer.full_name || officer.email}</span>
+                              {officer.oscar && <span className="block break-words text-caption text-muted-foreground">{officer.oscar}</span>}
+                            </span>
+                          </button>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </div>
             </div>
-          </div>}
-        </TabsContent>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="watch-label" label="Label" required>
+                {(control) => <Input {...control} value={slotForm.label} onChange={(event) => setSlotForm((current) => ({ ...current, label: event.target.value }))} />}
+              </Field>
+              <Field id="watch-team" label="Group name">
+                {(control) => <Input {...control} value={slotForm.team_name} onChange={(event) => setSlotForm((current) => ({ ...current, team_name: event.target.value }))} placeholder="e.g. Team A" />}
+              </Field>
+              <Field id="watch-subject" label="Person being prayed for">
+                {(control) => (
+                  <Select value={slotForm.subject_user_id || "none"} onValueChange={(value) => setSlotForm((current) => ({ ...current, subject_user_id: value === "none" ? "" : value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">General prayer</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email || "Unnamed officer"}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="watch-status" label="Status">
+                {(control) => (
+                  <Select value={slotForm.status} onValueChange={(value) => setSlotForm((current) => ({ ...current, status: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>{["scheduled", "reminded", "active", "completed", "missed"].map((status) => <SelectItem key={status} value={status}>{words(status)}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+            </div>
+            <Field id="watch-notes" label="Instructions">
+              {(control) => <Textarea {...control} rows={2} value={slotForm.notes} onChange={(event) => setSlotForm((current) => ({ ...current, notes: event.target.value }))} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveSlotMutation.isPending}>Save assignment</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-        <TabsContent value="care" className="space-y-5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h3 className="text-lg font-semibold">Care coordination</h3><p className="text-sm text-muted-foreground">Visits, charity, practical member support and emergency response.</p></div>{canManage && <Button className="gap-2" onClick={() => setCaseDialogOpen(true)}><Plus className="h-4 w-4" /> New care item</Button>}</div>
-          <div className="flex gap-2 overflow-x-auto pb-1">{["all", "visit", "charity", "member_support", "emergency"].map((filter) => <Button key={filter} size="sm" variant={caseFilter === filter ? "default" : "outline"} onClick={() => setCaseFilter(filter)} className="shrink-0 capitalize">{filter.replaceAll("_", " ")}</Button>)}</div>
-          {casesQuery.isLoading ? <div className="flex min-h-32 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div> : casesQuery.isError ? <ErrorState title="Could not load care items" className="rounded-3xl border" onRetry={() => { void casesQuery.refetch() }} retrying={casesQuery.isFetching} /> : filteredCases.length === 0 ? <div className="rounded-3xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">No care items in this view.</div> : <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">{filteredCases.map((item) => { const config = CASE_TYPES[item.case_type]; const Icon = config.icon; const target = officers.find((officer) => officer.id === item.target_user_id); const owner = officers.find((officer) => officer.id === item.assigned_to); return <article key={item.id} className="rounded-3xl border border-border/70 bg-card p-5"><div className="flex items-start justify-between gap-3"><div className={cn("flex h-10 w-10 items-center justify-center rounded-2xl", config.tone)}><Icon className="h-5 w-5" /></div><div className="flex items-center gap-2">{["welfare_only", "assigned"].includes(item.privacy) && <LockKeyhole className="h-3.5 w-3.5 text-muted-foreground" />}<Badge variant="outline" className={statusClass(item.status)}>{item.status.replaceAll("_", " ")}</Badge></div></div><p className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{config.label}</p><h4 className="mt-1 font-semibold">{item.title}</h4>{item.description && <p className="mt-1 line-clamp-3 text-sm leading-6 text-muted-foreground">{item.description}</p>}<div className="mt-4 space-y-1.5 text-xs text-muted-foreground"><p>For: {target?.full_name || item.beneficiary_name || "Not specified"}</p>{item.event_at && <p className="inline-flex items-center gap-1.5"><CalendarHeart className="h-3.5 w-3.5" />{formatDateTime(item.event_at)}</p>}{owner && <p>Owner: {owner.full_name || owner.email}</p>}</div>{(canManage || (Boolean(currentUser?.id) && item.assigned_to === currentUser?.id)) && <Select value={item.status} disabled={updateCaseStatusMutation.isPending} onValueChange={(status) => updateCaseStatusMutation.mutate({ id: item.id, status })}><SelectTrigger className="mt-4 h-9" aria-label={`Status of ${item.title}`}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="open">Open</SelectItem><SelectItem value="planned">Planned</SelectItem><SelectItem value="in_progress">In progress</SelectItem><SelectItem value="resolved">Resolved</SelectItem><SelectItem value="closed">Closed</SelectItem><SelectItem value="cancelled">Cancelled</SelectItem></SelectContent></Select>}</article> })}</div>}
-        </TabsContent>
+      <Dialog open={caseDialogOpen} dirty={differs(caseForm, EMPTY_CASE)} onOpenChange={(open) => { if (createCaseMutation.isPending) return; setCaseDialogOpen(open); if (!open) setCaseForm(EMPTY_CASE) }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Create care item</DialogTitle>
+            <DialogDescription>Record only the information needed to coordinate support. Emergency contact details are not collected here.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitCase} className="mt-4 space-y-4">
+            <Field id="case-title" label="Title" required>
+              {(control) => <Input {...control} value={caseForm.title} onChange={(event) => setCaseForm((current) => ({ ...current, title: event.target.value }))} placeholder="A concise, respectful description" />}
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="case-type" label="Kind">
+                {(control) => (
+                  <Select value={caseForm.case_type} onValueChange={(value: WelfareCase["case_type"]) => setCaseForm((current) => ({ ...current, case_type: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(CASE_TYPES).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="case-privacy" label="Who can see it">
+                {(control) => (
+                  <Select value={caseForm.privacy} onValueChange={(value) => setCaseForm((current) => ({ ...current, privacy: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="welfare_only">Welfare team only</SelectItem><SelectItem value="assigned">Assigned officers only</SelectItem><SelectItem value="team">Member&apos;s team</SelectItem><SelectItem value="all_members">All members</SelectItem></SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="case-member" label="Member">
+                {(control) => (
+                  <Select value={caseForm.target_user_id || "none"} onValueChange={(value) => setCaseForm((current) => ({ ...current, target_user_id: value === "none" ? "" : value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Someone outside the team</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="case-beneficiary" label="Beneficiary name" hint="If not a TCNP member">
+                {(control) => <Input {...control} value={caseForm.beneficiary_name} onChange={(event) => setCaseForm((current) => ({ ...current, beneficiary_name: event.target.value }))} />}
+              </Field>
+              <Field id="case-date" label="Date and time">
+                {(control) => <Input {...control} type="datetime-local" value={caseForm.event_at} onChange={(event) => setCaseForm((current) => ({ ...current, event_at: event.target.value }))} />}
+              </Field>
+              <Field id="case-owner" label="Assigned coordinator">
+                {(control) => (
+                  <Select value={caseForm.assigned_to || "none"} onValueChange={(value) => setCaseForm((current) => ({ ...current, assigned_to: value === "none" ? "" : value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Unassigned</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+            </div>
+            <Field id="case-description" label="Coordination notes">
+              {(control) => <Textarea {...control} rows={3} value={caseForm.description} onChange={(event) => setCaseForm((current) => ({ ...current, description: event.target.value }))} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={createCaseMutation.isPending}>Create care item</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
 
-        <TabsContent value="celebrations" className="space-y-5">
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center"><div><h3 className="text-lg font-semibold">Team milestones</h3><p className="text-sm text-muted-foreground">Birthday posts and wedding announcements, prepared with care.</p></div>{canManage && <Button className="gap-2" onClick={() => setCelebrationDialogOpen(true)}><Plus className="h-4 w-4" /> New celebration</Button>}</div>
-          <div className="flex gap-2">{["all", "birthday", "wedding"].map((filter) => <Button key={filter} size="sm" variant={celebrationFilter === filter ? "default" : "outline"} onClick={() => setCelebrationFilter(filter)} className="capitalize">{filter}</Button>)}</div>
-          {celebrationsQuery.isLoading ? <div className="flex min-h-32 items-center justify-center"><Loader2 className="h-5 w-5 animate-spin" /></div> : celebrationsQuery.isError ? <ErrorState title="Could not load celebrations" className="rounded-3xl border" onRetry={() => { void celebrationsQuery.refetch() }} retrying={celebrationsQuery.isFetching} /> : filteredCelebrations.length === 0 ? <div className="rounded-3xl border border-dashed px-6 py-12 text-center text-sm text-muted-foreground">No celebrations in this view.</div> : <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">{filteredCelebrations.map((item) => { const target = officers.find((officer) => officer.id === item.target_user_id); const birthday = item.celebration_type === "birthday"; return <article key={item.id} className="relative overflow-hidden rounded-3xl border border-border/70 bg-card p-5"><div className={cn("absolute inset-x-0 top-0 h-1", birthday ? "bg-amber-400" : "bg-rose-400")} /><div className="flex items-start justify-between"><div className={cn("flex h-11 w-11 items-center justify-center rounded-2xl", birthday ? "bg-amber-500/10 text-amber-600" : "bg-rose-500/10 text-rose-600")}>{birthday ? <Gift className="h-5 w-5" /> : <PartyPopper className="h-5 w-5" />}</div><Badge variant="outline" className={statusClass(item.status)}>{item.status}</Badge></div><p className="mt-5 text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">{item.celebration_type}</p><h4 className="mt-1 text-lg font-semibold">{item.title}</h4><p className="mt-1 text-sm font-medium">{target?.full_name || item.celebrant_name || "Team member"}</p>{item.message && <p className="mt-3 line-clamp-4 text-sm leading-6 text-muted-foreground">{item.message}</p>}<p className="mt-4 inline-flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarHeart className="h-3.5 w-3.5" />{new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(new Date(`${item.event_date}T00:00:00Z`))}</p>{canManage && item.status !== "published" && <Button size="sm" variant="outline" className="mt-4 w-full gap-2" onClick={async () => { if (await confirmPublish(item.title)) publishCelebrationMutation.mutate(item.id) }} disabled={publishCelebrationMutation.isPending}><Megaphone className="h-3.5 w-3.5" /> Publish to team</Button>}</article> })}</div>}
-        </TabsContent>
-      </Tabs>
-
-      <Dialog open={campaignDialogOpen} onOpenChange={setCampaignDialogOpen}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>Create a prayer chain</DialogTitle><DialogDescription>The app creates continuous one-hour watches between the selected start and end time.</DialogDescription></DialogHeader><form onSubmit={submitCampaign} className="space-y-4"><div className="space-y-2"><Label htmlFor="prayer-title">Title</Label><Input id="prayer-title" value={campaignForm.title} onChange={(event) => setCampaignForm((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. WOFBEC overnight prayer chain" /></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="prayer-kind">Prayer type</Label><Select value={campaignForm.kind} onValueChange={(value) => setCampaignForm((current) => ({ ...current, kind: value }))}><SelectTrigger id="prayer-kind"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="prayer_chain">Event prayer chain</SelectItem><SelectItem value="event">Event prayer</SelectItem><SelectItem value="training">Training prayer</SelectItem><SelectItem value="daily_member">Daily member prayer</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="prayer-timezone">Timezone</Label><Input id="prayer-timezone" value="Africa/Lagos" disabled /></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="prayer-start">Starts</Label><Input id="prayer-start" type="datetime-local" value={campaignForm.starts_at} onChange={(event) => setCampaignForm((current) => ({ ...current, starts_at: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="prayer-end">Ends</Label><Input id="prayer-end" type="datetime-local" value={campaignForm.ends_at} onChange={(event) => setCampaignForm((current) => ({ ...current, ends_at: event.target.value }))} /></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="prayer-program">Programme (optional)</Label><Select value={campaignForm.program_id || "none"} onValueChange={(value) => setCampaignForm((current) => ({ ...current, program_id: value === "none" ? "" : value }))}><SelectTrigger id="prayer-program"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No programme</SelectItem>{programmes.map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="prayer-training">Training (optional)</Label><Select value={campaignForm.training_schedule_id || "none"} onValueChange={(value) => setCampaignForm((current) => ({ ...current, training_schedule_id: value === "none" ? "" : value }))}><SelectTrigger id="prayer-training"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">No training</SelectItem>{(schedulesQuery.data ?? []).map((schedule) => <SelectItem key={schedule.id} value={schedule.id}>{schedule.topic}</SelectItem>)}</SelectContent></Select></div></div><div className="space-y-2"><Label htmlFor="prayer-description">Prayer focus</Label><Textarea id="prayer-description" rows={3} value={campaignForm.description} onChange={(event) => setCampaignForm((current) => ({ ...current, description: event.target.value }))} placeholder="Focus, scripture, guidance or special instructions" /></div><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCampaignDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={createCampaignMutation.isPending}>{createCampaignMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create hourly watches</Button></div></form></DialogContent></Dialog>
-
-      <Dialog open={slotDialogOpen} onOpenChange={setSlotDialogOpen}><DialogContent className="max-w-2xl"><DialogHeader><DialogTitle>Assign prayer watch</DialogTitle><DialogDescription>{editingSlot && `${formatWatch(editingSlot.start_at)} – ${formatWatch(editingSlot.end_at)}`}</DialogDescription></DialogHeader><form onSubmit={(event) => { event.preventDefault(); if (!slotForm.label.trim()) return toast.error("Add a watch label"); saveSlotMutation.mutate() }} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="watch-label">Label</Label><Input id="watch-label" value={slotForm.label} onChange={(event) => setSlotForm((current) => ({ ...current, label: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="watch-team">Group name</Label><Input id="watch-team" value={slotForm.team_name} onChange={(event) => setSlotForm((current) => ({ ...current, team_name: event.target.value }))} placeholder="e.g. Team A" /></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="watch-subject">Person being prayed for (optional)</Label><Select value={slotForm.subject_user_id || "none"} onValueChange={(value) => setSlotForm((current) => ({ ...current, subject_user_id: value === "none" ? "" : value }))}><SelectTrigger id="watch-subject"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">General prayer</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email || "Unnamed officer"}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="watch-status">Status</Label><Select value={slotForm.status} onValueChange={(value) => setSlotForm((current) => ({ ...current, status: value }))}><SelectTrigger id="watch-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="reminded">Reminded</SelectItem><SelectItem value="active">Active</SelectItem><SelectItem value="completed">Completed</SelectItem><SelectItem value="missed">Missed</SelectItem></SelectContent></Select></div></div><div className="space-y-2"><div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm font-medium">Prayer team</p><span className="text-xs text-muted-foreground" aria-live="polite">{selectedMemberIds.length} selected</span></div><div className="relative"><Search className="pointer-events-none absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" aria-hidden="true" /><Input id="watch-team-search" type="search" value={watchSearch} onChange={(event) => setWatchSearch(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }} placeholder="Search officers by name" aria-label="Search the prayer team list by name" className="pl-8" /></div><div className="max-h-56 overflow-y-auto rounded-2xl border border-border p-2">{officersQuery.isError ? <ErrorState title="Could not load officers" className="py-6" onRetry={() => { void officersQuery.refetch() }} retrying={officersQuery.isFetching} /> : watchOfficers.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{watchSearchQuery ? "No officers match that search." : "No active officers found."}</p> : <div className="grid gap-1 sm:grid-cols-2">{watchOfficers.map((officer) => { const selected = selectedMemberIds.includes(officer.id); return <button key={officer.id} type="button" aria-pressed={selected} onClick={() => setSelectedMemberIds((current) => selected ? current.filter((id) => id !== officer.id) : [...current, officer.id])} className={cn("flex items-center gap-3 rounded-xl p-2.5 text-left transition-colors", selected ? "bg-rose-500/10 text-foreground" : "hover:bg-muted")}><span className={cn("flex h-5 w-5 shrink-0 items-center justify-center rounded-md border", selected && "border-rose-500 bg-rose-500 text-white")}>{selected && <Check className="h-3.5 w-3.5" />}</span><span className="min-w-0"><span className="block truncate text-sm font-medium">{officer.full_name || officer.email}</span>{officer.oscar && <span className="block text-[11px] text-muted-foreground">{officer.oscar}</span>}</span></button> })}</div>}</div></div><div className="space-y-2"><Label htmlFor="watch-notes">Instructions</Label><Textarea id="watch-notes" rows={2} value={slotForm.notes} onChange={(event) => setSlotForm((current) => ({ ...current, notes: event.target.value }))} /></div><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setSlotDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={saveSlotMutation.isPending}>{saveSlotMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Save assignment</Button></div></form></DialogContent></Dialog>
-
-      <Dialog open={caseDialogOpen} onOpenChange={setCaseDialogOpen}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>Create care item</DialogTitle><DialogDescription>Record only the information needed to coordinate support. Emergency contact details are not collected here.</DialogDescription></DialogHeader><form onSubmit={submitCase} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="case-type">Type</Label><Select value={caseForm.case_type} onValueChange={(value: WelfareCase["case_type"]) => setCaseForm((current) => ({ ...current, case_type: value }))}><SelectTrigger id="case-type"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(CASE_TYPES).map(([value, config]) => <SelectItem key={value} value={value}>{config.label}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="case-privacy">Visibility</Label><Select value={caseForm.privacy} onValueChange={(value) => setCaseForm((current) => ({ ...current, privacy: value }))}><SelectTrigger id="case-privacy"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="welfare_only">Welfare team only</SelectItem><SelectItem value="assigned">Assigned officers only</SelectItem><SelectItem value="team">Member&apos;s team</SelectItem><SelectItem value="all_members">All members</SelectItem></SelectContent></Select></div></div><div className="space-y-2"><Label htmlFor="case-title">Title</Label><Input id="case-title" value={caseForm.title} onChange={(event) => setCaseForm((current) => ({ ...current, title: event.target.value }))} placeholder="A concise, respectful description" /></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="case-member">Member (optional)</Label><Select value={caseForm.target_user_id || "none"} onValueChange={(value) => setCaseForm((current) => ({ ...current, target_user_id: value === "none" ? "" : value }))}><SelectTrigger id="case-member"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">External beneficiary</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="case-beneficiary">Beneficiary name</Label><Input id="case-beneficiary" value={caseForm.beneficiary_name} onChange={(event) => setCaseForm((current) => ({ ...current, beneficiary_name: event.target.value }))} placeholder="If not a TCNP member" /></div></div><div className="space-y-2"><Label htmlFor="case-description">Coordination notes</Label><Textarea id="case-description" rows={3} value={caseForm.description} onChange={(event) => setCaseForm((current) => ({ ...current, description: event.target.value }))} /></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="case-date">Date and time</Label><Input id="case-date" type="datetime-local" value={caseForm.event_at} onChange={(event) => setCaseForm((current) => ({ ...current, event_at: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="case-owner">Assigned coordinator</Label><Select value={caseForm.assigned_to || "none"} onValueChange={(value) => setCaseForm((current) => ({ ...current, assigned_to: value === "none" ? "" : value }))}><SelectTrigger id="case-owner"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Unassigned</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email}</SelectItem>)}</SelectContent></Select></div></div><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCaseDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={createCaseMutation.isPending}>{createCaseMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Create care item</Button></div></form></DialogContent></Dialog>
-
-      <Dialog open={celebrationDialogOpen} onOpenChange={setCelebrationDialogOpen}><DialogContent className="max-w-xl"><DialogHeader><DialogTitle>Prepare a team celebration</DialogTitle><DialogDescription>Create a birthday post or marriage announcement for the protocol family.</DialogDescription></DialogHeader><form onSubmit={submitCelebration} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="celebration-type">Type</Label><Select value={celebrationForm.celebration_type} onValueChange={(value: WelfareCelebration["celebration_type"]) => setCelebrationForm((current) => ({ ...current, celebration_type: value }))}><SelectTrigger id="celebration-type"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="birthday">Birthday</SelectItem><SelectItem value="wedding">Wedding</SelectItem></SelectContent></Select></div><div className="space-y-2"><Label htmlFor="celebration-status">Publish state</Label><Select value={celebrationForm.status} onValueChange={(value) => setCelebrationForm((current) => ({ ...current, status: value }))}><SelectTrigger id="celebration-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="draft">Save draft</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Publish now</SelectItem></SelectContent></Select></div></div><div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="celebration-member">Member (optional)</Label><Select value={celebrationForm.target_user_id || "none"} onValueChange={(value) => setCelebrationForm((current) => ({ ...current, target_user_id: value === "none" ? "" : value }))}><SelectTrigger id="celebration-member"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">Enter name manually</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email}</SelectItem>)}</SelectContent></Select></div><div className="space-y-2"><Label htmlFor="celebrant-name">Celebrant name</Label><Input id="celebrant-name" value={celebrationForm.celebrant_name} onChange={(event) => setCelebrationForm((current) => ({ ...current, celebrant_name: event.target.value }))} placeholder="If not selected above" /></div></div><div className="space-y-2"><Label htmlFor="celebration-title">Post title</Label><Input id="celebration-title" value={celebrationForm.title} onChange={(event) => setCelebrationForm((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. Celebrating Ada today" /></div><div className="space-y-2"><Label htmlFor="celebration-date">Event date</Label><Input id="celebration-date" type="date" value={celebrationForm.event_date} onChange={(event) => setCelebrationForm((current) => ({ ...current, event_date: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="celebration-message">Message</Label><Textarea id="celebration-message" rows={4} value={celebrationForm.message} onChange={(event) => setCelebrationForm((current) => ({ ...current, message: event.target.value }))} placeholder="Write a warm message for the whole team" /></div><div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setCelebrationDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={createCelebrationMutation.isPending}>{createCelebrationMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Bell className="mr-2 h-4 w-4" />}Save celebration</Button></div></form></DialogContent></Dialog>
-    </section>
+      <Dialog open={celebrationDialogOpen} dirty={differs(celebrationForm, EMPTY_CELEBRATION)} onOpenChange={(open) => { if (createCelebrationMutation.isPending) return; setCelebrationDialogOpen(open); if (!open) setCelebrationForm(EMPTY_CELEBRATION) }}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Prepare a team celebration</DialogTitle>
+            <DialogDescription>A birthday post or a wedding announcement for the protocol family.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitCelebration} className="mt-4 space-y-4">
+            <Field id="celebration-title" label="Post title" required>
+              {(control) => <Input {...control} value={celebrationForm.title} onChange={(event) => setCelebrationForm((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. Celebrating Ada today" />}
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="celebration-type" label="Kind">
+                {(control) => (
+                  <Select value={celebrationForm.celebration_type} onValueChange={(value: WelfareCelebration["celebration_type"]) => setCelebrationForm((current) => ({ ...current, celebration_type: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="birthday">Birthday</SelectItem><SelectItem value="wedding">Wedding</SelectItem></SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="celebration-date" label="Date" required>
+                {(control) => <Input {...control} type="date" value={celebrationForm.event_date} onChange={(event) => setCelebrationForm((current) => ({ ...current, event_date: event.target.value }))} />}
+              </Field>
+              <Field id="celebration-member" label="Member">
+                {(control) => (
+                  <Select value={celebrationForm.target_user_id || "none"} onValueChange={(value) => setCelebrationForm((current) => ({ ...current, target_user_id: value === "none" ? "" : value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent><SelectItem value="none">Enter name manually</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="celebrant-name" label="Celebrant name" hint="If not chosen as a member">
+                {(control) => <Input {...control} value={celebrationForm.celebrant_name} onChange={(event) => setCelebrationForm((current) => ({ ...current, celebrant_name: event.target.value }))} />}
+              </Field>
+            </div>
+            <Field id="celebration-message" label="Message">
+              {(control) => <Textarea {...control} rows={4} value={celebrationForm.message} onChange={(event) => setCelebrationForm((current) => ({ ...current, message: event.target.value }))} placeholder="Write a warm message for the whole team" />}
+            </Field>
+            <Field id="celebration-status" label="When you save">
+              {(control) => (
+                <Select value={celebrationForm.status} onValueChange={(value) => setCelebrationForm((current) => ({ ...current, status: value }))}>
+                  <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="draft">Save draft</SelectItem><SelectItem value="scheduled">Scheduled</SelectItem><SelectItem value="published">Publish now</SelectItem></SelectContent>
+                </Select>
+              )}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={createCelebrationMutation.isPending}>Save celebration</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
+    </div>
   )
 }

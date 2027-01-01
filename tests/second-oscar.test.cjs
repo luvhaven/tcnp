@@ -120,7 +120,8 @@ test('the route: administrators only, the account first, the second Oscar added 
 
 test('the screens: shown in the officer dialog and on the officer\'s own profile, with no extra request', () => {
   const dialog = read('components/officers/OfficerProfileDialog.tsx')
-  assert.match(dialog, /<span className="text-muted-foreground">Second Oscar:<\/span>/)
+  assert.match(dialog, /<Fact name="Second Oscar">/, 'read by everyone')
+  assert.match(dialog, /<Field\s+label="Second Oscar"/, 'changed by an administrator')
   assert.match(dialog, /SECOND_OSCAR_SLUGS\.filter\(\(slug\) => slug !== firstOscarSlug\)/)
   assert.match(dialog, /\.\.\.\(secondChanged \? \{ second_oscar: secondDraft === NO_SECOND_OSCAR \? null : secondDraft \} : \{\}\)/)
   // It comes with the details the dialog already loads.

@@ -159,12 +159,12 @@ test('the Papa form changes with the box, and clearing it brings everything back
   const everyone = ['needs_water_on_stage', 'needs_face_towels', 'special_requirements', 'phone', 'flight_number', 'food_preferences']
   const topics = () => page.doc.querySelectorAll('input[placeholder="Topic"]').length
 
-  assert.deepEqual(tabs(), ['Basic Info', 'Presentation', 'Preferences', 'Speaking', 'Entourage'])
+  assert.deepEqual(tabs(), ['Basic info', 'Presentation', 'Preferences', 'Speaking', 'Entourage'])
   for (const id of [...speakerIds, ...everyone]) assert.ok(has(id), id)
   assert.equal(topics(), 1); assert.equal(page.doc.getElementById('title').required, true)
 
   await tick()
-  assert.deepEqual(tabs(), ['Basic Info', 'Stage', 'Preferences', 'Ministration', 'Entourage'])
+  assert.deepEqual(tabs(), ['Basic info', 'Stage', 'Preferences', 'Ministration', 'Entourage'])
   for (const id of speakerIds) assert.equal(has(id), false, id)
   for (const id of everyone) assert.ok(has(id), id)
   assert.equal(topics(), 0)
@@ -193,7 +193,7 @@ test('his dossier and briefing card show the stage, not a talk', { skip: !JSDOM 
   const page = await mount(t, (h, load) => h(load('components/papas/PapaDetailsView.tsx').default, { papa: singer }), imports)
   const speech = /Presentation|Slides|Clicker|Stage props|A ladder|Seated|Speaking|Grace/
   assert.doesNotMatch(page.text(), speech)
-  assert.match(page.text(), /Music minister/); assert.match(page.text(), /Water on stage/); assert.match(page.text(), /A stool/); assert.match(page.text(), /Ministration schedule.*Friday · 18:00/)
+  assert.match(page.text(), /Music minister/); assert.match(page.text(), /Water on stage/); assert.match(page.text(), /A stool/); assert.match(page.text(), /Ministration schedule.*Friday 18:00/)
   await page.show(page.h(page.load('components/papas/PapaDetailsView.tsx').default, { papa: speaker }))
   for (const word of ['Presentation', 'Slides', 'Clicker', 'A ladder', 'Seated', 'Speaking schedule', 'Grace']) assert.ok(page.text().includes(word), word)
 
@@ -260,8 +260,8 @@ test('programme schedule: he is not offered as a speaker, and one already assign
     await page.click('Add Speaker')
     assert.deepEqual([...page.doc.querySelectorAll('[role=dialog] select option')].map(node => node.textContent.trim()), expected)
   })
-  await render([], ['Select Speaker', 'Pastor Sam Speaker'], 'speakers only')
-  await render(['papas_basic'], ['Select Speaker', 'Pastor Sam Speaker', 'Tolu Bello'], 'before the database update the list still loads')
+  await render([], ['Choose a Papa', 'Pastor Sam Speaker'], 'speakers only')
+  await render(['papas_basic'], ['Choose a Papa', 'Pastor Sam Speaker', 'Tolu Bello'], 'before the database update the list still loads')
 })
 
 test('My Operations: his duty officer is not asked for slides, and every name still loads without the update', { skip: !JSDOM }, async t => {

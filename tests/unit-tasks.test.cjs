@@ -49,7 +49,7 @@ test('unit task and programme-team notifications open the unit they came from, o
   // The Den keeps its Work tab and its Floor access (overview); Command has no such tabs.
   const own = {
     tasks: { november_den: '/den?tab=work', command: '/command' },
-    team: { november_den: '/den', command: '/command' },
+    team: { november_den: '/den?tab=team', command: '/command' },
   }
   const cases = [['unit_task_assigned', 'tasks'], ['unit_task_status', 'tasks'], ['unit_task_reminder', 'tasks'], ['unit_programme_grant', 'team'], ['oscar_sub_lead', 'team']]
   for (const [kind, tab] of cases) {
@@ -97,7 +97,7 @@ test('the other new kinds route as the design lists', () => {
   assert.equal(route('alpha_timeline_overdue', { program_id: prog, papa_id: 'x&y' }), '/alpha?tab=timeline', 'only ids go in the address')
   // A programme-team grant opens the programme the officer was added to.
   assert.equal(route('unit_programme_grant', { unit_slug: 'tango', program_id: prog }), `/tango?tab=team&programme=${prog}`)
-  assert.equal(route('unit_programme_grant', { unit_slug: 'november_den', program_id: prog }), `/den?programme=${prog}`)
+  assert.equal(route('unit_programme_grant', { unit_slug: 'november_den', program_id: prog }), `/den?tab=team&programme=${prog}`)
   assert.equal(route('unit_programme_grant', { unit_slug: 'tango', program_id: 'not-an-id' }), '/tango?tab=team')
   // Existing Den kinds are unchanged.
   assert.equal(route('den_task_assigned'), '/den?tab=work')

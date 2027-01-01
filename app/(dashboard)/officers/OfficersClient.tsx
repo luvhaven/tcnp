@@ -1,23 +1,23 @@
 "use client"
 
 import { saveFile, saveFileError } from '@/lib/save-file'
-import { useState, useEffect, useMemo, useRef, type KeyboardEvent } from "react"
+import { memo, useState, useEffect, useMemo, useRef } from "react"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { UserCircle, Plus, Edit, Trash2, UserCheck, UserX, Award, Search, LayoutGrid, List, Download, Eye } from "lucide-react"
+import { PageHood } from "@/components/route/PageHood"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { Rows, SearchField, Segmented, Toolbar } from "@/components/route/PageParts"
+import { GroupedList, ListGroup, ListRow } from "@/components/journeys/GroupedList"
+import { ListSkeleton } from "@/components/journeys/ListSkeleton"
+import { Download, Plus, SlidersHorizontal, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { looksLikeImage, photoToBlob, uploadErrorForUser } from '@/lib/headshot-image'
@@ -28,9 +28,9 @@ import { todayInLagos } from '@/lib/lagos-date'
 import { isOpenProgramme, useProgrammes } from '@/lib/use-programmes'
 import { OfficerProfileDialog } from "@/components/officers/OfficerProfileDialog"
 import { StatusBadge } from "@/components/officers/StatusBadge"
+import { extraAccess, GroupNote, OFFICER_COLUMNS, OFFICER_HEADINGS, OfficerCells, OfficerFace, OfficerMenu, officerName, OfficerPickRow, OfficerPresence, teamLabel, TickBox } from "@/components/officers/OfficerRows"
 import { DeclineSignupDialog, sendSignupDecision } from "@/components/officers/DeclineSignupDialog"
-import { cn, isExecutiveRole, isPlatformAdministrator, normalizeOscarLabel, oscarToRole, privilegedAccessLabel } from "@/lib/utils"
-import { Skeleton } from "@/components/ui/skeleton"
+import { cn, isExecutiveRole, isPlatformAdministrator, normalizeOscarLabel, oscarToRole } from "@/lib/utils"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
 import { isPermanentOwnerEmail } from "@/lib/platform-owner"
@@ -115,6 +115,202 @@ const EMPTY_OFFICER_FORM = {
   is_team_head: false
 }
 
+const sortOfficersByHierarchy = (a: Officer, b: Officer) => {
+  // 1. Captains absolutely first
+  if (a.role === 'captain' && b.role !== 'captain') return -1;
+  if (b.role === 'captain' && a.role !== 'captain') return 1;
+
+  // 2. Vice Captains next
+  if (a.role === 'vice_captain' && b.role !== 'vice_captain') return -1;
+  if (b.role === 'vice_captain' && a.role !== 'vice_captain') return 1;
+
+  // 3. Heads next
+  const aIsHead = a.role.startsWith('head_');
+  const bIsHead = b.role.startsWith('head_');
+
+  if (aIsHead && !bIsHead) return -1;
+  if (bIsHead && !aIsHead) return 1;
+
+  // 4. Default to Alphabetical by name
+  return (a.full_name || a.email).localeCompare(b.full_name || b.email);
+}
+
+function groupsOf(list: Officer[]) {
+  return [
+    ...OFFICER_CATEGORIES.map(category => ({ id: category.id, title: category.label, officers: list.filter(o => officerCategoryId(o) === category.id) })),
+    { id: 'other', title: 'Other officers', officers: list.filter(o => officerCategoryId(o) === null) },
+  ].filter(group => group.officers.length > 0)
+    .map(group => ({ ...group, officers: group.officers.sort(sortOfficersByHierarchy) }))
+}
+
+function OfficersByUnit({ officers, renderRow, grid = OFFICER_COLUMNS }: { officers: Officer[]; renderRow: (officer: Officer) => React.ReactNode; grid?: string }) {
+  return (
+    <GroupedList grid={grid} headings={OFFICER_HEADINGS}>
+      {groupsOf(officers).map(group => (
+        <ListGroup key={group.id} title={group.title} count={group.officers.length}>
+          {group.id === 'leadership' && <GroupNote>{leadershipSummary(group.officers)}</GroupNote>}
+          {group.id === ADMIN_WITHOUT_OSCAR && <GroupNote>Every admin must belong to an Oscar. Edit each of these officers and choose their Oscar so they appear in the right group.</GroupNote>}
+          {group.officers.map(renderRow)}
+        </ListGroup>
+      ))}
+    </GroupedList>
+  )
+}
+
+/** What a row can start. One object for the life of the page, so the lists below are not drawn again for a letter typed in a form. */
+type RowActions = {
+  open: (officer: Officer) => void
+  edit: (officer: Officer) => void
+  title: (officer: Officer) => void
+  toggle: (officer: Officer) => void
+  remove: (officer: Officer) => void
+  pick: (id: string, checked: boolean) => void
+  pickAll: (ids: string[], checked: boolean) => void
+}
+
+/** The name in a table opens the profile, so the keyboard has something to stop on. */
+function NameCell({ officer, onOpen }: { officer: Officer; onOpen: (officer: Officer) => void }) {
+  return (
+    <button type="button" onClick={event => { event.stopPropagation(); onOpen(officer) }} className="flex min-h-11 min-w-[13rem] items-center gap-3 text-left">
+      <OfficerFace officer={officer} />
+      <span className="min-w-0">
+        <span className="block break-words text-row">{officer.full_name || 'No name'}</span>
+        <span className="block break-all text-caption text-muted-foreground">{officer.email}</span>
+      </span>
+    </button>
+  )
+}
+
+function RoleCell({ officer }: { officer: Officer }) {
+  const more = [extraAccess(officer), normalizeOscarLabel(officer.oscar)].filter(Boolean).join(', ')
+  return (
+    <>
+      <span className="block text-row">{officerRoleLabel(officer.role)}</span>
+      {more && <span className="block text-caption text-muted-foreground">{more}</span>}
+    </>
+  )
+}
+
+/** What an administrator can do with one officer. A phone keeps all of it in the menu, so the row stays one line of facts. */
+function OfficerButtons({ officer, viewerId, toggling, busy, actions }: { officer: Officer; viewerId: string; toggling: boolean; busy: boolean; actions: RowActions }) {
+  const name = officerName(officer)
+  const active = officerAccountStatus(officer) === 'Active'
+  return (
+    <>
+      <Button variant="outline" size="sm" className="max-nav:hidden" onClick={() => actions.edit(officer)} aria-label={`Edit ${name}`}>Edit</Button>
+      <Button variant="outline" size="sm" className="max-nav:hidden" onClick={() => actions.title(officer)} aria-label={`Title of ${name}`}>Title</Button>
+      <OfficerMenu
+        name={name}
+        pending={toggling}
+        items={[
+          { label: 'Open profile', run: () => actions.open(officer) },
+          { label: 'Edit details', phoneOnly: true, run: () => actions.edit(officer) },
+          { label: 'Role and title', phoneOnly: true, run: () => actions.title(officer) },
+          { label: active ? 'Deactivate' : 'Activate', disabled: busy, run: () => actions.toggle(officer) },
+          officer.role !== 'dev_admin' && officer.id !== viewerId && { label: 'Delete', danger: true, run: () => actions.remove(officer) },
+        ]}
+      />
+    </>
+  )
+}
+
+/** Everyone with an account, by unit or as a table. */
+const DirectoryList = memo(function DirectoryList({ officers, viewMode, onOpen }: { officers: Officer[]; viewMode: 'grid' | 'table'; onOpen: (officer: Officer) => void }) {
+  if (viewMode !== 'table') {
+    return (
+      <OfficersByUnit officers={officers} renderRow={officer => (
+        <ListRow key={officer.id} grid={OFFICER_COLUMNS} onOpen={() => onOpen(officer)}><OfficerCells officer={officer} /></ListRow>
+      )} />
+    )
+  }
+  return (
+    <div className="overflow-hidden rounded-xl bg-card">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Officer</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Unit</TableHead>
+            <TableHead>Team</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead>Phone</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {officers.slice().sort(sortOfficersByHierarchy).map((officer: Officer) => (
+            <TableRow key={officer.id} className="cursor-pointer" onClick={() => onOpen(officer)}>
+              <TableCell><NameCell officer={officer} onOpen={onOpen} /></TableCell>
+              <TableCell><RoleCell officer={officer} /></TableCell>
+              <TableCell className="text-muted-foreground">{OFFICER_CATEGORIES.find(c => c.id === officerCategoryId(officer))?.label || officer.unit || 'None'}</TableCell>
+              <TableCell>
+                {teamLabel(officer.team) ?? <span className="text-muted-foreground">No team</span>}
+                {officer.is_team_head && <span className="block text-caption text-muted-foreground">Team Head</span>}
+              </TableCell>
+              <TableCell><OfficerPresence officer={officer} /></TableCell>
+              <TableCell className="whitespace-nowrap tabular-nums">{officer.phone || <span className="text-muted-foreground">Not given</span>}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+})
+
+/** The same officers with a tick box and what can be done to each. */
+const ManageList = memo(function ManageList({ officers, viewMode, selected, viewerId, togglingId, actions }: {
+  officers: Officer[]
+  viewMode: 'grid' | 'table'
+  selected: string[]
+  viewerId: string
+  /** The officer being activated or deactivated. Only one at a time. */
+  togglingId: string | null
+  actions: RowActions
+}) {
+  const chosen = new Set(selected)
+  const buttons = (officer: Officer) => <OfficerButtons officer={officer} viewerId={viewerId} toggling={togglingId === officer.id} busy={togglingId !== null} actions={actions} />
+  if (viewMode !== 'table') {
+    return (
+      <OfficersByUnit officers={officers} grid={cn(OFFICER_COLUMNS, 'nav:pl-12 nav:pr-[11.5rem]')} renderRow={officer => (
+        <OfficerPickRow key={officer.id} officer={officer} checked={chosen.has(officer.id)} onCheck={checked => actions.pick(officer.id, checked)} onOpen={() => actions.open(officer)}>
+          {buttons(officer)}
+        </OfficerPickRow>
+      )} />
+    )
+  }
+  return (
+    <div className="overflow-hidden rounded-xl bg-card">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead className="w-14 !px-1.5">
+              <TickBox
+                label="Select all visible officers"
+                checked={officers.every(officer => chosen.has(officer.id))}
+                onCheck={checked => actions.pickAll(officers.map(officer => officer.id), checked)}
+              />
+            </TableHead>
+            <TableHead>Officer</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Status</TableHead>
+            <TableHead><span className="sr-only">Actions</span></TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {officers.slice().sort(sortOfficersByHierarchy).map((officer: Officer) => (
+            <TableRow key={officer.id} data-state={chosen.has(officer.id) ? 'selected' : undefined}>
+              <TableCell className="!px-1.5"><TickBox label={`Select ${officerName(officer)}`} checked={chosen.has(officer.id)} onCheck={checked => actions.pick(officer.id, checked)} /></TableCell>
+              <TableCell><NameCell officer={officer} onOpen={actions.open} /></TableCell>
+              <TableCell><RoleCell officer={officer} /></TableCell>
+              <TableCell><StatusBadge status={officerAccountStatus(officer).toLowerCase()} /></TableCell>
+              <TableCell><div className="flex items-center justify-end gap-2">{buttons(officer)}</div></TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+})
+
 export default function OfficersClient({ viewer: currentUser, initialOfficers }: { viewer: OfficersViewer; initialOfficers?: Officer[] }) {
   const supabase = createClient()
   const confirm = useConfirm()
@@ -152,6 +348,8 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
   const [filterRole, setFilterRole] = useState('all')
   const [filterStatus, setFilterStatus] = useState(searchParams.get('status') === 'online' ? 'online' : 'all')
   const [filterTeam, setFilterTeam] = useState('all')
+  // A phone keeps the filters folded away under the search.
+  const [filtersOpen, setFiltersOpen] = useState(false)
 
   useEffect(() => {
     try {
@@ -167,28 +365,6 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
   }
 
   const roles = OFFICER_ROLE_OPTIONS
-  const getRoleLabel = officerRoleLabel
-  const CATEGORIES = OFFICER_CATEGORIES
-
-  const sortOfficersByHierarchy = (a: Officer, b: Officer) => {
-    // 1. Captains absolutely first
-    if (a.role === 'captain' && b.role !== 'captain') return -1;
-    if (b.role === 'captain' && a.role !== 'captain') return 1;
-
-    // 2. Vice Captains next
-    if (a.role === 'vice_captain' && b.role !== 'vice_captain') return -1;
-    if (b.role === 'vice_captain' && a.role !== 'vice_captain') return 1;
-
-    // 3. Heads next
-    const aIsHead = a.role.startsWith('head_');
-    const bIsHead = b.role.startsWith('head_');
-
-    if (aIsHead && !bIsHead) return -1;
-    if (bIsHead && !aIsHead) return 1;
-
-    // 4. Default to Alphabetical by name
-    return (a.full_name || a.email).localeCompare(b.full_name || b.email);
-  }
 
   const canManageOfficers = isPlatformAdministrator(currentUser.role, currentUser.has_admin_access)
   const canAssignElevatedAccess = currentUser.role === 'super_admin'
@@ -276,80 +452,50 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
     window.history.replaceState(null, '', url)
   }
 
-  // Enter or Space opens a clickable card or row, as a click would.
-  const openOnKey = (open: () => void) => (event: KeyboardEvent<HTMLElement>) => {
-    if (event.target !== event.currentTarget) return
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      open()
-    }
-  }
-
-  // On a phone the tabs are one swipeable row; keep the open one in sight.
-  const tabListRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    const list = tabListRef.current
-    const active = list?.querySelector<HTMLElement>('[data-state="active"]')
-    if (!list || !active || list.scrollWidth <= list.clientWidth) return
-    const target = active.getBoundingClientRect().left - list.getBoundingClientRect().left + list.scrollLeft
-      - (list.clientWidth - active.offsetWidth) / 2
-    list.scrollLeft = Math.max(0, target)
-  }, [activeTab])
-
   const showOnlineOfficers = () => {
     selectTab('directory', 'online')
     setFilterStatus('online')
     clearFilters()
   }
-  const showByStatus = (status: 'all' | 'active') => {
-    selectTab('directory', status)
-    setFilterStatus(status)
+  const showEveryone = () => {
+    selectTab('directory', 'all')
+    setFilterStatus('all')
     clearFilters()
   }
 
   // Loading / failure / empty, checked in that order so a failed or
   // still-running load never reads as "no officers".
-  const renderOfficersStatus = (visibleCount: number, className?: string) => {
-    if (officersPending) {
-      return (
-        <div className={cn("space-y-3 py-4", className)} aria-busy="true" aria-label="Loading officers">
-          {Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 w-full" />)}
-        </div>
-      )
-    }
+  const renderOfficersStatus = (visibleCount: number) => {
+    if (officersPending) return <ListSkeleton label="Loading officers" />
     if (officersError && officers.length === 0) {
-      return (
-        <ErrorState
-          className={className}
-          title="Couldn't load officers"
-          onRetry={() => refetchOfficers()}
-          retrying={officersRefetching}
-        />
-      )
+      return <ErrorState className="rounded-xl bg-card" title="Couldn't load officers" onRetry={() => refetchOfficers()} retrying={officersRefetching} />
     }
     if (visibleCount === 0) {
       return officers.length === 0
-        ? <EmptyState className={className} icon={UserCircle} title="No officers yet" />
-        : <EmptyState className={className} icon={UserCircle} title="No officers match your filters" action={<Button variant="outline" onClick={() => { setFilterStatus('all'); clearFilters() }}>Clear filters</Button>} />
+        ? <EmptyState className="rounded-xl bg-card" title="No officers yet" />
+        : <EmptyState className="rounded-xl bg-card" title="No officers match your filters" action={<Button variant="outline" onClick={() => { setFilterStatus('all'); clearFilters() }}>Clear filters</Button>} />
     }
     return null
   }
 
-  const filteredOfficers = filterDirectoryOfficers(officers, { status: filterStatus, role: filterRole, team: filterTeam, search: globalSearch })
+  const filteredOfficers = useMemo(
+    () => filterDirectoryOfficers(officers, { status: filterStatus, role: filterRole, team: filterTeam, search: globalSearch }),
+    [officers, filterStatus, filterRole, filterTeam, globalSearch],
+  )
   // Manage keeps signups awaiting approval (badged Pending) so they can be bulk-selected and deleted.
   const manageOfficers = filteredOfficers
   const pendingOfficers = officers.filter(officer => officer.activation_status === 'pending')
   const visiblePending = filteredOfficers.filter(officer => officer.activation_status === 'pending')
   const visibleSelectedOfficers = selectedOfficers.filter(id => manageOfficers.some(officer => officer.id === id))
   const roleFilterOptions = Array.from(new Set([...roles.map(role => role.value), ...officers.map(officer => canonicalOfficerRole(officer.role))]))
-    .map(value => ({ value, label: getRoleLabel(value) }))
+    .map(value => ({ value, label: officerRoleLabel(value) }))
   const exportToCSV = () => {
     const headers = ['Full Name', 'Email', 'Phone', 'Oscar', 'Role', 'Team', 'Status']
     const csvContent = [
       headers.join(','),
       ...filteredOfficers.filter(o => activeTab !== 'pending' || o.activation_status === 'pending')
         .filter(o => activeTab !== 'directory' || o.activation_status !== 'pending').map((o: Officer) => [
-          o.full_name, o.email, o.phone, normalizeOscarLabel(o.oscar || o.unit), getRoleLabel(o.role), o.team, officerAccountStatus(o)
+          o.full_name, o.email, o.phone, normalizeOscarLabel(o.oscar || o.unit), officerRoleLabel(o.role), o.team, officerAccountStatus(o)
         ].map(officerCSVCell).join(','))
     ].join('\n')
 
@@ -499,7 +645,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
       toggleActivationMutation.mutate({ ...officer, overrideDecline: true })
     }
   }
-  const isToggling = (officer: Officer) => toggleActivationMutation.isPending && toggleActivationMutation.variables?.id === officer.id
+  const togglingId = toggleActivationMutation.isPending ? toggleActivationMutation.variables?.id ?? null : null
 
   const assignTitleMutation = useMutation({
     mutationFn: async (payload: any) => {
@@ -574,7 +720,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
       if (variables?.chatRestored) {
         const officer = officers.find((o: any) => o.id === variables.rpcData?.p_user_id)
         const program = programs.find((p: any) => p.id === variables.rpcData?.p_program_id)
-        toast.success(`${officer?.full_name || 'The officer'} is back in the ${program?.name ? `${program.name} ` : 'programme '}chat.`)
+        toast.success(`${officer?.full_name || 'The officer'} is back in the ${program?.name ? `${program.name} ` : 'Programme '}chat.`)
       }
       setTitleDialogOpen(false)
       setAssignFromDirectoryOpen(false)
@@ -624,22 +770,14 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
     },
   })
 
-  const getInitials = (name: string) => {
-    if (!name) return '??'
-    return name.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2)
-  }
-
-  const getRoleBadgeColor = (role: string) => {
-    switch (role) {
-      case 'dev_admin': return 'bg-foreground text-background'
-      case 'admin': return 'bg-info text-info-foreground'
-      case 'captain': return 'bg-success text-success-foreground'
-      case 'vice_captain': return 'bg-success text-success-foreground'
-      default: return 'bg-secondary text-secondary-foreground'
-    }
-  }
-
   const getTitleByUnit = (unit: string) => titles.filter(t => t.unit === unit)
+  const byName = (a: OfficialTitle, b: OfficialTitle) => a.name.localeCompare(b.name)
+  const titleGroups: [label: string, titles: OfficialTitle[]][] = [
+    ['Leadership', getTitleByUnit('leadership')],
+    ['Command', getTitleByUnit('command')],
+    ['Unit Team Leads', getTitleByUnit('oscar').filter(t => t.is_team_lead).sort(byName)],
+    ['Oscar Units', getTitleByUnit('oscar').filter(t => !t.is_team_lead).sort(byName)],
+  ]
 
   const resetForm = () => {
     setFormData(EMPTY_OFFICER_FORM)
@@ -777,7 +915,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
       toast.error('Select at least one officer')
       return
     }
-    if (!assignForm.program_id) { toast.error('Select an open programme'); return }
+    if (!assignForm.program_id) { toast.error('Choose an open programme'); return }
 
     if (assigningFromDirectory) return
     setAssigningFromDirectory(true)
@@ -929,1027 +1067,448 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
       return name.includes(query) || email.includes(query) || oscar.includes(query) || role.includes(query)
     })
 
-  const renderCategorizedOfficers = (
-    officersList: Officer[],
-    renderCard: (officer: Officer) => React.ReactNode
-  ) => {
-    return (
-      <div className="space-y-8 pb-8">
-        {CATEGORIES.map(category => {
-          const categoryOfficers = officersList
-            .filter(o => officerCategoryId(o) === category.id)
-            .sort(sortOfficersByHierarchy);
-
-          if (categoryOfficers.length === 0) return null;
-
-          return (
-            <div key={category.id} className="space-y-3">
-              <div className="flex items-center gap-2 pb-2 border-b border-border/50">
-                <h3 className="text-lg font-semibold tracking-tight">{category.label}</h3>
-                <Badge variant="secondary" className="rounded-full px-2 py-0.5 text-xs font-normal bg-secondary/50">
-                  {categoryOfficers.length}
-                </Badge>
-              </div>
-              {category.id === 'leadership' && <p className="text-sm text-muted-foreground">{leadershipSummary(categoryOfficers)}</p>}
-              {category.id === ADMIN_WITHOUT_OSCAR && <p className="text-sm text-muted-foreground">Every admin must belong to an Oscar. Edit each of these officers and choose their Oscar so they appear in the right group.</p>}
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {categoryOfficers.map(renderCard)}
-              </div>
-            </div>
-          )
-        })}
-
-        {/* Render Uncategorized at the bottom if any */}
-        {(() => {
-          const uncategorized = officersList
-            .filter(o => officerCategoryId(o) === null)
-            .sort(sortOfficersByHierarchy);
-
-          if (uncategorized.length === 0) return null;
-
-          return (
-            <div key="uncategorized" className="space-y-3 pt-6 mt-8 border-t border-dashed border-border/50">
-              <div className="flex items-center gap-2 pb-2 border-b border-border/50">
-                <h3 className="text-lg font-semibold tracking-tight text-muted-foreground">Other officers</h3>
-                <Badge variant="outline" className="rounded-full px-2 py-0.5 text-xs font-normal">
-                  {uncategorized.length}
-                </Badge>
-              </div>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                  {uncategorized.map(renderCard)}
-              </div>
-            </div>
-          )
-        })()}
-      </div>
-    )
+  const directoryOfficers = useMemo(() => filteredOfficers.filter(officer => officer.activation_status !== 'pending'), [filteredOfficers])
+  const activeCount = officers.filter(officer => officerAccountStatus(officer) === 'Active').length
+  const onlineCount = officers.filter(officer => officer.is_online).length
+  const titledCount = officers.filter(officer => officer.current_title_id).length
+  const filtersOn = [filterStatus, filterRole, filterTeam].filter(value => value !== 'all').length
+  const onlineOnly = activeTab === 'directory' && filterStatus === 'online'
+  const listTab = ['directory', 'manage', 'pending'].includes(activeTab)
+  const addOfficer = () => { resetForm(); setDialogOpen(true) }
+  const openAssign = (ids: string[]) => {
+    setAssignForm({ officer_ids: ids, program_id: '' })
+    setAssignFromDirectoryOpen(true)
   }
 
+  // The rows keep one set of actions; each looks up the newest function when it is used.
+  const latestActions = useRef<RowActions | null>(null)
+  useEffect(() => {
+    latestActions.current = {
+      open: officer => setViewingOfficer(officer),
+      edit: handleEdit,
+      title: handleAssignTitleClick,
+      toggle: officer => { void toggleActivation(officer) },
+      remove: officer => { void handleDelete(officer) },
+      pick: (id, checked) => setSelectedOfficers(prev => checked ? [...new Set([...prev, id])] : prev.filter(other => other !== id)),
+      pickAll: (ids, checked) => setSelectedOfficers(current => toggleVisibleOfficerSelection(current, ids, checked)),
+    }
+  })
+  const [rowActions] = useState<RowActions>(() => ({
+    open: officer => latestActions.current?.open(officer),
+    edit: officer => latestActions.current?.edit(officer),
+    title: officer => latestActions.current?.title(officer),
+    toggle: officer => latestActions.current?.toggle(officer),
+    remove: officer => latestActions.current?.remove(officer),
+    pick: (id, checked) => latestActions.current?.pick(id, checked),
+    pickAll: (ids, checked) => latestActions.current?.pickAll(ids, checked),
+  }))
+
   return (
-    <div className="space-y-6 animate-fade-in">
-      <PageHeader
-        icon={UserCircle}
+    <Tabs value={activeTab} onValueChange={tab => {
+      const nextStatus = tab === 'pending' || filterStatus === 'pending' ? 'all' : filterStatus
+      if (nextStatus !== filterStatus) setFilterStatus(nextStatus)
+      selectTab(tab, nextStatus)
+    }}>
+      <PageHood
         title="Officers"
-        description="Directory and management of all Protocol Officers. Online status refreshes every minute."
+        description={officers.length === 0 ? undefined : `${officers.length} ${officers.length === 1 ? 'officer' : 'officers'}, ${activeCount} active, ${onlineCount} online now`}
         actions={canManageOfficers && (
-          <>
-            <Button variant="outline" onClick={showOnlineOfficers} aria-pressed={activeTab === 'directory' && filterStatus === 'online'}>
-              <UserCheck aria-hidden="true" /> Online officers
-              <Badge variant="secondary">{officers.filter(o => o.is_online).length}</Badge>
-            </Button>
-            <Button onClick={() => { setEditing(null); resetForm(); setDialogOpen(true) }}>
-              <Plus aria-hidden="true" />
-              Add Officer
-            </Button>
-          </>
+          <Button onClick={addOfficer}>
+            <Plus aria-hidden="true" />
+            Add officer
+          </Button>
+        )}
+        quick={canManageOfficers && <Button size="icon" aria-label="Add officer" onClick={addOfficer}><Plus aria-hidden="true" /></Button>}
+        tabs={(
+          <HoodTabsList aria-label="Officer sections">
+            <TabsTrigger value="directory">Directory</TabsTrigger>
+            {canManageOfficers && <TabsTrigger value="manage">Manage</TabsTrigger>}
+            {canManageOfficers && <HoodTab value="pending" count={pendingOfficers.length || null}>Pending</HoodTab>}
+            {canManageOfficers && <HoodTab value="resets" count={pendingResetsCount || null}>Password resets</HoodTab>}
+            {canManageOfficers && <TabsTrigger value="participation">Participation</TabsTrigger>}
+          </HoodTabsList>
         )}
       />
 
-      <StatGrid>
-        <StatCard label="Total Officers" value={officers.length} icon={UserCircle} onClick={() => showByStatus('all')} />
-        <StatCard label="Active accounts" value={officers.filter((o: Officer) => officerAccountStatus(o) === 'Active').length} icon={UserCheck} tone="success" onClick={() => showByStatus('active')} selected={activeTab === 'directory' && filterStatus === 'active'} />
-        <StatCard label="Online Now" value={officers.filter((o: Officer) => o.is_online).length} icon={Eye} tone="info" onClick={showOnlineOfficers} selected={activeTab === 'directory' && filterStatus === 'online'} />
-        <StatCard label="Officers with assigned titles" value={officers.filter((o: Officer) => o.current_title_id).length} icon={Award} tone="primary" />
-      </StatGrid>
-
-      <p className="text-xs text-muted-foreground">Account status is separate from programme assignments. The title count counts officers with a recorded current title, not distinct titles or leadership roles.</p>
-      <Tabs value={activeTab} onValueChange={tab => {
-        const nextStatus = tab === 'pending' || filterStatus === 'pending' ? 'all' : filterStatus
-        if (nextStatus !== filterStatus) setFilterStatus(nextStatus)
-        selectTab(tab, nextStatus)
-      }} className="space-y-4">
-        {/* The filters sit under the tabs: beside them, the last tab was cut off. */}
-        <div className="flex min-w-0 flex-col items-stretch gap-4">
-          {/* A phone gets one swipeable row instead of squeezed tabs. */}
-          <TabsList
-            ref={tabListRef}
-            aria-label="Officer sections"
-            className="w-full max-w-full justify-start [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
-          >
-            <TabsTrigger value="directory">Directory</TabsTrigger>
-            {canManageOfficers && <TabsTrigger value="manage">Manage</TabsTrigger>}
-            {canManageOfficers && <TabsTrigger value="pending">
-              Pending
-              {pendingOfficers.length > 0 && (
-                <Badge variant="destructive" className="ml-2 px-1 text-xs">
-                  {pendingOfficers.length}
-                </Badge>
-              )}
-            </TabsTrigger>}
-            {canManageOfficers && <TabsTrigger value="resets">
-              Password resets
-              {pendingResetsCount > 0 && (
-                <Badge variant="warning" className="ml-2 px-1 text-xs">
-                  {pendingResetsCount}
-                </Badge>
-              )}
-            </TabsTrigger>}
-            {canManageOfficers && <TabsTrigger value="participation">Participation</TabsTrigger>}
-          </TabsList>
-          {/* These act on the officer lists only, so not on resets or participation. */}
-          {['directory', 'manage', 'pending'].includes(activeTab) && <div className="flex flex-wrap items-center gap-2 w-full">
+      <div className="space-y-4">
+        {/* These act on the officer lists only, so not on resets or participation. */}
+        {listTab && (
+          <Toolbar className="gap-x-2">
             {canManageOfficers && (
-              <Button variant="outline" size="sm" onClick={exportToCSV} title="Export to CSV" aria-label="Export officers to CSV" className="h-9 px-2">
-                <Download className="h-4 w-4" aria-hidden="true" />
-              </Button>
-            )}
-            <Select value={filterStatus} onValueChange={status => {
-              setFilterStatus(status)
-              selectTab(status === 'pending' ? 'pending' : activeTab === 'pending' ? 'directory' : activeTab, status)
-            }}>
-              <SelectTrigger className="w-[7.5rem] h-9" aria-label="Filter by account status">
-                <SelectValue placeholder="Status" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="active">Active</SelectItem>
-                <SelectItem value="inactive">Inactive</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="declined">Declined</SelectItem>
-                <SelectItem value="online">
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-2 w-2 rounded-full bg-success inline-block" />
-                    Online
-                  </span>
-                </SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={filterRole} onValueChange={setFilterRole}>
-              <SelectTrigger className="w-[10rem] h-9" aria-label="Filter by role">
-                <SelectValue placeholder="Role" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Roles</SelectItem>
-                {roleFilterOptions.map(r => (
-                  <SelectItem key={r.value} value={r.value}>{r.label} ({officers.filter(officer => canonicalOfficerRole(officer.role) === r.value).length})</SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-            <Select value={filterTeam} onValueChange={setFilterTeam}>
-              <SelectTrigger className="w-[8.75rem] h-9" aria-label="Filter by team">
-                <SelectValue placeholder="Team" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Teams</SelectItem>
-                <SelectItem value="strength">Team Strength</SelectItem>
-                <SelectItem value="wisdom">Team Wisdom</SelectItem>
-                <SelectItem value="swift">Team Swift</SelectItem>
-              </SelectContent>
-            </Select>
-            <div className="hidden h-9 items-center rounded-md border bg-muted/50 p-0.5 md:flex">
-              <Button
-                type="button"
-                variant={viewMode === 'grid' ? "secondary" : "ghost"}
-                size="sm"
-                className="h-full px-2 shadow-none"
-                onClick={() => toggleViewMode('grid')}
-                aria-pressed={viewMode === 'grid'}
-                title="Grid view"
-                aria-label="Grid view"
-              >
-                <LayoutGrid className="h-4 w-4" />
-              </Button>
-              <Button
-                type="button"
-                variant={viewMode === 'table' ? "secondary" : "ghost"}
-                size="sm"
-                className="h-full px-2 shadow-none"
-                onClick={() => toggleViewMode('table')}
-                aria-pressed={viewMode === 'table'}
-                title="List / Table view"
-                aria-label="List view"
-              >
-                <List className="h-4 w-4" />
-              </Button>
-            </div>
-            {canManageOfficers && (
-              <div className="relative order-first w-full sm:order-none sm:w-64">
-                <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                <Input
-                  aria-label="Search officers"
-                  placeholder="Search name, role, Oscar, email…"
-                  className="h-11 border-primary/20 bg-background pl-8 text-base sm:h-9 sm:text-sm"
+              <div className="flex w-full min-w-0 items-center gap-2 nav:w-[17rem]">
+                <SearchField
+                  label="Search officers"
+                  placeholder="Name, role, Oscar or email"
                   value={globalSearch}
                   onChange={(e) => setGlobalSearch(e.target.value)}
+                  className="flex-1 nav:w-auto"
                 />
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="h-12 shrink-0 px-3 nav:hidden"
+                  aria-label={filtersOn ? `Filters, ${filtersOn} on` : 'Filters'}
+                  aria-expanded={filtersOpen}
+                  aria-controls="officer-filters"
+                  onClick={() => setFiltersOpen(open => !open)}
+                >
+                  <SlidersHorizontal aria-hidden="true" />
+                  {filtersOn > 0 && <span className="tabular-nums">{filtersOn}</span>}
+                </Button>
               </div>
             )}
-          </div>}
-        </div>
+            <div id="officer-filters" className={cn('flex min-w-0 flex-[1_1_100%] flex-wrap items-center gap-2 nav:flex-1', canManageOfficers && !filtersOpen && 'max-nav:hidden')}>
+              <Select value={filterStatus} onValueChange={status => {
+                setFilterStatus(status)
+                selectTab(status === 'pending' ? 'pending' : activeTab === 'pending' ? 'directory' : activeTab, status)
+              }}>
+                <SelectTrigger className="h-11 min-w-0 flex-[1_1_8.5rem] nav:max-w-[10rem]" aria-label="Filter by account status">
+                  <SelectValue placeholder="Status" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">Any status</SelectItem>
+                  <SelectItem value="active">Active</SelectItem>
+                  <SelectItem value="inactive">Inactive</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
+                  <SelectItem value="declined">Declined</SelectItem>
+                  <SelectItem value="online">Online</SelectItem>
+                </SelectContent>
+              </Select>
+              <Select value={filterRole} onValueChange={setFilterRole}>
+                <SelectTrigger className="h-11 min-w-0 flex-[1_1_8.5rem] nav:max-w-[14rem]" aria-label="Filter by role">
+                  <SelectValue placeholder="Role" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All roles</SelectItem>
+                  {roleFilterOptions.map(r => (
+                    <SelectItem key={r.value} value={r.value}>{r.label} ({officers.filter(officer => canonicalOfficerRole(officer.role) === r.value).length})</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select value={filterTeam} onValueChange={setFilterTeam}>
+                <SelectTrigger className="h-11 min-w-0 flex-[1_1_8.5rem] nav:max-w-[10rem]" aria-label="Filter by team">
+                  <SelectValue placeholder="Team" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All teams</SelectItem>
+                  <SelectItem value="strength">Team Strength</SelectItem>
+                  <SelectItem value="wisdom">Team Wisdom</SelectItem>
+                  <SelectItem value="swift">Team Swift</SelectItem>
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                variant={onlineOnly ? 'dark' : 'outline'}
+                aria-pressed={onlineOnly}
+                onClick={() => (onlineOnly ? showEveryone() : showOnlineOfficers())}
+              >
+                Online {onlineCount}
+              </Button>
+              <span className="flex min-w-0 items-center gap-2 nav:ml-auto">
+                {activeTab !== 'pending' && (
+                  <Segmented
+                    label="Show officers"
+                    value={viewMode}
+                    onChange={toggleViewMode}
+                    className="hidden md:inline-flex"
+                    options={[
+                      { value: 'grid', label: <>By unit<span className="sr-only"> view</span></> },
+                      { value: 'table', label: <>List<span className="sr-only"> view</span></> },
+                    ]}
+                  />
+                )}
+                {canManageOfficers && (
+                  <Button type="button" variant="outline" onClick={exportToCSV} aria-label="Export officers to CSV">
+                    <Download aria-hidden="true" />
+                    Export
+                  </Button>
+                )}
+              </span>
+            </div>
+          </Toolbar>
+        )}
 
-        <TabsContent value="directory" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle className="flex items-center space-x-2">
-                <UserCircle className="h-5 w-5" />
-                <span>All Officers</span>
-              </CardTitle>
-              <CardDescription>Protocol staff directory</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {renderOfficersStatus(filteredOfficers.filter((o: Officer) => o.activation_status !== 'pending').length) ?? (viewMode === 'table' ? (
-                <div className="rounded-md border table-scroll-wrapper">
-                  <Table>
-                    <TableHeader className="bg-muted/50">
-                      <TableRow>
-                        <TableHead>Officer</TableHead>
-                        <TableHead>Oscar</TableHead>
-                        <TableHead>Role</TableHead>
-                        <TableHead>Team</TableHead>
-                        <TableHead>Status</TableHead>
-                        <TableHead>Phone</TableHead>
-                        <TableHead className="text-right">Profile</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {filteredOfficers
-                        .filter((o: Officer) => o.activation_status !== 'pending')
-                        .sort(sortOfficersByHierarchy)
-                        .map((officer: Officer) => {
-                          const category = CATEGORIES.find(c => c.id === officerCategoryId(officer))
-                          return (
-                            <TableRow
-                              key={officer.id}
-                              className="hover:bg-accent/50 transition-colors cursor-pointer group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                              onClick={() => setViewingOfficer(officer)}
-                              tabIndex={0}
-                              aria-label={`Open profile of ${officer.full_name || officer.email}`}
-                              onKeyDown={openOnKey(() => setViewingOfficer(officer))}
-                            >
-                              <TableCell>
-                                <div className="flex items-center gap-3">
-                                  <Avatar className="h-8 w-8 ring-1 ring-border group-hover:ring-primary/50 transition shrink-0">
-                                    {officer.photo_url ? (
-                                      <AvatarImage src={officer.photo_url} />
-                                    ) : (
-                                      <AvatarFallback className={getRoleBadgeColor(officer.role)}>
-                                        {getInitials(officer.full_name || officer.email)}
-                                      </AvatarFallback>
-                                    )}
-                                  </Avatar>
-                                  <div className="flex flex-col min-w-0">
-                                    <span className={`font-medium group-hover:text-primary transition truncate ${officerAccountStatus(officer) !== 'Active' ? 'text-muted-foreground' : ''}`}>
-                                      {officer.full_name || 'No name'}
-                                    </span>
-                                    <span className="text-xs text-muted-foreground truncate">
-                                      {officer.email}
-                                    </span>
-                                  </div>
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <span className="text-xs font-medium text-muted-foreground">
-                                  {category?.label || officer.unit || '—'}
-                                </span>
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <Badge className={`text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
-                                    {getRoleLabel(officer.role)}
-                                  </Badge>
-                                  {officer.role !== 'admin' && privilegedAccessLabel(officer.role, officer.has_admin_access) && (
-                                    <Badge variant="outline" className="ml-1 text-xs">{privilegedAccessLabel(officer.role, officer.has_admin_access)}</Badge>
-                                  )}
-                                  {officer.oscar && (
-                                    <span className="text-xs text-muted-foreground">
-                                      {officer.oscar}
-                                    </span>
-                                  )}
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                {officer.team ? (
-                                  <Badge variant="outline" className="text-xs uppercase tracking-wide border-primary/40 text-primary">
-                                    {officer.is_team_head ? '★ ' : ''}{officer.team}
-                                  </Badge>
-                                ) : (
-                                  <span className="text-xs text-muted-foreground">—</span>
-                                )}
-                              </TableCell>
-                              <TableCell>
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <div className="flex items-center space-x-1.5">
-                                    <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                                    <span className="text-xs text-muted-foreground capitalize">
-                                      {officer.is_online ? 'online' : 'offline'}
-                                    </span>
-                                  </div>
-                                  {officerAccountStatus(officer) !== 'Active' && (
-                                    <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
-                                  )}
-                                </div>
-                              </TableCell>
-                              <TableCell>
-                                <span className="text-xs text-muted-foreground">
-                                  {officer.phone || '—'}
-                                </span>
-                              </TableCell>
-                              <TableCell className="text-right">
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="h-8 w-8 p-0 hover:text-primary"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setViewingOfficer(officer)
-                                  }}
-                                  title="View Full Profile"
-                                  aria-label={`View profile of ${officer.full_name || officer.email}`}
-                                >
-                                  <Eye className="h-4 w-4" aria-hidden="true" />
-                                </Button>
-                              </TableCell>
-                            </TableRow>
-                          )
-                        })}
-                    </TableBody>
-                  </Table>
-                </div>
-              ) : (
-                renderCategorizedOfficers(
-                  filteredOfficers.filter((o: Officer) => o.activation_status !== 'pending'),
-                  (officer: Officer) => (
-                    <div
-                      key={officer.id}
-                      onClick={() => setViewingOfficer(officer)}
-                      role="button"
-                      tabIndex={0}
-                      aria-label={`Open profile of ${officer.full_name || officer.email}`}
-                      onKeyDown={openOnKey(() => setViewingOfficer(officer))}
-                      className="group flex min-w-0 items-center gap-3 overflow-hidden rounded-lg border bg-card p-4 transition-all hover:bg-accent hover:border-primary/40 hover:shadow-md cursor-pointer relative focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                    >
-                      <Avatar className="shrink-0 group-hover:ring-2 group-hover:ring-primary/40 transition">
-                        {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback className={getRoleBadgeColor(officer.role)}>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
-                      </Avatar>
-                      <div className="min-w-0 flex-1 overflow-hidden">
-                        <div className="flex items-center justify-between gap-1">
-                          <p className="truncate font-medium group-hover:text-primary transition-colors">{officer.full_name || 'No name'}</p>
-                          <Eye className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-primary opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-                        </div>
-                        <p className="truncate text-xs text-muted-foreground">{officer.email}</p>
-                        <div className="mt-2 flex min-w-0 items-center justify-between gap-2">
-                          <div className="flex min-w-0 flex-wrap items-center gap-1">
-                            <Badge className={`max-w-full truncate text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
-                              {getRoleLabel(officer.role)}
-                            </Badge>
-                            {officer.team && (
-                              <Badge variant="outline" className="text-xs uppercase tracking-wide border-primary/40 text-primary">
-                                {officer.is_team_head ? '★ ' : ''}{officer.team}
-                              </Badge>
-                            )}
-                          </div>
-                          <div className="flex items-center space-x-1 shrink-0">
-                            <div className={`h-2 w-2 rounded-full ${officer.is_online ? 'bg-success' : 'bg-muted-foreground/40'}`} />
-                            <span className="sr-only text-xs text-muted-foreground sm:not-sr-only">
-                              {officer.is_online ? 'online' : 'offline'}
-                            </span>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )
-                )
-              ))}
-            </CardContent>
-          </Card>
+        {listTab && officersError && officers.length > 0 && (
+          <div role="alert" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+            <span className="min-w-0 flex-[1_1_14rem]"><b className="font-bold">The list could not be refreshed.</b> This is the last one we loaded.</span>
+            <Button variant="outline" onClick={() => { void refetchOfficers() }} pending={officersRefetching}>Try again</Button>
+          </div>
+        )}
+
+        <TabsContent value="directory" className="mt-0 space-y-4">
+          {renderOfficersStatus(directoryOfficers.length) ?? (
+            <>
+              <DirectoryList officers={directoryOfficers} viewMode={viewMode} onOpen={rowActions.open} />
+              <p className="max-w-prose px-2 text-caption text-muted-foreground nav:px-0">
+                {titledCount} {titledCount === 1 ? 'officer has' : 'officers have'} a current title on record. Account status is separate from programme assignments. Who is online refreshes every minute.
+              </p>
+            </>
+          )}
         </TabsContent>
 
         {canManageOfficers && (
-          <TabsContent value="manage" className="space-y-4">
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
-              <p className="text-sm text-muted-foreground">
-                Edit officer details and assign titles and duties across programmes
-              </p>
-              {/* Wraps on a phone, with the long labels shortened there. */}
-              <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto sm:justify-end">
-                {visibleSelectedOfficers.length > 0 && (
-                  <>
-                    <Button variant="ghost" onClick={() => setSelectedOfficers([])} className="text-muted-foreground h-9 px-3" aria-label="Cancel Selection" disabled={!!bulkDeleting}>
-                      <span className="sm:hidden">Clear</span>
-                      <span className="hidden sm:inline">Cancel Selection</span>
-                    </Button>
-                    <Button variant="outline" onClick={() => {
-                      setAssignForm({ officer_ids: visibleSelectedOfficers, program_id: '' })
-                      setAssignFromDirectoryOpen(true)
-                    }} className="gap-2" disabled={!!bulkDeleting} aria-label={`Assign Selected (${visibleSelectedOfficers.length}) to Programme`}>
-                      <UserCheck className="h-4 w-4" aria-hidden="true" />
-                      <span className="sm:hidden">Assign ({visibleSelectedOfficers.length})</span>
-                      <span className="hidden sm:inline">Assign Selected ({visibleSelectedOfficers.length}) to Programme</span>
-                    </Button>
-                    <Button variant="destructive" onClick={handleBulkDelete} className="gap-2" pending={!!bulkDeleting} aria-label={bulkDeleting ? `Deleting ${bulkDeleting.done} of ${bulkDeleting.total}` : `Delete Selected (${visibleSelectedOfficers.length})`}>
-                      {bulkDeleting ? <span>Deleting {bulkDeleting.done} of {bulkDeleting.total}</span> : <>
-                        <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        <span className="sm:hidden">Delete ({visibleSelectedOfficers.length})</span>
-                        <span className="hidden sm:inline">Delete Selected ({visibleSelectedOfficers.length})</span>
-                      </>}
-                    </Button>
-                  </>
-                )}
-                <Button onClick={() => {
-                  setAssignForm({ officer_ids: [], program_id: '' })
-                  setAssignFromDirectoryOpen(true)
-                }} className="gap-2">
-                  <UserCheck className="h-4 w-4" aria-hidden="true" />
-                  <span>Assign from Directory</span>
+          <TabsContent value="manage" className="mt-0 space-y-4">
+            {visibleSelectedOfficers.length > 0 ? (
+              // Stays in sight: the officers ticked can be a long way down the list.
+              <div className="sticky top-[calc(var(--strip-h)+0.5rem)] z-20 flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card p-2 pl-3.5 shadow-elevation-md">
+                <p role="status" className="mr-auto min-w-0 text-row tabular-nums">{visibleSelectedOfficers.length} selected</p>
+                <Button variant="ghost" onClick={() => setSelectedOfficers([])} aria-label="Cancel Selection" disabled={!!bulkDeleting}>Clear</Button>
+                <Button variant="dark" onClick={() => openAssign(visibleSelectedOfficers)} disabled={!!bulkDeleting} aria-label={`Assign Selected (${visibleSelectedOfficers.length}) to programme`}>
+                  Assign<span className="hidden sm:inline"> Selected</span>
+                </Button>
+                <Button variant="destructive" onClick={handleBulkDelete} pending={!!bulkDeleting} aria-label={bulkDeleting ? `Deleting ${bulkDeleting.done} of ${bulkDeleting.total}` : `Delete Selected (${visibleSelectedOfficers.length})`}>
+                  {bulkDeleting ? `Deleting ${bulkDeleting.done} of ${bulkDeleting.total}` : <><Trash2 aria-hidden="true" />Delete</>}
                 </Button>
               </div>
-            </div>
-
-            {renderOfficersStatus(manageOfficers.length, "border rounded-lg bg-card") ?? (viewMode === 'table' ? (
-              <div className="rounded-md border table-scroll-wrapper">
-                <Table>
-                  <TableHeader className="bg-muted/50">
-                    <TableRow>
-                      <TableHead className="w-[50px] text-center">
-                        <input
-                          type="checkbox"
-                          aria-label="Select all visible officers"
-                          checked={manageOfficers.length > 0 && manageOfficers.every(officer => selectedOfficers.includes(officer.id))}
-                          onChange={(e) => {
-                            setSelectedOfficers(current => toggleVisibleOfficerSelection(current, manageOfficers.map(officer => officer.id), e.target.checked))
-                          }}
-                          className="h-4 w-4 rounded border-input text-primary focus:ring-primary bg-background dark:bg-background/50 accent-primary/80"
-                        />
-                      </TableHead>
-                      <TableHead>Officer</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead>Role</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {manageOfficers.slice().sort(sortOfficersByHierarchy).map((officer: Officer) => (
-                      <TableRow key={officer.id} className="hover:bg-accent/50 transition-colors">
-                        <TableCell className="text-center">
-                          <input
-                            type="checkbox"
-                            aria-label={`Select ${officer.full_name || officer.email}`}
-                            checked={selectedOfficers.includes(officer.id)}
-                            onChange={(e) => {
-                              if (e.target.checked) setSelectedOfficers(prev => [...new Set([...prev, officer.id])])
-                              else setSelectedOfficers(prev => prev.filter(id => id !== officer.id))
-                            }}
-                            className="h-4 w-4 rounded border-input text-primary focus:ring-primary bg-background dark:bg-background/50 accent-primary/80"
-                          />
-                        </TableCell>
-                        <TableCell className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                          <div className="flex items-center gap-3 group">
-                            <Avatar className="h-8 w-8 ring-1 ring-border group-hover:ring-primary/50 transition">
-                              {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback className={getRoleBadgeColor(officer.role)}>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
-                            </Avatar>
-                            <div className="flex flex-col">
-                              <span className={`font-medium group-hover:text-primary transition ${officerAccountStatus(officer) !== 'Active' ? 'text-muted-foreground' : ''}`}>{officer.full_name || 'No name'}</span>
-                              <span className="text-xs text-muted-foreground">{officer.email}</span>
-                            </div>
-                          </div>
-                        </TableCell>
-                        <TableCell>
-                          <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
-                        </TableCell>
-                        <TableCell>
-                          <Badge className={`text-xs uppercase tracking-wide ${getRoleBadgeColor(officer.role)}`}>
-                            {getRoleLabel(officer.role)}
-                          </Badge>
-                          {officer.oscar && <span className="ml-2 text-xs text-muted-foreground">{officer.oscar}</span>}
-                        </TableCell>
-                        <TableCell className="text-right">
-                          <div className="flex justify-end gap-1">
-                            <Button size="sm" variant="ghost" className="h-9 w-9 p-0 hover:text-primary" onClick={() => setViewingOfficer(officer)} title="View Full Profile" aria-label={`View profile of ${officer.full_name || officer.email}`}>
-                              <Eye className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                            <Button size="sm" variant="ghost" className="h-9 w-9 p-0" onClick={() => handleEdit(officer)} title="Edit" aria-label={`Edit ${officer.full_name || officer.email}`}>
-                              <Edit className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                            <Button size="sm" variant="ghost" className="h-9 w-9 p-0" onClick={() => handleAssignTitleClick(officer)} title="Assign Title" aria-label={`Assign title to ${officer.full_name || officer.email}`}>
-                              <Award className="h-4 w-4" aria-hidden="true" />
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className={`h-9 w-9 p-0 ${officerAccountStatus(officer) === 'Active' ? 'text-warning' : 'text-success'}`}
-                              onClick={() => { void toggleActivation(officer) }}
-                              pending={isToggling(officer)}
-                              disabled={toggleActivationMutation.isPending}
-                              title={officerAccountStatus(officer) === 'Active' ? "Deactivate" : "Activate"}
-                              aria-label={`${officerAccountStatus(officer) === 'Active' ? 'Deactivate' : 'Activate'} ${officer.full_name || officer.email}`}
-                            >
-                              {!isToggling(officer) && (officerAccountStatus(officer) === 'Active' ? <UserX className="h-4 w-4" aria-hidden="true" /> : <UserCheck className="h-4 w-4" aria-hidden="true" />)}
-                            </Button>
-                            {officer.role !== 'dev_admin' && officer.id !== currentUser.id && (
-                              <Button size="sm" variant="ghost" className="h-9 w-9 p-0 hover:text-destructive hover:bg-destructive/10" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
-                                <Trash2 className="h-4 w-4 shrink-0 transition" aria-hidden="true" />
-                              </Button>
-                            )}
-                          </div>
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
             ) : (
-              renderCategorizedOfficers(
-                manageOfficers,
-                (officer: Officer) => (
-                  <div
-                    key={officer.id}
-                  >
-                    <Card className="transition-all hover:-translate-y-0.5 hover:shadow-md h-full flex flex-col">
-                      <CardHeader className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-3">
-                            {/* The label is the tap area; the box alone is too small for a thumb. */}
-                            <label className="-m-3 flex cursor-pointer p-3" onClick={(e) => e.stopPropagation()}>
-                              <input
-                                type="checkbox"
-                                aria-label={`Select ${officer.full_name || officer.email}`}
-                                checked={selectedOfficers.includes(officer.id)}
-                                onChange={(e) => {
-                                  if (e.target.checked) setSelectedOfficers(prev => [...new Set([...prev, officer.id])])
-                                  else setSelectedOfficers(prev => prev.filter(id => id !== officer.id))
-                                }}
-                                className="h-4 w-4 rounded border-input text-primary focus:ring-primary bg-background dark:bg-background/50 accent-primary/80"
-                              />
-                            </label>
-                            <Avatar>
-                              {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback className={getRoleBadgeColor(officer.role)}>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
-                            </Avatar>
-                            <div className="min-w-0">
-                              <CardTitle className="text-base hover:text-primary transition-colors">{officer.full_name || 'No Name'}</CardTitle>
-                              <CardDescription className="break-all text-xs">{officer.email}</CardDescription>
-                            </div>
-                          </div>
-                          <div className="flex gap-1 shrink-0">
-                            <StatusBadge status={officerAccountStatus(officer).toLowerCase()} />
-                          </div>
-                        </div>
-                      </CardHeader>
-                      <CardContent className="space-y-3 flex-1 flex flex-col justify-between">
-                        <div className="space-y-1 text-sm cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                          <div className="flex items-center justify-between">
-                            <span className="text-muted-foreground">Role:</span>
-                            <Badge className={getRoleBadgeColor(officer.role)}>
-                              {getRoleLabel(officer.role)}
-                            </Badge>
-                          </div>
-                          {officer.phone && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Phone:</span>
-                              <span className="font-medium">{officer.phone}</span>
-                            </div>
-                          )}
-                          {(officer.oscar || officer.unit) && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Oscar:</span>
-                              <Badge variant="outline">{normalizeOscarLabel(officer.oscar || officer.unit)}</Badge>
-                            </div>
-                          )}
-                          {officer.team && (
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Team:</span>
-                              <Badge variant="secondary" className="capitalize">{officer.is_team_head ? '★ ' : ''}{officer.team}</Badge>
-                            </div>
-                          )}
-                        </div>
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-2 nav:px-0">
+                <p className="min-w-0 flex-[1_1_16rem] text-body text-muted-foreground">Tick officers to act on several at once, or open one to see everything.</p>
+                <Button variant="outline" onClick={() => openAssign([])}>Assign from Directory</Button>
+              </div>
+            )}
 
-                        <div className="flex flex-wrap gap-1.5 pt-2 border-t mt-4">
-                          <Button size="sm" variant="secondary" className="flex-1 min-w-[70px]" onClick={() => setViewingOfficer(officer)}>
-                            <Eye className="h-3 w-3 mr-1" />
-                            Profile
-                          </Button>
-                          <Button size="sm" variant="outline" className="flex-1 min-w-[65px]" onClick={() => handleEdit(officer)}>
-                            <Edit className="h-3 w-3 mr-1" />
-                            Edit
-                          </Button>
-                          <Button size="sm" variant="outline" className="flex-1 min-w-[65px]" onClick={() => handleAssignTitleClick(officer)}>
-                            <Award className="h-3 w-3 mr-1" />
-                            Title
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() => { void toggleActivation(officer) }}
-                            pending={isToggling(officer)}
-                            disabled={toggleActivationMutation.isPending}
-                            title={officerAccountStatus(officer) === 'Active' ? "Deactivate" : "Activate"}
-                            aria-label={`${officerAccountStatus(officer) === 'Active' ? 'Deactivate' : 'Activate'} ${officer.full_name || officer.email}`}
-                          >
-                            {!isToggling(officer) && (officerAccountStatus(officer) === 'Active' ? <UserX className="h-3 w-3" aria-hidden="true" /> : <UserCheck className="h-3 w-3" aria-hidden="true" />)}
-                          </Button>
-                          {officer.role !== 'dev_admin' && officer.id !== currentUser.id && (
-                            <Button size="sm" variant="outline" onClick={() => handleDelete(officer)} title="Delete" aria-label={`Delete ${officer.full_name || officer.email}`}>
-                              <Trash2 className="h-3 w-3 text-destructive" aria-hidden="true" />
-                            </Button>
-                          )}
-                        </div>
-                      </CardContent>
-                    </Card>
-                  </div>
-                )
-              )
-            ))}
+            {renderOfficersStatus(manageOfficers.length) ?? (
+              <ManageList officers={manageOfficers} viewMode={viewMode} selected={selectedOfficers} viewerId={currentUser.id} togglingId={togglingId} actions={rowActions} />
+            )}
           </TabsContent>
         )}
 
         {canManageOfficers && (
-          <TabsContent value="pending" className="space-y-4">
-            <div className="flex items-center justify-between mb-4">
-              <p className="text-sm text-muted-foreground">
-                People who signed up and are waiting for access. Approve them, or decline with a reason.
-              </p>
-            </div>
+          <TabsContent value="pending" className="mt-0 space-y-3">
             {officersPending || (officersError && officers.length === 0) ? renderOfficersStatus(0) : pendingOfficers.length === 0 ? (
-              <EmptyState icon={UserCheck} title="No sign-ups waiting" />
+              <EmptyState className="rounded-xl bg-card" road="finished" title="No sign-ups waiting" />
             ) : visiblePending.length === 0 ? (
               <EmptyState
-                icon={UserCheck}
+                className="rounded-xl bg-card"
                 title="No pending sign-ups match your filters"
                 description={`${pendingOfficers.length} waiting in total.`}
                 action={<Button variant="outline" onClick={() => { setFilterStatus('all'); clearFilters() }}>Clear filters</Button>}
               />
-            ) : viewMode === 'table' ? (
-              <div className="rounded-md border table-scroll-wrapper">
-                <Table>
-                  <TableHeader className="bg-muted/50">
-                    <TableRow>
-                      <TableHead>Officer</TableHead>
-                      <TableHead>Requested role</TableHead>
-                      <TableHead>Oscar</TableHead>
-                      <TableHead>Phone</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Actions</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {visiblePending.map((officer: Officer) => (
-                        <TableRow key={officer.id} className="hover:bg-accent/50 transition-colors">
-                          <TableCell className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                            <div className="flex items-center gap-3 group">
-                              <Avatar className="h-8 w-8 ring-1 ring-border group-hover:ring-primary/50 transition">
-                                {officer.photo_url ? (
-                                  <AvatarImage src={officer.photo_url} />
-                                ) : (
-                                  <AvatarFallback>
-                                    {getInitials(officer.full_name || officer.email)}
-                                  </AvatarFallback>
-                                )}
-                              </Avatar>
-                              <div className="flex flex-col">
-                                <span className="font-medium group-hover:text-primary transition">{officer.full_name || 'No name'}</span>
-                                <span className="text-xs text-muted-foreground">{officer.email}</span>
-                              </div>
-                            </div>
-                          </TableCell>
-                          <TableCell>
-                            <Badge className={getRoleBadgeColor(officer.role)}>
-                              {getRoleLabel(officer.role)}
-                            </Badge>
-                          </TableCell>
-                          <TableCell>
-                            {officer.oscar ? <Badge variant="outline">{officer.oscar}</Badge> : <span className="text-xs text-muted-foreground">—</span>}
-                          </TableCell>
-                          <TableCell>
-                            <span className="text-xs text-muted-foreground">{officer.phone || '—'}</span>
-                          </TableCell>
-                          <TableCell>
-                            <StatusBadge status="pending" />
-                          </TableCell>
-                          <TableCell className="text-right">
-                            <div className="flex justify-end gap-1">
-                              <Button size="sm" variant="ghost" className="h-9 w-9 p-0" onClick={() => setViewingOfficer(officer)} title="View Full Profile" aria-label={`View profile of ${officer.full_name || officer.email}`}>
-                                <Eye className="h-4 w-4" aria-hidden="true" />
-                              </Button>
-                              <Button size="sm" className="bg-success text-success-foreground hover:bg-success/90 h-9 px-2 text-xs" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
-                                {!isToggling(officer) && <UserCheck className="h-3.5 w-3.5 mr-1" aria-hidden="true" />}
-                                Approve
-                              </Button>
-                              <Button size="sm" variant="outline" className="h-9 px-2 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeclining(officer)} aria-label={`Decline ${officer.full_name || officer.email}`}>
-                                Decline
-                              </Button>
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                  </TableBody>
-                </Table>
-              </div>
             ) : (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+              <>
+                <p className="px-2 text-body text-muted-foreground nav:px-0">People who signed up and are waiting for access. Approve them, or decline with a reason.</p>
+                <Rows aria-label="Pending sign-ups">
                   {visiblePending.map((officer: Officer) => (
-                    <div
-                      key={officer.id}
-                    >
-                      <Card className="transition-all hover:-translate-y-0.5 hover:shadow-md h-full flex flex-col border-warning/40 bg-warning/5">
-                        <CardHeader className="cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                          <div className="flex items-start justify-between">
-                            <div className="flex items-center gap-3">
-                              <Avatar>
-                                {officer.photo_url ? <AvatarImage src={officer.photo_url} /> : <AvatarFallback>{getInitials(officer.full_name || officer.email)}</AvatarFallback>}
-                              </Avatar>
-                              <div>
-                                <CardTitle className="text-base hover:text-primary transition-colors">{officer.full_name || 'No Name'}</CardTitle>
-                                <CardDescription className="text-xs">{officer.email}</CardDescription>
-                              </div>
-                            </div>
-                            <StatusBadge status="pending" />
-                          </div>
-                        </CardHeader>
-                        <CardContent className="space-y-3 flex-1 flex flex-col justify-between">
-                          <div className="space-y-1 text-sm cursor-pointer" onClick={() => setViewingOfficer(officer)}>
-                            <div className="flex items-center justify-between">
-                              <span className="text-muted-foreground">Requested role:</span>
-                              <Badge className={getRoleBadgeColor(officer.role)}>
-                                {getRoleLabel(officer.role)}
-                              </Badge>
-                            </div>
-                            {officer.phone && (
-                              <div className="flex items-center justify-between">
-                                <span className="text-muted-foreground">Phone:</span>
-                                <span className="font-medium">{officer.phone}</span>
-                              </div>
-                            )}
-                            {officer.oscar && (
-                              <div className="flex items-center justify-between">
-                                <span className="text-muted-foreground">Oscar:</span>
-                                <Badge variant="outline">{normalizeOscarLabel(officer.oscar)}</Badge>
-                              </div>
-                            )}
-                            {officer.team && (
-                              <div className="flex items-center justify-between">
-                                <span className="text-muted-foreground">Team:</span>
-                                <Badge variant="secondary" className="capitalize">{officer.team}</Badge>
-                              </div>
-                            )}
-                          </div>
-
-                          <div className="flex gap-2 pt-2 border-t mt-4">
-                            <Button size="sm" variant="outline" onClick={() => setViewingOfficer(officer)} title="View Full Profile">
-                              <Eye className="h-4 w-4 mr-1" />
-                              Details
-                            </Button>
-                            <Button size="sm" className="flex-1 bg-success text-success-foreground hover:bg-success/90" onClick={() => { void toggleActivation(officer) }} pending={isToggling(officer)} disabled={toggleActivationMutation.isPending}>
-                              {!isToggling(officer) && <UserCheck className="h-4 w-4 mr-2" aria-hidden="true" />}
-                              Approve
-                            </Button>
-                            <Button size="sm" variant="outline" className="text-destructive hover:bg-destructive/10 hover:text-destructive" onClick={() => setDeclining(officer)} aria-label={`Decline ${officer.full_name || officer.email}`}>
-                              Decline
-                            </Button>
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </div>
+                    <li key={officer.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border px-3.5 py-2.5 first:border-t-0 nav:px-4">
+                      <button type="button" onClick={() => setViewingOfficer(officer)} className="-my-1 flex min-h-11 min-w-0 flex-[1_1_16rem] items-center gap-3 rounded-md py-1 text-left">
+                        <OfficerFace officer={officer} className="self-start" />
+                        <span className="min-w-0">
+                          <span className="block break-words text-row">{officer.full_name || 'No name'}</span>
+                          <span className="block break-words text-caption text-foreground">
+                            Asks to be {officerRoleLabel(officer.role)}{[normalizeOscarLabel(officer.oscar), teamLabel(officer.team)].filter(Boolean).map(fact => `, ${fact}`)}
+                          </span>
+                          <span className="block break-words text-caption text-muted-foreground">
+                            <span className="break-all">{officer.email}</span>{officer.phone && <span className="tabular-nums">, {officer.phone}</span>}
+                          </span>
+                        </span>
+                      </button>
+                      <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+                        <Button variant="outline" onClick={() => setDeclining(officer)} aria-label={`Decline ${officerName(officer)}`}>Decline</Button>
+                        <Button variant="dark" onClick={() => { void toggleActivation(officer) }} pending={togglingId === officer.id} disabled={toggleActivationMutation.isPending} aria-label={`Approve ${officerName(officer)}`}>Approve</Button>
+                      </div>
+                    </li>
                   ))}
-              </div>
+                </Rows>
+              </>
             )}
           </TabsContent>
         )}
         {canManageOfficers && (
-          <TabsContent value="resets" className="space-y-4">
+          <TabsContent value="resets" className="mt-0">
             <PasswordResetRequestsTab />
           </TabsContent>
         )}
         {canManageOfficers && (
-          <TabsContent value="participation" className="space-y-4">
+          <TabsContent value="participation" className="mt-0">
             <OfficerParticipation />
           </TabsContent>
         )}
-      </Tabs>
+      </div>
 
       <Dialog open={dialogOpen} onOpenChange={open => { setDialogOpen(open); if (!open) resetForm() }} dirty={JSON.stringify(formData) !== JSON.stringify(formStart)}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+        <DialogContent>
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit Officer' : 'Add Protocol Officer'}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit officer' : 'Add an officer'}</DialogTitle>
             <DialogDescription>
-              {editing ? 'Update officer details, role and additional access.' : 'Create a new Protocol Officer account.'}
+              {editing ? 'Their details, role and access.' : 'They sign in with this email and the temporary password.'}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-4 mt-4">
+          <form onSubmit={handleSubmit} className="mt-4 space-y-4">
+            <Field id="full_name" label="Full name" required>
+              {control => <Input {...control} required autoComplete="off" value={formData.full_name} onChange={(e) => setFormData({ ...formData, full_name: e.target.value })} />}
+            </Field>
             {!editing && (
-              <div className="space-y-2">
-                <Label htmlFor="email">Email *</Label>
-                <Input id="email" type="email" required value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />
-              </div>
+              <Field id="email" label="Email" required>
+                {control => <Input {...control} type="email" required autoComplete="off" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} />}
+              </Field>
             )}
-            <div className="space-y-2">
-              <Label htmlFor="password">{editing ? 'New Password (leave blank to keep current)' : 'Temporary Password *'}</Label>
-              <Input id="password" type="password" required={!editing} placeholder={editing ? "Enter new password" : "Enter temporary password"} value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="full_name">Full Name *</Label>
-              <Input id="full_name" required value={formData.full_name} onChange={(e) => setFormData({ ...formData, full_name: e.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="phone">Phone</Label>
-              <Input id="phone" type="tel" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="role">Role / Oscar *</Label>
-              <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
-                <SelectTrigger id="role">
-                  <SelectValue placeholder="Select a role..." />
-                </SelectTrigger>
-                <SelectContent>
-                  {editing && editing.role !== 'admin' && !roles.some(role => role.value === editing.role) && (
-                    <SelectItem value={editing.role}>{getRoleLabel(editing.role)}</SelectItem>
-                  )}
-                  {roles.map((role) => <SelectItem key={role.value} value={role.value} disabled={!canAssignElevatedAccess && isExecutiveRole(role.value)}>{role.label}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="additional-access">Additional access</Label>
-              <Select
-                value={formData.has_admin_access ? 'admin' : 'none'}
-                onValueChange={(value) => setFormData({ ...formData, has_admin_access: value === 'admin' })}
-                disabled={!canAssignElevatedAccess || editing?.role === 'super_admin' || editing?.role === 'dev_admin'}
-              >
-                <SelectTrigger id="additional-access" aria-describedby="additional-access-description"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">None</SelectItem>
-                  <SelectItem value="admin">Admin</SelectItem>
-                </SelectContent>
-              </Select>
-              <p id="additional-access-description" className="text-xs text-muted-foreground">
-                {isExecutiveRole(formData.role) ? 'Executive Oscar and team are assigned automatically. Executives can participate across all teams and Oscars.' : 'Admin access can be added to any officer role by the Super Admin.'}
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="team">Protocol Team</Label>
-                <Select disabled={isExecutiveRole(formData.role)} value={isExecutiveRole(formData.role) ? 'executive' : formData.team || 'none'} onValueChange={(value) => setFormData({ ...formData, team: value === 'none' ? '' : value, is_team_head: value === 'none' ? false : formData.is_team_head })}>
-                  <SelectTrigger id="team">
-                    <SelectValue placeholder="Select team..." />
-                  </SelectTrigger>
+            <Field id="phone" label="Phone">
+              {control => <Input {...control} type="tel" autoComplete="off" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} />}
+            </Field>
+            <Field id="role" label="Role or Oscar" required>
+              {control => (
+                <Select value={formData.role} onValueChange={(value) => setFormData({ ...formData, role: value })}>
+                  <SelectTrigger {...control}><SelectValue placeholder="Choose a role" /></SelectTrigger>
                   <SelectContent>
-                    {isExecutiveRole(formData.role) && <SelectItem value="executive">Executive</SelectItem>}
-                    <SelectItem value="none">No team</SelectItem>
-                    <SelectItem value="strength">Team Strength</SelectItem>
-                    <SelectItem value="wisdom">Team Wisdom</SelectItem>
-                    <SelectItem value="swift">Team Swift</SelectItem>
+                    {editing && editing.role !== 'admin' && !roles.some(role => role.value === editing.role) && (
+                      <SelectItem value={editing.role}>{officerRoleLabel(editing.role)}</SelectItem>
+                    )}
+                    {roles.map((role) => <SelectItem key={role.value} value={role.value} disabled={!canAssignElevatedAccess && isExecutiveRole(role.value)}>{role.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="is_team_head">Team Head</Label>
-                <div className="flex items-center h-10 gap-2">
-                  <input
-                    id="is_team_head"
-                    type="checkbox"
-                    className="h-4 w-4 accent-primary"
-                    disabled={!formData.team || isExecutiveRole(formData.role)}
-                    checked={!isExecutiveRole(formData.role) && formData.is_team_head}
-                    onChange={(e) => setFormData({ ...formData, is_team_head: e.target.checked })}
-                  />
-                  <span className="text-sm text-muted-foreground">Moderates team chat</span>
-                </div>
-              </div>
+              )}
+            </Field>
+            <Field
+              id="additional-access"
+              label="Additional access"
+              hint={isExecutiveRole(formData.role) ? 'Executive Oscar and team are assigned automatically. Executives can take part across all teams and Oscars.' : 'The Super Admin can add Admin access to any officer role.'}
+            >
+              {control => (
+                <Select
+                  value={formData.has_admin_access ? 'admin' : 'none'}
+                  onValueChange={(value) => setFormData({ ...formData, has_admin_access: value === 'admin' })}
+                  disabled={!canAssignElevatedAccess || editing?.role === 'super_admin' || editing?.role === 'dev_admin'}
+                >
+                  <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">None</SelectItem>
+                    <SelectItem value="admin">Admin</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            <div>
+              <Field id="team" label="Protocol Team">
+                {control => (
+                  <Select disabled={isExecutiveRole(formData.role)} value={isExecutiveRole(formData.role) ? 'executive' : formData.team || 'none'} onValueChange={(value) => setFormData({ ...formData, team: value === 'none' ? '' : value, is_team_head: value === 'none' ? false : formData.is_team_head })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Choose a team" /></SelectTrigger>
+                    <SelectContent>
+                      {isExecutiveRole(formData.role) && <SelectItem value="executive">Executive</SelectItem>}
+                      <SelectItem value="none">No team</SelectItem>
+                      <SelectItem value="strength">Team Strength</SelectItem>
+                      <SelectItem value="wisdom">Team Wisdom</SelectItem>
+                      <SelectItem value="swift">Team Swift</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <label className="mt-1.5 flex min-h-11 cursor-pointer items-center gap-3 text-body">
+                <input
+                  id="is_team_head"
+                  type="checkbox"
+                  className="h-5 w-5 shrink-0 accent-foreground"
+                  disabled={!formData.team || isExecutiveRole(formData.role)}
+                  checked={!isExecutiveRole(formData.role) && formData.is_team_head}
+                  onChange={(e) => setFormData({ ...formData, is_team_head: e.target.checked })}
+                />
+                <span className="min-w-0"><b className="font-bold">Team Head</b><span className="text-muted-foreground">, moderates the team chat</span></span>
+              </label>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="photo">Officer photo (optional)</Label>
-              <Input id="photo" type="file" accept="image/*" onChange={handlePhotoUpload} disabled={photoUploading} className="cursor-pointer" />
-              {photoUploading && <p role="status" className="mt-2 text-sm text-muted-foreground">Uploading photo…</p>}
-              {formData.photo_url && (
-                <div className="flex items-center gap-2 text-sm text-muted-foreground mt-2">
-                  <Avatar className="h-10 w-10">
-                    <AvatarImage src={formData.photo_url} />
-                    <AvatarFallback>Photo</AvatarFallback>
-                  </Avatar>
-                  <span>Photo uploaded</span>
+            <Field id="password" label={editing ? 'New password' : 'Temporary password'} required={!editing} hint={editing ? 'Leave it blank to keep the current one.' : undefined}>
+              {control => <Input {...control} type="password" autoComplete="new-password" required={!editing} value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} />}
+            </Field>
+            <Field id="photo" label="Photo">
+              {control => (
+                <div className="flex items-center gap-3">
+                  {formData.photo_url && <OfficerFace officer={formData} className="h-14 w-14" />}
+                  <Input {...control} type="file" accept="image/*" onChange={handlePhotoUpload} disabled={photoUploading} className="min-w-0 cursor-pointer" />
                 </div>
               )}
-            </div>
-            <div className="flex gap-2 pt-4">
-              <DialogClose className="flex-1">Cancel</DialogClose>
-              <Button type="submit" className="flex-1" pending={officerSavePending} disabled={photoUploading}>{editing ? 'Update Officer' : 'Create Officer'}</Button>
-            </div>
+            </Field>
+            {photoUploading && <p role="status" className="text-caption text-muted-foreground">Uploading photo…</p>}
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={officerSavePending} disabled={photoUploading}>{editing ? 'Save officer' : 'Create officer'}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       {canManageOfficers && (
         <Dialog open={titleDialogOpen} onOpenChange={open => { if (!open) closeTitleDialog() }}>
-          <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+          <DialogContent>
             <DialogHeader>
-              <DialogTitle>Manage role and title</DialogTitle>
+              <DialogTitle>Role and title</DialogTitle>
               <DialogDescription>For {assigningTitleFor?.full_name || assigningTitleFor?.email}</DialogDescription>
             </DialogHeader>
-            <Tabs defaultValue="program_role" className="mt-4">
-              <TabsList className="grid w-full grid-cols-2">
+            <Tabs defaultValue="program_role" className="mt-2">
+              <TabsList aria-label="What to change">
                 <TabsTrigger value="program_role">Title assignment</TabsTrigger>
                 <TabsTrigger value="official_oscar">Account role</TabsTrigger>
               </TabsList>
 
               <TabsContent value="program_role">
-                <form onSubmit={handleAssignTitle} className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="title">Title</Label>
-                    <Select
-                      value={chosenTitleId || 'unassigned'}
-                      disabled={!heldTitles.data}
-                      onValueChange={(value) => setTitleFormData({ ...titleFormData, title_id: value === 'unassigned' ? '' : value })}
-                    >
-                      <SelectTrigger id="title">
-                        <SelectValue placeholder="Select a title..." />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-[300px]">
-                        <SelectItem value="unassigned">No title</SelectItem>
-                        {getTitleByUnit('leadership').length > 0 && (
-                          <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Leadership</SelectLabel>
-                            {getTitleByUnit('leadership').map((title) => (
-                              <SelectItem key={title.id} value={title.id}>
-                                {title.name}{title.code === 'VICE_CAPTAIN' ? ' · ' + title.max_positions + ' positions' : ''}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        )}
-                        {getTitleByUnit('command').length > 0 && (
-                          <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Command</SelectLabel>
-                            {getTitleByUnit('command').map((title) => (
-                              <SelectItem key={title.id} value={title.id}>
-                                {title.name}{title.code === 'VICE_CAPTAIN' ? ' · ' + title.max_positions + ' positions' : ''}
-                              </SelectItem>
-                            ))}
-                          </SelectGroup>
-                        )}
-                        {getTitleByUnit('oscar').filter(t => t.is_team_lead).length > 0 && (
-                          <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Unit Team Leads</SelectLabel>
-                            {getTitleByUnit('oscar')
-                              .filter(t => t.is_team_lead)
-                              .sort((a, b) => a.name.localeCompare(b.name))
-                              .map((title) => (
-                                <SelectItem key={title.id} value={title.id}>
-                                  {title.name}
-                                </SelectItem>
-                              ))}
-                          </SelectGroup>
-                        )}
-                        {getTitleByUnit('oscar').filter(t => !t.is_team_lead).length > 0 && (
-                          <SelectGroup>
-                            <SelectLabel className="text-xs font-semibold text-muted-foreground uppercase tracking-wider px-2 py-1.5">Oscar Units</SelectLabel>
-                            {getTitleByUnit('oscar')
-                              .filter(t => !t.is_team_lead)
-                              .sort((a, b) => a.name.localeCompare(b.name))
-                              .map((title) => (
-                                <SelectItem key={title.id} value={title.id}>
-                                  {title.name}
-                                </SelectItem>
-                              ))}
-                          </SelectGroup>
-                        )}
-                      </SelectContent>
-                    </Select>
-                    {heldTitles.isError ? (
-                      <p role="alert" className="text-sm text-destructive">
+                <form onSubmit={handleAssignTitle} className="space-y-4">
+                  <Field
+                    id="title"
+                    label="Title"
+                    hint={heldTitles.isError ? undefined : <span role="status">{!heldTitles.data ? 'Loading current title…' : `Now: ${titles.find(title => title.id === heldTitleId)?.name ?? (heldTitleId ? 'a title that is no longer listed' : 'no title')}${titleFormData.program_id ? ' for this programme' : ''}.`}</span>}
+                    error={heldTitles.isError ? (
+                      <>
                         We couldn&apos;t load the titles this officer holds.{' '}
-                        <button type="button" className="font-medium underline" onClick={() => { void heldTitles.refetch() }}>Try again</button>
-                      </p>
-                    ) : (
-                      <p className="text-xs text-muted-foreground" role="status">
-                        {!heldTitles.data ? 'Loading current title…' : `Now: ${titles.find(title => title.id === heldTitleId)?.name ?? (heldTitleId ? 'a title that is no longer listed' : 'no title')}${titleFormData.program_id ? ' for this programme' : ''}.`}
-                      </p>
+                        <button type="button" className="hit-area underline underline-offset-4" onClick={() => { void heldTitles.refetch() }}>Try again</button>
+                      </>
+                    ) : undefined}
+                  >
+                    {control => (
+                      <Select
+                        value={chosenTitleId || 'unassigned'}
+                        disabled={!heldTitles.data}
+                        onValueChange={(value) => setTitleFormData({ ...titleFormData, title_id: value === 'unassigned' ? '' : value })}
+                      >
+                        <SelectTrigger {...control}><SelectValue placeholder="Choose a title" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="unassigned">No title</SelectItem>
+                          {titleGroups.map(([label, group]) => group.length > 0 && (
+                            <SelectGroup key={label}>
+                              <SelectLabel>{label}</SelectLabel>
+                              {group.map((title) => (
+                                <SelectItem key={title.id} value={title.id}>
+                                  {title.name}{title.code === 'VICE_CAPTAIN' ? ' · ' + title.max_positions + ' positions' : ''}
+                                </SelectItem>
+                              ))}
+                            </SelectGroup>
+                          ))}
+                        </SelectContent>
+                      </Select>
                     )}
-                  </div>
-                  <div className="space-y-2">
-                    <Label htmlFor="program">Programme</Label>
-                    <Select value={titleFormData.program_id || 'unassigned'} onValueChange={(value) => setTitleFormData({ ...titleFormData, program_id: value === 'unassigned' ? '' : value })}>
-                      <SelectTrigger id="program">
-                        <SelectValue placeholder="No specific programme" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="unassigned">No specific programme</SelectItem>
-                        {programs.filter(p => p.status === 'active').map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                        {programs.filter(p => p.status === 'planning').map(p => <SelectItem key={p.id} value={p.id}>{p.name} (in planning)</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex gap-2 pt-4">
-                    <Button type="button" variant="outline" onClick={closeTitleDialog} className="flex-1">Cancel</Button>
-                    <Button type="submit" className="flex-1" pending={assignTitleMutation.isPending} disabled={!heldTitles.data || chosenTitleId === heldTitleId}>{chosenTitleId || !heldTitleId ? 'Save title assignment' : 'Clear title assignment'}</Button>
-                  </div>
+                  </Field>
+                  <Field id="program" label="Programme">
+                    {control => (
+                      <Select value={titleFormData.program_id || 'unassigned'} onValueChange={(value) => setTitleFormData({ ...titleFormData, program_id: value === 'unassigned' ? '' : value })}>
+                        <SelectTrigger {...control}><SelectValue placeholder="No specific programme" /></SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="unassigned">No specific programme</SelectItem>
+                          {programs.filter(p => p.status === 'active').map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                          {programs.filter(p => p.status === 'planning').map(p => <SelectItem key={p.id} value={p.id}>{p.name} (in planning)</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" size="lg" onClick={closeTitleDialog}>Cancel</Button>
+                    <Button type="submit" size="lg" pending={assignTitleMutation.isPending} disabled={!heldTitles.data || chosenTitleId === heldTitleId}>{chosenTitleId || !heldTitleId ? 'Save title assignment' : 'Clear title assignment'}</Button>
+                  </DialogFooter>
                 </form>
               </TabsContent>
 
               <TabsContent value="official_oscar">
-                <form onSubmit={handleAssignOfficialOscar} className="space-y-4 mt-4">
-                  <div className="space-y-2">
-                    <Label htmlFor="base_role">Account role *</Label>
-                    <Select required value={titleFormData.role || ''} onValueChange={(value) => setTitleFormData({ ...titleFormData, role: value })}>
-                      <SelectTrigger id="base_role">
-                        <SelectValue placeholder="Select account role…" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {/* Same rule as the Edit form; the server refuses these too. */}
-                        {roles.map((role) => <SelectItem key={role.value} value={role.value} disabled={!canAssignElevatedAccess && isExecutiveRole(role.value) && role.value !== assigningTitleFor?.role}>{role.label}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="flex gap-2 pt-4">
-                    <Button type="button" variant="outline" onClick={closeTitleDialog} className="flex-1">Cancel</Button>
-                    <Button type="submit" className="flex-1" pending={assignTitleMutation.isPending} disabled={!titleFormData.role || titleFormData.role === assigningTitleFor?.role}>Save account role</Button>
-                  </div>
+                <form onSubmit={handleAssignOfficialOscar} className="space-y-4">
+                  <Field id="base_role" label="Account role" required>
+                    {control => (
+                      <Select required value={titleFormData.role || ''} onValueChange={(value) => setTitleFormData({ ...titleFormData, role: value })}>
+                        <SelectTrigger {...control}><SelectValue placeholder="Choose a role" /></SelectTrigger>
+                        <SelectContent>
+                          {/* Same rule as the Edit form; the server refuses these too. */}
+                          {roles.map((role) => <SelectItem key={role.value} value={role.value} disabled={!canAssignElevatedAccess && isExecutiveRole(role.value) && role.value !== assigningTitleFor?.role}>{role.label}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                    )}
+                  </Field>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" size="lg" onClick={closeTitleDialog}>Cancel</Button>
+                    <Button type="submit" size="lg" pending={assignTitleMutation.isPending} disabled={!titleFormData.role || titleFormData.role === assigningTitleFor?.role}>Save account role</Button>
+                  </DialogFooter>
                 </form>
               </TabsContent>
             </Tabs>
@@ -1959,62 +1518,57 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
 
       {canManageOfficers && (
         <Dialog open={assignFromDirectoryOpen} onOpenChange={setAssignFromDirectoryOpen}>
-          <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+          <DialogContent>
             <DialogHeader>
               <DialogTitle>Assign officers to a programme</DialogTitle>
-              <DialogDescription>Choose one or more existing Protocol Officers and add them to a programme that is in planning or active. This does not give them a title; use Assign Title for that.</DialogDescription>
+              <DialogDescription>Adds them to a programme that is in planning or active. It does not give them a title.</DialogDescription>
             </DialogHeader>
-            <form onSubmit={handleAssignFromDirectory} className="space-y-4 mt-4">
-              <div className="space-y-2">
-                <div className="flex items-center justify-between mb-2">
-                  <Label>Protocol Officers *</Label>
-                  <span className="text-xs text-muted-foreground">{assignForm.officer_ids.length} selected</span>
-                </div>
-                <Input id="officer_search" aria-label="Search officers to assign" placeholder="Filter by name, email, Oscar or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="text-sm mb-2" />
-                <div className="max-h-[250px] overflow-y-auto space-y-1 border rounded-md p-2 bg-background/50">
+            <form onSubmit={handleAssignFromDirectory} className="mt-4 space-y-4">
+              <Field id="assign_program" label="Programme" required>
+                {control => (
+                  <Select value={assignForm.program_id || 'unassigned'} onValueChange={(value) => setAssignForm({ ...assignForm, program_id: value === 'unassigned' ? '' : value })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Choose a programme" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="unassigned" disabled>Choose an open programme</SelectItem>
+                      {programs.filter(program => isOpenProgramme(program)).map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <fieldset className="min-w-0">
+                <legend className="flex w-full items-center justify-between gap-3 text-label">
+                  <span>Officers<span className="font-normal text-muted-foreground"> (required)</span></span>
+                  <span role="status" className="font-normal tabular-nums text-muted-foreground">{assignForm.officer_ids.length} selected</span>
+                </legend>
+                <SearchField id="officer_search" label="Search officers to assign" placeholder="Name, email, Oscar or role" value={assignSearch} onChange={(e) => setAssignSearch(e.target.value)} className="mt-1.5 nav:w-full" />
+                <div className="mt-2 max-h-[17rem] overflow-y-auto overscroll-contain rounded-lg bg-muted px-3 py-1">
                   {filteredOfficersForAssign.length === 0 ? (
-                    <p className="text-xs text-center text-muted-foreground py-4">No officers found matching search.</p>
-                  ) : (
-                    filteredOfficersForAssign.map((officer: Officer) => (
-                      <label key={officer.id} className="flex items-center space-x-3 p-2 hover:bg-muted/50 rounded-md cursor-pointer transition-colors border border-transparent hover:border-border">
-                        <input
-                          type="checkbox"
-                          className="h-4 w-4 rounded border-input text-primary focus:ring-primary bg-background"
-                          checked={assignForm.officer_ids.includes(officer.id)}
-                          onChange={(e) => {
-                            if (e.target.checked) setAssignForm(prev => ({ ...prev, officer_ids: [...prev.officer_ids, officer.id] }))
-                            else setAssignForm(prev => ({ ...prev, officer_ids: prev.officer_ids.filter(id => id !== officer.id) }))
-                          }}
-                        />
-                        <div className="flex flex-col">
-                          <span className="text-sm font-medium leading-none mb-1">{officer.full_name || officer.email}</span>
-                          <span className="text-xs text-muted-foreground flex gap-1 items-center">
-                            {getRoleLabel(officer.role)}
-                            {officer.oscar && <span>• {normalizeOscarLabel(officer.oscar)}</span>}
-                            {officerAccountStatus(officer) !== 'Active' && <span className="font-medium text-warning">• {officerAccountStatus(officer)}</span>}
-                          </span>
-                        </div>
-                      </label>
-                    ))
-                  )}
+                    <p className="py-4 text-center text-body text-muted-foreground">No officer matches that search.</p>
+                  ) : filteredOfficersForAssign.map((officer: Officer) => (
+                    <label key={officer.id} className="flex min-h-[52px] cursor-pointer items-center gap-3 border-t border-border py-1.5 first:border-t-0">
+                      <input
+                        type="checkbox"
+                        className="h-5 w-5 shrink-0 accent-foreground"
+                        checked={assignForm.officer_ids.includes(officer.id)}
+                        onChange={(e) => {
+                          if (e.target.checked) setAssignForm(prev => ({ ...prev, officer_ids: [...prev.officer_ids, officer.id] }))
+                          else setAssignForm(prev => ({ ...prev, officer_ids: prev.officer_ids.filter(id => id !== officer.id) }))
+                        }}
+                      />
+                      <span className="min-w-0">
+                        <span className="block break-words text-row">{officerName(officer)}</span>
+                        <span className="block break-words text-caption text-muted-foreground">
+                          {[officerRoleLabel(officer.role), normalizeOscarLabel(officer.oscar), officerAccountStatus(officer) !== 'Active' && officerAccountStatus(officer)].filter(Boolean).join(', ')}
+                        </span>
+                      </span>
+                    </label>
+                  ))}
                 </div>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="assign_program">Programme</Label>
-                <Select value={assignForm.program_id || 'unassigned'} onValueChange={(value) => setAssignForm({ ...assignForm, program_id: value === 'unassigned' ? '' : value })}>
-                  <SelectTrigger id="assign_program">
-                    <SelectValue placeholder="No specific programme" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="unassigned" disabled>Select an open programme</SelectItem>
-                    {programs.filter(program => isOpenProgramme(program)).map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="flex gap-2 pt-4">
-                <Button type="button" variant="outline" onClick={() => { setAssignFromDirectoryOpen(false); setAssignForm({ officer_ids: [], program_id: '' }) }} className="flex-1">Cancel</Button>
-                <Button type="submit" className="flex-1" pending={assigningFromDirectory}>Assign to Programme</Button>
-              </div>
+              </fieldset>
+              <DialogFooter>
+                <Button type="button" variant="outline" size="lg" onClick={() => { setAssignFromDirectoryOpen(false); setAssignForm({ officer_ids: [], program_id: '' }) }}>Cancel</Button>
+                <Button type="submit" size="lg" pending={assigningFromDirectory}>Assign to programme</Button>
+              </DialogFooter>
             </form>
           </DialogContent>
         </Dialog>
@@ -2047,6 +1601,6 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
           queryClient.invalidateQueries({ queryKey: ['officer-details', officerId] })
         }}
       />
-    </div>
+    </Tabs>
   )
 }

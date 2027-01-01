@@ -158,3 +158,12 @@ test('a link to a programme that no longer exists falls back instead of showing 
   assert.equal(resolveDenProgramme('from-link', [], false), 'from-link')
   assert.equal(resolveDenProgramme(null, [], false), 'all')
 })
+
+test('every Den tab has one place in the hood, so no old link is lost', () => {
+  const { DEN_GROUPS, DEN_TABS, denGroupOf } = mod.exports
+  const placed = DEN_GROUPS.flatMap(group => group.tabs.map(tab => tab.value))
+  assert.deepEqual([...placed].sort(), [...DEN_TABS].sort())
+  assert.equal(new Set(placed).size, placed.length)
+  assert.equal(denGroupOf('work').value, 'today')
+  assert.equal(denGroupOf('inventory').value, 'more')
+})

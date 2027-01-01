@@ -3,15 +3,15 @@
 import { useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { UserCheck, UserX, RotateCcw, Phone, Mail, Users, ChevronDown } from "lucide-react"
+import { ChevronDown, Phone } from "lucide-react"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { normalizeOscarLabel, SIGNUP_DECLINED_WINDOW_DAYS } from "@/lib/utils"
 import { formatLagosDate } from "@/lib/lagos-date"
-import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { ListSkeleton } from "@/components/journeys/ListSkeleton"
+import { OfficerFace, teamLabel } from "@/components/officers/OfficerRows"
+import { PageHood } from "@/components/route/PageHood"
+import { Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Skeleton } from "@/components/ui/skeleton"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ErrorState } from "@/components/ui/error-state"
@@ -49,10 +49,6 @@ type ApprovalsResponse = {
 }
 
 const QUERY_KEY = ["signup-approvals"]
-
-function initials(name: string) {
-  return name.split(/\s+/).filter(Boolean).slice(0, 2).map(n => n[0]).join("").toUpperCase()
-}
 
 export default function ApprovalsClient() {
   const queryClient = useQueryClient()
@@ -148,148 +144,111 @@ export default function ApprovalsClient() {
   const declined = data?.declined ?? []
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        icon={UserCheck}
+    <>
+      <PageHood
         title="Approvals"
         badge={data ? (data.scope === "all" ? "All units" : data.scope === "unit" ? "Your unit" : undefined) : undefined}
-        description="New signups waiting for access, and officers a unit head wants added to a programme. Decide on each one here."
+        description={showPending && data ? (pending.length === 0 ? "No sign-ups waiting" : `${pending.length} ${pending.length === 1 ? "sign-up" : "sign-ups"} waiting for access`) : undefined}
       />
 
       <ProgramAdditionApprovals
         emptyFallback={!showPending
-          ? <EmptyState icon={UserCheck} title="Nothing waiting for you" description={signupsHidden ? "Programme additions that need your decision will appear here." : "Unit heads and admins decide new signups. You can reopen a declined one below."} />
+          ? <EmptyState className="rounded-xl bg-card" road="finished" title="Nothing waiting for you" description={signupsHidden ? "Programme additions that need your decision will appear here." : "Unit heads and admins decide new signups. You can reopen a declined one below."} />
           : null}
       />
 
       {showPending && (
-        <section aria-labelledby="signups-heading" className="space-y-3">
-          <div>
-            <h2 id="signups-heading" className="text-base font-semibold">Signups</h2>
-            <p className="text-sm text-muted-foreground">
-              {data?.scope === "unit"
-                ? "People who signed up into your unit and are waiting for access. Approving lets them sign in; declining keeps them out and records your reason."
-                : "People who signed up and are waiting for access. Unit heads can decide for their own unit; you can decide for everyone."}
-            </p>
-          </div>
-          {isLoading ? (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 3 }).map((_, i) => <Skeleton key={i} className="h-40 rounded-xl" />)}
+        <Section title="Sign-ups" count={data ? pending.length : null}>
+          <p className="mb-2 max-w-prose px-2 text-body text-muted-foreground nav:px-0">
+            {data?.scope === "unit"
+              ? "People who signed up into your unit. Approving lets them sign in; declining keeps them out and records your reason."
+              : "Unit heads can decide for their own unit; you can decide for everyone."}
+          </p>
+          {isError && data && (
+            <div role="alert" className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+              <span className="min-w-0 flex-[1_1_14rem]"><b className="font-bold">The list could not be refreshed.</b> This is the last one we loaded.</span>
+              <Button variant="outline" onClick={() => refetch()} pending={isRefetching}>Try again</Button>
             </div>
-          ) : isError ? (
-            <ErrorState onRetry={() => refetch()} retrying={isRefetching} />
+          )}
+          {isLoading ? (
+            <ListSkeleton label="Loading signups" rows={3} />
+          ) : isError && !data ? (
+            <ErrorState className="rounded-xl bg-card" title="Sign-ups did not load" onRetry={() => refetch()} retrying={isRefetching} />
           ) : pending.length === 0 ? (
-            <EmptyState icon={UserCheck} title="No pending signups" description={data?.scope === "unit" ? "New signups for your unit will appear here." : "New signups will appear here."} />
+            <EmptyState className="rounded-xl bg-card" road="finished" title="No pending signups" description={data?.scope === "unit" ? "New signups for your unit will appear here." : "New signups will appear here."} />
           ) : (
-            <ul className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-label="Pending signups">
+            <Rows aria-label="Pending signups">
               {pending.map(applicant => {
                 const name = applicant.full_name || applicant.email
                 return (
-                  <li key={applicant.id}>
-                    <Card className="flex h-full flex-col">
-                      <CardContent className="flex flex-1 flex-col gap-4 p-4 sm:p-5">
-                        <div className="flex items-start gap-3">
-                          <Avatar>
-                            {applicant.photo_url && <AvatarImage src={applicant.photo_url} alt="" />}
-                            <AvatarFallback>{initials(name)}</AvatarFallback>
-                          </Avatar>
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate font-medium">{name}</p>
-                            <p className="text-xs text-muted-foreground">Signed up {formatLagosDate(applicant.created_at)}</p>
-                          </div>
-                        </div>
-
-                        <div className="space-y-1.5 text-sm">
-                          {applicant.oscar && (
-                            <div className="flex flex-wrap gap-2">
-                              <Badge variant="outline">{normalizeOscarLabel(applicant.oscar)}</Badge>
-                              {applicant.team && <Badge variant="outline" className="capitalize"><Users className="mr-1 h-3 w-3" aria-hidden="true" />Team {applicant.team}</Badge>}
-                            </div>
-                          )}
-                          <p className="flex min-w-0 items-center gap-2 text-muted-foreground"><Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><a href={`mailto:${applicant.email}`} className="truncate py-2 hover:text-foreground hover:underline">{applicant.email}</a></p>
-                          {applicant.phone && <p className="flex items-center gap-2 text-muted-foreground"><Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" /><a href={`tel:${applicant.phone.replace(/[^+\d]/g, "")}`} className="py-2 hover:text-foreground hover:underline">{applicant.phone}</a></p>}
-                        </div>
-
-                        <div className="mt-auto grid grid-cols-2 gap-2">
-                          <Button
-                            variant="outline"
-                            className="h-11 w-full border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                            disabled={busy}
-                            onClick={() => setDeclining(applicant)}
-                            aria-label={`Decline ${name}`}
-                          >
-                            <UserX aria-hidden="true" />
-                            Decline
-                          </Button>
-                          <Button
-                            className="h-11 w-full bg-success text-success-foreground hover:bg-success/90"
-                            disabled={busy}
-                            onClick={() => approve.mutate(applicant)}
-                            aria-label={`Approve ${name}`}
-                          >
-                            <UserCheck aria-hidden="true" />
-                            Approve
-                          </Button>
-                        </div>
-                      </CardContent>
-                    </Card>
+                  <li key={applicant.id} className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-border px-3.5 py-3 first:border-t-0 nav:px-4">
+                    <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
+                      <OfficerFace officer={applicant} />
+                      <div className="min-w-0">
+                        <p className="break-words text-row">{name}</p>
+                        <p className="break-words text-caption">
+                          {[normalizeOscarLabel(applicant.oscar), teamLabel(applicant.team), `signed up ${formatLagosDate(applicant.created_at)}`].filter(Boolean).join(", ")}
+                        </p>
+                        <p className="flex flex-wrap gap-x-4 text-caption text-muted-foreground">
+                          {applicant.phone && <a href={`tel:${applicant.phone.replace(/[^+\d]/g, "")}`} aria-label={`Call ${name} on ${applicant.phone}`} className="inline-flex min-h-11 items-center gap-1.5 tabular-nums text-foreground underline underline-offset-4"><Phone className="h-4 w-4 shrink-0" aria-hidden="true" />{applicant.phone}</a>}
+                          <a href={`mailto:${applicant.email}`} aria-label={`Email ${name}`} className="inline-flex min-h-11 min-w-0 items-center break-all underline-offset-4 hover:underline">{applicant.email}</a>
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
+                      <Button variant="outline" disabled={busy} onClick={() => setDeclining(applicant)} aria-label={`Decline ${name}`}>Decline</Button>
+                      <Button variant="dark" disabled={busy} onClick={() => approve.mutate(applicant)} aria-label={`Approve ${name}`}>Approve</Button>
+                    </div>
                   </li>
                 )
               })}
-            </ul>
+            </Rows>
           )}
-        </section>
+        </Section>
       )}
 
       {!signupsHidden && canReopen && (
         <section aria-labelledby="declined-heading">
-          <details open={!showPending || undefined} className="group rounded-xl border bg-card">
-            <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary [&::-webkit-details-marker]:hidden">
-              <span id="declined-heading" className="text-sm font-semibold">
+          <details open={!showPending || undefined} className="group rounded-xl bg-card text-card-foreground">
+            <summary className="flex min-h-14 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-3.5 py-3 nav:px-4 [&::-webkit-details-marker]:hidden">
+              <span id="declined-heading" className="text-title-sm font-extrabold">
                 Declined (last {SIGNUP_DECLINED_WINDOW_DAYS} days){data?.declined ? ` · ${declined.length}` : ""}
               </span>
-              <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
+              <ChevronDown className="h-5 w-5 shrink-0 group-open:rotate-180" aria-hidden="true" />
             </summary>
-            <div className="space-y-3 border-t px-4 py-3">
-              <p className="text-sm text-muted-foreground">
+            <div className="px-3.5 pb-2 nav:px-4">
+              <p className="pb-3 text-body text-muted-foreground">
                 Declined accounts are kept for the record and cannot sign in. Reopen one to send it back to the pending list.
               </p>
               {isLoading ? (
-                <Skeleton className="h-20 rounded-lg" />
+                <Skeleton className="mb-2 h-16 rounded-lg" />
               ) : data?.declinedFailed ? (
-                <ErrorState
-                  className="py-6"
-                  title="We couldn't load declined signups"
-                  onRetry={() => refetch()}
-                  retrying={isRefetching}
-                />
+                <ErrorState title="We couldn't load declined signups" onRetry={() => refetch()} retrying={isRefetching} />
               ) : declined.length === 0 ? (
-                <p className="py-2 text-sm text-muted-foreground">No signups were declined in the last {SIGNUP_DECLINED_WINDOW_DAYS} days.</p>
+                <p className="pb-2 text-body text-muted-foreground">No signups were declined in the last {SIGNUP_DECLINED_WINDOW_DAYS} days.</p>
               ) : (
-                <ul className="divide-y" aria-label="Declined signups">
+                <ul role="list" aria-label="Declined signups">
                   {declined.map(person => {
                     const name = person.full_name || person.email
                     const reopening = reopen.isPending && reopen.variables?.id === person.id
                     return (
-                      <li key={person.id} className="flex flex-col gap-3 py-3 sm:flex-row sm:items-start sm:justify-between">
-                        <div className="min-w-0 space-y-1 text-sm">
-                          <p className="truncate font-medium">{name}</p>
-                          <p className="truncate text-muted-foreground">{person.email}</p>
-                          {person.oscar && <Badge variant="outline">{normalizeOscarLabel(person.oscar)}</Badge>}
-                          {person.reason && <p className="break-words"><span className="text-muted-foreground">Reason: </span>{person.reason}</p>}
-                          <p className="text-xs text-muted-foreground">
+                      <li key={person.id} className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t border-border py-3">
+                        <div className="min-w-0 flex-[1_1_16rem]">
+                          <p className="break-words text-row">{name}</p>
+                          <p className="break-words text-caption text-muted-foreground">{person.oscar && `${normalizeOscarLabel(person.oscar)}, `}<span className="break-all">{person.email}</span></p>
+                          {person.reason && <p className="mt-1 break-words text-body"><span className="text-muted-foreground">Reason: </span>{person.reason}</p>}
+                          <p className="mt-1 text-caption text-muted-foreground">
                             Declined {formatLagosDate(person.declined_at)}{person.declined_by_name ? ` by ${person.declined_by_name}` : ""}
                           </p>
                         </div>
                         <Button
                           variant="outline"
-                          className="h-11 w-full shrink-0 sm:w-auto"
+                          className="w-full shrink-0 sm:w-auto"
                           pending={reopening}
                           disabled={reopen.isPending}
                           onClick={() => askReopen(person)}
                           aria-label={`Reopen ${name}'s signup`}
                         >
-                          {!reopening && <RotateCcw aria-hidden="true" />}
                           Reopen
                         </Button>
                       </li>
@@ -308,6 +267,6 @@ export default function ApprovalsClient() {
         onClose={() => setDeclining(null)}
         onDecline={async reason => { if (declining) await decline.mutateAsync({ applicant: declining, reason }) }}
       />
-    </div>
+    </>
   )
 }

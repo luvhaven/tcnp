@@ -1,14 +1,14 @@
 'use client'
 
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
+import { Field } from '@/components/ui/field'
+import { Segmented } from '@/components/route/PageParts'
 import { notifyError } from '@/lib/notify'
-import { cn } from '@/lib/utils'
 import {
   ATTENDANCE_CHANNEL_LABELS, CHECK_IN_CODE_LENGTH,
   checkInToMeeting, isCompleteCheckInCode, normaliseCheckInCode, wrongCodeMessage,
@@ -24,8 +24,6 @@ export function CheckInDialog({ meeting, onClose, onCheckedIn }: {
   /** Called after a successful check-in, so the list can be read again. */
   onCheckedIn: () => void
 }) {
-  const codeId = useId()
-  const errorId = useId()
   const [code, setCode] = useState('')
   const [channel, setChannel] = useState<AttendanceChannel | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
@@ -61,52 +59,35 @@ export function CheckInDialog({ meeting, onClose, onCheckedIn }: {
           className="mt-4 space-y-4"
           onSubmit={event => { event.preventDefault(); if (ready && !checkIn.isPending) { setProblem(null); checkIn.mutate() } }}
         >
-          <div className="space-y-2">
-            <Label htmlFor={codeId}>Meeting code</Label>
-            <Input
-              id={codeId}
-              value={code}
-              onChange={event => { setCode(normaliseCheckInCode(event.target.value)); setProblem(null) }}
-              inputMode="text"
-              autoCapitalize="characters"
-              autoComplete="off"
-              autoCorrect="off"
-              spellCheck={false}
-              maxLength={CHECK_IN_CODE_LENGTH + 2}
-              placeholder="ABC234"
-              aria-invalid={problem ? true : undefined}
-              aria-describedby={problem ? errorId : undefined}
-              className="h-14 text-center font-mono text-2xl tracking-[0.3em] sm:h-14 sm:text-2xl"
-            />
-          </div>
+          <Field label="Meeting code" error={problem}>
+            {control => (
+              <Input
+                {...control}
+                value={code}
+                onChange={event => { setCode(normaliseCheckInCode(event.target.value)); setProblem(null) }}
+                inputMode="text"
+                autoCapitalize="characters"
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
+                maxLength={CHECK_IN_CODE_LENGTH + 2}
+                placeholder="ABC234"
+                className="h-16 text-center text-[1.75rem] font-extrabold tabular-nums tracking-[0.12em] sm:h-16"
+              />
+            )}
+          </Field>
 
           {hybrid && (
-            <fieldset className="space-y-2">
-              <legend className="text-label">Where are you?</legend>
-              <div className="grid grid-cols-2 gap-2">
-                {CHANNELS.map(option => (
-                  <button
-                    key={option}
-                    type="button"
-                    aria-pressed={channel === option}
-                    onClick={() => setChannel(option)}
-                    className={cn(
-                      'min-h-11 rounded-md border px-3 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      channel === option ? 'border-primary bg-primary/10 text-primary' : 'border-input bg-background hover:bg-accent',
-                    )}
-                  >
-                    {ATTENDANCE_CHANNEL_LABELS[option]}
-                  </button>
-                ))}
-              </div>
-            </fieldset>
+            <div className="space-y-1.5">
+              <p className="text-label">Where are you?</p>
+              <Segmented<AttendanceChannel | ''> label="Where are you?" value={channel ?? ''} onChange={value => { if (value) setChannel(value) }} className="flex w-full"
+                options={CHANNELS.map(option => ({ value: option, label: ATTENDANCE_CHANNEL_LABELS[option] }))} />
+            </div>
           )}
 
-          {problem && <p id={errorId} role="alert" className="text-sm text-destructive dark:text-red-400">{problem}</p>}
-
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={onClose} disabled={checkIn.isPending}>Cancel</Button>
-            <Button type="submit" disabled={!ready} pending={checkIn.isPending}>Check in</Button>
+            <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={checkIn.isPending}>Cancel</Button>
+            <Button type="submit" size="lg" disabled={!ready} pending={checkIn.isPending}>Check in</Button>
           </DialogFooter>
         </form>
       </DialogContent>

@@ -4,17 +4,20 @@ import { useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Field } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/ui/error-state'
-import { Camera, Edit, Globe, Lock, Mail, Mic, Music, Phone, Users } from 'lucide-react'
+import { Camera, Lock, Mail, Phone } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { notifyError } from '@/lib/notify'
 import { withoutSpeakerDetails } from '@/lib/constants/papaBriefingFields'
 import { formatLagosDateTime } from '@/lib/lagos-date'
 import { PapaAssistantList, SpeakingSlotList } from '@/components/papas/PapaLists'
-import { papaAssistants, speakingSlots } from '@/components/papas/briefing-values'
+import { entourageOf, papaAssistants, speakingSlots } from '@/components/papas/briefing-values'
+import { entourageLine, papaInitials, papaLine, papaName, stageNeeds } from '@/components/papas/papa-facts'
+import { Fact, Facts } from '@/components/route/PageParts'
+import { cn } from '@/lib/utils'
 import {
   EMPTY_PAPA_PRIVATE_DETAILS,
   PASSPORT_COUNTRY_MAX,
@@ -92,27 +95,20 @@ type PapaDetailsViewProps = {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="rounded-xl border bg-card p-4">
-      <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h4>
-      <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-2">{children}</dl>
+    <section>
+      <h4 className="text-title-sm font-extrabold">{title}</h4>
+      {children}
     </section>
   )
 }
 
-function Field({ label, value, wide }: { label: string; value?: ReactNode; wide?: boolean }) {
+/** One fact, left out when there is nothing to say. `prose` is for sentences, which are not set in bold. */
+function Known({ name, value, prose = false }: { name: string; value?: ReactNode; prose?: boolean }) {
   if (value === null || value === undefined || value === '') return null
-  return (
-    <div className={wide ? 'sm:col-span-2' : undefined}>
-      <dt className="text-xs text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-wrap break-words text-sm font-medium">{value}</dd>
-    </div>
-  )
+  return <Fact name={name}><span className={cn('whitespace-pre-wrap', prose && 'font-normal')}>{value}</span></Fact>
 }
 
-const EXPIRY_BADGE: Record<string, { label: string; className: string } | undefined> = {
-  expired: { label: 'Expired', className: 'border-destructive/40 bg-destructive/10 text-destructive' },
-  expiring: { label: 'Under 6 months left', className: 'border-warning/40 bg-warning/10 text-warning' },
-}
+const EXPIRY_NOTE: Record<string, string | undefined> = { expired: 'Expired', expiring: 'Under 6 months left' }
 
 /**
  * Restricted passport block (papa_private_details). Shown only to people
@@ -138,7 +134,7 @@ export function PapaPassportPanel({
   const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState<PapaPrivateDetails>(EMPTY_PAPA_PRIVATE_DETAILS)
   const details = state.details ?? null
-  const badge = EXPIRY_BADGE[passportExpiryStatus(details?.passport_expiry)]
+  const expiryNote = EXPIRY_NOTE[passportExpiryStatus(details?.passport_expiry)]
   const fieldId = (name: string) => `papa-${papaId}-${name}`
 
   const startEdit = () => {
@@ -163,95 +159,93 @@ export function PapaPassportPanel({
   }
 
   return (
-    <section className={className ?? 'rounded-xl border border-amber-500/30 bg-amber-500/[0.03] p-4'} aria-label={`Passport details for ${papaName}`}>
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-          <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+    <section className={className ?? 'rounded-lg bg-muted px-3.5 py-3 [--sf:var(--muted)]'} aria-label={`Passport details for ${papaName}`}>
+      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2">
+        <h4 className="flex items-center gap-2 text-row font-extrabold">
+          <Lock className="h-[1.125rem] w-[1.125rem]" aria-hidden="true" />
           Passport
           <span className="sr-only">(restricted to Command and Alpha leads)</span>
         </h4>
         {canEdit && !editing && !state.isLoading && !state.isError && (
-          <Button type="button" size="sm" variant="outline" className="min-h-11 gap-1.5 sm:min-h-9" onClick={startEdit} aria-label={`Edit passport details for ${papaName}`}>
-            <Edit className="h-3.5 w-3.5" aria-hidden="true" />
+          <Button type="button" variant="outline" onClick={startEdit} aria-label={`Edit passport details for ${papaName}`}>
             {hasPapaPrivateDetails(details) ? 'Edit' : 'Add passport'}
           </Button>
         )}
       </div>
 
       {state.isLoading ? (
-        <div className="space-y-2" aria-busy="true" aria-label="Loading passport details">
+        <div className="space-y-2 pb-1" aria-busy="true" role="status" aria-label="Loading passport details">
           <Skeleton className="h-4 w-40" />
           <Skeleton className="h-4 w-28" />
         </div>
       ) : state.isError ? (
         <ErrorState
-          className="py-4"
-          title="Couldn't load passport details"
+          title="Passport details did not load"
           description="They stay hidden until they load."
           onRetry={state.onRetry}
           retrying={state.retrying}
         />
       ) : editing ? (
-        <form onSubmit={save} className="space-y-3">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="space-y-1.5">
-              <Label htmlFor={fieldId('passport-number')}>Passport number</Label>
-              <Input
-                id={fieldId('passport-number')}
-                autoComplete="off"
-                maxLength={PASSPORT_NUMBER_MAX}
-                className="h-11 sm:h-10"
-                value={draft.passport_number ?? ''}
-                onChange={(e) => setDraft({ ...draft, passport_number: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fieldId('passport-country')}>Issuing country</Label>
-              <Input
-                id={fieldId('passport-country')}
-                autoComplete="off"
-                maxLength={PASSPORT_COUNTRY_MAX}
-                className="h-11 sm:h-10"
-                value={draft.passport_country ?? ''}
-                onChange={(e) => setDraft({ ...draft, passport_country: e.target.value })}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor={fieldId('passport-expiry')}>Expiry date</Label>
-              <Input
-                id={fieldId('passport-expiry')}
-                type="date"
-                className="h-11 sm:h-10"
-                value={draft.passport_expiry ?? ''}
-                onChange={(e) => setDraft({ ...draft, passport_expiry: e.target.value })}
-              />
-            </div>
+        <form onSubmit={save} className="mt-2 space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field id={fieldId('passport-number')} label="Passport number">
+              {(control) => (
+                <Input
+                  {...control}
+                  autoComplete="off"
+                  maxLength={PASSPORT_NUMBER_MAX}
+                  value={draft.passport_number ?? ''}
+                  onChange={(e) => setDraft({ ...draft, passport_number: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field id={fieldId('passport-country')} label="Issuing country">
+              {(control) => (
+                <Input
+                  {...control}
+                  autoComplete="off"
+                  maxLength={PASSPORT_COUNTRY_MAX}
+                  value={draft.passport_country ?? ''}
+                  onChange={(e) => setDraft({ ...draft, passport_country: e.target.value })}
+                />
+              )}
+            </Field>
+            <Field id={fieldId('passport-expiry')} label="Expiry date">
+              {(control) => (
+                <Input
+                  {...control}
+                  type="date"
+                  value={draft.passport_expiry ?? ''}
+                  onChange={(e) => setDraft({ ...draft, passport_expiry: e.target.value })}
+                />
+              )}
+            </Field>
           </div>
           <div className="flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="outline" className="min-h-11 sm:min-h-9" onClick={() => setEditing(false)} disabled={saving}>
+            <Button type="button" variant="outline" onClick={() => setEditing(false)} disabled={saving}>
               Cancel
             </Button>
-            <Button type="submit" className="min-h-11 sm:min-h-9" pending={saving}>
+            <Button type="submit" variant="dark" pending={saving}>
               Save passport
             </Button>
           </div>
         </form>
       ) : hasPapaPrivateDetails(details) ? (
-        <dl className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
-          <Field label="Number" value={details?.passport_number} />
-          <Field label="Issuing country" value={details?.passport_country} />
-          <Field
-            label="Expires"
+        <Facts>
+          <Known name="Number" value={details?.passport_number} />
+          <Known name="Issued by" value={details?.passport_country} />
+          <Known
+            name="Expires"
             value={details?.passport_expiry ? (
-              <span className="inline-flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex flex-wrap items-center gap-2">
                 {formatPassportExpiry(details.passport_expiry)}
-                {badge && <Badge variant="outline" className={badge.className}>{badge.label}</Badge>}
+                {expiryNote && <Badge variant="warning">{expiryNote}</Badge>}
               </span>
             ) : null}
           />
-        </dl>
+        </Facts>
       ) : (
-        <p className="text-sm text-muted-foreground">No passport details on file.</p>
+        <p className="pb-1 text-body text-muted-foreground">No passport details on file.</p>
       )}
     </section>
   )
@@ -272,75 +266,56 @@ export default function PapaDetailsView({
   // A music minister's dossier leaves out what only a speaker needs.
   const papa = withoutSpeakerDetails(storedPapa)
   const isMusicMinister = Boolean(papa.is_music_minister)
-  const initials = papa.full_name.split(' ').map((n) => n[0]).filter(Boolean).slice(0, 2).join('').toUpperCase()
   const schedule = speakingSlots(papa.speaking_schedule)
   const assistants = papaAssistants(papa.personal_assistants)
-  const stageNeeds = [
-    papa.needs_water_on_stage && `Water on stage (${papa.water_temperature || 'Room temperature'})`,
-    papa.has_slides && 'Slides',
-    papa.needs_clicker && 'Clicker',
-    papa.needs_face_towels && 'Face towels',
-    papa.uses_stage_props && 'Stage props',
-  ].filter(Boolean) as string[]
+  const needs = stageNeeds(papa)
+  const people = entourageLine(papa, entourageOf(papa))
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col items-center gap-4 text-center sm:flex-row sm:items-start sm:text-left">
-        <div className="relative h-32 w-32 shrink-0 overflow-hidden rounded-2xl border border-amber-500/30 bg-gradient-to-br from-amber-500/20 to-amber-500/5">
+    <div className="mt-4 space-y-6">
+      <div className="flex items-center gap-4">
+        <span className="flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted sm:h-28 sm:w-28">
           {papa.profile_photo_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={papa.profile_photo_url} alt={papa.full_name} className="h-full w-full object-cover object-top" />
           ) : (
-            <span className="flex h-full w-full items-center justify-center text-3xl font-bold text-amber-600 dark:text-amber-400">
-              {initials || 'VIP'}
-            </span>
+            <span className="text-title-lg">{papaInitials(papa)}</span>
           )}
-        </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          <h3 className="text-xl font-bold">{papa.title ? `${papa.title} ` : ''}{papa.full_name}</h3>
-          <div className="flex flex-wrap justify-center gap-2 sm:justify-start">
-            {programName && <Badge variant="outline" className="bg-primary/5 text-primary">{programName}</Badge>}
-            {papa.is_music_minister && <Badge variant="secondary" className="gap-1"><Music className="h-3 w-3" aria-hidden="true" />Music minister</Badge>}
-            {papa.nationality && (
-              <Badge variant="secondary" className="gap-1"><Globe className="h-3 w-3" />{papa.nationality}</Badge>
-            )}
-            {papa.mic_preference && (
-              <Badge variant="secondary" className="gap-1"><Mic className="h-3 w-3" />{papa.mic_preference}</Badge>
-            )}
-            {(papa.entourage_count || 0) > 0 && (
-              <Badge variant="secondary" className="gap-1"><Users className="h-3 w-3" />Entourage {papa.entourage_count}</Badge>
-            )}
-          </div>
-          <div className="flex flex-wrap justify-center gap-2 pt-1 sm:justify-start">
-            {papa.phone && (
-              <Button asChild size="sm" variant="outline" className="min-h-11 gap-1.5 sm:min-h-9">
-                <a href={`tel:${papa.phone}`}><Phone className="h-3.5 w-3.5" aria-hidden="true" />{papa.phone}</a>
-              </Button>
-            )}
-            {papa.email && (
-              <Button asChild size="sm" variant="outline" className="min-h-11 gap-1.5 sm:min-h-9">
-                <a href={`mailto:${papa.email}`} aria-label={`Email ${papa.full_name}`}><Mail className="h-3.5 w-3.5" aria-hidden="true" />Email</a>
-              </Button>
-            )}
-            {canManage && onChangePhoto && (
-              <Button size="sm" variant="ghost" onClick={onChangePhoto} className="min-h-11 gap-1.5 sm:min-h-9">
-                <Camera className="h-3.5 w-3.5" />{papa.profile_photo_url ? 'Change photo' : 'Add photo'}
-              </Button>
-            )}
-            {canManage && onEdit && (
-              <Button size="sm" variant="ghost" onClick={onEdit} className="min-h-11 gap-1.5 sm:min-h-9">
-                <Edit className="h-3.5 w-3.5" />Edit details
-              </Button>
-            )}
-          </div>
+        </span>
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words text-title font-extrabold">{papaName(papa)}</h3>
+          <p className="mt-1 text-caption text-muted-foreground">{papaLine(papa, programName)}</p>
         </div>
       </div>
 
-      {papa.short_bio && (
-        <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Bio</h4>
-          <p className="whitespace-pre-wrap text-sm">{papa.short_bio}</p>
-        </section>
+      <div className="flex flex-wrap gap-2 [&>*]:flex-[1_1_9rem] sm:[&>*]:flex-none">
+        {canManage && onEdit && <Button variant="dark" onClick={onEdit}>Edit details</Button>}
+        {papa.phone && (
+          <Button asChild variant="outline">
+            <a href={`tel:${papa.phone}`} aria-label={`Call ${papa.full_name} on ${papa.phone}`}><Phone aria-hidden="true" />{papa.phone}</a>
+          </Button>
+        )}
+        {papa.email && (
+          <Button asChild variant="outline">
+            <a href={`mailto:${papa.email}`} aria-label={`Email ${papa.full_name}`}><Mail aria-hidden="true" />Email</a>
+          </Button>
+        )}
+        {canManage && onChangePhoto && (
+          <Button variant="outline" onClick={onChangePhoto}>
+            <Camera aria-hidden="true" />{papa.profile_photo_url ? 'Change photo' : 'Add photo'}
+          </Button>
+        )}
+      </div>
+
+      {(papa.flight_number || papa.airline || papa.flight_arrival_time || papa.arrival_city) && (
+        <Section title="Travel">
+          <Facts>
+            <Known name="Flight" value={[papa.airline, papa.flight_number].filter(Boolean).join(' ')} />
+            <Known name="Arrives" value={formatLagosDateTime(papa.flight_arrival_time)} />
+            <Known name="Departs" value={formatLagosDateTime(papa.flight_departure_time)} />
+            <Known name="Arrival city" value={[papa.arrival_city, papa.arrival_country].filter(Boolean).join(', ')} />
+          </Facts>
+        </Section>
       )}
 
       {/* Passport sits outside Travel: a Papa without a flight still has one. */}
@@ -354,46 +329,45 @@ export default function PapaDetailsView({
         />
       )}
 
-      {(papa.flight_number || papa.airline || papa.flight_arrival_time || papa.arrival_city) && (
-        <Section title="Travel">
-          <Field label="Flight" value={[papa.airline, papa.flight_number].filter(Boolean).join(' ') || null} />
-          <Field label="Arrives" value={formatLagosDateTime(papa.flight_arrival_time)} />
-          <Field label="Departs" value={formatLagosDateTime(papa.flight_departure_time)} />
-          <Field label="Arrival city" value={[papa.arrival_city, papa.arrival_country].filter(Boolean).join(', ') || null} />
+      {schedule.length > 0 && (
+        <Section title={isMusicMinister ? 'Ministration schedule' : 'Speaking schedule'}>
+          <SpeakingSlotList value={schedule} />
         </Section>
       )}
 
       <Section title={isMusicMinister ? 'Stage' : 'Presentation'}>
-        <Field label="Mic preference" value={papa.mic_preference || 'Not set'} />
-        <Field label="Presentation style" value={papa.presentation_style} />
-        <Field label="Stage needs" value={stageNeeds.length ? stageNeeds.join(', ') : 'None recorded'} wide />
-        <Field label="Stage props" value={papa.uses_stage_props ? papa.stage_props_details : null} wide />
-        <Field label="Special requirements" value={papa.special_requirements} wide />
+        <Facts>
+          <Known name="Mic preference" value={papa.mic_preference || <span className="font-normal text-muted-foreground">Not set</span>} />
+          <Known name="Stage needs" value={needs.length ? needs.join(', ') : <span className="font-normal text-muted-foreground">None recorded</span>} />
+          <Known name="Stage props" value={papa.uses_stage_props ? papa.stage_props_details : null} prose />
+          <Known name="Presentation style" value={papa.presentation_style} prose />
+          <Known name="Special requirements" value={papa.special_requirements} prose />
+        </Facts>
       </Section>
 
       {(papa.food_preferences || papa.dietary_restrictions || papa.accommodation_preferences || papa.additional_notes) && (
         <Section title="Preferences">
-          <Field label="Food" value={papa.food_preferences} />
-          <Field label="Dietary restrictions" value={papa.dietary_restrictions} />
-          <Field label="Accommodation" value={papa.accommodation_preferences} wide />
-          <Field label="Notes" value={papa.additional_notes} wide />
+          <Facts>
+            <Known name="Food" value={papa.food_preferences} prose />
+            <Known name="Must not eat" value={papa.dietary_restrictions} prose />
+            <Known name="Nest" value={papa.accommodation_preferences} prose />
+            <Known name="Notes" value={papa.additional_notes} prose />
+          </Facts>
         </Section>
       )}
 
-      {schedule.length > 0 && (
-        <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Ministration schedule' : 'Speaking schedule'}</h4>
-          <SpeakingSlotList value={schedule} />
-        </section>
-      )}
-
-      {assistants.length > 0 && (
-        <section className="rounded-xl border bg-card p-4">
-          <h4 className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}</h4>
+      {(assistants.length > 0 || people) && (
+        <Section title={isMusicMinister ? 'Personal assistants and band' : 'Personal assistants'}>
+          {people && <p className="mt-0.5 text-caption text-muted-foreground">Entourage of {people}</p>}
           <PapaAssistantList value={assistants} />
-        </section>
+        </Section>
       )}
 
+      {papa.short_bio && (
+        <Section title="Bio">
+          <p className="mt-1 max-w-prose whitespace-pre-wrap text-body">{papa.short_bio}</p>
+        </Section>
+      )}
     </div>
   )
 }

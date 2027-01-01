@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { Loader2, UserPlus, X } from "lucide-react"
+import { X } from "lucide-react"
 import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
@@ -105,18 +105,15 @@ export function AddProgramOfficersDialog({
 
   return (
     <Dialog open={Boolean(program)} onOpenChange={open => { if (!open) close() }}>
-      <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
+      <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <UserPlus className="h-4 w-4 text-primary" aria-hidden="true" />
-            Add officers to {program?.name}
-          </DialogTitle>
+          <DialogTitle>Add officers to {program?.name}</DialogTitle>
           <DialogDescription>
-            Pick the officers to put on this programme. No availability request is sent. They join the programme chat and can be chosen as Duty Officer when you plan a journey.
+            No availability request is sent. They join the programme chat and can be chosen as duty officer when you plan a journey.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
+        <div className="mt-4 space-y-4">
           <OfficerPicker
             label="Officers to add"
             selected={picked.map(officer => officer.id)}
@@ -129,8 +126,8 @@ export function AddProgramOfficersDialog({
 
           {picked.length > 0 && (
             <div>
-              <p className="mb-1.5 text-xs font-medium text-muted-foreground">Adding {picked.length}</p>
-              <ul className="flex flex-wrap gap-1.5">
+              <p className="mb-2 text-body font-semibold">Adding {picked.length}</p>
+              <ul className="flex flex-wrap gap-2">
                 {picked.map(officer => (
                   <li key={officer.id}>
                     <button
@@ -138,10 +135,10 @@ export function AddProgramOfficersDialog({
                       onClick={() => toggle(officer)}
                       disabled={saving}
                       aria-label={`Remove ${officer.full_name || "officer"} from the list`}
-                      className="inline-flex min-h-8 items-center gap-1 rounded-full border border-primary/30 bg-primary/10 py-1 pl-3 pr-2 text-xs font-medium text-foreground hover:bg-primary/15 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+                      className="inline-flex min-h-11 max-w-full items-center gap-2 break-words rounded-md border-[1.5px] border-input px-3 py-1 text-left text-body font-semibold hover:bg-muted disabled:opacity-60"
                     >
                       {officer.full_name || "Unnamed officer"}
-                      <X className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                      <X className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
                     </button>
                   </li>
                 ))}
@@ -149,7 +146,7 @@ export function AddProgramOfficersDialog({
             </div>
           )}
 
-          <p className="text-xs text-muted-foreground" role="status">
+          <p className="text-caption text-muted-foreground" role="status">
             {loadingOnProgramme
               ? "Checking who is already on this programme…"
               : onProgrammeFailed
@@ -160,12 +157,11 @@ export function AddProgramOfficersDialog({
           </p>
         </div>
 
-        <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
-          <Button type="button" variant="outline" onClick={close} disabled={saving} className="min-h-11 sm:min-h-9">
+        <div className="mt-5 flex justify-end gap-2 max-sm:[&>*]:flex-1">
+          <Button type="button" variant="outline" onClick={close} disabled={saving}>
             Cancel
           </Button>
-          <Button type="button" onClick={add} disabled={picked.length === 0 || saving} className="min-h-11 sm:min-h-9">
-            {saving && <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden="true" />}
+          <Button type="button" onClick={add} disabled={picked.length === 0} pending={saving}>
             {picked.length === 0 ? "Add officers" : `Add ${picked.length} officer${picked.length === 1 ? "" : "s"}`}
           </Button>
         </div>

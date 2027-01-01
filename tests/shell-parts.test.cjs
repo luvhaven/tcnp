@@ -356,8 +356,14 @@ test('the column of notices stays under dialogs and shows one request at a time'
   const stack = fs.readFileSync('components/layout/FloatingStack.tsx', 'utf8')
   assert.match(stack, /fixed inset-x-4 z-\[35\]/)
   const order = ['mission-assignment-alert', '[role=alert]', 'notification-reminder', 'profile-prompt']
-  const rules = [...stack.matchAll(/&:has\(>?([^)]+)\)/g)].map(match => match[1].replace(/^\./, ''))
-  assert.deepEqual(rules, order)
+  const requests = [...stack.matchAll(/name: "(\w+)", find: "(?::scope > )?\.?([^"]+)"/g)]
+  assert.deepEqual(requests.map(match => match[2]), order)
+  // Each one hides every request after it, and the install card gives way to all.
+  for (const [at, [, name]] of requests.entries()) {
+    const hidden = stack.match(new RegExp(`data-asking=${name}\\]>(?::is\\()?([^\\]]*(?:\\][^\\]]*)?)\\]:hidden`))[1]
+    for (const later of [...order.slice(at + 1), 'install-prompt']) assert.ok(hidden.includes(later), `${name} hides ${later}`)
+  }
+  assert.doesNotMatch(stack, /&:has\(/, 'iOS 15 has no :has()')
   for (const [file, name] of [['components/notifications/NotificationPermissionBanner.tsx', 'notification-reminder'], ['components/security/ProfileCompletionEnforcer.tsx', 'profile-prompt'], ['components/pwa/PWAInstallPrompt.tsx', 'install-prompt'], ['components/missions/MissionNotificationHandler.tsx', 'mission-assignment-alert']]) {
     assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`className="${name}[ "]`), `${file} carries the name the column looks for`)
   }

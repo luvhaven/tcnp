@@ -2,31 +2,25 @@
 
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { canEditGuestExperiences } from "@/lib/site-unit-permissions"
-import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Card } from "@/components/ui/card"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
-import { mustSave } from "@/lib/save-check"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select"
+import { Choice, FormWindow, Pair } from "@/components/nests/parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import {
-  Compass, Plus, Pencil, Trash2, MapPin, UtensilsCrossed, Landmark, ShoppingBag, Trees, Music, Waves, Sparkles, Loader2, Lightbulb,
-} from "lucide-react"
+import { Toolbar } from "@/components/route/PageParts"
+import { mustSave } from "@/lib/save-check"
+import { Pencil, Trash2 } from "lucide-react"
 import { UPLOAD_RULES, validateUploadFiles } from "@/lib/security/upload-validation"
 
 // ─── Singleton client ───
@@ -45,15 +39,16 @@ type Place = {
 }
 
 const CATEGORIES = [
-  { value: "restaurant", label: "Dining", icon: UtensilsCrossed, color: "bg-orange-500/15 text-orange-600 dark:text-orange-400" },
-  { value: "sightseeing", label: "Sightseeing", icon: Compass, color: "bg-sky-500/15 text-sky-600 dark:text-sky-400" },
-  { value: "culture", label: "Culture & History", icon: Landmark, color: "bg-primary/8 text-primary" },
-  { value: "shopping", label: "Shopping", icon: ShoppingBag, color: "bg-pink-500/15 text-pink-600 dark:text-pink-400" },
-  { value: "nature", label: "Nature", icon: Trees, color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400" },
-  { value: "entertainment", label: "Entertainment", icon: Music, color: "bg-amber-500/15 text-amber-600 dark:text-amber-400" },
-  { value: "relaxation", label: "Relaxation", icon: Waves, color: "bg-teal-500/15 text-teal-600 dark:text-teal-400" },
-  { value: "other", label: "Other", icon: Sparkles, color: "bg-zinc-500/15 text-zinc-600 dark:text-zinc-300" },
+  { value: "restaurant", label: "Dining" },
+  { value: "sightseeing", label: "Sightseeing" },
+  { value: "culture", label: "Culture and history" },
+  { value: "shopping", label: "Shopping" },
+  { value: "nature", label: "Nature" },
+  { value: "entertainment", label: "Entertainment" },
+  { value: "relaxation", label: "Relaxation" },
+  { value: "other", label: "Other" },
 ]
+const categoryLabel = (value: string) => CATEGORIES.find(category => category.value === value)?.label ?? "Other"
 
 const EMPTY_PLACE = { name: "", category: "sightseeing", description: "", address: "", city: "Lagos", tips: "", files: [] as File[] }
 
@@ -61,7 +56,8 @@ function publicUrl(path: string) {
   return supabase.storage.from("hospitality-media").getPublicUrl(path).data.publicUrl
 }
 
-export default function GuestExperiences() {
+/** Places worth a Papa's time. `adding` is the page's one orange button. */
+export default function GuestExperiences({ adding, onAdding }: { adding: boolean; onAdding: (next: boolean) => void }) {
   const queryClient = useQueryClient()
   const confirm = useConfirm()
   // hospitality_places and the hospitality-media bucket accept writes from
@@ -73,13 +69,22 @@ export default function GuestExperiences() {
   // same query, so this section does not repeat it.
   const canEdit = canEditGuestExperiences(nest)
 
-  const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Place | null>(null)
   const [uploading, setUploading] = useState(false)
   const [filterCategory, setFilterCategory] = useState("all")
   const [form, setForm] = useState(EMPTY_PLACE)
   // What the form opened with, to tell whether closing it would lose anything.
   const [opened, setOpened] = useState(EMPTY_PLACE)
+  const [wasAdding, setWasAdding] = useState(false)
+  if (wasAdding !== adding) {
+    setWasAdding(adding)
+    if (adding) {
+      setEditing(null)
+      setForm(EMPTY_PLACE)
+      setOpened(EMPTY_PLACE)
+    }
+  }
+  const close = () => { setEditing(null); onAdding(false) }
   const words = ({ files, ...rest }: typeof EMPTY_PLACE) => JSON.stringify([rest, files.length])
 
   const placesQuery = useQuery({
@@ -103,8 +108,7 @@ export default function GuestExperiences() {
     [places, filterCategory]
   )
 
-  const savePlace = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const savePlace = async () => {
     if (!form.name.trim()) { toast.error("Name is required"); return }
     const fileError = validateUploadFiles(form.files, UPLOAD_RULES.image)
     if (fileError) { toast.error(fileError); return }
@@ -135,8 +139,7 @@ export default function GuestExperiences() {
         if (error) throw error
       }
       toast.success(editing ? "Place updated" : "Place added")
-      setDialogOpen(false)
-      setEditing(null)
+      close()
       queryClient.invalidateQueries({ queryKey: ["hospitality-places"] })
     } catch (err: any) {
       notifyError(err, "Failed to save")
@@ -160,13 +163,6 @@ export default function GuestExperiences() {
     onError: (err: any) => notifyError(err, "Failed to delete"),
   })
 
-  const openCreate = () => {
-    setEditing(null)
-    setForm(EMPTY_PLACE)
-    setOpened(EMPTY_PLACE)
-    setDialogOpen(true)
-  }
-
   const openEdit = (place: Place) => {
     setEditing(place)
     const values = {
@@ -180,191 +176,94 @@ export default function GuestExperiences() {
     }
     setForm(values)
     setOpened(values)
-    setDialogOpen(true)
   }
 
+  const change = (next: Partial<typeof EMPTY_PLACE>) => setForm(current => ({ ...current, ...next }))
+  const count = (value: string) => (places ?? []).filter(place => value === "all" || place.category === value).length
+
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <div className="relative overflow-hidden rounded-2xl border bg-gradient-to-br from-teal-950 via-slate-900 to-slate-900 p-6 text-white">
-        <div className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-teal-500/20 blur-3xl" />
-        <div className="relative z-10 flex flex-wrap items-start justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2">
-              <Compass className="h-6 w-6 text-teal-300" />
-              <h2 className="text-2xl font-bold tracking-tight">Guest Experiences</h2>
-              <Badge className="border-0 bg-teal-500/20 text-teal-200 uppercase text-xs tracking-wider">November Nest</Badge>
-            </div>
-            <p className="mt-1 max-w-xl text-sm text-slate-300">
-              Curated experiences for our Papas — the finest places to visit, dine and unwind while they are with us.
-            </p>
-          </div>
-          {canEdit && (
-            <Button onClick={openCreate} className="gap-2 bg-teal-600 hover:bg-teal-500">
-              <Plus className="h-4 w-4" /> Add Place
-            </Button>
-          )}
-        </div>
-      </div>
+    <div className="space-y-4">
+      <Toolbar>
+        <Select value={filterCategory} onValueChange={setFilterCategory}>
+          <SelectTrigger className="h-11 w-auto min-w-[12rem] max-w-full" aria-label="Which places"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All places{places ? ` (${places.length})` : ""}</SelectItem>
+            {CATEGORIES.map(category => <SelectItem key={category.value} value={category.value}>{category.label}{places ? ` (${count(category.value)})` : ""}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Toolbar>
 
-      {/* Category filter chips */}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          aria-pressed={filterCategory === "all"}
-          onClick={() => setFilterCategory("all")}
-          className={cn(
-            "min-h-11 sm:min-h-0 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-            filterCategory === "all" ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
-          )}
-        >
-          All
-        </button>
-        {CATEGORIES.map(c => (
-          <button
-            key={c.value}
-            type="button"
-            aria-pressed={filterCategory === c.value}
-            onClick={() => setFilterCategory(c.value)}
-            className={cn(
-              "min-h-11 sm:min-h-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition-colors",
-              filterCategory === c.value ? "border-primary bg-primary text-primary-foreground" : "hover:bg-muted"
-            )}
-          >
-            <c.icon className="h-3.5 w-3.5" /> {c.label}
-          </button>
-        ))}
-      </div>
-
-      {/* Places grid */}
       <ListState
         query={placesQuery}
         isEmpty={filtered.length === 0}
-        errorTitle="We couldn't load the places"
-        skeleton={<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-          {Array.from({ length: 6 }).map((_, i) => <div key={i} className="skeleton h-72 rounded-xl" />)}
-        </div>}
-        empty={<div className="empty-state rounded-xl border">
-          <Compass className="h-10 w-10" />
-          <p className="font-medium">{filterCategory === "all" ? "No places yet" : "No places in this category"}</p>
-          {canEdit && <p className="text-sm text-muted-foreground">Add trusted destinations worth a Papa&apos;s time here.</p>}
-        </div>}
+        errorTitle="The places did not load"
+        skeleton={<div className="grid gap-3 sm:grid-cols-2 min-[1100px]:grid-cols-3" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-72 rounded-xl" />)}</div>}
+        empty={(
+          <EmptyState
+            title={filterCategory === "all" ? "No places yet" : `Nothing under ${categoryLabel(filterCategory)}`}
+            description={filterCategory === "all" ? (canEdit ? "Add trusted places to eat, visit and rest while a Papa is with us." : "The Nest head adds trusted places to eat, visit and rest.") : undefined}
+            action={filterCategory === "all" ? undefined : <Button type="button" variant="outline" onClick={() => setFilterCategory("all")}>Show all places</Button>}
+          />
+        )}
       >
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          <AnimatePresence>
-            {filtered.map(place => {
-              const meta = CATEGORIES.find(c => c.value === place.category) ?? CATEGORIES[7]
-              return (
-                <motion.div key={place.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                  <Card className="card-hover group h-full overflow-hidden">
-                    <div className="relative aspect-[4/3] bg-muted">
-                      {place.image_paths.length > 0 ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img src={publicUrl(place.image_paths[0])} alt={place.name} className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.04]" loading="lazy" />
-                      ) : (
-                        <div className="flex h-full items-center justify-center text-muted-foreground/40">
-                          <meta.icon className="h-12 w-12" />
-                        </div>
-                      )}
-                      <Badge className={cn("absolute left-2 top-2 border-0 text-xs uppercase tracking-wide", meta.color)}>
-                        {meta.label}
-                      </Badge>
+        <ul className="grid items-start gap-3 sm:grid-cols-2 min-[1100px]:grid-cols-3">
+          {filtered.map(place => (
+            <li key={place.id} className="min-w-0">
+              <Card className="flex flex-col">
+                {place.image_paths.length > 0
+                  // eslint-disable-next-line @next/next/no-img-element
+                  ? <img src={publicUrl(place.image_paths[0])} alt={place.name} className="aspect-[4/3] w-full object-cover" loading="lazy" />
+                  : null}
+                <div className="flex flex-1 flex-col gap-2 p-3.5">
+                  <div>
+                    <h3 className="break-words text-title-sm">{place.name}</h3>
+                    <p className="mt-0.5 break-words text-caption text-muted-foreground">{[categoryLabel(place.category), place.address, place.city].filter(Boolean).join(", ")}</p>
+                  </div>
+                  {place.description && <p className="whitespace-pre-line break-words text-body">{place.description}</p>}
+                  {place.tips && <p className="whitespace-pre-line break-words rounded-lg bg-muted px-3 py-2.5 text-caption"><span className="font-semibold">Good to know: </span>{place.tips}</p>}
+                  {canEdit && (
+                    <div className="mt-auto flex items-center gap-2 pt-1">
+                      <Button type="button" variant="outline" size="sm" aria-label={`Edit ${place.name}`} onClick={() => openEdit(place)}><Pencil aria-hidden="true" />Edit</Button>
+                      <Button
+                        type="button" variant="ghost" size="icon" className="text-destructive-text" aria-label={`Remove ${place.name}`}
+                        onClick={async () => {
+                          const ok = await confirm({ title: "Remove place?", message: `"${place.name}" will be removed from the guide.`, confirmText: "Remove", variant: "destructive" })
+                          if (ok) deleteMutation.mutate(place)
+                        }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
                     </div>
-                    <CardContent className="space-y-2 p-4">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="truncate font-semibold">{place.name}</p>
-                          {(place.address || place.city) && (
-                            <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-muted-foreground">
-                              <MapPin className="h-3 w-3 shrink-0" />
-                              {[place.address, place.city].filter(Boolean).join(", ")}
-                            </p>
-                          )}
-                        </div>
-                        {canEdit && (
-                          <div className="flex shrink-0 gap-1">
-                            <Button aria-label={`Edit ${place.name}`} variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => openEdit(place)}><Pencil className="h-3.5 w-3.5" /></Button>
-                            <Button aria-label={`Remove ${place.name}`}
-                              variant="ghost" size="icon" className="h-11 w-11 text-destructive sm:h-8 sm:w-8"
-                              onClick={async () => {
-                                const ok = await confirm({ title: "Remove place?", message: `"${place.name}" will be removed from the guide.` })
-                                if (ok) deleteMutation.mutate(place)
-                              }}
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                      {place.description && <p className="line-clamp-3 text-sm text-muted-foreground">{place.description}</p>}
-                      {place.tips && (
-                        <p className="flex items-start gap-1.5 rounded-lg bg-muted/60 p-2 text-xs text-muted-foreground">
-                          <Lightbulb className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-500" /> {place.tips}
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                </motion.div>
-              )
-            })}
-          </AnimatePresence>
-        </div>
+                  )}
+                </div>
+              </Card>
+            </li>
+          ))}
+        </ul>
       </ListState>
 
-      {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={words(form) !== words(opened)}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit Place" : "Add Place"}</DialogTitle>
-            <DialogDescription>Every officer can browse the guide; November (Nest) manages it.</DialogDescription>
-          </DialogHeader>
-          <form onSubmit={savePlace} className="mt-2 space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="place-name">Name *</Label>
-              <Input id="place-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="e.g. Nike Art Gallery" required />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="place-category">Category *</Label>
-                <Select value={form.category} onValueChange={(v) => setForm({ ...form, category: v })}>
-                  <SelectTrigger id="place-category"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {CATEGORIES.map(c => <SelectItem key={c.value} value={c.value}>{c.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="place-city">City</Label>
-                <Input id="place-city" value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="place-address">Address</Label>
-              <Input id="place-address" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="2 Elegushi Rd, Lekki Phase 1" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="place-description">Description</Label>
-              <Textarea id="place-description" rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Why this place is worth a Papa's time…" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="place-tips">Protocol tips</Label>
-              <Textarea id="place-tips" rows={2} value={form.tips} onChange={(e) => setForm({ ...form, tips: e.target.value })} placeholder="Best visiting hours, security notes, reservations…" />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="place-photos">{editing ? "Add more photos" : "Photos"}</Label>
-              <Input id="place-photos" type="file" accept="image/*" multiple className="cursor-pointer" onChange={(e) => setForm({ ...form, files: Array.from(e.target.files ?? []) })} />
-              {form.files.length > 0 && <p className="text-xs text-muted-foreground">{form.files.length} photo(s) selected</p>}
-            </div>
-            <div className="flex gap-2 pt-1">
-              <DialogClose className="flex-1">Cancel</DialogClose>
-              <Button type="submit" className="flex-1 gap-2" disabled={uploading}>
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                {uploading ? "Saving…" : editing ? "Save Changes" : "Add Place"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={adding || editing !== null}
+        onClose={close}
+        title={editing ? "Edit place" : "Add a place"}
+        description="Every officer can read the guide. The Nest head keeps it."
+        dirty={words(form) !== words(opened)}
+        onSubmit={() => { void savePlace() }}
+        pending={uploading}
+        submitLabel={editing ? "Save changes" : "Add place"}
+      >
+        <Field label="Name" required>{control => <Input {...control} required value={form.name} onChange={event => change({ name: event.target.value })} placeholder="Nike Art Gallery" />}</Field>
+        <Pair>
+          <Choice label="Category" required value={form.category} onChange={category => change({ category })} options={CATEGORIES} />
+          <Field label="City">{control => <Input {...control} value={form.city} onChange={event => change({ city: event.target.value })} />}</Field>
+        </Pair>
+        <Field label="Address">{control => <Input {...control} value={form.address} onChange={event => change({ address: event.target.value })} placeholder="2 Elegushi Rd, Lekki Phase 1" />}</Field>
+        <Field label="Why it is worth a visit">{control => <Textarea {...control} rows={3} value={form.description} onChange={event => change({ description: event.target.value })} />}</Field>
+        <Field label="Good to know" hint="Best hours, security, reservations.">{control => <Textarea {...control} rows={2} value={form.tips} onChange={event => change({ tips: event.target.value })} />}</Field>
+        <Field label={editing ? "Add more photos" : "Photos"} hint={form.files.length > 0 ? `${form.files.length} ${form.files.length === 1 ? "photo" : "photos"} chosen` : undefined}>
+          {control => <Input {...control} type="file" accept="image/*" multiple className="cursor-pointer" onChange={event => change({ files: Array.from(event.target.files ?? []) })} />}
+        </Field>
+      </FormWindow>
     </div>
   )
 }

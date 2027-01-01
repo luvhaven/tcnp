@@ -2,8 +2,8 @@
 
 import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Users } from 'lucide-react'
 import { toast } from 'sonner'
+import { Segmented } from '@/components/route/PageParts'
 import ChatSystem from '@/components/chat/ChatSystem'
 import { Button } from '@/components/ui/button'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
@@ -60,24 +60,23 @@ export default function TeamChatRoom({ joinOnly = false }: { joinOnly?: boolean 
   }
 
   if (isLoading) {
-    return <div aria-busy="true" aria-label="Loading team chat" className="space-y-3"><div className="skeleton h-10 w-64 rounded-xl" /><div className="skeleton h-72 rounded-2xl" /></div>
+    return <div aria-busy="true" aria-label="Loading team chat" className="space-y-3"><div className="skeleton h-11 w-64 rounded-md" /><div className="skeleton h-72 rounded-xl" /></div>
   }
   if (!currentUser || (joinOnly && !canJoin)) return null
 
   if (!team) {
     return (
-      <section className="mx-auto max-w-lg rounded-2xl border bg-card p-5 sm:p-6" aria-labelledby="team-chat-join-title">
-        <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 text-primary"><Users className="h-5 w-5" aria-hidden="true" /></div>
-        <h2 id="team-chat-join-title" className="text-base font-semibold tracking-tight">{canJoin ? 'Join your team' : 'Your team is unavailable'}</h2>
-        <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">{canJoin ? 'Choose the team you were assigned to. It is saved to your profile, and only a team head or an administrator can change it later.' : 'Ask an administrator to check your team assignment.'}</p>
+      <section className="max-w-2xl bg-card text-card-foreground" aria-labelledby="team-chat-join-title">
+        <h2 id="team-chat-join-title" className="text-title-sm font-extrabold">{canJoin ? 'Join your team' : 'Your team is unavailable'}</h2>
+        <p className="mt-1 text-body text-muted-foreground">{canJoin ? 'Choose the team you were assigned to. It is saved to your profile, and only a team head or an administrator can change it later.' : 'Ask an administrator to check your team assignment.'}</p>
         {canJoin && (
-          <div className="mt-5 grid gap-2 sm:grid-cols-3" role="group" aria-label="Join a team">
+          <div className="mt-4 grid gap-2 sm:grid-cols-3" role="group" aria-label="Join a team">
             {OFFICER_TEAMS.map(room => (
               <Button key={room.value} variant="outline" disabled={joiningTeam !== null} pending={joiningTeam === room.value} onClick={() => void joinTeam(room.value)}>{room.label}</Button>
             ))}
           </div>
         )}
-        {joinError && <p role="alert" className="mt-4 text-sm text-destructive">{joinError}</p>}
+        {joinError && <p role="alert" className="mt-4 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body text-foreground">{joinError}</p>}
       </section>
     )
   }
@@ -85,11 +84,7 @@ export default function TeamChatRoom({ joinOnly = false }: { joinOnly?: boolean 
   return (
     <div className="space-y-3">
       {rooms.length > 1 && (
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Team chat rooms">
-          {rooms.map(room => (
-            <Button key={room.value} variant={team === room.value ? 'default' : 'outline'} aria-pressed={team === room.value} onClick={() => setSelectedTeam(room.value)}>{room.label}</Button>
-          ))}
-        </div>
+        <Segmented label="Team chat rooms" value={team} onChange={setSelectedTeam} options={rooms.map(room => ({ value: room.value as string, label: room.label }))} />
       )}
       <ChatSystem key={`${currentUser.id}:team:${team}`} team={team} roomLabel={OFFICER_TEAMS.find(room => room.value === team)?.label ?? 'Team chat'} />
     </div>

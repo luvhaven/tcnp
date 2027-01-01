@@ -3,20 +3,20 @@
 import { useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarCheck, Plus } from 'lucide-react'
+import { Plus } from 'lucide-react'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { PageHood } from '@/components/route/PageHood'
+import { Rows, Section } from '@/components/route/PageParts'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
-import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { ListState } from '@/components/ui/list-state'
-import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { canUseMeetings } from '@/lib/meetings-access'
 import { notifyError } from '@/lib/notify'
 import {
   MEETING_SUMMARY_QUERY_KEY, MY_MEETINGS_QUERY_KEY,
   attendancePercentage, attendanceSummaryLine, canOrganiseAnything, fetchMyAttendanceSummary, fetchMyMeetings,
-  isCurrentMeeting, meetingRegisterKey, recordMeetingJoin,
+  checkInWindow, isCurrentMeeting, meetingRegisterKey, recordMeetingJoin,
   type Meeting,
 } from '@/lib/meeting-attendance'
 import { CheckInDialog } from '@/components/meetings/CheckInDialog'
@@ -92,17 +92,21 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
   const canOrganise = !!organise && canOrganiseAnything(organise)
   const percentage = summary.data ? attendancePercentage(summary.data.attended, summary.data.expected) : null
 
+  // The one orange button: check in to the first meeting that is open for it.
+  const checkInFirst = current.find(meeting => checkInWindow(meeting, now) === 'open' && (meeting.expected || meeting.my_attendance !== null)
+    && meeting.my_attendance?.status !== 'present' && meeting.my_attendance?.status !== 'late')?.id
+
   const header = (
-    <PageHeader
-      icon={CalendarCheck}
+    <PageHood
       title="Meetings"
-      description="Check in to your meetings, in the hall or online, and see your attendance."
-      actions={canOrganise ? <Button type="button" onClick={() => setCreating(true)}><Plus aria-hidden />New meeting</Button> : undefined}
+      description={summary.data && percentage !== null ? `${percentage}% attended in the last ${summary.data.days} days` : undefined}
+      quick={canOrganise ? <Button type="button" variant="ghost" size="icon" aria-label="New meeting" onClick={() => setCreating(true)}><Plus aria-hidden /></Button> : undefined}
+      actions={canOrganise ? <Button type="button" variant="outline" onClick={() => setCreating(true)}><Plus aria-hidden />New meeting</Button> : undefined}
     />
   )
 
   if (list.isLoading) {
-    return <>{header}<div className="space-y-3"><Skeleton className="h-24 w-full" /><Skeleton className="h-40 w-full" /><Skeleton className="h-40 w-full" /></div></>
+    return <>{header}<div className="space-y-3" aria-busy="true"><Skeleton className="h-6 w-44" /><Skeleton className="h-40 w-full rounded-xl" /><Skeleton className="h-40 w-full rounded-xl" /></div></>
   }
   // Only when nothing was ever read: a failed refresh keeps the list on screen.
   if (list.isError && list.data === undefined) {
@@ -113,7 +117,7 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
     return (
       <>
         {header}
-        <p className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className="rounded-lg bg-card p-4 text-body">
           Meetings are not available yet. This page will start working as soon as it is switched on. Nothing else in the app is affected.
         </p>
       </>
@@ -125,6 +129,7 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
       key={meeting.id}
       meeting={meeting}
       now={now}
+      first={meeting.id === checkInFirst}
       onCheckIn={setCheckingIn}
       onJoin={target => join.mutate(target)}
       onOpenRegister={target => onOpenRegister(target.id)}
@@ -138,46 +143,35 @@ function MeetingList({ onOpenRegister }: { onOpenRegister: (meetingId: string) =
       <ListState query={list} isEmpty={false} empty={null}>{null}</ListState>
 
       {!OPEN_TO_EVERYONE && (
-        <p className="rounded-md border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">Only the Super Admin can open Meetings for now. Officers cannot see these meetings or check in yet.</p>
+        <p className="px-2 text-body text-muted-foreground nav:px-0">Only the Super Admin can open Meetings for now. Officers cannot see these meetings or check in yet.</p>
       )}
+
+      <Section title="Now and coming up" count={current.length || null}>
+        {current.length === 0
+          ? <RoadMessage title="No meetings coming up" className="rounded-xl bg-card">{canOrganise ? 'Set one up with New meeting.' : 'When a meeting is set up for you it will appear here.'}</RoadMessage>
+          : <Rows>{current.map(card)}</Rows>}
+      </Section>
 
       {summary.data && (
-        <Card>
-          <CardContent className="flex items-center justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium">Your attendance, last {summary.data.days} days</p>
-              <p className="text-sm text-muted-foreground">
-                {attendanceSummaryLine(summary.data)}
-                {summary.data.late > 0 ? ` · ${summary.data.late} late` : ''}
-                {summary.data.excused > 0 ? ` · ${summary.data.excused} excused` : ''}
-                {summary.data.unconfirmed > 0 ? ` · ${summary.data.unconfirmed} joined online, not confirmed` : ''}
-              </p>
-            </div>
-            {percentage !== null && <p className="shrink-0 text-3xl font-bold tabular-nums">{percentage}%</p>}
-          </CardContent>
-        </Card>
+        <Section title="Your attendance">
+          <p className="rounded-xl bg-card px-4 py-3.5 text-body">
+            <span className="block text-row">Last {summary.data.days} days</span>
+            <span className="mt-0.5 block text-muted-foreground">
+              {[
+                attendanceSummaryLine(summary.data),
+                summary.data.late > 0 && `${summary.data.late} late`,
+                summary.data.excused > 0 && `${summary.data.excused} excused`,
+                summary.data.unconfirmed > 0 && `${summary.data.unconfirmed} joined online, not confirmed`,
+              ].filter(Boolean).join(', ')}
+            </span>
+          </p>
+        </Section>
       )}
 
-      <section className="space-y-3" aria-labelledby="meetings-current">
-        <h2 id="meetings-current" className="text-sm font-semibold text-muted-foreground">Now and coming up</h2>
-        {current.length === 0
-          ? (
-            <Card>
-              <EmptyState
-                icon={CalendarCheck}
-                title="No meetings coming up"
-                description={canOrganise ? 'Set one up with New meeting.' : 'When a meeting is set up for you it will appear here.'}
-              />
-            </Card>
-          )
-          : <div className="grid gap-3 lg:grid-cols-2">{current.map(card)}</div>}
-      </section>
-
       {earlier.length > 0 && (
-        <section className="space-y-3" aria-labelledby="meetings-earlier">
-          <h2 id="meetings-earlier" className="text-sm font-semibold text-muted-foreground">Earlier (last 60 days)</h2>
-          <div className="grid gap-3 lg:grid-cols-2">{earlier.map(card)}</div>
-        </section>
+        <Section title="Earlier (last 60 days)">
+          <Rows>{earlier.map(card)}</Rows>
+        </Section>
       )}
 
       {creating && organise && (

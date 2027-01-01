@@ -4,57 +4,41 @@ import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { useCallback, useEffect, useState, useMemo, useRef } from "react"
 import { useSearchParams } from "next/navigation"
 import { createClient } from "@/lib/supabase/client"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { StatCard, StatGrid } from "@/components/ui/stat-card"
-import { Badge } from "@/components/ui/badge"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { cn, canManageJourney, isAdmin } from "@/lib/utils"
 import { isCommandAuthority, isPlatformAdminAuthority } from "@/lib/unit-access"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
-import {
-  MapPin,
-  Plus,
-  Radio,
-  AlertTriangle,
-  CheckCircle,
-  Clock,
-  Navigation,
-  Flag,
-  User,
-  Car,
-  Hotel,
-  Pencil,
-  Phone,
-  Trash2,
-  History,
-  Route,
-  Search,
-  Activity,
-} from "lucide-react"
-import Link from "next/link"
-import { CallDutyOfficer } from "@/components/journeys/CallDutyOfficer"
-import { JourneyTimes } from "@/components/journeys/JourneyTimes"
-import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDialog"
+import { Plus, SlidersHorizontal } from "lucide-react"
 import { JourneySummaryDialog } from "@/components/journeys/JourneySummaryDialog"
+import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDialog"
 import { didNotTakePlace, NOT_HELD_LABEL } from "@/lib/journey-not-held"
 import { canReadJourneySummary } from "@/lib/journey-summary"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { formatDistanceToNow } from "date-fns"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
-import { formatLagosDate, formatLagosDateTime } from '@/lib/lagos-date'
+import { formatLagosDateTime } from '@/lib/lagos-date'
 import { papaChoices } from '@/lib/papa-reuse'
-import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
-import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
+import { RouteLink } from '@/components/route/ActionSign'
+import { CallSignGlyph, CallSignLabel } from '@/components/route/CallSignGlyph'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { HoodTabs } from '@/components/route/HoodTabs'
+import { NumberPlate } from '@/components/route/NumberPlate'
+import { PageHood } from '@/components/route/PageHood'
+import { Fact, Facts, SearchField, Toolbar, WithSidePanel } from '@/components/route/PageParts'
+import { FormFooter, NativeSelect, Notice } from '@/components/journeys/FormParts'
+import { GroupedList, ListGroup } from '@/components/journeys/GroupedList'
+import { papaNameOf, PHASE_GROUPS, phaseOf, type LivePhase } from '@/components/journeys/journey-facts'
+import { JOURNEY_COLUMNS, JOURNEY_WIDE_ONLY, JourneyListRow } from '@/components/journeys/JourneyListRow'
+import { JourneyPanel } from '@/components/journeys/JourneyPanel'
+import { ListSkeleton } from '@/components/journeys/ListSkeleton'
+import { getCallSignLabel } from "@/lib/constants/tncpCallSigns"
 import { broadcastJourneyUpdate } from '@/lib/journey-updates'
 import { isReportableCallSign, receiptTime, sendJourneyReport } from "@/lib/journey-report"
 import { DateTimePicker } from "@/components/ui/date-time-picker"
@@ -90,36 +74,13 @@ const FALLBACK_STATUS_LABELS: Record<string, string> = {
   in_progress: "In Progress",
   completed: "Completed",
   cancelled: "Cancelled",
-  broken_arrow: "BROKEN ARROW",
-}
-
-const FALLBACK_STATUS_COLORS: Record<string, string> = {
-  planned: "bg-blue-500 text-white",
-  in_progress: "bg-yellow-500 text-white",
-  completed: "bg-green-500 text-white",
-  cancelled: "bg-red-500 text-white",
-  broken_arrow: "bg-red-600 text-white",
+  broken_arrow: "Broken Arrow",
 }
 
 const toTitleCase = (value: string) =>
   value
     .replace(/_/g, " ")
     .replace(/\b[a-z]/g, (char) => char.toUpperCase())
-
-const getStatusColor = (status: string): string => {
-  const key = resolveCallSignKey(status)
-
-  if (key) {
-    return TNCP_CALL_SIGN_COLORS[key]
-  }
-  return FALLBACK_STATUS_COLORS[status] || "bg-gray-500 text-white"
-}
-
-const getStatusIndicatorClass = (status: string): string => {
-  const classes = getStatusColor(status)
-  const background = classes.split(" ").find((className) => className.startsWith("bg-"))
-  return background || "bg-gray-500"
-}
 
 const getStatusLabel = (status: string): string =>
   getCallSignLabel(status) || FALLBACK_STATUS_LABELS[status] || toTitleCase(status)
@@ -171,21 +132,13 @@ const outcomeLabel = (journey: Journey) => neverRan(journey) ? NOT_HELD_LABEL : 
 type JourneyTab = 'active' | 'completed'
 const resolveJourneyTab = (value: string | null): JourneyTab => value === 'completed' ? 'completed' : 'active'
 
-/** Which live journeys the figures at the top have narrowed the list to. */
-type LivePhase = 'all' | 'moving' | 'planned' | 'broken_arrow'
-const phaseOf = (status: string): LivePhase =>
-  status === 'broken_arrow' ? 'broken_arrow' : ['planned', 'planning', 'scheduled'].includes(status) ? 'planned' : 'moving'
-
-const papaNameOf = (journey: Pick<Journey, 'papas'> | null | undefined) =>
-  [journey?.papas?.title, journey?.papas?.full_name].filter(Boolean).join(' ') || 'this Papa'
-const routeOf = (journey: Pick<Journey, 'origin' | 'destination'>) => `${journey.origin} → ${journey.destination}`
+const cheetahName = (cheetah: { call_sign: string | null; registration_number: string } | null | undefined) =>
+  [cheetah?.call_sign, cheetah?.registration_number].filter(Boolean).join(', ')
 
 const etdLine = (journey: Journey) => {
   const etd = formatLagosDateTime(journey.etd), eta = formatLagosDateTime(journey.eta)
-  return [etd ? `ETD ${etd}` : 'No ETD', eta && `ETA ${eta}`].filter(Boolean).join(' · ')
+  return [etd ? `ETD ${etd}` : 'No ETD', eta && `ETA ${eta}`].filter(Boolean).join(', ')
 }
-
-const SELECT_CLASS = "flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:opacity-60 sm:h-10 sm:text-sm"
 
 // Realtime sends one event per changed row; a DO sending a call sign can touch
 // several rows at once. Wait for the burst to settle and reload once.
@@ -277,6 +230,9 @@ export default function JourneysClient({
   const [journeySearch, setJourneySearch] = useState(() => searchParams.get('q') ?? '')
   const [programmeFilter, setProgrammeFilter] = useState(() => searchParams.get('programme') || 'all')
   const [phase, setPhase] = useState<LivePhase>('all')
+  const [filtersOpen, setFiltersOpen] = useState(false)
+  /** The journey whose panel is open. */
+  const [chosenId, setChosenId] = useState<string | null>(null)
   const writeAddress = (name: 'tab' | 'q' | 'programme', value: string | null) => {
     const url = new URL(window.location.href)
     if (value) url.searchParams.set(name, value)
@@ -291,9 +247,7 @@ export default function JourneysClient({
     writeAddress('tab', tab === 'active' ? null : tab)
   }
   const selectPhase = (next: LivePhase) => {
-    // From the finished tab a figure always opens its journeys; only a second
-    // tap on the list it already narrows widens that list again.
-    setPhase(current => current === next && activeTab === 'active' ? 'all' : next)
+    setPhase(next)
     if (activeTab !== 'active') selectTab('active')
   }
   const changeSearch = (next: string) => {
@@ -724,8 +678,7 @@ export default function JourneysClient({
     }
   }
 
-  const handleEditClick = (journey: Journey, e: React.MouseEvent) => {
-    e.stopPropagation() // Prevent card click
+  const handleEditClick = (journey: Journey) => {
     // The form opens at once with this journey's own details, so what is on
     // screen and what will be saved are always the same journey.
     resetJourneyForm()
@@ -887,8 +840,7 @@ export default function JourneysClient({
     }
   }
 
-  const handleDeleteClick = (journey: Journey, e: React.MouseEvent) => {
-    e.stopPropagation()
+  const handleDeleteClick = (journey: Journey) => {
     setJourneyToDelete(journey)
     setDeleteDialogOpen(true)
   }
@@ -929,7 +881,7 @@ export default function JourneysClient({
   const executeCallSign = async (journey: Journey, callSign: string) => {
     if (callSign === 'broken_arrow' && !await confirm({
       title: 'Declare Broken Arrow?',
-      message: `This marks the journey for ${papaNameOf(journey)} as an incident (BROKEN ARROW) and alerts Command.`,
+      message: `This marks the journey for ${papaNameOf(journey)} as an incident and alerts Command.`,
       confirmText: 'Declare Broken Arrow',
       variant: 'destructive',
     })) return
@@ -938,7 +890,7 @@ export default function JourneysClient({
       message: `The journey for ${papaNameOf(journey)}, ${journey.origin} to ${journey.destination}, will leave the active list. ${journey.assigned_do?.full_name || 'The duty officer'} and the receiving unit will be alerted. Tell the driver yourself.`,
       confirmText: 'Cancel journey',
       cancelText: 'Keep journey',
-      variant: 'destructive',
+      variant: 'dark',
     })) return
     await handleCallSign(journey, callSign)
   }
@@ -969,9 +921,6 @@ export default function JourneysClient({
     : pastJourneys
   const finishedJourneys = allFinishedJourneys.filter(matchesJourneyFilters)
   const inPhase = (wanted: LivePhase) => liveJourneys.filter(journey => phaseOf(journey.status) === wanted).length
-  // "0" would be a guess while the list could not be read.
-  const figure = (count: number) => journeysLoadFailed && liveJourneys.length === 0 ? '–' : count
-
   // Papas of the chosen Programme first; the rest stay reachable.
   const papaOptions = () => {
     // A Papa used again has a record on each programme: only the one on the chosen programme is offered.
@@ -981,24 +930,21 @@ export default function JourneysClient({
     const others = choices.filter(choice => !own.includes(choice))
     if (own.length === 0) return others.map(option)
     return <>
-      <optgroup label="Papas on this Programme">{own.map(option)}</optgroup>
+      <optgroup label="Papas on this programme">{own.map(option)}</optgroup>
       {others.length > 0 && <optgroup label="Other Papas">{others.map(option)}</optgroup>}
     </>
   }
   const plannerListNote = plannerLists === 'loading'
-    ? <p className="text-xs text-muted-foreground" role="status">Loading Papas and Cheetahs…</p>
+    ? <p className="text-body text-muted-foreground" role="status">Loading Papas and Cheetahs…</p>
     : plannerLists === 'failed'
-      ? <p className="flex flex-wrap items-center gap-2 text-xs text-destructive" role="alert">
-          Papas and Cheetahs could not be loaded.
-          <Button type="button" variant="outline" size="sm" onClick={() => { void loadPlannerLists() }}>Try again</Button>
-        </p>
+      ? <Notice role="alert" action={<Button type="button" variant="outline" onClick={() => { void loadPlannerLists() }}>Try again</Button>}>Papas and Cheetahs could not be loaded.</Notice>
       : null
 
   // A clash is a note, not a refusal: one Papa can have several trips a day.
   const clashNote = (kind: 'papa' | 'cheetah', id: string) => {
     const other = otherJourneyFor(liveJourneys, kind, id, selectedJourney?.id)
     if (!other) return null
-    return <p className="text-xs text-warning" role="status">
+    return <p className="text-caption font-semibold text-warning-text" role="status">
       Already on another journey: {kind === 'cheetah' && `${papaNameOf(other)}, `}{other.origin} to {other.destination}, {etdLine(other)}.
     </p>
   }
@@ -1007,8 +953,8 @@ export default function JourneysClient({
     .map(id => [...programOfficers, ...journeyOfficers].find(officer => officer.id === id)?.full_name)
     .filter(Boolean)
   const officerNotes = <>
-    {teamCleared && <p className="text-xs text-warning" role="status">The Programme changed, so your duty officer choice was cleared. Choose again.</p>}
-    {busyOfficers.length > 0 && <p className="text-xs text-warning" role="status">Already on another journey: {busyOfficers.join(', ')}.</p>}
+    {teamCleared && <p className="text-caption font-semibold text-warning-text" role="status">The programme changed, so your duty officer choice was cleared. Choose again.</p>}
+    {busyOfficers.length > 0 && <p className="text-caption font-semibold text-warning-text" role="status">Already on another journey: {busyOfficers.join(', ')}.</p>}
   </>
 
   // Older journeys can hold a place typed by hand; it stays in the list.
@@ -1016,682 +962,315 @@ export default function JourneysClient({
     {current && !(JOURNEY_PLACES as readonly string[]).includes(current) && <option value={current}>{current}</option>}
     {JOURNEY_PLACES.map(place => <option key={place} value={place}>{place}</option>)}
   </>
-  const errorNote = (id: string, message: string | undefined) => message
-    ? <p id={id} className="text-xs text-destructive" role="alert">{message}</p>
-    : null
 
-  if (loading) {
-    return (
-      <div className="space-y-6">
-        {/* Header skeleton */}
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="h-8 w-48 rounded-md skeleton" />
-            <div className="mt-2 h-4 w-96 rounded-md skeleton" />
-          </div>
-          <div className="h-10 w-36 rounded-md skeleton" />
-        </div>
-
-        {/* Stats cards skeleton */}
-        <div className="grid gap-6 md:grid-cols-4">
-          {[...Array(4)].map((_, index) => (
-            <Card key={index}>
-              <CardHeader className="pb-2">
-                <div className="h-4 w-28 rounded-md skeleton" />
-              </CardHeader>
-              <CardContent>
-                <div className="h-7 w-16 rounded-md skeleton" />
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-
-        {/* Tabs skeleton */}
-        <div className="space-y-4">
-          <div className="flex gap-2">
-            <div className="h-9 w-32 rounded-md skeleton" />
-            <div className="h-9 w-40 rounded-md skeleton" />
-          </div>
-
-          {/* Journey cards skeleton */}
-          <Card>
-            <CardHeader>
-              <div className="h-5 w-36 rounded-md skeleton" />
-              <div className="mt-2 h-4 w-48 rounded-md skeleton" />
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-4">
-                {[...Array(3)].map((_, index) => (
-                  <div
-                    key={index}
-                    className="flex flex-col gap-4 rounded-lg border p-4"
-                  >
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-3">
-                        <div className="h-6 w-24 rounded-md skeleton" />
-                        <div className="h-4 w-32 rounded-md skeleton" />
-                      </div>
-                      <div className="h-4 w-28 rounded-md skeleton" />
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 nav:grid-cols-4 gap-4">
-                      {[...Array(4)].map((_, i) => (
-                        <div key={i} className="flex items-start gap-2">
-                          <div className="mt-1 h-8 w-8 rounded-full skeleton" />
-                          <div className="flex-1 space-y-2">
-                            <div className="h-4 w-32 rounded-md skeleton" />
-                            <div className="h-3 w-24 rounded-md skeleton" />
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
-    )
+  // To the minute, so typing in a form does not draw every row again.
+  const now = Math.floor(new Date().getTime() / 60_000) * 60_000
+  const nothingRead = loading || (journeysLoadFailed && liveJourneys.length === 0)
+  const view: LivePhase | 'finished' = activeTab === 'completed' ? 'finished' : phase
+  const selectView = (next: string) => next === 'finished' ? selectTab('completed') : selectPhase(next as LivePhase)
+  const shown = activeTab === 'completed' ? finishedJourneys : activeJourneys
+  const chosen = chosenId ? shown.find(journey => journey.id === chosenId) ?? null : null
+  const programmeName = (id: string | null | undefined) => programs.find(program => program.id === id)?.name
+  const openTimeline = (journey: Journey) => {
+    setTimelineJourneyId(journey.id)
+    setTimelinePapaName(papaNameOf(journey))
   }
+  const incidents = inPhase('broken_arrow')
+  const facts = nothingRead || liveJourneys.length === 0 ? undefined : [
+    incidents > 0 && `${incidents} Broken Arrow`,
+    `${inPhase('moving')} on the road`,
+    `${inPhase('planned')} planned`,
+  ].filter(Boolean).join(', ')
+  const clearButton = <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
+  const rowsOf = (rows: Journey[], finished = false) => rows.map(journey => (
+    <JourneyListRow
+      key={journey.id}
+      journey={journey}
+      finished={finished}
+      outcome={neverRan(journey) ? NOT_HELD_LABEL : undefined}
+      now={now}
+      // The journey an alert led to is marked for a moment, as if chosen.
+      selected={journey.id === chosen?.id || pulsingJourneyId === journey.id}
+      onOpen={setChosenId}
+    />
+  ))
+  const listHeadings = [{ label: 'Papa and route' }, { label: 'Last call sign and duty officer' }, { label: activeTab === 'completed' ? 'Date' : 'Planned' }, { label: 'Cheetah', className: JOURNEY_WIDE_ONLY }]
+
+  const activeList = loading ? <ListSkeleton label="Loading journeys" />
+    : journeysLoadFailed && liveJourneys.length === 0 ? (
+      <div className="rounded-xl bg-card">
+        <ErrorState title="Journeys did not load" onRetry={() => { setLoading(true); void loadJourneys(false) }} />
+      </div>
+    ) : liveJourneys.length === 0 ? (
+      <div className="rounded-xl bg-card">
+        <RoadMessage title="No active journeys" action={canCreateJourney && <Button variant="outline" onClick={openCreateDialog}><Plus aria-hidden="true" />Create journey</Button>}>
+          {canCreateJourney ? 'Plan one, and its duty officer is told at once.' : 'Journeys will appear here once they are planned.'}
+        </RoadMessage>
+      </div>
+    ) : activeJourneys.length === 0 ? (
+      <div className="rounded-xl bg-card">
+        <RoadMessage title={phase === 'broken_arrow' && !journeySearch.trim() && programmeFilter === 'all' ? 'No Broken Arrow' : 'No active journeys match'} action={clearButton}>
+          {phase === 'broken_arrow' && !journeySearch.trim() && programmeFilter === 'all' ? 'No journey is reporting an incident.' : 'Try another search or programme.'}
+        </RoadMessage>
+      </div>
+    ) : (
+      <GroupedList grid={JOURNEY_COLUMNS} headings={listHeadings}>
+        {PHASE_GROUPS.map(group => {
+          const rows = activeJourneys.filter(journey => phaseOf(journey.status) === group.phase)
+          return rows.length > 0 && <ListGroup key={group.phase} title={group.title} count={rows.length}>{rowsOf(rows)}</ListGroup>
+        })}
+      </GroupedList>
+    )
+
+  const finishedList = (
+    <div className="space-y-4">
+      {finishedState === 'failed' && (allFinishedJourneys.length === 0
+        ? <div className="rounded-xl bg-card"><ErrorState title="Finished journeys did not load" onRetry={() => { void loadFinished() }} /></div>
+        : <Notice role="alert" action={<Button variant="outline" onClick={() => { void loadFinished() }}>Try again</Button>}><b className="font-bold">The finished journeys could not be refreshed.</b> Newer ones may be missing.</Notice>)}
+      {finishedJourneys.length > 0 && (
+        <GroupedList grid={JOURNEY_COLUMNS} headings={listHeadings}>
+          <ListGroup title="Finished" count={finishedJourneys.length}>{rowsOf(finishedJourneys, true)}</ListGroup>
+        </GroupedList>
+      )}
+      {(finishedState === 'idle' || finishedState === 'loading') && <ListSkeleton label="Loading finished journeys" rows={3} />}
+      {(finishedState === 'ready' || finishedState === 'stale') && finishedJourneys.length === 0 && (
+        <div className="rounded-xl bg-card">
+          {allFinishedJourneys.length > 0
+            ? <RoadMessage title="No finished journeys match" action={clearButton}>{finishedHasMore ? 'Nothing in the ones loaded so far. Load more to look further back.' : 'Try another search or programme.'}</RoadMessage>
+            : <RoadMessage title="No finished journeys yet">Completed and cancelled journeys are kept here, with planned ones that never ran before their programme ended.</RoadMessage>}
+        </div>
+      )}
+      {finishedHasMore && (
+        <div className="flex justify-center">
+          <Button variant="outline" onClick={() => { void loadFinished(finishedJourneysLoaded.length) }} pending={loadingMore}>
+            Load more
+          </Button>
+        </div>
+      )}
+    </div>
+  )
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* Header */}
-      <PageHeader
-        icon={Route}
+    <>
+      <PageHood
         title="Journeys"
-        description="Manage all Papa journeys and call-signs."
+        description={facts}
         actions={canCreateJourney && (
           <>
             {/* Leadership reaches the monitor from the Command Centre, which a HOP cannot open. */}
             {!isJourneyLeadership && (
-              <Button asChild variant="outline">
-                <Link href="/operations-monitor"><Activity aria-hidden="true" />Ops Monitor</Link>
-              </Button>
+              <Button asChild variant="outline"><RouteLink href="/operations-monitor">Open Ops Monitor</RouteLink></Button>
             )}
             <Button onClick={openCreateDialog}>
               <Plus aria-hidden="true" />
-              Create Journey
+              Create journey
             </Button>
+          </>
+        )}
+        quick={(
+          <>
+            <Button variant="ghost" size="icon" aria-label="Filters" aria-expanded={filtersOpen || hasFilters} aria-controls="journey-filters" onClick={() => setFiltersOpen(open => !open)}>
+              <SlidersHorizontal aria-hidden="true" />
+            </Button>
+            {canCreateJourney && (
+              <Button size="icon" aria-label="Create journey" onClick={openCreateDialog}>
+                <Plus aria-hidden="true" />
+              </Button>
+            )}
           </>
         )}
       />
 
-      {/* Registry readiness — journeys compose unit-owned registries, never create them */}
-      {canCreateJourney && <OperationalReadiness />}
+      <div className="space-y-4">
+        {/* Registry readiness — journeys compose unit-owned registries, never create them */}
+        {canCreateJourney && <OperationalReadiness />}
 
-      {/* Stats */}
-      <StatGrid columns={3}>
-        <StatCard label="On the road" icon={Radio} tone="info" value={figure(inPhase('moving'))} onClick={() => selectPhase('moving')} selected={phase === 'moving'} />
-        <StatCard label="Planned" icon={Route} value={figure(inPhase('planned'))} onClick={() => selectPhase('planned')} selected={phase === 'planned'} />
-        <StatCard label="Incidents" icon={AlertTriangle} tone="destructive" value={figure(inPhase('broken_arrow'))} onClick={() => selectPhase('broken_arrow')} selected={phase === 'broken_arrow'} />
-      </StatGrid>
+        {/* On a phone the monitor is not in the hood: there is no room beside Create. */}
+        {canCreateJourney && !isJourneyLeadership && (
+          <Button asChild variant="outline" className="w-full nav:hidden"><RouteLink href="/operations-monitor">Open Ops Monitor</RouteLink></Button>
+        )}
 
-      {/* Journeys Tabs */}
-      <Tabs value={activeTab} onValueChange={selectTab} className="space-y-4">
-        <TabsList>
-          <TabsTrigger value="active">Active Journeys</TabsTrigger>
-          <TabsTrigger value="completed">Completed / Cancelled</TabsTrigger>
-        </TabsList>
-
-        {/* Search and programme filter apply to both tabs. */}
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className="relative min-w-[12rem] flex-1">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input
-              type="search"
-              aria-label="Search journeys"
-              placeholder="Search Papa, DO or call sign…"
-              className="bg-background pl-9 text-base sm:h-9 sm:text-sm"
-              value={journeySearch}
-              onChange={(e) => changeSearch(e.target.value)}
+        {/* The search and the Programme apply to every tab. */}
+        <Toolbar>
+          <SearchField
+            label="Search journeys"
+            placeholder="Papa, DO or call sign"
+            value={journeySearch}
+            onChange={(e) => changeSearch(e.target.value)}
+          />
+          <Tabs value={view} onValueChange={selectView} className="min-w-0 max-w-full">
+            <HoodTabs
+              flush
+              label="Show journeys"
+              items={[
+                { value: 'all', label: 'All', count: nothingRead ? null : liveJourneys.length },
+                { value: 'moving', label: 'On the road', count: nothingRead ? null : inPhase('moving') },
+                { value: 'planned', label: 'Planned', count: nothingRead ? null : inPhase('planned') },
+                { value: 'broken_arrow', label: 'Broken Arrow', count: nothingRead ? null : incidents },
+                { value: 'finished', label: 'Finished' },
+              ]}
             />
+          </Tabs>
+          <div id="journey-filters" className={cn('flex min-w-0 flex-[1_1_100%] flex-wrap items-center gap-2 nav:flex-[1_1_14rem] nav:justify-end', !filtersOpen && !hasFilters && 'max-nav:hidden')}>
+            {hasFilters && <Button variant="ghost" onClick={clearFilters}>Clear</Button>}
+            <Select value={programmeFilter} onValueChange={selectProgramme}>
+              <SelectTrigger className="h-11 min-w-0 flex-[1_1_10rem] nav:max-w-[14rem]" aria-label="Filter by programme">
+                <SelectValue placeholder="All programmes" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All programmes</SelectItem>
+                {programs.map((program) => (
+                  <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
+                ))}
+                {/* A programme from the link that is not in the list (deleted, or not visible to you). */}
+                {programmeFilter !== 'all' && !programs.some((program) => program.id === programmeFilter) && (
+                  <SelectItem value={programmeFilter}>Unknown programme</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
           </div>
-          <Select value={programmeFilter} onValueChange={selectProgramme}>
-            <SelectTrigger className="h-11 w-full bg-background sm:h-9 sm:w-56" aria-label="Filter by Programme">
-              <SelectValue placeholder="All Programmes" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="all">All Programmes</SelectItem>
-              {programs.map((program) => (
-                <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>
-              ))}
-              {/* A programme from the link that is not in the list (deleted, or not visible to you). */}
-              {programmeFilter !== 'all' && !programs.some((program) => program.id === programmeFilter) && (
-                <SelectItem value={programmeFilter}>Unknown Programme</SelectItem>
-              )}
-            </SelectContent>
-          </Select>
-          {hasFilters && (
-            <Button variant="ghost" size="sm" className="h-11 sm:h-9" onClick={clearFilters}>
-              Clear
-            </Button>
-          )}
-        </div>
+        </Toolbar>
 
-        <TabsContent value="active" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Active Journeys</CardTitle>
-              <CardDescription>Live monitoring of ongoing movements</CardDescription>
-            </CardHeader>
-            <CardContent>
-              {journeysLoadFailed && liveJourneys.length > 0 && (
-                <p className="mb-4 flex flex-wrap items-center gap-2 text-sm text-destructive" role="alert">
-                  The list could not be refreshed, so it may be out of date.
-                  <Button variant="outline" size="sm" onClick={() => { void loadJourneys() }}>Try again</Button>
-                </p>
-              )}
-              {journeysLoadFailed && liveJourneys.length === 0 ? (
-                <ErrorState title="Couldn't load journeys" onRetry={() => { setLoading(true); void loadJourneys(false) }} />
-              ) : liveJourneys.length === 0 ? (
-                <EmptyState
-                  icon={MapPin}
-                  title="No active journeys"
-                  description={canCreateJourney ? "Create a new journey to get started" : "Journeys will appear here once they are planned."}
-                  action={canCreateJourney && (
-                    <Button onClick={openCreateDialog}>
-                      <Plus className="mr-2 h-4 w-4" />
-                      Create Journey
-                    </Button>
-                  )}
-                />
-              ) : activeJourneys.length === 0 ? (
-                <EmptyState
-                  icon={Search}
-                  title="No active journeys match"
-                  description="Try another search or Programme."
-                  action={<Button variant="outline" onClick={clearFilters}>Clear filters</Button>}
-                />
-              ) : (
-                <div className="space-y-4">
-                  {unfinishedJourneys.length >= LIVE_JOURNEY_LIMIT && (
-                    <p className="text-sm text-muted-foreground">Showing the {LIVE_JOURNEY_LIMIT} unfinished journeys that leave first. Complete or cancel old ones to see the rest.</p>
-                  )}
-                  {activeJourneys
-                    .map((journey) => {
-                      // Only people the call-sign dialog would accept can open it.
-                      const canOpen = canUpdateJourney(journey)
-                      return (
-                      <div
-                        key={journey.id}
-                        id={`journey-${journey.id}`}
-                        className={cn(
-                          "flex min-w-0 flex-col gap-4 rounded-lg border p-4 transition-all animate-slide-up",
-                          journey.status === 'broken_arrow' && "border-destructive ring-1 ring-destructive",
-                          canOpen && "cursor-pointer hover:bg-accent/50 hover:shadow-md",
-                          pulsingJourneyId === journey.id && "ring-2 ring-primary animate-pulse-highlight"
-                        )}
-                        // The card stays a plain container so its History/Edit/Delete
-                        // buttons remain separate controls; the status badge below is
-                        // the real button for keyboard and screen-reader users.
-                        onClick={canOpen ? () => setCallSignFor(journey) : undefined}
-                      >
-                        {/* Header Row: Status & Time */}
-                        <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                          <div className="flex min-w-0 flex-wrap items-center gap-3">
-                            {(() => {
-                              const badge = (
-                                <Badge
-                                  variant="secondary"
-                                  className={cn(
-                                    getStatusColor(journey.status),
-                                    "px-3 py-1 text-sm font-medium text-white"
-                                  )}
-                                >
-                                  {getStatusLabel(journey.status)}
-                                </Badge>
-                              )
-                              return canOpen ? (
-                                <button
-                                  type="button"
-                                  className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  aria-label={`Update status for ${papaNameOf(journey)} (now ${getStatusLabel(journey.status)})`}
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setCallSignFor(journey)
-                                  }}
-                                >
-                                  {badge}
-                                </button>
-                              ) : badge
-                            })()}
-                            <JourneyTimes journey={journey} />
-                          </div>
+        {journeysLoadFailed && liveJourneys.length > 0 && activeTab === 'active' && (
+          <Notice role="alert" action={<Button variant="outline" onClick={() => { void loadJourneys() }}>Try again</Button>}>
+            <b className="font-bold">The list could not be refreshed,</b> so it may be out of date.
+          </Notice>
+        )}
+        {activeTab === 'active' && unfinishedJourneys.length >= LIVE_JOURNEY_LIMIT && (
+          <p className="px-2 text-body text-muted-foreground nav:px-0">Showing the {LIVE_JOURNEY_LIMIT} unfinished journeys that leave first. Complete or cancel old ones to see the rest.</p>
+        )}
 
-                          <div className="flex items-center gap-3">
-                            <div className="hidden text-xs text-muted-foreground sm:block">
-                              Updated {formatDistanceToNow(new Date(journey.updated_at ?? journey.created_at), { addSuffix: true })}
-                            </div>
-                            <Button
-                              variant="ghost"
-                              size="icon"
-                              className="h-11 w-11 text-info hover:bg-muted sm:h-9 sm:w-9"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setTimelineJourneyId(journey.id)
-                                setTimelinePapaName(papaNameOf(journey))
-                              }}
-                              title="View timeline"
-                            >
-                              <History className="h-4 w-4" />
-                              <span className="sr-only">Timeline</span>
-                            </Button>
-                            {canEditJourney(journey) && (
-                              <>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-11 w-11 hover:bg-muted sm:h-9 sm:w-9"
-                                  onClick={(e) => handleEditClick(journey, e)}
-                                  title="Edit Journey"
-                                >
-                                  <Pencil className="h-4 w-4" />
-                                  <span className="sr-only">Edit</span>
-                                </Button>
-                                <Button
-                                  variant="ghost"
-                                  size="icon"
-                                  className="h-11 w-11 hover:bg-destructive/10 text-destructive hover:text-destructive sm:h-9 sm:w-9"
-                                  onClick={(e) => handleDeleteClick(journey, e)}
-                                  title="Delete Journey"
-                                >
-                                  <Trash2 className="h-4 w-4" />
-                                  <span className="sr-only">Delete</span>
-                                </Button>
-                              </>
-                            )}
-                          </div>
-                        </div>
+        <WithSidePanel panel={chosen && (
+          <JourneyPanel
+            journey={chosen}
+            programName={programmeName(chosen.program_id)}
+            finished={!isActiveJourneyStatus(chosen.status) || neverRan(chosen)}
+            outcome={neverRan(chosen) ? NOT_HELD_LABEL : undefined}
+            // Your own number is not one to call.
+            callOfficerId={canCallOfficers && chosen.assigned_duty_officer_id !== resolvedUserId ? chosen.assigned_duty_officer_id : null}
+            onSummary={canReadSummary(chosen) && (!isActiveJourneyStatus(chosen.status) || neverRan(chosen)) ? () => setSummaryFor(chosen) : undefined}
+            canUpdate={Boolean(canUpdateJourney(chosen))}
+            canEdit={canEditJourney(chosen)}
+            showMonitor={canCreateJourney}
+            onClose={() => setChosenId(null)}
+            onUpdateStatus={() => setCallSignFor(chosen)}
+            onTimeline={() => openTimeline(chosen)}
+            onEdit={() => handleEditClick(chosen)}
+            onDelete={() => handleDeleteClick(chosen)}
+          />
+        )}>
+          {activeTab === 'completed' ? finishedList : activeList}
+        </WithSidePanel>
+      </div>
 
-                        {/* Main Info Row */}
-                        <div className="grid grid-cols-1 md:grid-cols-2 nav:grid-cols-4 gap-4">
-                          {/* Papa */}
-                          <div className="flex items-start gap-2">
-                            <div className="mt-1 p-1.5 bg-primary/10 rounded-full">
-                              <User className="h-4 w-4 text-primary" />
-                            </div>
-                            <div>
-                              <p className="break-words text-sm font-semibold">{papaNameOf(journey)}</p>
-                              <p className="text-xs text-muted-foreground">Papa</p>
-                            </div>
-                          </div>
-
-                          {/* Route */}
-                          <div className="flex items-start gap-2">
-                            <div className="mt-1 p-1.5 bg-orange-100 dark:bg-orange-900/30 rounded-full">
-                              <MapPin className="h-4 w-4 text-orange-600 dark:text-orange-400" />
-                            </div>
-                            <div>
-                              <p className="break-words text-sm font-medium">{routeOf(journey)}</p>
-                              <p className="text-xs text-muted-foreground">Route</p>
-                            </div>
-                          </div>
-
-                          {/* DO & Cheetah */}
-                          <div className="flex items-start gap-2">
-                            <div className="mt-1 p-1.5 bg-blue-100 dark:bg-blue-900/30 rounded-full">
-                              <Car className="h-4 w-4 text-blue-600 dark:text-blue-400" />
-                            </div>
-                            <div>
-                              <p className="text-sm font-medium">
-                                {journey.cheetahs?.call_sign
-                                  ? `${journey.cheetahs.call_sign}`
-                                  : (journey.cheetahs?.registration_number ? 'Cheetah' : 'No Cheetah')
-                                }
-                                {journey.cheetahs?.registration_number && ` (${journey.cheetahs.registration_number})`}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                DO: {journey.assigned_do?.full_name || 'Unassigned'}
-                              </p>
-                              {canCallOfficers && journey.assigned_do && journey.assigned_duty_officer_id && journey.assigned_duty_officer_id !== resolvedUserId && (
-                                <CallDutyOfficer officerId={journey.assigned_duty_officer_id} name={journey.assigned_do.full_name || 'the duty officer'} />
-                              )}
-                              {journey.cheetahs?.driver_phone && (
-                                <a
-                                  href={`tel:${journey.cheetahs.driver_phone}`}
-                                  onClick={(e) => e.stopPropagation()}
-                                  className="inline-flex min-h-11 items-center gap-1.5 text-sm font-medium text-info sm:min-h-0"
-                                >
-                                  <Phone className="h-3.5 w-3.5" aria-hidden="true" />
-                                  Call {journey.cheetahs.driver_name || 'driver'}
-                                </a>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Nest/Eagle: only when one is set. New journeys name the place in the route. */}
-                          {(journey.nests?.name || journey.eagle_squares?.name) && (
-                            <div className="flex items-start gap-2">
-                              <div className="mt-1 p-1.5 bg-primary/10 rounded-full">
-                                <Hotel className="h-4 w-4 text-primary" />
-                              </div>
-                              <div>
-                                <p className="text-sm font-medium">{journey.nests?.name || journey.eagle_squares?.name}</p>
-                                <p className="text-xs text-muted-foreground">{journey.nests?.name ? 'Nest' : 'Eagle Square'}</p>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-
-                        {(canOpen || journey.status === 'broken_arrow') && (
-                          <div className="flex flex-wrap gap-2">
-                            {canOpen && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                aria-label={`Update status of ${papaNameOf(journey)}`}
-                                onClick={(e) => { e.stopPropagation(); setCallSignFor(journey) }}
-                              >
-                                <Radio aria-hidden="true" />Update status
-                              </Button>
-                            )}
-                            {journey.status === 'broken_arrow' && canCreateJourney && (
-                              <Button asChild size="sm" variant="destructive">
-                                <Link href="/operations-monitor" onClick={(e) => e.stopPropagation()}><Activity aria-hidden="true" />Open Ops Monitor</Link>
-                              </Button>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                      )
-                    })}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </TabsContent>
-
-        <TabsContent value="completed">
-          <Card>
-            <CardHeader>
-              <CardTitle>Completed and cancelled</CardTitle>
-              <CardDescription>Past journeys, and planned ones that never ran before their Programme ended</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <div className="space-y-3">
-                {finishedJourneys
-                  .map((journey) => {
-                    const canOpenSummary = canReadSummary(journey)
-                    return (
-                    <div
-                      key={journey.id}
-                      id={`journey-${journey.id}`}
-                      className={cn(
-                        "flex min-w-0 flex-col gap-3 overflow-hidden rounded-lg border p-4 opacity-75 transition-all hover:opacity-100 sm:flex-row sm:items-center sm:justify-between",
-                        canOpenSummary && "cursor-pointer hover:bg-accent/50",
-                        pulsingJourneyId === journey.id && "ring-2 ring-primary animate-pulse-highlight opacity-100"
-                      )}
-                      // The Summary button below is the control for keyboards and screen readers.
-                      onClick={canOpenSummary ? () => setSummaryFor(journey) : undefined}
-                    >
-                      <div className="flex min-w-0 items-center gap-4">
-                        <div className={cn('h-3 w-3 shrink-0 rounded-full', getStatusIndicatorClass(journey.status))} />
-                        <div className="min-w-0">
-                          <p className="truncate font-medium">
-                            {papaNameOf(journey)}
-                          </p>
-                          <p className="truncate text-sm text-muted-foreground">
-                            {routeOf(journey)}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 flex-wrap items-center gap-2 sm:gap-4">
-                        <Badge variant="outline">
-                          {outcomeLabel(journey)}
-                        </Badge>
-                        {canOpenSummary && (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            aria-label={`Summary of the journey for ${papaNameOf(journey)}`}
-                            onClick={(e) => { e.stopPropagation(); setSummaryFor(journey) }}
-                          >
-                            Summary
-                          </Button>
-                        )}
-                        <Button aria-label="View timeline"
-                          variant="ghost"
-                          size="icon"
-                          className="h-11 w-11 text-info hover:bg-muted sm:h-9 sm:w-9"
-                          onClick={(e) => {
-                            e.stopPropagation()
-                            setTimelineJourneyId(journey.id)
-                            setTimelinePapaName(papaNameOf(journey))
-                          }}
-                          title="View timeline"
-                        >
-                          <History className="h-4 w-4" />
-                        </Button>
-                        {/* A trip that never ran can still be moved to another Programme. */}
-                        {neverRan(journey) && canEditJourney(journey) && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-11 w-11 hover:bg-muted sm:h-9 sm:w-9"
-                            onClick={(e) => handleEditClick(journey, e)}
-                            title="Edit Journey"
-                          >
-                            <Pencil className="h-4 w-4" />
-                            <span className="sr-only">Edit</span>
-                          </Button>
-                        )}
-                        {canEditJourney(journey) && (
-                          <Button
-                            variant="ghost"
-                            size="icon"
-                            className="h-11 w-11 hover:bg-destructive/10 text-destructive hover:text-destructive sm:h-9 sm:w-9"
-                            onClick={(e) => handleDeleteClick(journey, e)}
-                            title="Delete Journey"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                            <span className="sr-only">Delete</span>
-                          </Button>
-                        )}
-                        <span className="text-xs text-muted-foreground">
-                          {formatLagosDate(journey.etd ?? journey.created_at)}
-                        </span>
-                      </div>
-                    </div>
-                    )
-                  })}
-                {finishedState === 'failed' && (
-                  <ErrorState title="Couldn't load finished journeys" onRetry={() => { void loadFinished() }} />
-                )}
-                {(finishedState === 'idle' || finishedState === 'loading') && (
-                  <div className="space-y-3" role="status" aria-label="Loading finished journeys">
-                    {[0, 1, 2].map(row => <div key={row} className="h-20 rounded-lg skeleton" />)}
-                  </div>
-                )}
-                {(finishedState === 'ready' || finishedState === 'stale') && finishedJourneys.length === 0 && (
-                  <div className="text-center py-8 text-muted-foreground">
-                    {allFinishedJourneys.length > 0 ? (
-                      <div className="flex flex-col items-center gap-3">
-                        <span>{finishedHasMore ? 'No match in the finished journeys loaded so far. Load more to look further back.' : 'No finished journeys match these filters'}</span>
-                        <Button variant="outline" onClick={clearFilters}>Clear filters</Button>
-                      </div>
-                    ) : 'No finished journeys yet'}
-                  </div>
-                )}
-                {finishedHasMore && (
-                  <div className="flex justify-center pt-4">
-                    <Button variant="outline" onClick={() => { void loadFinished(finishedJourneysLoaded.length) }} pending={loadingMore}>
-                      Load more
-                    </Button>
-                  </div>
-                )}
-              </div>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
-
-      {/* Create Journey Dialog */}
+      {/* Create journey Dialog */}
       <Dialog
         open={createDialogOpen}
         dirty={formDirty}
         onOpenChange={(open) => { setCreateDialogOpen(open); if (!open) resetJourneyForm() }}
       >
-        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Create New Journey</DialogTitle>
+            <DialogTitle>Create a journey</DialogTitle>
             <DialogDescription>One journey is one trip for a Papa. Create another for each trip that follows.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={handleCreateJourney} className="space-y-4 mt-4">
+          <form onSubmit={handleCreateJourney} className="mt-4 space-y-5">
             {plannerListNote}
-            <div className="grid gap-4 md:grid-cols-2">
+            <div className="grid gap-x-4 gap-y-5 md:grid-cols-2">
+              <Field id="program_id" label="Programme" required>
+                {(control) => (
+                  <NativeSelect {...control} required value={formData.program_id} onChange={(e) => chooseProgrammeForNewJourney(e.target.value)}>
+                    <option value="">Choose a programme</option>
+                    {openPrograms.map((program) => <option key={program.id} value={program.id}>{program.name}</option>)}
+                  </NativeSelect>
+                )}
+              </Field>
               <div className="space-y-2">
-                <Label htmlFor="program_id">Programme *</Label>
-                <select
-                  id="program_id"
-                  required
-                  className={SELECT_CLASS}
-                  value={formData.program_id}
-                  onChange={(e) => chooseProgrammeForNewJourney(e.target.value)}
-                >
-                  <option value="">Select Programme</option>
-                  {openPrograms.map((program) => (
-                    <option key={program.id} value={program.id}>
-                      {program.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-2 md:col-span-2" role="group" aria-labelledby="do-team-label">
-                <p id="do-team-label" className="text-sm font-medium leading-none">Duty Officer(s), DO Team</p>
-                <p className="text-xs text-muted-foreground">Only officers working or available for the selected Programme are eligible. They&apos;ll be notified and must accept before starting the journey.</p>
-                <DutyOfficerPicker
-                  key={formData.program_id}
-                  idPrefix="do"
-                  programId={formData.program_id}
-                  loading={loadingOfficers}
-                  failed={officersLoadFailed}
-                  onRetry={() => setOfficersReload(count => count + 1)}
-                  officers={programOfficers}
-                  selected={selectedDOs}
-                  leadId={teamLeadId}
-                  onToggle={toggleDO}
-                  onSetLead={chooseLead}
-                />
-                {officerNotes}
-              </div>
-            </div>
-
-            {/* Journey Route (FROM and TO) */}
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="origin">From (Origin) *</Label>
-                <select
-                  id="origin"
-                  required
-                  className={SELECT_CLASS}
-                  value={formData.origin}
-                  onChange={(e) => changeForm({ origin: e.target.value })}
-                >
-                  <option value="">Select Origin...</option>
-                  {placeOptions(formData.origin)}
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="destination">To (Destination) *</Label>
-                <select
-                  id="destination"
-                  required
-                  aria-invalid={formErrors.destination ? true : undefined}
-                  aria-describedby={formErrors.destination ? 'destination-error' : undefined}
-                  className={SELECT_CLASS}
-                  value={formData.destination}
-                  onChange={(e) => changeForm({ destination: e.target.value })}
-                >
-                  <option value="">Select Destination...</option>
-                  {placeOptions(formData.destination)}
-                </select>
-                {errorNote('destination-error', formErrors.destination)}
-              </div>
-            </div>
-
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="papa_id">Papa *</Label>
-                <select
-                  id="papa_id"
-                  required
-                  className={SELECT_CLASS}
-                  value={formData.papa_id}
-                  onChange={(e) => changeForm({ papa_id: e.target.value })}
-                >
-                  <option value="">Select Papa</option>
-                  {papaOptions()}
-                </select>
+                <Field id="papa_id" label="Papa" required>
+                  {(control) => (
+                    <NativeSelect {...control} required value={formData.papa_id} onChange={(e) => changeForm({ papa_id: e.target.value })}>
+                      <option value="">Choose a Papa</option>
+                      {papaOptions()}
+                    </NativeSelect>
+                  )}
+                </Field>
                 {clashNote('papa', formData.papa_id)}
               </div>
 
+              <Field id="origin" label="From" required>
+                {(control) => (
+                  <NativeSelect {...control} required value={formData.origin} onChange={(e) => changeForm({ origin: e.target.value })}>
+                    <option value="">Choose where it starts</option>
+                    {placeOptions(formData.origin)}
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field id="destination" label="To" required error={formErrors.destination}>
+                {(control) => (
+                  <NativeSelect {...control} required value={formData.destination} onChange={(e) => changeForm({ destination: e.target.value })}>
+                    <option value="">Choose where it ends</option>
+                    {placeOptions(formData.destination)}
+                  </NativeSelect>
+                )}
+              </Field>
+
+              <Field id="etd" label="Leaves (ETD)" hint="When the duty officer should leave">
+                {(control) => <DateTimePicker {...control} value={formData.etd} onChange={(value) => changeForm({ etd: value })} placeholder="Choose a day and time" />}
+              </Field>
+              <Field id="eta" label="Arrives (ETA)" hint="When he should be there" error={formErrors.eta}>
+                {(control) => (
+                  <DateTimePicker
+                    {...control}
+                    value={formData.eta}
+                    onChange={(value) => changeForm({ eta: value })}
+                    minDate={formData.etd ? new Date(formData.etd) : undefined}
+                    placeholder="Choose a day and time"
+                  />
+                )}
+              </Field>
+
               <div className="space-y-2">
-                <Label htmlFor="assigned_cheetah_id">{selfDriven ? 'Cheetah (optional, Papa has his own transport)' : 'Cheetah *'}</Label>
-                <select
-                  id="assigned_cheetah_id"
-                  required={!selfDriven}
-                  className={SELECT_CLASS}
-                  value={formData.assigned_cheetah_id}
-                  onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}
-                >
-                  <option value="">{selfDriven ? 'No Cheetah' : 'Select Cheetah'}</option>
-                  {cheetahs.map((cheetah) => (
-                    <option key={cheetah.id} value={cheetah.id}>
-                      {[cheetah.call_sign, cheetah.registration_number].filter(Boolean).join(' - ')}
-                    </option>
-                  ))}
-                </select>
+                <Field id="assigned_cheetah_id" label="Cheetah" required={!selfDriven} hint={selfDriven ? 'Not needed: Papa has his own transport' : undefined}>
+                  {(control) => (
+                    <NativeSelect {...control} required={!selfDriven} value={formData.assigned_cheetah_id} onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}>
+                      <option value="">{selfDriven ? 'No Cheetah' : 'Choose a Cheetah'}</option>
+                      {cheetahs.map((cheetah) => <option key={cheetah.id} value={cheetah.id}>{cheetahName(cheetah)}</option>)}
+                    </NativeSelect>
+                  )}
+                </Field>
                 {clashNote('cheetah', formData.assigned_cheetah_id)}
               </div>
             </div>
 
-            <div className="grid gap-4 md:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="etd">ETD (Estimated Time of Departure)</Label>
-                <DateTimePicker
-                  id="etd"
-                  aria-describedby="etd-hint"
-                  value={formData.etd}
-                  onChange={(value) => changeForm({ etd: value })}
-                  placeholder="Select estimated departure"
-                />
-                <p id="etd-hint" className="text-xs text-muted-foreground">When DO should depart</p>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="eta">ETA (Estimated Time of Arrival)</Label>
-                <DateTimePicker
-                  id="eta"
-                  aria-describedby={formErrors.eta ? 'eta-error' : 'eta-hint'}
-                  aria-invalid={formErrors.eta ? true : undefined}
-                  value={formData.eta}
-                  onChange={(value) => changeForm({ eta: value })}
-                  minDate={formData.etd ? new Date(formData.etd) : undefined}
-                  placeholder="Select estimated arrival"
-                />
-                {errorNote('eta-error', formErrors.eta) ?? <p id="eta-hint" className="text-xs text-muted-foreground">When DO should arrive</p>}
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label htmlFor="notes">Notes</Label>
-              <Textarea
-                id="notes"
-                placeholder="Additional journey details..."
-                value={formData.notes}
-                onChange={(e) => changeForm({ notes: e.target.value })}
+            <div className="space-y-2" role="group" aria-labelledby="do-team-label">
+              <p id="do-team-label" className="text-body font-semibold">Duty officers</p>
+              <p className="text-caption text-muted-foreground">Only officers working or available for the programme can be chosen. They are told, and accept before they start.</p>
+              <DutyOfficerPicker
+                key={formData.program_id}
+                idPrefix="do"
+                programId={formData.program_id}
+                loading={loadingOfficers}
+                failed={officersLoadFailed}
+                onRetry={() => setOfficersReload(count => count + 1)}
+                officers={programOfficers}
+                selected={selectedDOs}
+                leadId={teamLeadId}
+                onToggle={toggleDO}
+                onSetLead={chooseLead}
               />
+              {officerNotes}
             </div>
 
-            <div className="flex justify-end gap-2">
+            <Field id="notes" label="Notes">
+              {(control) => <Textarea {...control} placeholder="Anything the duty officer should know" value={formData.notes} onChange={(e) => changeForm({ notes: e.target.value })} />}
+            </Field>
+
+            <FormFooter>
               <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={isCreatingJourney}>
-                Create Journey
+                Create journey
               </Button>
-            </div>
+            </FormFooter>
           </form>
         </DialogContent>
       </Dialog>
@@ -1702,41 +1281,33 @@ export default function JourneysClient({
           <DialogHeader>
             <DialogTitle>Update status</DialogTitle>
             <DialogDescription>
-              Send a call sign for {papaNameOf(callSignJourney)}
+              {papaNameOf(callSignJourney)}{callSignJourney && `, ${callSignJourney.origin} to ${callSignJourney.destination}`}
             </DialogDescription>
           </DialogHeader>
 
           {callSignJourney && canUpdateSelectedJourney && (
-            <div className="space-y-4 mt-4">
-              <div className="rounded-lg border p-4 space-y-2">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium">Current status:</span>
-                  <Badge variant="secondary">{getStatusLabel(callSignJourney.status)}</Badge>
-                </div>
-                <div className="text-sm text-muted-foreground">
-                  <p>{routeOf(callSignJourney)}</p>
-                  <p>{callSignJourney.cheetahs?.call_sign}</p>
-                </div>
+            <div className="mt-4 space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-muted px-3.5 py-3 [--sf:var(--muted)]">
+                <CallSignLabel sign={callSignJourney.status} meaning />
+                <NumberPlate callSign={callSignJourney.cheetahs?.call_sign} />
               </div>
 
+              {callSignJourney.papa_id && <DutyJourneyActions journey={callSignJourney} onChanged={() => { setCallSignFor(null); void refreshJourneys() }} />}
               <div className="space-y-2">
-                {callSignJourney.papa_id && <DutyJourneyActions journey={callSignJourney} onChanged={() => { setCallSignFor(null); void refreshJourneys() }} />}
-                <p id="call-signs-label" className="text-sm font-medium leading-none">Call signs you can send now:</p>
+                <p id="call-signs-label" className="text-body font-semibold">Call signs you can send now</p>
                 <div className="grid gap-2" role="group" aria-labelledby="call-signs-label">
                   {availableCallSigns(callSignJourney).map((callSign) => (
                     <Button
                       key={callSign}
                       variant={callSign === 'broken_arrow' ? 'destructive' : 'outline'}
-                      className="justify-start"
+                      size="lg"
+                      className="justify-start gap-3"
                       pending={sendingSign === callSign}
                       disabled={sendingSign !== null}
                       onClick={() => { void executeCallSign(callSignJourney, callSign) }}
                     >
-                      {callSign === 'first_course' && <Navigation className="mr-2 h-4 w-4" />}
-                      {callSign === 'chapman' && <Flag className="mr-2 h-4 w-4" />}
-                      {callSign === 'dessert' && <Clock className="mr-2 h-4 w-4" />}
-                      {callSign === 'completed' && <CheckCircle className="mr-2 h-4 w-4" />}
-                      {callSign === 'broken_arrow' && <AlertTriangle className="mr-2 h-4 w-4" />}
+                      {/* The button would draw it as small as an icon. */}
+                      <CallSignGlyph sign={callSign} className="!h-5 !w-11" />
                       {callSign === 'cancelled' ? 'Cancel journey' : getStatusLabel(callSign)}
                     </Button>
                   ))}
@@ -1745,174 +1316,127 @@ export default function JourneysClient({
             </div>
           )}
           {callSignJourney && !canUpdateSelectedJourney && (
-            <div className="mt-4 text-sm text-muted-foreground">
+            <p className="mt-4 text-body text-muted-foreground">
               You do not have permission to send call signs for this journey.
-            </div>
+            </p>
           )}
         </DialogContent>
       </Dialog>
-      {/* Edit Journey Dialog - Reusing the form structure */}
+
+      {/* Edit journey Dialog */}
       <Dialog open={editDialogOpen} dirty={formDirty} onOpenChange={(open) => { if (!open) closeEditDialog() }}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>Edit Journey</DialogTitle>
+            <DialogTitle>Edit journey</DialogTitle>
             <DialogDescription>
               {selectedJourney ? `${papaNameOf(selectedJourney)}, ${etdLine(selectedJourney)}. Times are changed on the Ops Monitor.` : ''}
             </DialogDescription>
           </DialogHeader>
 
-          <form onSubmit={handleUpdateJourney} className="space-y-6 mt-4">
+          <form onSubmit={handleUpdateJourney} className="mt-4 space-y-5">
             {plannerListNote}
-            {/* Core Assignment */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <Label htmlFor="edit_papa_id">Papa *</Label>
-                <select
-                  id="edit_papa_id"
-                  required
-                  disabled={!canChangePapa}
-                  aria-describedby={canChangePapa ? undefined : 'edit_papa_note'}
-                  className={SELECT_CLASS}
-                  value={formData.papa_id}
-                  onChange={(e) => changeForm({ papa_id: e.target.value })}
-                >
-                  <option value="">Select Papa</option>
-                  {/* His Papa shows at once, before the full list is here. */}
-                  {selectedJourney?.papa_id && !papas.some(papa => papa.id === selectedJourney.papa_id) && (
-                    <option value={selectedJourney.papa_id}>{papaNameOf(selectedJourney)}</option>
-                  )}
-                  {papaOptions()}
-                </select>
-                {!canChangePapa && (
-                  <p id="edit_papa_note" className="text-xs text-muted-foreground">Only an administrator or the Programme&apos;s HOP can change the Papa. For another Papa, create a new journey.</p>
+            <div className="grid gap-x-4 gap-y-5 md:grid-cols-2">
+              <Field id="edit_program_id" label="Programme">
+                {(control) => (
+                  <NativeSelect {...control} value={formData.program_id} onChange={(e) => changeForm({ program_id: e.target.value })}>
+                    <option value="">Choose a programme</option>
+                    {plannablePrograms.map((prog) => <option key={prog.id} value={prog.id}>{prog.name}</option>)}
+                  </NativeSelect>
                 )}
+              </Field>
+              <div className="space-y-2">
+                <Field
+                  id="edit_papa_id"
+                  label="Papa"
+                  required
+                  hint={canChangePapa ? undefined : "Only an administrator or the programme's HOP can change the Papa. For another Papa, create a new journey."}
+                >
+                  {(control) => (
+                    <NativeSelect {...control} required disabled={!canChangePapa} value={formData.papa_id} onChange={(e) => changeForm({ papa_id: e.target.value })}>
+                      <option value="">Choose a Papa</option>
+                      {/* His Papa shows at once, before the full list is here. */}
+                      {selectedJourney?.papa_id && !papas.some(papa => papa.id === selectedJourney.papa_id) && (
+                        <option value={selectedJourney.papa_id}>{papaNameOf(selectedJourney)}</option>
+                      )}
+                      {papaOptions()}
+                    </NativeSelect>
+                  )}
+                </Field>
                 {formData.papa_id !== formBefore.papa_id && clashNote('papa', formData.papa_id)}
               </div>
 
-              <div className="space-y-2">
-                <Label htmlFor="edit_program_id">Programme</Label>
-                <select
-                  id="edit_program_id"
-                  className={SELECT_CLASS}
-                  value={formData.program_id}
-                  onChange={(e) => changeForm({ program_id: e.target.value })}
-                >
-                  <option value="">Select Programme</option>
-                  {plannablePrograms.map((prog) => (
-                    <option key={prog.id} value={prog.id}>
-                      {prog.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
+              <Field id="edit_origin" label="From" required>
+                {(control) => (
+                  <NativeSelect {...control} required value={formData.origin} onChange={(e) => changeForm({ origin: e.target.value })}>
+                    <option value="">Choose where it starts</option>
+                    {placeOptions(formData.origin)}
+                  </NativeSelect>
+                )}
+              </Field>
+              <Field id="edit_destination" label="To" required error={formErrors.destination}>
+                {(control) => (
+                  <NativeSelect {...control} required value={formData.destination} onChange={(e) => changeForm({ destination: e.target.value })}>
+                    <option value="">Choose where it ends</option>
+                    {placeOptions(formData.destination)}
+                  </NativeSelect>
+                )}
+              </Field>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div className="space-y-2">
-                <Label htmlFor="edit_assigned_cheetah_id">Assigned Cheetah</Label>
-                <select
-                  id="edit_assigned_cheetah_id"
-                  className={SELECT_CLASS}
-                  value={formData.assigned_cheetah_id}
-                  onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}
-                >
-                  <option value="">No Cheetah</option>
-                  {selectedJourney?.assigned_cheetah_id && !cheetahs.some(cheetah => cheetah.id === selectedJourney.assigned_cheetah_id) && (
-                    <option value={selectedJourney.assigned_cheetah_id}>
-                      {[selectedJourney.cheetahs?.call_sign, selectedJourney.cheetahs?.registration_number].filter(Boolean).join(' - ') || 'Assigned Cheetah'}
-                    </option>
+                <Field id="edit_assigned_cheetah_id" label="Cheetah">
+                  {(control) => (
+                    <NativeSelect {...control} value={formData.assigned_cheetah_id} onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}>
+                      <option value="">No Cheetah</option>
+                      {selectedJourney?.assigned_cheetah_id && !cheetahs.some(cheetah => cheetah.id === selectedJourney.assigned_cheetah_id) && (
+                        <option value={selectedJourney.assigned_cheetah_id}>{cheetahName(selectedJourney.cheetahs) || 'The Cheetah on this journey'}</option>
+                      )}
+                      {cheetahs.map((cheetah) => <option key={cheetah.id} value={cheetah.id}>{cheetahName(cheetah)}</option>)}
+                    </NativeSelect>
                   )}
-                  {cheetahs.map((cheetah) => (
-                    <option key={cheetah.id} value={cheetah.id}>
-                      {[cheetah.call_sign, cheetah.registration_number].filter(Boolean).join(' - ')}
-                    </option>
-                  ))}
-                </select>
+                </Field>
                 {formData.assigned_cheetah_id !== formBefore.assigned_cheetah_id && clashNote('cheetah', formData.assigned_cheetah_id)}
               </div>
-
-              <div className="space-y-2" role="group" aria-labelledby="edit-do-team-label">
-                <p id="edit-do-team-label" className="text-sm font-medium leading-none">Duty Officer(s), DO Team</p>
-                {teamState === 'failed' && selectedJourney ? (
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-destructive/10 px-3 py-2 text-xs text-destructive" role="alert">
-                    <span>The duty team of this journey could not be loaded, so it cannot be changed. Saving keeps it as it is.</span>
-                    <Button type="button" variant="outline" size="sm" onClick={() => { void loadTeam(selectedJourney) }}>Try again</Button>
-                  </div>
-                ) : (
-                  <DutyOfficerPicker
-                    key={`${selectedJourney?.id ?? ''}:${formData.program_id}`}
-                    idPrefix="edit-do"
-                    programId={formData.program_id}
-                    loading={loadingOfficers || teamState === 'loading'}
-                    failed={officersLoadFailed}
-                    onRetry={() => setOfficersReload(count => count + 1)}
-                    officers={programOfficers}
-                    assigned={journeyOfficers}
-                    selected={selectedDOs}
-                    leadId={teamLeadId}
-                    onToggle={toggleDO}
-                    onSetLead={chooseLead}
-                  />
-                )}
-                {officerNotes}
-              </div>
             </div>
 
-            {/* Route Details */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <Label htmlFor="edit_origin">From (Origin) *</Label>
-                <select
-                  id="edit_origin"
-                  required
-                  className={SELECT_CLASS}
-                  value={formData.origin}
-                  onChange={(e) => changeForm({ origin: e.target.value })}
-                >
-                  <option value="">Select Origin...</option>
-                  {placeOptions(formData.origin)}
-                </select>
-              </div>
-
-              <div className="space-y-2">
-                <Label htmlFor="edit_destination">To (Destination) *</Label>
-                <select
-                  id="edit_destination"
-                  required
-                  aria-invalid={formErrors.destination ? true : undefined}
-                  aria-describedby={formErrors.destination ? 'edit_destination-error' : undefined}
-                  className={SELECT_CLASS}
-                  value={formData.destination}
-                  onChange={(e) => changeForm({ destination: e.target.value })}
-                >
-                  <option value="">Select Destination...</option>
-                  {placeOptions(formData.destination)}
-                </select>
-                {errorNote('edit_destination-error', formErrors.destination)}
-              </div>
+            <div className="space-y-2" role="group" aria-labelledby="edit-do-team-label">
+              <p id="edit-do-team-label" className="text-body font-semibold">Duty officers</p>
+              {teamState === 'failed' && selectedJourney ? (
+                <Notice role="alert" action={<Button type="button" variant="outline" onClick={() => { void loadTeam(selectedJourney) }}>Try again</Button>}>
+                  The duty team of this journey could not be loaded, so it cannot be changed. Saving keeps it as it is.
+                </Notice>
+              ) : (
+                <DutyOfficerPicker
+                  key={`${selectedJourney?.id ?? ''}:${formData.program_id}`}
+                  idPrefix="edit-do"
+                  programId={formData.program_id}
+                  loading={loadingOfficers || teamState === 'loading'}
+                  failed={officersLoadFailed}
+                  onRetry={() => setOfficersReload(count => count + 1)}
+                  officers={programOfficers}
+                  assigned={journeyOfficers}
+                  selected={selectedDOs}
+                  leadId={teamLeadId}
+                  onToggle={toggleDO}
+                  onSetLead={chooseLead}
+                />
+              )}
+              {officerNotes}
             </div>
 
-            {/* Notes */}
-            <div className="space-y-2">
-              <Label htmlFor="edit_notes">Operational Notes</Label>
-              <Textarea
-                id="edit_notes"
-                placeholder="Any special requirements or instructions..."
-                value={formData.notes}
-                onChange={(e) => changeForm({ notes: e.target.value })}
-                rows={3}
-              />
-            </div>
+            <Field id="edit_notes" label="Notes">
+              {(control) => <Textarea {...control} placeholder="Anything the duty officer should know" value={formData.notes} onChange={(e) => changeForm({ notes: e.target.value })} rows={3} />}
+            </Field>
 
-            <div className="flex justify-end gap-3 pt-4">
+            <FormFooter>
               <DialogClose>Cancel</DialogClose>
               <Button type="submit" pending={isUpdatingJourney}>
-                Save Changes
+                Save changes
               </Button>
-            </div>
+            </FormFooter>
           </form>
         </DialogContent>
       </Dialog>
+
       {/* Delete Journey Confirmation Dialog */}
       <Dialog open={deleteDialogOpen} onOpenChange={(open) => {
         if (!open && !isDeleting) {
@@ -1922,37 +1446,20 @@ export default function JourneysClient({
       }}>
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-destructive flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5" />
-              Delete Journey
-            </DialogTitle>
+            <DialogTitle>Delete this journey?</DialogTitle>
             <DialogDescription>
               This removes the journey and its timeline for good. To keep the record, cancel it instead.
             </DialogDescription>
           </DialogHeader>
 
           {journeyToDelete && (
-            <div className="rounded-md border p-3 bg-muted/30 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Papa:</span>
-                <span className="font-medium">
-                  {papaNameOf(journeyToDelete)}
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Route:</span>
-                <span className="font-medium">{routeOf(journeyToDelete)}</span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Status:</span>
-                <Badge variant="outline" className={getStatusColor(journeyToDelete.status)}>
-                  {getStatusLabel(journeyToDelete.status)}
-                </Badge>
-              </div>
-            </div>
+            <Facts className="mt-4 border-y border-border">
+              <Fact name="Papa" detail={`${journeyToDelete.origin} to ${journeyToDelete.destination}`}>{papaNameOf(journeyToDelete)}</Fact>
+              <Fact name="Call sign"><CallSignLabel sign={journeyToDelete.status} /></Fact>
+            </Facts>
           )}
 
-          <div className="flex justify-end gap-3 pt-4">
+          <div className="mt-5 flex justify-end gap-2 max-sm:[&>*]:flex-1">
             <Button
               type="button"
               variant="outline"
@@ -1970,7 +1477,7 @@ export default function JourneysClient({
               onClick={handleConfirmDelete}
               pending={isDeleting}
             >
-              Delete Journey
+              Delete journey
             </Button>
           </div>
         </DialogContent>
@@ -1983,12 +1490,11 @@ export default function JourneysClient({
         open={!!timelineJourneyId}
         onOpenChange={(open) => !open && setTimelineJourneyId(null)}
       />
-
       <JourneySummaryDialog
         journeyId={summaryFor?.id ?? null}
         papaName={summaryFor ? papaNameOf(summaryFor) : ''}
         onClose={() => setSummaryFor(null)}
       />
-    </div>
+    </>
   )
 }

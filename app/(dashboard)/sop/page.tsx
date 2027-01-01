@@ -4,19 +4,15 @@ import { Suspense, useState, useMemo, useEffect, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
-import { Badge } from '@/components/ui/badge'
+import { ListSkeleton } from '@/components/journeys/ListSkeleton'
+import { TopicList, TopicStrip } from '@/components/reading/TopicNav'
+import { CallSignLabel } from '@/components/route/CallSignGlyph'
+import { PageHood } from '@/components/route/PageHood'
+import { SearchField, Section, Toolbar } from '@/components/route/PageParts'
 import { Button } from '@/components/ui/button'
 import { EmptyState } from '@/components/ui/empty-state'
-import { Input } from '@/components/ui/input'
-import { PageHeader } from '@/components/ui/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import {
-    BookOpen, Search, ChevronRight, Shield, Car, Plane, Hotel, Users,
-    Radio, Zap, MapPin, FileText, AlertTriangle, ClipboardList, Mic,
-    Clock, CheckSquare, Navigation, Volume2, Landmark, Lock, Star,
-    ChevronDown, Info, Terminal, RefreshCw, ScrollText
-} from 'lucide-react'
+import { ChevronDown, RefreshCw } from 'lucide-react'
 import { cn, isAdmin as hasAdminAccess } from '@/lib/utils'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { memberUnitSlugs } from '@/lib/unit-access'
@@ -25,7 +21,7 @@ import { MIN_ROUNDS, VICTOR_ROUTINE_ITEMS } from '@/components/theatre/DenCheckl
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type SOPSection = {
-    id: string; title: string; icon: React.ComponentType<any>; color: string; bg: string;
+    id: string; title: string;
     badge: string; roleGate?: string[]; subsections: SubSection[]
 }
 
@@ -34,8 +30,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'call-signs',
         title: 'Protocol Call Signs',
-        icon: Radio,
-        color: 'text-blue-500', bg: 'bg-blue-500/10',
         badge: 'TCNP.01.01',
         subsections: [
             {
@@ -115,8 +109,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'prerequisites',
         title: 'Prerequisites & Etiquette',
-        icon: Shield,
-        color: 'text-primary', bg: 'bg-primary/10',
         badge: 'TCNP.01.02',
         subsections: [
             {
@@ -187,8 +179,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'responsibilities',
         title: 'Oscar Responsibilities',
-        icon: Users,
-        color: 'text-green-500', bg: 'bg-green-500/10',
         badge: 'TCNP.01.03',
         subsections: [
             {
@@ -224,8 +214,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'operations-procedures',
         title: 'Operations Procedures',
-        icon: ClipboardList,
-        color: 'text-orange-500', bg: 'bg-orange-500/10',
         badge: 'TCNP.01.04',
         subsections: [
             {
@@ -273,8 +261,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'journey-management',
         title: 'Journey Management (Tango Oscar)',
-        icon: Car,
-        color: 'text-teal-500', bg: 'bg-teal-500/10',
         badge: 'TCNP.01.05',
         subsections: [
             {
@@ -350,8 +336,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'airport-operations',
         title: 'Airport Operations (Alpha Oscar)',
-        icon: Plane,
-        color: 'text-sky-500', bg: 'bg-sky-500/10',
         badge: 'TCNP.01.06',
         subsections: [
             {
@@ -386,8 +370,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'nest-management',
         title: 'Nest Management (November Oscar)',
-        icon: Hotel,
-        color: 'text-pink-500', bg: 'bg-pink-500/10',
         badge: 'TCNP.01.07',
         subsections: [
             {
@@ -434,8 +416,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'delta-oscar',
         title: 'Principal Management (Delta Oscar)',
-        icon: Navigation,
-        color: 'text-red-500', bg: 'bg-red-500/10',
         badge: 'TCNP.01.08',
         roleGate: ['delta_oscar'],
         subsections: [
@@ -516,8 +496,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'theatre-management',
         title: 'Theatre Management (Victor Oscar)',
-        icon: Landmark,
-        color: 'text-amber-500', bg: 'bg-amber-500/10',
         badge: 'TCNP.01.09',
         subsections: [
             {
@@ -572,8 +550,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'echo-oscar',
         title: 'Equipment Management (Echo Oscar)',
-        icon: Volume2,
-        color: 'text-primary', bg: 'bg-primary/10',
         badge: 'TCNP.01.10',
         subsections: [
             {
@@ -610,8 +586,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'command-centre',
         title: 'Command Centre Operations',
-        icon: Terminal,
-        color: 'text-emerald-500', bg: 'bg-emerald-500/10',
         badge: 'TCNP.01.11',
         subsections: [
             {
@@ -657,8 +631,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'welfare',
         title: 'Welfare',
-        icon: Star,
-        color: 'text-rose-500', bg: 'bg-rose-500/10',
         badge: 'TCNP.01.12',
         subsections: [
             {
@@ -691,8 +663,6 @@ const SOP_SECTIONS: SOPSection[] = [
     {
         id: 'tcn-vision',
         title: 'TCN Vision & Faith',
-        icon: BookOpen,
-        color: 'text-cyan-500', bg: 'bg-cyan-500/10',
         badge: 'TCNP.01.14',
         subsections: [
             {
@@ -810,8 +780,6 @@ function SOPContent() {
             custom.push({
                 id: 'unit-sops',
                 title: 'Unit specific SOPs',
-                icon: BookOpen,
-                color: 'text-blue-500', bg: 'bg-blue-500/10',
                 badge: 'UNIT.SOP',
                 subsections: sops.map(s => ({
                     heading: s.title,
@@ -823,8 +791,6 @@ function SOPContent() {
             custom.push({
                 id: 'unit-codes',
                 title: 'Code of Conduct',
-                icon: Shield,
-                color: 'text-rose-500', bg: 'bg-rose-500/10',
                 badge: 'UNIT.CODE',
                 subsections: codes.map(c => ({
                     heading: c.title,
@@ -898,58 +864,50 @@ function SOPContent() {
     }
 
     const renderSubsection = (sub: SubSection) => (
-        <div className="pb-4 last:pb-0">
-            {sub.highlight && (
-                <div className="text-[11px] uppercase font-bold tracking-widest text-primary/70 mb-2 pl-1">{sub.highlight}</div>
-            )}
-            {sub.body && (
-                <p className="whitespace-pre-line break-words text-sm text-muted-foreground leading-relaxed mb-2">{sub.body}</p>
-            )}
+        <div className="space-y-3 text-base leading-relaxed">
+            {sub.highlight && <p className="max-w-prose font-bold">{sub.highlight}</p>}
+            {sub.body && <p className="max-w-prose whitespace-pre-line break-words">{sub.body}</p>}
             {sub.script && (
-                <div className="rounded-xl bg-muted/60 border border-border/50 p-4 font-mono text-xs text-foreground/90 space-y-1">
+                <div className="max-w-prose space-y-1.5 rounded-lg bg-muted p-4">
                     {sub.script.map((line, j) =>
                         line === '' ? <div key={j} className="h-2" /> :
-                            line.endsWith(':') ? <div key={j} className="text-primary font-bold mt-1">{line}</div> :
-                                <div key={j} className="pl-3 border-l-2 border-primary/30 leading-relaxed">{line}</div>
+                            line.endsWith(':') ? <p key={j} className="font-bold">{line}</p> :
+                                <p key={j} className="break-words">{line}</p>
                     )}
                 </div>
             )}
             {sub.list && (
-                <ul className="space-y-1.5">
+                <ul className="max-w-prose space-y-1.5">
                     {sub.list.map((item, j) => (
-                        <li key={j} className={cn(
-                            "text-sm text-muted-foreground leading-snug flex gap-2",
-                            item.startsWith('☐') ? 'font-mono text-[12px]' : ''
-                        )}>
-                            {!item.startsWith('☐') && <span className="mt-1.5 h-1.5 w-1.5 flex-shrink-0 rounded-full bg-primary/50" />}
-                            <span>{item}</span>
+                        <li key={j} className="flex gap-2.5">
+                            {!item.startsWith('☐') && <span className="mt-[0.65em] h-1.5 w-1.5 shrink-0 rounded-full bg-muted-foreground" aria-hidden="true" />}
+                            <span className="min-w-0 break-words">{item}</span>
                         </li>
                     ))}
                 </ul>
             )}
-            {sub.link && (
-                <Link
-                    href={sub.link.href}
-                    className="mt-2 inline-flex min-h-11 items-center rounded-md border border-primary/30 bg-primary/5 px-3 text-sm font-medium text-primary hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9"
-                >
-                    {sub.link.label}
-                </Link>
-            )}
+            {sub.link && <Button asChild variant="outline"><Link href={sub.link.href}>{sub.link.label}</Link></Button>}
             {sub.table && (
-                <div className="overflow-x-auto rounded-xl border border-border/50">
-                    <table className="min-w-full text-xs">
+                // Focusable, so a table wider than the screen can be moved with the keyboard.
+                <div role="region" aria-label={`Table: ${sub.heading}`} tabIndex={0} className="-mx-4 overflow-x-auto px-4 focus-visible:outline-offset-[-3px] nav:mx-0 nav:px-0">
+                    <table className="w-full min-w-max border-collapse text-body sm:min-w-0">
                         <thead>
-                            <tr className="bg-muted/50 border-b border-border/50">
+                            <tr>
                                 {sub.table.cols.map((col, j) => (
-                                    <th key={j} className="px-4 py-2.5 text-left font-semibold text-foreground">{col}</th>
+                                    <th key={j} scope="col" className="border-b-[1.5px] border-input py-2.5 pr-4 text-left align-bottom text-caption font-semibold text-muted-foreground last:pr-0">{col}</th>
                                 ))}
                             </tr>
                         </thead>
                         <tbody>
                             {sub.table.rows.map((row, j) => (
-                                <tr key={j} className={cn("border-b border-border/30 last:border-0", j % 2 === 0 ? 'bg-background/40' : 'bg-muted/20')}>
-                                    {row.map((cell, k) => (
-                                        <td key={k} className={cn("px-4 py-2.5 text-muted-foreground align-top", k === 0 ? 'font-semibold text-foreground whitespace-nowrap' : '')}>{cell}</td>
+                                <tr key={j} className="border-b border-border last:border-0">
+                                    {row.map((cell, k) => k === 0 ? (
+                                        <th key={k} scope="row" className="min-w-[8.5rem] max-w-[11rem] break-words py-2.5 pr-4 text-left align-top font-bold sm:max-w-[16rem]">
+                                            {/* A journey call sign is always its drawing and its word. */}
+                                            {sub.heading === 'Journey Status Call Signs' ? <CallSignLabel sign={cell} /> : cell}
+                                        </th>
+                                    ) : (
+                                        <td key={k} className="min-w-[9rem] max-w-[14rem] break-words py-2.5 pr-4 align-top last:pr-0 sm:max-w-none">{cell}</td>
                                     ))}
                                 </tr>
                             ))}
@@ -960,241 +918,115 @@ function SOPContent() {
         </div>
     )
 
-    const doQuickReference = (isDO || isAdmin) && (
-        <button
-            type="button"
-            onClick={() => navigateTo('delta-oscar')}
-            aria-current={!query && active === 'delta-oscar' ? 'page' : undefined}
-            className={cn(
-                "flex min-h-11 w-full items-center gap-2 rounded-xl p-3 text-left text-xs border transition-all",
-                !query && active === 'delta-oscar'
-                    ? 'bg-red-500/20 border-red-500/40 text-red-600 dark:text-red-400'
-                    : 'bg-red-500/5 border-red-500/20 text-red-600/70 hover:bg-red-500/10 dark:text-red-400/80'
-            )}
-        >
-            <Navigation className="h-4 w-4 flex-shrink-0" aria-hidden="true" />
-            <div>
-                <div className="font-bold">DO Quick Reference</div>
-                <div className="text-xs opacity-70">Scripts, SITREPs & Checklists</div>
-            </div>
-        </button>
+    const docsNotice = docsStatus === 'error' && (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+            <span className="min-w-0 flex-[1_1_14rem]">Unit SOPs and codes of conduct could not load.</span>
+            <Button variant="outline" onClick={retryDocs}><RefreshCw aria-hidden="true" />Try again</Button>
+        </div>
+    )
+    const docsLoading = docsStatus === 'loading' && (
+        <div role="status" className="space-y-2 px-3.5 pt-3">
+            <span className="sr-only">Loading unit documents</span>
+            <Skeleton className="h-5 w-3/4" />
+            <Skeleton className="h-5 w-1/2" />
+        </div>
+    )
+    const edition = (
+        <p className="px-3.5 pt-3 text-caption text-muted-foreground">TCNP SOP Manual, version 1.0, 2021 update. Strictly confidential: Protocol members only.</p>
     )
 
-    const docsNotice = docsStatus === 'loading' ? (
-        <div className="space-y-1.5" aria-label="Loading unit documents">
-            <Skeleton className="h-9 rounded-lg" />
-            <Skeleton className="h-9 rounded-lg" />
-        </div>
-    ) : docsStatus === 'error' ? (
-        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/20 bg-destructive/5 px-3 py-2 text-xs">
-            <span className="min-w-0 text-muted-foreground">Unit SOPs and codes of conduct could not load.</span>
-            <Button variant="outline" size="sm" className="h-9" onClick={retryDocs}>
-                <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Try again
-            </Button>
-        </div>
-    ) : null
-
-    const ActiveIcon = activeSection.icon
     const shownCards = query
         ? results
         : activeSection.subsections.map((sub, index) => ({ sub, key: subsectionKey(activeSection.id, index), section: activeSection }))
+    const toTopic = (s: SOPSection) => ({ id: s.id, title: s.title, detail: s.badge.startsWith('TCNP.') ? s.badge : undefined })
+    const chosen = query ? null : activeSection.id
 
     return (
-        <div className="space-y-5 page-enter">
-            <PageHeader
-                icon={ScrollText}
-                title="SOP Manual"
-                description="TCNP standard operating procedures, call signs and checklists."
-                actions={
-                    <div className="relative w-full sm:w-64">
-                        <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                        <Input
-                            type="search"
-                            aria-label="Search the SOP manual"
-                            placeholder="Search SOP..."
-                            value={search}
-                            onChange={e => changeSearch(e.target.value)}
-                            className="h-10 pl-9 text-base sm:text-sm"
-                        />
-                    </div>
-                }
-            />
+        <>
+            <PageHood title="SOP manual" description="Procedures, call signs and checklists" />
 
-            <div className="flex flex-col gap-6 md:flex-row md:items-start">
-                {/* Left sidebar nav (tablet and up) */}
-                <aside className="hidden w-64 flex-shrink-0 flex-col gap-3 md:sticky md:top-0 md:flex md:max-h-[calc(100dvh-4rem-3rem)] md:overflow-y-auto">
-                    {doQuickReference}
+            <Toolbar>
+                <SearchField label="Search the SOP manual" placeholder="Search the manual" value={search} onChange={e => changeSearch(e.target.value)} />
+                {(isDO || isAdmin) && (
+                    <Button variant="outline" className="bg-transparent max-sm:w-full" onClick={() => navigateTo('delta-oscar')} aria-current={chosen === 'delta-oscar' ? 'page' : undefined}>
+                        DO quick reference
+                    </Button>
+                )}
+            </Toolbar>
 
-                    {/* Nav */}
-                    <nav aria-label="SOP sections" className="space-y-0.5">
-                        {filtered.map(section => {
-                            const Icon = section.icon
-                            const isActive = !query && activeSection.id === section.id
-                            return (
-                                <button
-                                    key={section.id}
-                                    type="button"
-                                    onClick={() => navigateTo(section.id)}
-                                    aria-current={isActive ? 'page' : undefined}
-                                    className={cn(
-                                        "w-full flex min-h-10 items-center gap-2.5 rounded-lg px-3 py-2 text-left text-xs transition-colors",
-                                        isActive ? 'bg-primary/10 text-primary font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                                    )}
-                                >
-                                    <div className={cn('rounded-md p-1.5 flex-shrink-0', section.bg)}>
-                                        <Icon className={cn('h-3 w-3', section.color)} aria-hidden="true" />
-                                    </div>
-                                    <div className="flex-1 min-w-0">
-                                        <div className="truncate">{section.title}</div>
-                                        <div className="text-[11px] opacity-60 font-mono">{section.badge}</div>
-                                    </div>
-                                    {isActive && <ChevronRight className="h-3 w-3 flex-shrink-0" aria-hidden="true" />}
-                                </button>
-                            )
-                        })}
-                    </nav>
+            {/* A missing unit document must be noticed, so it is said at the top. */}
+            {docsNotice}
 
-                    {docsNotice}
-
-                    {/* Version footer */}
-                    <div className="rounded-xl border bg-muted/30 p-3 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-1.5 mb-1"><FileText className="h-3 w-3" aria-hidden="true" /><span className="font-medium">TCNP SOP Manual</span></div>
-                        <p>Version 1.0 · 2021 Update</p>
-                        <p className="mt-1 opacity-60">Strictly Confidential — Protocol Members Only</p>
-                    </div>
+            <div className="nav:flex nav:items-start nav:gap-6">
+                {/* Section list; phones get a row above the section and the full list under it */}
+                <aside className="hidden w-64 shrink-0 nav:sticky nav:top-[calc(var(--strip-h)+1.25rem)] nav:block nav:max-h-[calc(var(--app-h)-var(--strip-h)-2.5rem)] nav:overflow-y-auto nav:overscroll-contain">
+                    <TopicList label="SOP sections" topics={filtered.map(toTopic)} active={chosen} onPick={navigateTo} />
+                    {docsLoading}
+                    {edition}
                 </aside>
 
-                {/* Content area */}
-                <div ref={contentRef} className="min-w-0 flex-1 scroll-mt-4">
-                    {/* Phones: change section from the top. The full list sits
-                        under the section, a long scroll away in this manual. */}
-                    <nav aria-label="SOP sections" className="-mx-3 mb-4 flex gap-2 overflow-x-auto px-3 pb-1 [scrollbar-width:none] md:hidden [&::-webkit-scrollbar]:hidden">
-                        {dynamicSections.map(s => {
-                            const isActive = !query && activeSection.id === s.id
-                            return (
-                                <button key={s.id} type="button" onClick={() => navigateTo(s.id)}
-                                    aria-current={isActive ? 'page' : undefined}
-                                    className={cn(
-                                        'min-h-11 shrink-0 rounded-full border px-4 text-sm font-medium transition-colors active:bg-muted',
-                                        isActive ? 'border-primary/40 bg-primary/10 text-primary' : 'text-muted-foreground'
-                                    )}>
-                                    {s.title}
-                                </button>
-                            )
-                        })}
-                    </nav>
-                    {doQuickReference && <div className="mb-4 md:hidden">{doQuickReference}</div>}
-                    {/* A missing unit document must be noticed, so it is said at the top. */}
-                    {docsStatus === 'error' && <div className="mb-4 md:hidden">{docsNotice}</div>}
+                <div ref={contentRef} className="min-w-0 flex-1 scroll-mt-[calc(var(--strip-h)+0.75rem)] space-y-4 nav:max-w-3xl">
+                    <TopicStrip label="SOP sections" topics={dynamicSections} active={chosen} onPick={navigateTo} className="nav:hidden" />
 
                     {waitingForSection ? (
-                        <div className="max-w-3xl space-y-4" aria-label="Loading section">
-                            <Skeleton className="h-12 w-2/3 rounded-xl" />
-                            <Skeleton className="h-24 rounded-xl" />
-                            <Skeleton className="h-24 rounded-xl" />
-                        </div>
+                        <ListSkeleton label="Loading section" rows={3} />
                     ) : query && results.length === 0 ? (
                         <EmptyState
-                            icon={Search}
+                            className="rounded-xl bg-card"
                             title={<>No results for &ldquo;{search.trim()}&rdquo;</>}
                             description="Try a different word, or browse the sections."
-                            action={<Button variant="outline" size="sm" className="h-9" onClick={() => setSearch('')}>Clear search</Button>}
+                            action={<Button variant="outline" onClick={() => setSearch('')}>Clear search</Button>}
                         />
                     ) : (
-                        <div className="max-w-3xl space-y-4">
-                            {/* Section heading */}
-                            <div className="flex items-start gap-4 mb-6">
-                                {query ? (
-                                    <div className="rounded-2xl bg-muted p-3 flex-shrink-0">
-                                        <Search className="h-6 w-6 text-muted-foreground" aria-hidden="true" />
-                                    </div>
-                                ) : (
-                                    <div className={cn('rounded-2xl p-3 flex-shrink-0', activeSection.bg)}>
-                                        <ActiveIcon className={cn('h-6 w-6', activeSection.color)} aria-hidden="true" />
-                                    </div>
-                                )}
-                                <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-2 mb-0.5">
-                                        <h2 className="text-xl font-bold">{query ? 'Search results' : activeSection.title}</h2>
-                                        <Badge variant="secondary" className="text-[11px] font-mono tracking-widest">
-                                            {query ? `${results.length} ${results.length === 1 ? 'MATCH' : 'MATCHES'}` : activeSection.badge}
-                                        </Badge>
-                                    </div>
-                                    {!query && activeSection.roleGate && (
-                                        <div className="flex items-center gap-1 text-xs text-muted-foreground font-semibold">
-                                            <Lock className="h-2.5 w-2.5" aria-hidden="true" /> Delta Oscar reference material
+                        <Section
+                            title={query ? 'Search results' : activeSection.title}
+                            count={query ? results.length : null}
+                            actions={!query && <span className="text-caption tabular-nums text-muted-foreground">{activeSection.roleGate ? `Delta Oscar reference material, ${activeSection.badge}` : toTopic(activeSection).detail}</span>}
+                        >
+                            <div className="rounded-xl bg-card text-card-foreground">
+                                {shownCards.map(({ sub, key, section }) => {
+                                    const open = expandedSections.has(key)
+                                    return (
+                                        <div key={key} className="relative before:absolute before:inset-x-4 before:top-0 before:h-px before:bg-border first:before:hidden nav:before:inset-x-6">
+                                            <h3>
+                                                <button
+                                                    type="button"
+                                                    className="flex min-h-14 w-full items-center justify-between gap-3 rounded-xl px-4 py-3 text-left hover:bg-muted/50 focus-visible:outline-offset-[-3px] active:bg-muted nav:px-6"
+                                                    aria-expanded={open}
+                                                    onClick={() => toggleSection(key)}
+                                                >
+                                                    <span className="min-w-0">
+                                                        {query && <span className="block text-caption font-normal text-muted-foreground">{section.title}</span>}
+                                                        <span className="block break-words text-title-sm font-extrabold">{sub.heading}</span>
+                                                    </span>
+                                                    <ChevronDown aria-hidden="true" className={cn('h-5 w-5 shrink-0', open && 'rotate-180')} />
+                                                </button>
+                                            </h3>
+                                            {open && <div className="px-4 pb-5 nav:px-6">{renderSubsection(sub)}</div>}
                                         </div>
-                                    )}
-                                </div>
+                                    )
+                                })}
                             </div>
-
-                            {/* Subsections */}
-                            {shownCards.map(({ sub, key, section }) => {
-                                const open = expandedSections.has(key)
-                                return (
-                                    <Card key={key} className="border-border/50 shadow-sm overflow-hidden">
-                                        <button
-                                            type="button"
-                                            className="min-h-11 w-full rounded-xl text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
-                                            aria-expanded={open}
-                                            onClick={() => toggleSection(key)}
-                                        >
-                                            <CardHeader className="pb-3 pt-4 px-5">
-                                                <div className="flex items-center justify-between gap-3">
-                                                    <div className="min-w-0">
-                                                        {query && <p className="text-[11px] font-medium text-muted-foreground">{section.title}</p>}
-                                                        <CardTitle className="text-sm font-semibold">{sub.heading}</CardTitle>
-                                                    </div>
-                                                    <ChevronDown
-                                                        aria-hidden="true"
-                                                        className={cn('h-4 w-4 text-muted-foreground flex-shrink-0 transition-transform', open ? 'rotate-180' : '')}
-                                                    />
-                                                </div>
-                                            </CardHeader>
-                                        </button>
-                                        {open && (
-                                            <CardContent className="px-5 pb-5 pt-0">
-                                                <div className="h-px bg-border/50 mb-4 -mx-5 px-5" />
-                                                {renderSubsection(sub)}
-                                            </CardContent>
-                                        )}
-                                    </Card>
-                                )
-                            })}
-                        </div>
+                        </Section>
                     )}
 
                     {/* Phones: every section, including unit documents */}
-                    <nav aria-label="All SOP sections" className="mt-6 border-t pt-6 md:hidden">
-                        <p className="text-xs text-muted-foreground font-medium mb-3">All SOP Sections</p>
-                        <div className="grid grid-cols-2 gap-2">
-                            {dynamicSections.map(s => {
-                                const I = s.icon
-                                const isActive = !query && activeSection.id === s.id
-                                return (
-                                    <button key={s.id} type="button" onClick={() => navigateTo(s.id)}
-                                        aria-current={isActive ? 'page' : undefined}
-                                        className={cn(
-                                            "flex min-h-11 min-w-0 items-center gap-2 rounded-xl border p-3 text-left text-xs transition-colors",
-                                            isActive ? 'border-primary/40 bg-primary/10 text-primary' : 'hover:bg-muted'
-                                        )}>
-                                        <div className={cn('shrink-0 rounded-md p-1', s.bg)}><I className={cn('h-3 w-3', s.color)} aria-hidden="true" /></div>
-                                        <span className="truncate font-medium">{s.title}</span>
-                                    </button>
-                                )
-                            })}
-                        </div>
-                        {docsStatus === 'loading' && <div className="mt-3">{docsNotice}</div>}
-                    </nav>
+                    <div className="pt-2 nav:hidden">
+                        <Section title="All sections">
+                            <TopicList label="All SOP sections" topics={dynamicSections.map(toTopic)} active={chosen} onPick={navigateTo} />
+                            {docsLoading}
+                            {edition}
+                        </Section>
+                    </div>
                 </div>
             </div>
-        </div>
+        </>
     )
 }
 
 export default function SOPPage() {
     return (
-        <Suspense fallback={<Skeleton className="h-96 rounded-2xl" aria-label="Loading the SOP manual" />}>
+        <Suspense fallback={<><PageHood title="SOP manual" description="Procedures, call signs and checklists" /><ListSkeleton label="Loading the SOP manual" /></>}>
             <SOPContent />
         </Suspense>
     )

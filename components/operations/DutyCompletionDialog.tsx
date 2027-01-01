@@ -62,15 +62,15 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
 
         {hasPapa && (
           <fieldset className="mt-4 space-y-2">
-            <legend className="mb-2 text-sm font-medium">Final checkpoint</legend>
+            <legend className="mb-2 text-row">Final checkpoint</legend>
             {reasons.map(value => {
               const selected = chosen === value
               return (
                 <label
                   key={value}
                   className={cn(
-                    'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border p-3 text-base',
-                    selected ? 'border-primary bg-primary/10 ring-1 ring-primary' : 'border-border',
+                    'flex min-h-14 cursor-pointer items-center gap-3 rounded-lg px-3.5 py-2.5 text-body-lg',
+                    selected ? 'bg-primary-wash font-bold shadow-[inset_0_0_0_2px_hsl(var(--foreground))] [--sf:var(--primary-wash)]' : 'bg-muted [--sf:var(--muted)]',
                   )}
                 >
                   <input
@@ -80,30 +80,30 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
                     disabled={pending}
                     checked={selected}
                     onChange={() => { setReason(value); setVerified(false) }}
-                    className="h-4 w-4 shrink-0 accent-primary"
+                    className="h-5 w-5 shrink-0 accent-[hsl(var(--foreground))]"
                   />
                   <span>{completionLabel(value, travel)}</span>
                 </label>
               )
             })}
             {reasons.length === 0 && (
-              <p className="rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
+              <p className="rounded-lg bg-muted p-3.5 text-body">
                 After Papa finishes on stage, record the escort to the Nest or Eagle Square first.
               </p>
             )}
             {chosen && (
-              <p className="text-sm text-muted-foreground" role="status">{completionOutcome(chosen)}</p>
+              <p className="text-body text-muted-foreground" role="status">{completionOutcome(chosen)}</p>
             )}
           </fieldset>
         )}
 
-        <label className={cn('mt-4 flex cursor-pointer items-start gap-3 rounded-xl bg-muted/40 p-3 text-sm', hasPapa && !chosen && 'opacity-60')}>
+        <label className={cn('mt-4 flex min-h-14 cursor-pointer items-center gap-3 rounded-lg bg-muted px-3.5 py-2.5 text-body [--sf:var(--muted)]', hasPapa && !chosen && 'text-muted-foreground')}>
           <input
             type="checkbox"
             checked={verified}
             disabled={pending || (hasPapa && !chosen)}
             onChange={event => setVerified(event.target.checked)}
-            className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            className="h-5 w-5 shrink-0 accent-[hsl(var(--foreground))]"
           />
           <span>
             {hasPapa
@@ -114,7 +114,7 @@ export function DutyCompletionDialog({ open, onOpenChange, papaName, hasPapa, re
 
         <DialogFooter className="mt-5">
           <Button variant="outline" disabled={pending} onClick={() => close(false)}>Keep duty active</Button>
-          <Button pending={pending} disabled={!ready} onClick={() => void submit()}>Complete duty</Button>
+          <Button variant="dark" pending={pending} disabled={!ready} onClick={() => void submit()}>Complete duty</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

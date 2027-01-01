@@ -6,9 +6,9 @@ import { reportError } from '@/lib/monitoring/report-error'
 import { useMissingFileReload } from '@/hooks/useMissingFileReload'
 import { reloadPage } from '@/lib/missing-file'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { cn } from '@/lib/utils'
-import { AlertTriangle, Home, RefreshCcw } from 'lucide-react'
+import { Card } from '@/components/ui/card'
+import { RoadMessage } from '@/components/route/EmptyRoad'
+import { RefreshCcw } from 'lucide-react'
 
 /**
  * Route-segment error boundary for every page under (dashboard).
@@ -18,13 +18,17 @@ import { AlertTriangle, Home, RefreshCcw } from 'lucide-react'
  * first; if the boundary is still showing after an in-place attempt, the next
  * click falls back to a full reload. A page file that could not be downloaded
  * (the app was updated while open) goes straight to the reload, by itself once.
+ *
+ * The page and its hood are gone, so the frame shows the page's menu name as
+ * the title; this says what happened to it.
  */
-export default function Error({
+export default function DashboardError({
     error,
     retry,
     reset,
 }: {
-    error: Error & { digest?: string }
+    /** What was thrown: in a client component it need not be an Error. */
+    error: unknown
     retry?: () => void
     reset?: () => void
 }) {
@@ -49,43 +53,35 @@ export default function Error({
         reloadPage()
     }
 
+    const digest = (error as { digest?: unknown } | null)?.digest
+
     return (
-        <div className="flex min-h-[50vh] items-center justify-center p-4">
-            <Card className={cn('max-w-md w-full', !missingFile && 'border-destructive/30')}>
-                <CardHeader>
-                    <CardTitle className={cn('flex items-center gap-2', !missingFile && 'text-destructive')}>
-                        {missingFile ? <RefreshCcw className="h-5 w-5" aria-hidden="true" /> : <AlertTriangle className="h-5 w-5" aria-hidden="true" />}
-                        {reloading ? 'Loading the latest TCNP' : missingFile ? 'This page needs a reload' : 'Something went wrong'}
-                    </CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
-                    <p role={missingFile ? 'status' : undefined} className="text-sm text-muted-foreground">
-                        {!missingFile
-                            ? <>This page hit an unexpected problem and couldn&apos;t be shown. Reports saved on this phone are kept. Try again, or go back to the dashboard.</>
-                            : <>Part of this page couldn&apos;t be downloaded. The app was probably just updated, or the connection dropped. Reports saved on this phone are kept. {reloading ? 'Reloading now…' : 'Check your connection, then reload.'}</>}
-                    </p>
-                    {process.env.NODE_ENV === 'development' && (
-                        <div className="rounded-md bg-black/5 p-2 text-xs font-mono text-destructive overflow-auto max-h-32">
-                            {error.message}
-                        </div>
-                    )}
-                    {error.digest && (
-                        <p className="text-xs text-muted-foreground">Reference: {error.digest}</p>
-                    )}
-                    <div className="flex flex-col gap-2 sm:flex-row">
-                        <Button onClick={recover} pending={isPending} className="flex-1 gap-2">
-                            {!isPending && <RefreshCcw className="h-4 w-4" aria-hidden="true" />}
+        <Card>
+            <RoadMessage
+                state="failed"
+                className="py-10 nav:py-16"
+                title={<span role="heading" aria-level={1}>{reloading ? 'Loading the latest TCNP' : missingFile ? 'This page needs a reload' : 'This page did not load'}</span>}
+                action={
+                    <div className="flex flex-wrap justify-center gap-2">
+                        <Button variant="dark" onClick={recover} pending={isPending}>
+                            {!isPending && <RefreshCcw aria-hidden="true" />}
                             {missingFile || attempts > 0 ? 'Reload page' : 'Try again'}
                         </Button>
-                        <Button asChild variant="outline" className="flex-1 gap-2">
-                            <Link href="/dashboard">
-                                <Home className="h-4 w-4" aria-hidden="true" />
-                                Go to dashboard
-                            </Link>
-                        </Button>
+                        <Button asChild variant="outline"><Link href="/dashboard">Go to the dashboard</Link></Button>
                     </div>
-                </CardContent>
-            </Card>
-        </div>
+                }
+            >
+                <p role={missingFile ? 'status' : undefined}>
+                    {missingFile && 'Part of this page couldn’t be downloaded. The app was probably just updated, or the connection dropped. '}
+                    Reports saved on this phone are kept.{missingFile && (reloading ? ' Reloading now…' : ' Check your connection, then reload.')}
+                </p>
+                {typeof digest === 'string' && digest && <p className="mt-1 break-words text-caption">Reference: {digest}</p>}
+                {process.env.NODE_ENV === 'development' && (
+                    <p className="mt-3 max-h-32 overflow-auto break-words rounded-lg bg-muted p-3 text-left text-caption text-foreground">
+                        {String(error)}
+                    </p>
+                )}
+            </RoadMessage>
+        </Card>
     )
 }

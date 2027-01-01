@@ -1,6 +1,7 @@
 'use client'
 
 import { Phone } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { useCallOfficer } from '@/components/command/useCallOfficer'
 
 /**
@@ -9,16 +10,17 @@ import { useCallOfficer } from '@/components/command/useCallOfficer'
  */
 export function CallDutyOfficer({ officerId, name }: { officerId: string; name: string }) {
   const { call, callingId } = useCallOfficer()
+  const calling = callingId !== null
   return (
-    <button
+    <Button
       type="button"
-      disabled={callingId !== null}
-      // The card around it opens the call-sign dialog.
-      onClick={event => { event.stopPropagation(); void call(officerId, name) }}
-      className="flex min-h-11 items-center gap-1.5 rounded text-left text-sm font-medium text-info focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60 sm:min-h-0"
+      variant="outline"
+      className="h-auto min-h-11 !basis-full whitespace-normal py-2"
+      pending={calling}
+      onClick={() => { void call(officerId, name) }}
     >
-      <Phone className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-      {callingId ? 'Calling…' : `Call ${name}`}
-    </button>
+      {!calling && <Phone aria-hidden="true" />}
+      <span className="min-w-0 break-words">{calling ? 'Calling…' : `Call ${name}`}</span>
+    </Button>
   )
 }

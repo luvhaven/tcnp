@@ -2,29 +2,25 @@
 
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
-import { notifyError, UserFacingError } from '@/lib/notify'
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { ListState } from "@/components/ui/list-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Switch } from "@/components/ui/switch"
-import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
-} from "@/components/ui/dialog"
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from "@/components/ui/select"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { UtensilsCrossed, Plus, Pencil, Trash2, Star, CalendarDays, Store } from "lucide-react"
-import { todayInLagos } from "@/lib/lagos-date"
+import { Plus, Trash2 } from "lucide-react"
+import { formatLagosDate, todayInLagos } from "@/lib/lagos-date"
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { useProgrammes } from "@/lib/use-programmes"
+import { Choice, FormWindow, Notice, Pair, RecordRow } from "@/components/nests/parts"
+import { Rows, Section } from "@/components/route/PageParts"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -237,232 +233,111 @@ export default function DenMenus({ canEdit, canDelete = canEdit, selectedProgram
     setDialogOpen(true)
   }
 
-  const MenuCard = ({ menu, highlight = false }: { menu: ProgramMenu; highlight?: boolean }) => (
-    <Card className={`card-hover h-full ${highlight ? "border-primary/40 bg-gradient-to-br from-primary/5 to-transparent" : ""}`}>
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <CardTitle className="flex items-center gap-2 text-base">
-              {menu.is_menu_of_day && <Star className="h-4 w-4 shrink-0 fill-current text-warning" role="img" aria-label="Menu of the day" />}
-              <span className="truncate">{menu.title}</span>
-            </CardTitle>
-            <CardDescription className="mt-1 flex flex-wrap items-center gap-1">
-              <Badge variant="secondary" className="text-xs uppercase">{MEAL_TYPES.find(m => m.value === menu.meal_type)?.label ?? menu.meal_type}</Badge>
-              {menu.programs?.name && <Badge variant="outline" className="text-xs">{menu.programs.name}</Badge>}
-              {menu.vendors?.name && (
-                <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <Store className="h-3 w-3" />{menu.vendors.name}
-                  {menu.vendors.is_active === false && " (retired)"}
-                </span>
-              )}
-              <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
-                <CalendarDays className="h-3 w-3" />{menu.menu_date}
-              </span>
-            </CardDescription>
-          </div>
-          {(canEdit || canDelete) && (
-            <div className="flex shrink-0 gap-1">
-              {canEdit && (
-                <Button aria-label={`Edit menu ${menu.title}`} variant="ghost" size="icon" className="h-11 w-11 sm:h-8 sm:w-8" onClick={() => openEdit(menu)}><Pencil className="h-3.5 w-3.5" /></Button>
-              )}
-              {canDelete && (
-                <Button aria-label={`Delete menu ${menu.title}`}
-                  variant="ghost" size="icon" className="h-11 w-11 text-destructive sm:h-8 sm:w-8"
-                  onClick={async () => {
-                    const ok = await confirm({ title: "Delete menu?", message: `"${menu.title}" will be removed for everyone. Orders already taken from it are kept.`, confirmText: "Delete menu", variant: "destructive" })
-                    if (ok) deleteMutation.mutate(menu.id)
-                  }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              )}
-            </div>
+  const mealLabel = (meal: string) => MEAL_TYPES.find(m => m.value === meal)?.label ?? meal
+
+  const menuRow = (menu: ProgramMenu) => (
+    <RecordRow
+      key={menu.id}
+      title={menu.title}
+      state={menu.is_menu_of_day ? <Badge variant="info">Menu of the day</Badge> : undefined}
+      actions={(canEdit || canDelete) && (
+        <>
+          {canEdit && <Button type="button" variant="outline" size="sm" aria-label={`Edit menu ${menu.title}`} onClick={() => openEdit(menu)}>Edit</Button>}
+          {canDelete && (
+            <Button
+              type="button" variant="ghost" size="icon" className="text-destructive-text" aria-label={`Delete menu ${menu.title}`}
+              onClick={async () => {
+                const ok = await confirm({ title: "Delete menu?", message: `"${menu.title}" will be removed for everyone. Orders already taken from it are kept.`, confirmText: "Delete menu", variant: "destructive" })
+                if (ok) deleteMutation.mutate(menu.id)
+              }}
+            >
+              <Trash2 aria-hidden="true" />
+            </Button>
           )}
-        </div>
-      </CardHeader>
-      <CardContent className="pt-0">
-        {menu.items.length > 0 ? (
-          <ul className="space-y-1 text-sm">
-            {menu.items.map((item, i) => (
-              <li key={i} className="flex items-start gap-2">
-                <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-primary/60" />
-                <span>{item}</span>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">No items listed.</p>
-        )}
-        {menu.notes && <p className="mt-2 border-t pt-2 text-xs text-muted-foreground">{menu.notes}</p>}
-      </CardContent>
-    </Card>
+        </>
+      )}
+    >
+      <p>
+        <span className="font-semibold text-foreground">{mealLabel(menu.meal_type)}{menu.menu_date !== today && `, ${formatLagosDate(menu.menu_date, menu.menu_date)}`}</span>
+        {menu.programs?.name && `, ${menu.programs.name}`}
+        {menu.vendors?.name && `, from ${menu.vendors.name}${menu.vendors.is_active === false ? " (retired)" : ""}`}
+      </p>
+      {menu.items.length > 0
+        ? <ul className="list-disc space-y-0.5 pl-5 text-body text-foreground">{menu.items.map((item, i) => <li key={i}>{item}</li>)}</ul>
+        : <p>No items listed.</p>}
+      {menu.notes && <p className="whitespace-pre-line">{menu.notes}</p>}
+    </RecordRow>
   )
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h3 className="flex items-center gap-2 text-lg font-semibold">
-            <UtensilsCrossed className="h-5 w-5 text-primary" /> Den Menus
-          </h3>
-          <p className="text-sm text-muted-foreground">Menu of the day and the meals planned for each programme, curated with Welfare.</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          {vendors.length > 0 && (
-            <Select value={vendorFilter} onValueChange={setVendorFilter}>
-              <SelectTrigger className="h-9 w-[160px] sm:w-[190px]" aria-label="Filter menus by vendor">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All vendors</SelectItem>
-                <SelectItem value={NO_VENDOR}>No vendor set</SelectItem>
-                {vendors.map(v => (
-                  <SelectItem key={v.id} value={v.id}>
-                    {v.name}{v.is_active ? "" : " (retired)"}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          {canEdit && (
-            <Button size="sm" onClick={openCreate} className="gap-1">
-              <Plus className="h-4 w-4" /> Add Menu
-            </Button>
-          )}
-        </div>
-      </div>
-
-      <ListState
-        query={menusQuery}
-        isEmpty={filtered.length === 0}
-        errorTitle="We couldn't load the menus"
-        skeleton={
-          <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3" aria-hidden="true">
-            {Array.from({ length: 3 }).map((_, i) => <div key={i} className="skeleton h-44 rounded-xl" />)}
-          </div>
-        }
-        empty={
-          <div className="empty-state rounded-xl border">
-            <UtensilsCrossed className="h-10 w-10" aria-hidden="true" />
-            <p className="font-medium">No menus published</p>
-            <p className="text-sm text-muted-foreground">Welfare and November (Den) can publish the menu of the day here.</p>
-          </div>
-        }
+      <Section
+        title="Menus today"
+        count={menusQuery.data ? menuOfDay.length : undefined}
+        actions={(
+          <>
+            {vendors.length > 0 && (
+              <Select value={vendorFilter} onValueChange={setVendorFilter}>
+                <SelectTrigger className="h-11 w-auto min-w-[10rem] max-w-full" aria-label="Which vendor's menus"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All vendors</SelectItem>
+                  <SelectItem value={NO_VENDOR}>No vendor set</SelectItem>
+                  {vendors.map(v => <SelectItem key={v.id} value={v.id}>{v.name}{v.is_active ? "" : " (retired)"}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            )}
+            {canEdit && <Button type="button" variant="outline" onClick={openCreate}><Plus aria-hidden="true" />Add menu</Button>}
+          </>
+        )}
       >
-          {menuOfDay.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Today</p>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                <AnimatePresence>
-                  {menuOfDay.map(menu => (
-                    <motion.div key={menu.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                      <MenuCard menu={menu} highlight={menu.is_menu_of_day} />
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
-              </div>
-            </div>
-          )}
+        <ListState
+          query={menusQuery}
+          isEmpty={menuOfDay.length === 0}
+          errorTitle="The menus did not load"
+          empty={<EmptyState title={filtered.length === 0 ? "No menus published" : "No menu for today"} description="Welfare and November (Den) publish the menus here." />}
+        >
+          <Rows>{menuOfDay.map(menuRow)}</Rows>
+        </ListState>
+      </Section>
 
-          {upcoming.length > 0 && (
-            <div>
-              <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Other days</p>
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {upcoming.map(menu => <MenuCard key={menu.id} menu={menu} />)}
-              </div>
-            </div>
-          )}
-      </ListState>
+      {upcoming.length > 0 && <Section title="Other days" count={upcoming.length}><Rows>{upcoming.map(menuRow)}</Rows></Section>}
 
       {vendorsError && !["PGRST200", "PGRST204", "PGRST205", "42703", "42P01"].includes((vendorsError as any)?.code ?? "") && (
-        <p role="status" className="text-xs text-muted-foreground">Vendor filters are unavailable right now.</p>
+        <Notice>The vendors could not be loaded, so menus cannot be filtered by vendor.</Notice>
       )}
 
-      {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editing ? "Edit Menu" : "Publish Menu"}</DialogTitle>
-            <DialogDescription>Officers see published menus instantly on the Den board.</DialogDescription>
-          </DialogHeader>
-          <form
-            onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }}
-            className="mt-2 space-y-4"
-          >
-            <div className="space-y-2">
-              <Label htmlFor="menu-title">Title *</Label>
-              <Input id="menu-title" value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Day 2 — Jollof Special" required />
-            </div>
-            <div className="grid grid-cols-2 large-text:grid-cols-[repeat(auto-fit,minmax(8.5rem,1fr))] gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="menu-date">Date *</Label>
-                <Input id="menu-date" type="date" value={form.menu_date} onChange={(e) => setForm({ ...form, menu_date: e.target.value })} required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="menu-meal">Meal *</Label>
-                <Select value={form.meal_type} onValueChange={(v) => setForm({ ...form, meal_type: v })}>
-                  <SelectTrigger id="menu-meal"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {MEAL_TYPES.map(m => <SelectItem key={m.value} value={m.value}>{m.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="menu-programme">Programme</Label>
-              <Select value={form.program_id || "none"} onValueChange={(v) => setForm({ ...form, program_id: v === "none" ? "" : v })}>
-                <SelectTrigger id="menu-programme"><SelectValue placeholder="General (no programme)" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">General (no programme)</SelectItem>
-                  {programs.map(p => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="menu-vendor">Vendor</Label>
-              <Select
-                value={form.vendor_id || NO_VENDOR}
-                onValueChange={(v) => setForm({ ...form, vendor_id: v === NO_VENDOR ? "" : v })}
-              >
-                <SelectTrigger id="menu-vendor"><SelectValue placeholder="No vendor" /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_VENDOR}>No vendor</SelectItem>
-                  {vendors
-                    // A retired vendor stays selected on the menu it already supplies,
-                    // but must not be pickable for a new one.
-                    .filter(v => v.is_active || v.id === form.vendor_id)
-                    .map(v => (
-                      <SelectItem key={v.id} value={v.id}>
-                        {v.name}{v.is_active ? "" : " (retired)"}
-                      </SelectItem>
-                    ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="menu-items">Items (one per line) *</Label>
-              <Textarea id="menu-items" rows={5} value={form.itemsText} onChange={(e) => setForm({ ...form, itemsText: e.target.value })} placeholder={"Jollof rice with grilled chicken\nFried plantain\nChapman"} required />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="menu-notes">Notes</Label>
-              <Textarea id="menu-notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Allergen info, serving times…" />
-            </div>
-            <div className="flex items-center justify-between rounded-lg border p-3">
-              <div>
-                <Label htmlFor="menu-of-day">Menu of the Day</Label>
-                <p className="text-xs text-muted-foreground">Pins this menu to the top of the Den board.</p>
-              </div>
-              <Switch id="menu-of-day" checked={form.is_menu_of_day} onCheckedChange={(v) => setForm({ ...form, is_menu_of_day: v })} />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <DialogClose className="flex-1">Cancel</DialogClose>
-              <Button type="submit" className="flex-1" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Publish"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        title={editing ? "Edit menu" : "Add a menu"}
+        description="The team sees a menu as soon as it is published."
+        dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}
+        onSubmit={() => saveMutation.mutate()}
+        pending={saveMutation.isPending}
+        submitLabel={editing ? "Save changes" : "Publish menu"}
+      >
+        <Field id="menu-title" label="Title" required>{control => <Input {...control} value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="Day 2, Jollof special" required />}</Field>
+        <Pair>
+          <Field id="menu-date" label="Date" required>{control => <Input {...control} type="date" value={form.menu_date} onChange={(e) => setForm({ ...form, menu_date: e.target.value })} required />}</Field>
+          <Choice id="menu-meal" label="Meal" required value={form.meal_type} onChange={(meal_type) => setForm({ ...form, meal_type })} options={MEAL_TYPES.map(m => ({ value: m.value, label: m.label }))} />
+        </Pair>
+        <Choice id="menu-programme" label="Programme" value={form.program_id} onChange={(program_id) => setForm({ ...form, program_id })} none="General, for any programme" options={programs.map(p => ({ value: p.id, label: p.name }))} />
+        <Choice
+          id="menu-vendor" label="Vendor" value={form.vendor_id} onChange={(vendor_id) => setForm({ ...form, vendor_id })} none="No vendor"
+          // A retired vendor stays selected on the menu it already supplies,
+          // but must not be pickable for a new one.
+          options={vendors.filter(v => v.is_active || v.id === form.vendor_id).map(v => ({ value: v.id, label: `${v.name}${v.is_active ? "" : " (retired)"}` }))}
+        />
+        <Field id="menu-items" label="Items" hint="One on each line." required>{control => <Textarea {...control} rows={5} value={form.itemsText} onChange={(e) => setForm({ ...form, itemsText: e.target.value })} placeholder={"Jollof rice with grilled chicken\nFried plantain\nChapman"} required />}</Field>
+        <Field id="menu-notes" label="Notes">{control => <Textarea {...control} rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Allergens, serving times" />}</Field>
+        <label htmlFor="menu-of-day" className="flex min-h-12 cursor-pointer items-center justify-between gap-3">
+          <span className="min-w-0">
+            <span className="block text-row">Menu of the day</span>
+            <span className="block text-caption text-muted-foreground">Shown first among the day&apos;s menus.</span>
+          </span>
+          <Switch id="menu-of-day" checked={form.is_menu_of_day} onCheckedChange={(v) => setForm({ ...form, is_menu_of_day: v })} />
+        </label>
+      </FormWindow>
     </div>
   )
 }

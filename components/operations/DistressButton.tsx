@@ -1,19 +1,22 @@
 "use client"
 
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
-import { AlertTriangle, Loader2 } from 'lucide-react'
+import { Loader2 } from 'lucide-react'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
+import { CallSignGlyph } from '@/components/route/CallSignGlyph'
+import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
 const HOLD_MS = 1500
-const RING_RADIUS = 18
-const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS
+const LAMPS = 10
 
 interface DistressButtonProps {
   /** Fires once the hold completes — runs the existing Broken Arrow flow. */
   onTrigger: () => void
   /** Broken Arrow is already the journey's status. */
   active?: boolean
+  /** Papa is moving again: ends the emergency with a Cocktail. Takes the button's place while Broken Arrow is active. */
+  onResume?: () => void
   sending?: boolean
 }
 
@@ -26,9 +29,8 @@ interface DistressButtonProps {
  * in for a screen reader or a switch, which can only send a single click.
  * Works with pointer (touch/mouse) and keyboard (hold Space or Enter).
  *
- * Renders a sticky full-width bar on phones and an inline button from md up;
- * pages using it need bottom padding (pb-28 md:pb-0) so the bar never covers
- * content.
+ * Renders a bar pinned above the tab bar on phones and an inline button from md
+ * up. The page frame leaves room for the bar (--pinned-h in app/globals.css).
  */
 export default function DistressButton(props: DistressButtonProps) {
   // Phones without :has() lift floating notices above the bar by this mark (app/globals.css).
@@ -40,15 +42,24 @@ export default function DistressButton(props: DistressButtonProps) {
     <>
       <div
         // Sits directly above the phone tab bar (BottomNav), which owns the safe-area inset.
-        className="distress-bar fixed inset-x-0 z-40 border-t border-destructive/30 bg-background/95 px-4 pt-3 pb-3 backdrop-blur-sm md:hidden"
+        className="distress-bar fixed inset-x-0 z-[29] border-t border-border bg-background px-3 pb-4 pt-[11px] [--sf:var(--background)] md:hidden"
         style={{ bottom: 'calc(var(--bottom-nav-h) + var(--safe-bottom))' }}
       >
-        <HoldButton {...props} />
+        {props.active && props.onResume ? <ResumeButton onResume={props.onResume} sending={props.sending} /> : <HoldButton {...props} />}
       </div>
       <div className="hidden md:block">
-        <HoldButton {...props} />
+        {props.active && props.onResume ? <ResumeButton onResume={props.onResume} sending={props.sending} /> : <HoldButton {...props} />}
       </div>
     </>
+  )
+}
+
+function ResumeButton({ onResume, sending }: { onResume: () => void; sending?: boolean }) {
+  return (
+    <Button variant="outline" className="h-auto min-h-14 w-full whitespace-normal rounded-lg text-title-sm [&_svg]:h-auto [&_svg]:w-11 [@media(max-height:749px)]:min-h-[3.25rem]" disabled={sending} onClick={onResume}>
+      <CallSignGlyph sign="cocktail" />
+      <span>Moving again? Report Cocktail</span>
+    </Button>
   )
 }
 
@@ -143,30 +154,21 @@ function HoldButton({ onTrigger, active = false, sending = false }: DistressButt
       }}
       onBlur={stop}
       className={cn(
-        'relative flex min-h-14 w-full touch-none select-none items-center justify-center gap-3 rounded-xl px-4',
-        'bg-destructive text-base font-bold uppercase tracking-wide text-destructive-foreground shadow-lg',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        holding && 'brightness-110'
+        'flex min-h-14 w-full touch-none select-none items-center justify-center gap-3 rounded-lg px-4 text-title-sm [@media(max-height:749px)]:min-h-[3.25rem]',
+        holding ? 'bg-destructive-deep text-destructive-foreground' : 'bg-destructive-wash text-destructive-text shadow-[inset_0_0_0_2px_currentColor]',
+        'disabled:cursor-not-allowed',
       )}
     >
-      <span className="relative flex h-10 w-10 shrink-0 items-center justify-center" aria-hidden>
-        <svg className="absolute inset-0 -rotate-90" viewBox="0 0 44 44">
-          <circle cx="22" cy="22" r={RING_RADIUS} fill="none" stroke="currentColor" strokeOpacity={0.3} strokeWidth="4" />
-          <circle
-            cx="22" cy="22" r={RING_RADIUS} fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round"
-            strokeDasharray={RING_CIRCUMFERENCE}
-            strokeDashoffset={RING_CIRCUMFERENCE * (1 - progress)}
-          />
-        </svg>
-        {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : <AlertTriangle className="h-5 w-5" />}
-      </span>
-      <span className="flex flex-col items-start leading-tight">
-        <span>{active ? 'Broken Arrow active' : holding ? 'Keep holding…' : 'Broken Arrow'}</span>
-        <span id={hintId} className="text-sm font-medium normal-case tracking-normal opacity-90">
-          {active ? 'Send Cocktail when moving again' : 'Press and hold to send distress'}
+      {sending ? <Loader2 className="h-6 w-6 shrink-0 animate-spin" aria-hidden /> : <CallSignGlyph sign="broken_arrow" width={52} white={holding} />}
+      {/* Said on the button itself, so the way to send it is never in doubt. */}
+      <span id={hintId}>{active ? 'Broken Arrow is active' : sending ? 'Sending' : holding ? 'Keep holding' : 'Hold for Broken Arrow'}</span>
+      {holding && (
+        <span className="flex gap-[5px]" aria-hidden>
+          {Array.from({ length: LAMPS }, (_, lamp) => (
+            <span key={lamp} className={cn('h-3 w-[7px] rounded-full border-2 border-destructive-foreground', progress * LAMPS > lamp && 'bg-destructive-foreground')} />
+          ))}
         </span>
-      </span>
+      )}
     </button>
   )
 }

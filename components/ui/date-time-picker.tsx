@@ -74,12 +74,12 @@ export function DateTimePicker({
                         aria-describedby={[valueId, describedBy].filter(Boolean).join(" ")}
                         aria-invalid={invalid}
                         className={cn(
-                            "flex-1 justify-start text-left font-normal",
+                            "h-14 flex-1 justify-start px-3 text-left text-body-lg font-normal aria-[invalid=true]:border-warning-edge sm:h-11",
                             !date && "text-muted-foreground"
                         )}
                         disabled={disabled}
                     >
-                        <CalendarIcon className="mr-2 h-4 w-4" aria-hidden="true" />
+                        <CalendarIcon className="shrink-0 text-muted-foreground" aria-hidden="true" />
                         <span id={valueId}>{date ? `${format(date, "dd/MM/yyyy")} ${time}` : placeholder}</span>
                     </Button>
                 </PopoverTrigger>
@@ -100,7 +100,7 @@ export function DateTimePicker({
                         initialFocus
                     />
                     <div className="p-3 border-t">
-                        <Label htmlFor={timeId} className="text-sm font-medium mb-2 block">Time</Label>
+                        <Label htmlFor={timeId} className="mb-1.5 block">Time</Label>
                         <Input
                             id={timeId}
                             type="time"

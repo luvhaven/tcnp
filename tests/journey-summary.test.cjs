@@ -133,47 +133,62 @@ async function openPage(t, { user = { id: 'me', role: 'admin', has_admin_access:
   t.after(() => timers.forEach(clearTimeout))
   const page = await mount(t, (h, load) => h(load('app/(dashboard)/journeys/JourneysClient.tsx').default, { initialJourneys: rows, initialPrograms: [{ ...PROGRAMME, theatre_id: null }] }), (h, nothing) => ({
     'next/navigation': { useSearchParams: () => new URLSearchParams(address) }, 'next/link': { default: () => null, __esModule: true },
-    '@/components/ui/tabs': { Tabs: ({ children, value }) => h('div', { 'data-tab': value }, children), TabsList: ({ children }) => h('div', null, children), TabsTrigger: ({ children }) => h('span', null, children), TabsContent: ({ value, children }) => h('section', { id: `tab-${value}` }, children) },
+    '@/components/ui/tabs': { Tabs: ({ children, value }) => h('div', { 'data-tab': value }, children), TabsList: ({ children }) => h('div', null, children), TabsTrigger: ({ children, value }) => h('span', { 'data-trigger': value }, children), TabsContent: ({ value, children }) => h('section', { id: `tab-${value}` }, children) },
     '@/lib/supabase/client': { createClient: () => db.client }, '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user }) }, '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() },
     '@/components/command/useCallOfficer': { useCallOfficer: () => ({ callingId: null, call() {} }) },
     '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/operations/DutyJourneyActions': nothing, '@/components/journeys/DutyOfficerPicker': nothing,
   }), { setTimeout: (...args) => { const timer = setTimeout(...args); timers.push(timer); return timer }, fetch: async url => { requests.push(url); return { ok: true, json: async () => ({ summary: build() }) } } })
-  return { page, db, requests, tab: name => page.doc.getElementById(`tab-${name}`).textContent }
+  return { page, db, requests }
 }
+
+/** A row opens its panel; the summary is a button there. */
+const openRow = (page, id) => { const row = page.doc.getElementById(`journey-${id}`); (row.matches('button') ? row : row.querySelector('button')).click() }
 
 test('a trip that never ran leaves the live list and its count, and is listed as not held', skip, async t => {
   const rows = [row('Saelem'), row('Onroad', { status: 'cocktail' }), row('Leaving', { etd: recent }), row('Running', { programs: { ...PROGRAMME, status: 'active' } })]
-  const { page, tab, db } = await openPage(t, { rows, address: 'tab=completed' })
-  assert.doesNotMatch(tab('active'), /Saelem/)
-  for (const name of ['Onroad', 'Leaving', 'Running']) { assert.match(tab('active'), new RegExp(name)); assert.doesNotMatch(tab('completed'), new RegExp(name)) }
-  assert.match(tab('completed'), /Saelem[\s\S]*Did not take place/)
-  assert.match(tab('completed'), /Finished/)
-  assert.ok(page.buttons('Planned: 2').length, page.text().slice(0, 300))
+  const { page, db } = await openPage(t, { rows, address: 'tab=completed' })
+  const shown = () => [...page.doc.querySelectorAll('li[id^="journey-"]')].map(node => node.id.slice(8)).sort()
+  assert.deepEqual(shown(), ['Finished', 'Saelem'])
+  assert.match(page.doc.getElementById('journey-Saelem').textContent, /Did not take place/)
+  for (const [id, editable] of [['Saelem', 1], ['Finished', 0]]) {
+    await page.act(async () => openRow(page, id)); await page.settle()
+    assert.equal(page.buttons(`Edit journey for ${id}`).length, editable, `${id}: only the trip that never ran can still be edited`)
+  }
   assert.equal(db.writes().length, 0, 'nothing is written and nobody is alerted')
-  assert.equal(page.buttons('Edit').length, 4, 'three live ones and the trip that never ran, not the completed one')
+})
+
+test('the live list and its counts leave out a trip that never ran', skip, async t => {
+  const rows = [row('Saelem'), row('Onroad', { status: 'cocktail' }), row('Leaving', { etd: recent }), row('Running', { programs: { ...PROGRAMME, status: 'active' } })]
+  const { page } = await openPage(t, { rows })
+  assert.deepEqual([...page.doc.querySelectorAll('li[id^="journey-"]')].map(node => node.id.slice(8)).sort(), ['Leaving', 'Onroad', 'Running'])
+  const count = name => page.doc.querySelector(`[data-trigger="${name}"]`).textContent.match(/\d+/)?.[0]
+  assert.deepEqual([count('all'), count('planned'), count('moving')], ['3', '2', '1'])
 })
 
 test('an alert about a trip that never ran opens it among the finished ones', skip, async t => {
   const { page } = await openPage(t, { rows: [row('Saelem')], address: 'highlight=Saelem' })
   for (let tries = 0; tries < 200 && page.scrolled.length === 0; tries++) await page.act(async () => new Promise(resolve => setTimeout(resolve, 25)))
-  assert.equal(page.doc.querySelector('[data-tab]').dataset.tab, 'completed')
+  assert.equal(page.doc.querySelector('[data-tab]').dataset.tab, 'finished')
   assert.deepEqual(page.scrolled, ['journey-Saelem'])
 })
 
-test('a finished journey opens its summary from the card or the button', skip, async t => {
+test('a finished journey opens its summary from its panel', skip, async t => {
   const { page, requests } = await openPage(t, { rows: [], address: 'tab=completed' })
-  await page.act(async () => page.doc.getElementById('journey-Finished').click()); await page.settle()
+  await page.act(async () => openRow(page, 'Finished')); await page.settle()
+  await page.click('Summary of the journey for Finished')
   assert.ok(requests.includes('/api/journeys/summary?journey_id=Finished'))
-  const text = page.doc.querySelector('[role=dialog]').textContent
-  for (const said of [/Pastor Grace · Nest → Theatre · Retreat/, /Papa is settled at the Nest/, /10 min late/, /5 min early/, /3 h/, /No incidents were recorded/, /Red Cocktail once · 3 "all normal" check-ins/, /undone afterwards/, /Driver: Lookman/, /Gate 2/]) assert.match(text, said)
+  // On a phone the journey's own panel is a dialog too, and the summary opens over it.
+  const text = [...page.doc.querySelectorAll('[role=dialog]')].at(-1).textContent
+  for (const said of [/Pastor Grace, Nest to Theatre, Retreat/, /Papa is settled at the Nest/, /10 min late/, /5 min early/, /3 h/, /No incidents were recorded/, /Red Cocktail once\. 3 "all normal" check-ins/, /undone afterwards/, /Driver: Lookman/, /Gate 2/]) assert.match(text, said)
   assert.equal(page.buttons('Summary of the journey for Finished').length, 1)
 })
 
 for (const [who, user, offered] of [['the HOP of the finished programme', { id: 'hop', role: 'delta_oscar' }, 1], ['an ordinary officer', { id: 'x', role: 'delta_oscar' }, 0]]) {
   test(`${who} is ${offered ? '' : 'not '}offered the summary`, skip, async t => {
     const { page, requests } = await openPage(t, { rows: [], address: 'tab=completed', user })
+    await page.act(async () => openRow(page, 'Finished')); await page.settle()
     assert.equal(page.buttons('Summary of the journey for Finished').length, offered)
-    await page.act(async () => page.doc.getElementById('journey-Finished').click()); await page.settle()
+    if (offered) await page.click('Summary of the journey for Finished')
     assert.equal(requests.filter(url => url.includes('/summary')).length, offered)
   })
 }

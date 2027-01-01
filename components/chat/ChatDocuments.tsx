@@ -28,16 +28,16 @@ export function ChatDocuments({ documents, sender, isOwn, pending }: Props) {
             onClick={event => { event.stopPropagation(); void download(document) }}
             aria-label={`Download ${document.name}, ${documentTypeLabel(document.mime)}, ${formatDocumentSize(document.size)}`}
             className={cn(
-              'flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
-              isOwn ? 'bg-black/10 hover:bg-black/20' : 'bg-muted/60 hover:bg-muted',
+              'flex min-h-11 w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left focus-visible:outline-offset-[-3px]',
+              isOwn ? 'bg-background/15 hover:bg-background/25' : 'bg-muted hover:bg-accent',
             )}
           >
             <FileText className="h-6 w-6 shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1">
-              <bdi className="block truncate text-sm font-medium leading-snug" title={document.name}>{document.name}</bdi>
-              <span className={cn('block text-xs', isOwn ? 'text-primary-foreground/75' : 'text-muted-foreground')}>{documentTypeLabel(document.mime)} · {formatDocumentSize(document.size)}</span>
+              <bdi className="block truncate text-body font-bold" title={document.name}>{document.name}</bdi>
+              <span className={cn('block text-caption', isOwn ? 'text-background/80' : 'text-muted-foreground')}>{documentTypeLabel(document.mime)}, {formatDocumentSize(document.size)}</span>
             </span>
-            {busy === document.id ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : <Download className="h-4 w-4 shrink-0" aria-hidden="true" />}
+            {busy === document.id ? <Loader2 className="h-5 w-5 shrink-0 animate-spin" aria-hidden="true" /> : <Download className="h-5 w-5 shrink-0" aria-hidden="true" />}
           </button>
         </li>
       ))}

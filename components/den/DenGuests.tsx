@@ -3,12 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, Droplets, History, NotebookPen, Shirt, Trash2, Users, UtensilsCrossed, type LucideIcon } from "lucide-react"
+import { ChevronRight, Trash2 } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Label } from "@/components/ui/label"
@@ -23,19 +21,12 @@ import PapaBriefingCard from "@/components/papas/PapaBriefingCard"
 import { ROLE_BRIEFING_CONFIG } from "@/lib/constants/papaBriefingFields"
 import { fetchDenGuests } from "@/lib/den-guests"
 import {
-  DEN_GUESTS_KEY,
-  DEN_GUEST_NOTE_CATEGORIES,
-  DEN_GUEST_NOTE_LABEL,
-  DEN_PLAN_KEY,
-  hasRecordedNeeds,
-  hostingTotals,
-  isReturningGuest,
-  type DenGuest,
-  type DenGuestNoteCategory,
-  type DenHostingTotals,
+  DEN_GUESTS_KEY, DEN_GUEST_NOTE_CATEGORIES, DEN_GUEST_NOTE_LABEL, DEN_PLAN_KEY, hasRecordedNeeds, hostingTotals, isReturningGuest,
+  type DenGuest, type DenGuestNoteCategory, type DenHostingTotals,
 } from "@/lib/den-plan"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
+import { Row, Rows, Section } from "@/components/route/PageParts"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
@@ -109,80 +100,59 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
 
   return (
     <>
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-            <Users className="h-5 w-5" aria-hidden="true" />
-            Papas and their needs
-            {programName && <Badge variant="outline">{programName}</Badge>}
-          </CardTitle>
-          <CardDescription>
-            {scoped && list.length > 0
-              ? `${recorded} of ${list.length} have needs recorded. Select a Papa for his full record, his history and the Den's notes.`
-              : "Every Papa the Den is hosting on a programme, with his food, water, face towel and special needs."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {!scoped ? (
-            <ChooseProgramme icon={Users} description="Papas and their needs are shown one programme at a time." className="py-8" />
-          ) : (
-            <ListState
-              query={guests}
-              isEmpty={list.length === 0}
-              errorTitle="Could not load the Papas"
-              skeleton={
-                <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
-                  {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
-                </div>
-              }
-              empty={
-                <EmptyState
-                  icon={Users}
-                  title={allowed ? "No Papas on this programme yet" : "You are not on this programme"}
-                  description={allowed
-                    ? "They appear here as soon as they are added to the programme."
-                    : "Only the Den's Team Lead, its Sub-Team Leads and the Den members on this programme can see its Papas and their needs. Ask the Den's Team Lead to add you."}
-                  className="py-8"
-                />
-              }
-            >
-            <HostingTotals totals={totals} />
-            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {list.map(guest => (
-                <li key={guest.id}>
-                  <button
-                    type="button"
-                    onClick={() => setOpenGuestId(guest.id)}
-                    className="flex h-full w-full flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-elevation-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  >
-                    <span className="flex items-center gap-3">
-                      <Avatar className="h-11 w-11 shrink-0">
-                        {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
-                        <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
-                      </Avatar>
-                      <span className="min-w-0">
-                        <span className="block truncate font-medium">{guestName(guest)}</span>
-                        <span className="block truncate text-xs text-muted-foreground">
-                          {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
-                        </span>
-                      </span>
-                    </span>
-                    <span className="flex flex-wrap gap-1.5">
-                      <Badge variant={isReturningGuest(guest) ? "secondary" : "outline"}>
-                        {isReturningGuest(guest) ? "Returning guest" : "First visit"}
-                      </Badge>
-                      <Badge variant="outline">{guest.entourage > 0 ? `Entourage of ${guest.entourage}` : "Entourage not given"}</Badge>
-                      {guest.note_count > 0 && <Badge variant="outline">{guest.note_count} Den {guest.note_count === 1 ? "note" : "notes"}</Badge>}
-                    </span>
-                    <GuestNeeds guest={guest} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-            </ListState>
+      {!scoped ? (
+        <ChooseProgramme description="Papas and their needs are shown one programme at a time." className="rounded-xl bg-card" />
+      ) : (
+        <Section title="Papas and their needs" count={guests.data ? list.length : undefined}>
+          {list.length > 0 && (
+            <p className="mb-2 px-2 text-caption text-muted-foreground nav:px-0">{recorded} of {list.length} have needs recorded{programName && ` for ${programName}`}. Open a Papa for his full record and the Den&apos;s notes.</p>
           )}
-        </CardContent>
-      </Card>
+          <ListState
+            query={guests}
+            isEmpty={list.length === 0}
+            errorTitle="The Papas did not load"
+            empty={(
+              <EmptyState
+                title={allowed ? "No Papas on this programme yet" : "You are not on this programme"}
+                description={allowed
+                  ? "They appear here as soon as they are added to the programme."
+                  : "Only the Den's Team Lead, its Sub-Team Leads and the Den members on this programme can see its Papas and their needs. Ask the Den's Team Lead to add you."}
+              />
+            )}
+          >
+            <HostingTotals totals={totals} />
+            <Rows>
+              {list.map(guest => (
+                <Row
+                  key={guest.id}
+                  onOpen={() => setOpenGuestId(guest.id)}
+                  leading={(
+                    <Avatar>
+                      {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
+                      <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
+                    </Avatar>
+                  )}
+                  title={guestName(guest)}
+                  detail={(
+                    <>
+                      <span className="block">{[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}</span>
+                      <span className="block">
+                        {[
+                          isReturningGuest(guest) ? "Returning guest" : "First visit",
+                          guest.entourage > 0 ? `entourage of ${guest.entourage}` : "entourage not given",
+                          guest.note_count > 0 && `${guest.note_count} Den ${guest.note_count === 1 ? "note" : "notes"}`,
+                        ].filter(Boolean).join(", ")}
+                      </span>
+                      <GuestNeeds guest={guest} />
+                    </>
+                  )}
+                  trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
+                />
+              ))}
+            </Rows>
+          </ListState>
+        </Section>
+      )}
 
       <GuestDialog
         guest={openGuest}
@@ -198,27 +168,28 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
 
 /** How many people are coming, and how much of each thing to prepare. */
 function HostingTotals({ totals }: { totals: DenHostingTotals }) {
-  const tiles = [
-    { label: "People to cater for", value: totals.people, hint: `${totals.papas} ${totals.papas === 1 ? "Papa" : "Papas"} and ${totals.entourage} with them` },
-    { label: "Need face towels", value: totals.faceTowels, hint: totals.faceTowels === 1 ? "Papa" : "Papas" },
-    { label: "Want water on stage", value: totals.waterOnStage, hint: totals.waterOnStage === 1 ? "Papa" : "Papas" },
-    { label: "Have dietary needs", value: totals.dietary, hint: totals.dietary === 1 ? "Papa" : "Papas" },
+  const papas = (count: number) => (count === 1 ? "Papa" : "Papas")
+  const figures = [
+    { label: "People to cater for", value: totals.people, hint: `${totals.papas} ${papas(totals.papas)} and ${totals.entourage} with them` },
+    { label: "Need face towels", value: totals.faceTowels, hint: papas(totals.faceTowels) },
+    { label: "Want water on stage", value: totals.waterOnStage, hint: papas(totals.waterOnStage) },
+    { label: "Have dietary needs", value: totals.dietary, hint: papas(totals.dietary) },
   ]
   return (
-    <div className="mb-4 space-y-2">
-      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {tiles.map(tile => (
-          <div key={tile.label} className="rounded-xl border bg-muted/30 p-3">
-            <dt className="text-xs font-medium text-muted-foreground">{tile.label}</dt>
-            <dd className="mt-1">
-              <span className="text-2xl font-semibold tabular-nums">{tile.value}</span>{" "}
-              <span className="text-xs text-muted-foreground">{tile.hint}</span>
+    <div className="mb-3 rounded-xl bg-card px-4 py-3.5 text-card-foreground">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 nav:grid-cols-4">
+        {figures.map(figure => (
+          <div key={figure.label} className="min-w-0 break-words">
+            <dt className="text-caption text-muted-foreground">{figure.label}</dt>
+            <dd>
+              <span className="block text-[1.75rem] font-extrabold leading-8 tabular-nums">{figure.value}</span>{" "}
+              <span className="text-caption text-muted-foreground">{figure.hint}</span>
             </dd>
           </div>
         ))}
       </dl>
       {totals.entourageNotGiven > 0 && (
-        <p className="text-sm text-muted-foreground">
+        <p className="mt-3 border-t border-border pt-3 text-body text-muted-foreground">
           {totals.entourageNotGiven === 1 ? "1 Papa has" : `${totals.entourageNotGiven} Papas have`} no entourage number yet, so more people may come.
         </p>
       )}
@@ -228,33 +199,25 @@ function HostingTotals({ totals }: { totals: DenHostingTotals }) {
 
 /** One Papa's needs, in full: the end of a shortened line can be the allergy. */
 function GuestNeeds({ guest }: { guest: DenGuest }) {
-  if (!hasRecordedNeeds(guest)) return <span className="text-sm text-muted-foreground">No needs recorded yet.</span>
+  if (!hasRecordedNeeds(guest)) return <span className="block">No needs recorded yet.</span>
   const water = [guest.needs_water_on_stage && "On stage", guest.water_temperature].filter(Boolean).join(", ")
     || (guest.needs_water_on_stage === false ? "Not on stage" : null)
+  const needs: [string, string | null][] = [
+    ["Food", guest.food_preferences],
+    ["Water", water],
+    ["Face towels", guest.needs_face_towels == null ? null : guest.needs_face_towels ? "Yes" : "No"],
+    ["Special", guest.special_requirements],
+  ]
   return (
-    <span className="flex flex-col gap-1.5 text-sm">
-      {guest.dietary_restrictions && (
-        <span className="flex items-start gap-1.5 text-warning">
-          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words"><span className="font-medium">Dietary:</span> {guest.dietary_restrictions}</span>
-        </span>
-      )}
-      {guest.food_preferences && <NeedLine icon={UtensilsCrossed} label="Food" value={guest.food_preferences} />}
-      {water && <NeedLine icon={Droplets} label="Water" value={water} />}
-      {guest.needs_face_towels != null && <NeedLine icon={Shirt} label="Face towels" value={guest.needs_face_towels ? "Yes" : "No"} />}
-      {guest.special_requirements && <NeedLine icon={NotebookPen} label="Special" value={guest.special_requirements} />}
+    <span className="mt-1 block whitespace-pre-line text-foreground">
+      {guest.dietary_restrictions && <span className="block font-bold">Dietary: {guest.dietary_restrictions}</span>}
+      {needs.map(([label, value]) => value && <span key={label} className="block"><span className="text-muted-foreground">{label}:</span> {value}</span>)}
     </span>
   )
 }
 
-function NeedLine({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
-  return (
-    <span className="flex items-start gap-1.5">
-      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      <span className="min-w-0 whitespace-pre-line break-words"><span className="font-medium">{label}:</span> {value}</span>
-    </span>
-  )
-}
+/** One part of the record, with a line above it. */
+const PART = "mt-5 border-t border-border pt-4"
 
 type GuestRecordProps = {
   programId: string | null
@@ -267,7 +230,7 @@ function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: D
   const [dirty, setDirty] = useState(false)
   return (
     <Dialog open={Boolean(guest)} dirty={dirty} onOpenChange={(open) => { if (!open) onClose() }}>
-      <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+      <DialogContent className="max-w-2xl">
         {/* A fresh copy per guest: a note typed for one must never be waiting on the next. */}
         {guest && <GuestRecord key={guest.id} guest={guest} onDirtyChange={setDirty} {...props} />}
       </DialogContent>
@@ -367,177 +330,169 @@ function GuestRecord({ guest, programId, currentUserId, canManage, canEditNeeds,
   const earlierDishes = [...new Set(earlierRows.flatMap(row => row.dishes ?? []))]
 
   return (
-          <>
-            <DialogHeader>
-              <DialogTitle className="flex items-center gap-3">
-                <Avatar className="h-12 w-12">
-                  {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
-                  <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
-                </Avatar>
-                <span className="min-w-0">
-                  <span className="block truncate">{guestName(guest)}</span>
-                  <span className="block truncate text-sm font-normal text-muted-foreground">
-                    {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
-                  </span>
-                </span>
-              </DialogTitle>
-              <DialogDescription>
-                {isReturningGuest(guest, visits.length) ? "Returning guest" : "First visit"}
-                {guest.entourage > 0 && ` · entourage of ${guest.entourage}`}
-                {guest.arrival_date && ` · ${day(guest.arrival_date)}${guest.departure_date ? ` to ${day(guest.departure_date)}` : ""}`}
-              </DialogDescription>
-            </DialogHeader>
+    <>
+      <DialogHeader>
+        <DialogTitle className="flex items-center gap-3">
+          <Avatar className="h-14 w-14">
+            {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
+            <AvatarFallback>{initialsOf(guest.full_name)}</AvatarFallback>
+          </Avatar>
+          <span className="min-w-0 break-words">
+            <span className="block">{guestName(guest)}</span>
+            <span className="block text-caption font-normal text-muted-foreground">
+              {[guest.position, guest.organization].filter(Boolean).join(", ") || "Guest"}
+            </span>
+          </span>
+        </DialogTitle>
+        <DialogDescription>
+          {[
+            isReturningGuest(guest, visits.length) ? "Returning guest" : "First visit",
+            guest.entourage > 0 && `entourage of ${guest.entourage}`,
+            guest.arrival_date && `${day(guest.arrival_date)}${guest.departure_date ? ` to ${day(guest.departure_date)}` : ""}`,
+          ].filter(Boolean).join(", ")}
+        </DialogDescription>
+      </DialogHeader>
 
-            <section className="mt-2 space-y-3">
-              <PapaBriefingCard
-                heading="What the Den prepares"
-                papa={papa}
-                config={ROLE_BRIEFING_CONFIG.head_noscar_den}
-                canEdit={canEditNeeds}
-                onSaved={needsSaved}
-                onEditingChange={setEditingNeeds}
-              />
-              <p className="text-xs text-muted-foreground">These details are the Papa&apos;s own record. Add what the Den learns as a note below.</p>
-            </section>
+      {earlier.isError && earlier.data === undefined && (
+        <p role="alert" className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+          <span className="min-w-0 flex-1 basis-52">Records from earlier visits could not be loaded, so an allergy noted then may be missing here.</span>
+          <Button type="button" variant="outline" size="sm" onClick={() => void earlier.refetch()}>Try again</Button>
+        </p>
+      )}
 
-            {earlier.isError && earlier.data === undefined && (
-              <p role="alert" className="mt-4 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm">
-                Records from earlier visits could not be loaded, so an allergy noted then may be missing here.{" "}
-                <button type="button" className="font-medium underline" onClick={() => void earlier.refetch()}>Try again</button>
-              </p>
-            )}
+      <section className="mt-2">
+        {/* The card's own padding, taken back so its words line up with the rest. */}
+        <div className="-mx-4">
+          <PapaBriefingCard
+            heading="What the Den prepares"
+            papa={papa}
+            config={ROLE_BRIEFING_CONFIG.head_noscar_den}
+            canEdit={canEditNeeds}
+            onSaved={needsSaved}
+            onEditingChange={setEditingNeeds}
+          />
+        </div>
+        <p className="text-caption text-muted-foreground">These details are the Papa&apos;s own record. Add what the Den learns as a note below.</p>
+      </section>
 
-            {earlierProgrammes.length > 0 && (
-              <section className="mt-4 space-y-2 rounded-xl border border-info/40 bg-info/10 p-3">
-                <h3 className="text-sm font-semibold">Earlier visits under the same name</h3>
-                <p className="text-xs text-muted-foreground">
-                  Recorded for a guest named {guest.full_name} at {earlierProgrammes.join(", ")}. Check it is the same person before relying on it.
+      {earlierProgrammes.length > 0 && (
+        <section className={PART}>
+          <h3 className="text-title-sm">Earlier visits under the same name</h3>
+          <p className="mt-0.5 text-caption text-muted-foreground">
+            Recorded for a guest named {guest.full_name} at {earlierProgrammes.join(", ")}. Check it is the same person before relying on it.
+          </p>
+          {earlierDishes.length > 0 && <p className="mt-2 text-body">Ordered then: {earlierDishes.join(", ")}</p>}
+          {earlierNotes.length > 0 ? (
+            <ul className="divide-y divide-border">
+              {earlierNotes.map((row, index) => (
+                <li key={`${row.papa_id}-${index}`} className="break-words py-3">
+                  <p className="whitespace-pre-line text-body">
+                    <span className="font-bold">{DEN_GUEST_NOTE_LABEL[row.note_category as DenGuestNoteCategory] ?? row.note_category}: </span>{row.note}
+                  </p>
+                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    {[row.note_author ?? "A Den officer", row.note_created_at && format(new Date(row.note_created_at), "d MMM yyyy"), row.program_name].filter(Boolean).join(", ")}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : <p className="mt-1 text-body text-muted-foreground">No notes were written then.</p>}
+        </section>
+      )}
+
+      <section className={PART}>
+        <h3 className="text-title-sm">Den notes</h3>
+        <ListState
+          query={notes}
+          isEmpty={(notes.data ?? []).length === 0}
+          errorTitle="The notes did not load"
+          skeleton={<Skeleton className="mt-2 h-14 rounded-lg" />}
+          empty={<p className="mt-1 text-body text-muted-foreground">No notes yet. The first one starts this guest&apos;s record with the Den.</p>}
+        >
+          <ul className="divide-y divide-border">
+            {(notes.data ?? []).map(note => (
+              <li key={note.id} className="flex items-start gap-2 py-3">
+                <div className="min-w-0 flex-1 break-words">
+                  <p className="whitespace-pre-line text-body"><span className="font-bold">{DEN_GUEST_NOTE_LABEL[note.category] ?? note.category}: </span>{note.note}</p>
+                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    {[note.author?.full_name ?? "A Den officer", format(new Date(note.created_at), "d MMM yyyy"), note.program?.name].filter(Boolean).join(", ")}
+                  </p>
+                </div>
+                {(canManage || note.created_by === currentUserId) && (
+                  <Button
+                    type="button"
+                    aria-label="Remove this note"
+                    variant="ghost"
+                    size="icon"
+                    className="-mt-2 text-destructive-text"
+                    disabled={removeNote.isPending}
+                    onClick={async () => {
+                      if (await confirm({ message: "Remove this note from the guest's record?", variant: "destructive" })) removeNote.mutate(note.id)
+                    }}
+                  >
+                    <Trash2 aria-hidden="true" />
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </ListState>
+        <form
+          className="mt-3 space-y-3 rounded-lg bg-muted p-3.5 [--sf:var(--muted)]"
+          onSubmit={(event) => { event.preventDefault(); if (text.trim() && !addNote.isPending) addNote.mutate() }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="den-note-text">What should the next team know?</Label>
+            <Textarea
+              id="den-note-text"
+              rows={2}
+              maxLength={1000}
+              placeholder="Prefers warm water served before he speaks, not during."
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+            />
+          </div>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="min-w-0 flex-[1_1_11rem] space-y-1.5 sm:max-w-[14rem]">
+              <Label htmlFor="den-note-category">Kind</Label>
+              <Select value={category} onValueChange={(value) => setCategory(value as DenGuestNoteCategory)}>
+                <SelectTrigger id="den-note-category" className="h-11"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {DEN_GUEST_NOTE_CATEGORIES.map(value => (
+                    <SelectItem key={value} value={value}>{DEN_GUEST_NOTE_LABEL[value]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <Button type="submit" pending={addNote.isPending} disabled={!text.trim()}>Save note</Button>
+          </div>
+        </form>
+      </section>
+
+      <section className={PART}>
+        <h3 className="text-title-sm">Visits</h3>
+        <ListState
+          query={history}
+          isEmpty={visits.length === 0}
+          errorTitle="The visits did not load"
+          skeleton={<Skeleton className="mt-2 h-14 rounded-lg" />}
+          empty={<p className="mt-1 text-body text-muted-foreground">No visits recorded yet.</p>}
+        >
+          <ul className="divide-y divide-border">
+            {visits.map(visit => (
+              <li key={visit.program_id} className="break-words py-3">
+                <p className="text-row">
+                  {visit.program_name}
+                  {visit.start_date && <span className="font-normal text-muted-foreground">, {day(visit.start_date)}</span>}
                 </p>
-                {earlierDishes.length > 0 && <p className="text-sm">Ordered then: {earlierDishes.join(", ")}</p>}
-                {earlierNotes.length > 0 ? (
-                  <ul className="space-y-2">
-                    {earlierNotes.map((row, index) => (
-                      <li key={`${row.papa_id}-${index}`} className="rounded-lg border bg-background p-2">
-                        <Badge variant={row.note_category === "allergy" ? "destructive" : "secondary"}>
-                          {DEN_GUEST_NOTE_LABEL[row.note_category as DenGuestNoteCategory] ?? row.note_category}
-                        </Badge>
-                        <p className="mt-1 whitespace-pre-line text-sm">{row.note}</p>
-                        <p className="mt-0.5 text-xs text-muted-foreground">
-                          {row.note_author ?? "A Den officer"}{row.note_created_at && ` · ${format(new Date(row.note_created_at), "d MMM yyyy")}`}{row.program_name && ` · ${row.program_name}`}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
-                ) : <p className="text-sm text-muted-foreground">No notes were written then.</p>}
-              </section>
-            )}
-
-            <section className="mt-4 space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <History className="h-4 w-4" aria-hidden="true" />
-                Visits
-              </h3>
-              <ListState
-                query={history}
-                isEmpty={visits.length === 0}
-                errorTitle="Could not load visits"
-                skeleton={<Skeleton className="h-14 rounded-xl" />}
-                empty={<p className="text-sm text-muted-foreground">No visits recorded yet.</p>}
-              >
-                <ul className="divide-y rounded-xl border">
-                  {visits.map(visit => (
-                    <li key={visit.program_id} className="p-3">
-                      <p className="text-sm font-medium">
-                        {visit.program_name}
-                        {visit.start_date && <span className="font-normal text-muted-foreground"> · {day(visit.start_date)}</span>}
-                      </p>
-                      <p className="text-xs text-muted-foreground">
-                        {visit.meal_orders} meal {visit.meal_orders === 1 ? "order" : "orders"} · {visit.notes} {visit.notes === 1 ? "note" : "notes"}
-                      </p>
-                      {visit.dishes.length > 0 && (
-                        <p className="mt-1 text-sm">Ordered: {visit.dishes.join(", ")}</p>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              </ListState>
-            </section>
-
-            <section className="mt-4 space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <NotebookPen className="h-4 w-4" aria-hidden="true" />
-                Den notes
-              </h3>
-              <form
-                className="space-y-2 rounded-xl border p-3"
-                onSubmit={(event) => { event.preventDefault(); if (text.trim() && !addNote.isPending) addNote.mutate() }}
-              >
-                <div className="grid gap-2 sm:grid-cols-[180px_1fr]">
-                  <div className="space-y-1">
-                    <Label htmlFor="den-note-category" className="text-xs">Kind</Label>
-                    <Select value={category} onValueChange={(value) => setCategory(value as DenGuestNoteCategory)}>
-                      <SelectTrigger id="den-note-category"><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        {DEN_GUEST_NOTE_CATEGORIES.map(value => (
-                          <SelectItem key={value} value={value}>{DEN_GUEST_NOTE_LABEL[value]}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1">
-                    <Label htmlFor="den-note-text" className="text-xs">What should the next team know?</Label>
-                    <Textarea
-                      id="den-note-text"
-                      rows={2}
-                      maxLength={1000}
-                      placeholder="e.g., Prefers warm water served before he speaks, not during."
-                      value={text}
-                      onChange={(event) => setText(event.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="flex justify-end">
-                  <Button type="submit" size="sm" pending={addNote.isPending} disabled={!text.trim()}>Save note</Button>
-                </div>
-              </form>
-
-              <ListState
-                query={notes}
-                isEmpty={(notes.data ?? []).length === 0}
-                errorTitle="Could not load notes"
-                skeleton={<Skeleton className="h-14 rounded-xl" />}
-                empty={<p className="text-sm text-muted-foreground">No notes yet. The first one starts this guest&apos;s record with the Den.</p>}
-              >
-                <ul className="space-y-2">
-                  {(notes.data ?? []).map(note => (
-                    <li key={note.id} className="rounded-xl border p-3">
-                      <div className="flex items-start justify-between gap-2">
-                        <Badge variant={note.category === "allergy" ? "destructive" : "secondary"}>{DEN_GUEST_NOTE_LABEL[note.category] ?? note.category}</Badge>
-                        {(canManage || note.created_by === currentUserId) && (
-                          <Button
-                            aria-label="Remove this note"
-                            variant="ghost"
-                            size="icon"
-                            className="h-7 w-7 shrink-0"
-                            disabled={removeNote.isPending}
-                            onClick={async () => {
-                              if (await confirm({ message: "Remove this note from the guest's record?", variant: "destructive" })) removeNote.mutate(note.id)
-                            }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
-                          </Button>
-                        )}
-                      </div>
-                      <p className="mt-2 whitespace-pre-line text-sm">{note.note}</p>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {note.author?.full_name ?? "A Den officer"} · {format(new Date(note.created_at), "d MMM yyyy")}
-                        {note.program?.name && ` · ${note.program.name}`}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              </ListState>
-            </section>
-          </>
+                <p className="text-caption text-muted-foreground">
+                  {visit.meal_orders} meal {visit.meal_orders === 1 ? "order" : "orders"}, {visit.notes} {visit.notes === 1 ? "note" : "notes"}
+                </p>
+                {visit.dishes.length > 0 && <p className="mt-0.5 text-body">Ordered: {visit.dishes.join(", ")}</p>}
+              </li>
+            ))}
+          </ul>
+        </ListState>
+      </section>
+    </>
   )
 }

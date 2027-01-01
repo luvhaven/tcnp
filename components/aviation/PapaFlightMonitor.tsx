@@ -2,19 +2,7 @@
 
 import { useReloadOnDeletion } from "@/hooks/useDashboardDeletions"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import {
-  AlertCircle,
-  LocateFixed,
-  MapPin,
-  Plane,
-  PlaneLanding,
-  PlaneTakeoff,
-  Radar,
-  RefreshCw,
-  Search,
-  Signal,
-  SignalLow,
-} from "lucide-react"
+import { RefreshCw } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import {
   formatLastContact,
@@ -24,16 +12,16 @@ import {
   searchFlightsByCallsign,
   type FlightState,
 } from "@/lib/opensky-api"
-import { Badge } from "@/components/ui/badge"
+import { Fact, Facts, Row, Rows, SearchField, Section, Toolbar } from "@/components/route/PageParts"
+import { PanelNotice } from "@/components/units/panel-parts"
+import { Badge, type BadgeProps } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Input } from "@/components/ui/input"
+import { EmptyState } from "@/components/ui/empty-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { ErrorState } from "@/components/ui/error-state"
 import { flightCallsignCandidates, normalizeFlightId } from "@/lib/flight-tracking"
 import { formatLagosTime } from "@/lib/lagos-date"
 import { friendlyErrorMessage } from "@/lib/notify"
-import { cn } from "@/lib/utils"
 
 const supabase = createClient()
 
@@ -95,13 +83,13 @@ function formatMoment(value: string | null) {
   })
 }
 
-function scheduleState(entry: FlightEntry, live: LiveCheck | undefined) {
+function scheduleState(entry: FlightEntry, live: LiveCheck | undefined): { key: string; label: string; detail: string; tone: BadgeProps["variant"] } {
   if (entry.operationalStatus === "cancelled") {
     return {
       key: "cancelled",
       label: "Cancelled",
       detail: "This itinerary leg is marked as cancelled",
-      className: "border-destructive/30 bg-destructive/10 text-destructive",
+      tone: "warning",
     }
   }
 
@@ -110,9 +98,9 @@ function scheduleState(entry: FlightEntry, live: LiveCheck | undefined) {
     if (ageSeconds <= 300) {
       return {
         key: "live",
-        label: live.state.on_ground ? "Live · on ground" : "Live · airborne",
+        label: live.state.on_ground ? "Live, on the ground" : "Live, in the air",
         detail: `Last signal ${formatLastContact(live.state.last_contact)}`,
-        className: "border-success/30 bg-success/10 text-success",
+        tone: "success",
       }
     }
   }
@@ -120,9 +108,9 @@ function scheduleState(entry: FlightEntry, live: LiveCheck | undefined) {
   if (entry.operationalStatus === "delayed") {
     return {
       key: "delayed",
-      label: "Delayed · no live signal",
+      label: "Delayed, no live signal",
       detail: "The itinerary is marked delayed and the aircraft is not transmitting",
-      className: "border-warning/40 bg-warning/10 text-warning",
+      tone: "warning",
     }
   }
 
@@ -133,9 +121,9 @@ function scheduleState(entry: FlightEntry, live: LiveCheck | undefined) {
   if (Number.isFinite(departure) && now < departure) {
     return {
       key: "scheduled",
-      label: "Scheduled · not live",
+      label: "Scheduled",
       detail: "Departure time has not passed",
-      className: "border-warning/40 bg-warning/10 text-warning",
+      tone: "secondary",
     }
   }
   if (Number.isFinite(departure) && Number.isFinite(arrival) && now >= departure && now <= arrival) {
@@ -143,7 +131,7 @@ function scheduleState(entry: FlightEntry, live: LiveCheck | undefined) {
       key: "unavailable",
       label: "No live signal",
       detail: "Currently inside the scheduled flight window",
-      className: "border-warning/40 bg-warning/10 text-warning",
+      tone: "warning",
     }
   }
   if (Number.isFinite(arrival) && now > arrival) {
@@ -151,20 +139,20 @@ function scheduleState(entry: FlightEntry, live: LiveCheck | undefined) {
       key: "schedule-passed",
       label: "Scheduled arrival passed",
       detail: "This is not confirmation that the flight landed",
-      className: "border-border bg-muted text-muted-foreground",
+      tone: "secondary",
     }
   }
   return {
     key: "unavailable",
     label: "No live signal",
     detail: live?.message || "No aircraft is transmitting under this flight number",
-    className: "border-border bg-muted/50 text-muted-foreground",
+    tone: "secondary",
   }
 }
 
 export default function PapaFlightMonitor({
-  title = "Papa flight monitor",
-  description = "Live ADS-B positions when available, with schedule-only states clearly identified.",
+  title = "Papa flights",
+  description = "Live from the aircraft where there is a signal; otherwise from the schedule, and it says so.",
   className,
 }: Props) {
   const [entries, setEntries] = useState<FlightEntry[]>([])
@@ -449,211 +437,131 @@ export default function PapaFlightMonitor({
   const selectedStatus = selectedEntry ? scheduleState(selectedEntry, selectedLive) : null
 
   return (
-    <section className={cn("space-y-4", className)} aria-labelledby="papa-flight-monitor-title">
-      <Card className="overflow-hidden border-border/60">
-        <CardHeader className="border-b bg-muted/20 pb-4">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
-            <div className="max-w-2xl">
-              <div className="flex items-center gap-2">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-info/10 text-info">
-                  <Radar className="h-[18px] w-[18px]" />
-                </div>
-                <div>
-                  <CardTitle id="papa-flight-monitor-title" className="text-lg tracking-tight">{title}</CardTitle>
-                  <CardDescription className="mt-0.5 text-xs leading-relaxed">{description}</CardDescription>
-                </div>
-              </div>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <Badge variant="outline" className="h-7 gap-1.5 bg-background text-xs font-semibold uppercase tracking-wider">
-                <Plane className="h-3 w-3" /> {entries.length} flight{entries.length === 1 ? "" : "s"}
-              </Badge>
-              <Badge variant="outline" className="h-7 gap-1.5 border-success/30 bg-success/10 text-xs font-semibold uppercase tracking-wider text-success">
-                <Signal className="h-3 w-3" /> {liveCount} live
-              </Badge>
-              <Button
-                type="button"
-                size="sm"
-                variant={autoRefresh ? "secondary" : "outline"}
-                className="h-8 gap-1.5 text-xs"
-                aria-pressed={autoRefresh}
-                onClick={() => setAutoRefresh((value) => !value)}
-              >
-                <RefreshCw className={cn("h-3.5 w-3.5", autoRefresh && "text-success")} />
-                Auto {autoRefresh ? "on" : "off"}
-              </Button>
-            </div>
-          </div>
+    <Section
+      title={title}
+      count={loadedAt !== null ? entries.length : undefined}
+      className={className}
+      actions={(
+        <>
+          {liveCount > 0 && <Badge variant="success">{`${liveCount} live`}</Badge>}
+          <Button type="button" size="sm" variant="outline" aria-pressed={autoRefresh} onClick={() => setAutoRefresh((value) => !value)}>
+            Auto refresh {autoRefresh ? "on" : "off"}
+          </Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => void loadFlights()} pending={loading && loadedAt !== null}>
+            {!loading && <RefreshCw aria-hidden="true" />}
+            Refresh records
+          </Button>
+        </>
+      )}
+    >
+      <p className="mb-3 px-2 text-caption text-muted-foreground nav:px-0">{description}</p>
 
-          <div className="mt-4 grid gap-2 sm:grid-cols-[minmax(0,1fr)_14rem_auto] large-text:sm:grid-cols-[minmax(0,1fr)_min(14rem,30%)_auto]">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search Papa, flight, airline or airport"
-                aria-label="Search flights by Papa, flight, airline or airport"
-                className="h-9 bg-background pl-9 text-base sm:text-xs"
-              />
-            </div>
+      {(loadWarning || (loadError && loadedAt !== null)) && (
+        <PanelNotice className="mb-3">
+          {loadError && loadedAt !== null ? `Could not refresh. Showing the flights as read at ${formatLagosTime(loadedAt)}.` : loadWarning}
+        </PanelNotice>
+      )}
+
+      {loadError && loadedAt === null ? (
+        <ErrorState title="We couldn't load Papa flights" description={loadError} onRetry={() => void loadFlights()} retrying={loading} />
+      ) : loadedAt === null ? (
+        <div role="status" aria-label="Loading Papa flights" className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="skeleton h-72 rounded-xl" />
+          <div className="skeleton h-72 rounded-xl" />
+        </div>
+      ) : entries.length === 0 ? (
+        <EmptyState title="No Papa flights recorded" description="Add a flight to a Papa's record and it appears here." />
+      ) : (
+        <>
+          <Toolbar className="mb-3">
+            <SearchField
+              label="Search flights by Papa, flight, airline or airport"
+              placeholder="Papa, flight, airline or airport"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
             <Select value={programFilter} onValueChange={setProgramFilter}>
-              <SelectTrigger className="h-9 bg-background text-xs" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
+              <SelectTrigger className="w-full sm:w-[15rem]" aria-label="Filter by programme"><SelectValue placeholder="Programme" /></SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All programmes</SelectItem>
                 {programs.map((program) => <SelectItem key={program.id} value={program.id}>{program.name}</SelectItem>)}
               </SelectContent>
             </Select>
-            <Button type="button" variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => void loadFlights()} disabled={loading}>
-              <RefreshCw className={cn("h-3.5 w-3.5", loading && "animate-spin")} /> Refresh records
-            </Button>
-          </div>
-        </CardHeader>
+          </Toolbar>
 
-        <CardContent className="p-0">
-          {(loadWarning || (loadError && loadedAt !== null)) && (
-            <div role="status" className="flex items-start gap-2 border-b border-warning/30 bg-warning/10 px-4 py-3 text-xs">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-              <span>{loadError && loadedAt !== null ? `Could not refresh. Showing the flights as read at ${formatLagosTime(loadedAt)}.` : loadWarning}</span>
-            </div>
-          )}
-
-          {loadError && loadedAt === null ? (
-            <ErrorState title="We couldn't load Papa flights" description={loadError} onRetry={() => void loadFlights()} retrying={loading} />
-          ) : loadedAt === null ? (
-            <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_min(22rem,48%)]">
-              <div className="space-y-2 p-4">
-                {Array.from({ length: 4 }).map((_, index) => <div key={index} className="skeleton h-24 rounded-xl" />)}
-              </div>
-              <div className="border-t p-4 lg:border-l lg:border-t-0"><div className="skeleton h-72 rounded-xl" /></div>
-            </div>
-          ) : entries.length === 0 ? (
-            <div className="flex flex-col items-center justify-center px-6 py-14 text-center">
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Plane className="h-6 w-6" /></div>
-              <p className="mt-3 text-sm font-semibold">No Papa flights recorded</p>
-              <p className="mt-1 max-w-md text-xs leading-relaxed text-muted-foreground">Add a flight to a Papa&apos;s record and it appears here.</p>
-            </div>
-          ) : (
-            <div className="grid lg:min-h-[26rem] lg:grid-cols-[minmax(0,1fr)_min(22rem,48%)]">
-              <div ref={listRef} className="p-3 sm:p-4 lg:max-h-[38rem] lg:overflow-y-auto">
-                {filteredEntries.length === 0 ? (
-                  <div className="flex h-48 items-center justify-center text-center text-sm text-muted-foreground">No flights match these filters.</div>
-                ) : (
-                  <div className="space-y-2">
-                    {filteredEntries.map((entry) => {
-                      const live = liveChecks[entry.key]
-                      const status = scheduleState(entry, live)
-                      const isSelected = selectedKey === entry.key
-                      return (
-                        <button
-                          key={entry.key}
-                          type="button"
-                          onClick={() => selectFlight(entry.key)}
-                          className={cn(
-                            "w-full rounded-xl border p-3 text-left transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                            isSelected ? "border-primary/50 bg-primary/5 shadow-sm" : "border-border/60 bg-card hover:border-primary/30 hover:bg-muted/20"
-                          )}
-                        >
-                          <div className="flex items-start gap-3">
-                            <div className={cn("mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl", status.key === "live" ? "bg-success/10 text-success" : "bg-muted text-muted-foreground")}>
-                              {status.key === "live" && live?.state?.on_ground ? <PlaneLanding className="h-[18px] w-[18px]" /> : <PlaneTakeoff className="h-[18px] w-[18px]" />}
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm font-semibold">{entry.papaTitle ? `${entry.papaTitle} ` : ""}{entry.papaName}</p>
-                                  <p className="mt-0.5 truncate text-[11px] text-muted-foreground">{entry.programName}</p>
-                                </div>
-                                <Badge variant="outline" className={cn("shrink-0 text-[11px] font-semibold", status.className)}>{status.label}</Badge>
-                              </div>
-                              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
-                                <span className="font-mono font-semibold tabular-nums text-foreground">{entry.flightNumber}</span>
-                                {entry.adsbCallsign && <span className="text-muted-foreground">ADS-B {entry.adsbCallsign}</span>}
-                                <span className="text-muted-foreground">{entry.departureAirport || "Origin pending"} → {entry.arrivalAirport || "Destination pending"}</span>
-                              </div>
-                            </div>
-                          </div>
-                        </button>
-                      )
-                    })}
-                  </div>
-                )}
-              </div>
-
-              <aside ref={detailRef} className="scroll-mt-24 border-t bg-muted/10 p-4 lg:border-l lg:border-t-0">
-                {selectedEntry && selectedStatus ? (
-                  <div className="space-y-4">
-                    <div>
-                      <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">Selected flight</p>
-                      <div className="mt-2 flex items-start justify-between gap-2">
-                        <div>
-                          <p className="font-mono text-xl font-bold tracking-tight tabular-nums">{selectedEntry.flightNumber}</p>
-                          <p className="text-xs text-muted-foreground">{selectedEntry.airline || "Airline not supplied"}</p>
-                        </div>
-                        <Badge variant="outline" className={cn("text-[11px] font-semibold", selectedStatus.className)}>{selectedStatus.label}</Badge>
-                      </div>
-                      <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{selectedStatus.detail}</p>
-                    </div>
-
-                    <div className="rounded-xl border bg-background p-3">
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 text-muted-foreground"><PlaneTakeoff className="h-3.5 w-3.5" /> Departure</span>
-                        <span className="font-medium tabular-nums">{formatMoment(selectedEntry.scheduledDeparture)}</span>
-                      </div>
-                      <div className="my-3 border-t border-dashed" />
-                      <div className="flex items-center justify-between gap-2 text-xs">
-                        <span className="inline-flex items-center gap-1.5 text-muted-foreground"><PlaneLanding className="h-3.5 w-3.5" /> Arrival</span>
-                        <span className="font-medium tabular-nums">{formatMoment(selectedEntry.scheduledArrival)}</span>
-                      </div>
-                    </div>
-
-                    {selectedLive?.state ? (
-                      <div className="space-y-3 rounded-xl border border-success/30 bg-success/5 p-3">
-                        <div className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-success"><Signal className="h-3.5 w-3.5" /> Live signal</span>
-                          <span className="text-xs text-muted-foreground">{formatLastContact(selectedLive.state.last_contact)}</span>
-                        </div>
-                        <div className="grid grid-cols-3 gap-2">
-                          <div><p className="text-[11px] uppercase tracking-wider text-muted-foreground">Altitude</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{metersToFeet(selectedLive.state.baro_altitude)?.toLocaleString() ?? "—"} <span className="text-[11px] font-normal">ft</span></p></div>
-                          <div><p className="text-[11px] uppercase tracking-wider text-muted-foreground">Speed</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{metersPerSecondToKnots(selectedLive.state.velocity)?.toLocaleString() ?? "—"} <span className="text-[11px] font-normal">kts</span></p></div>
-                          <div><p className="text-[11px] uppercase tracking-wider text-muted-foreground">Heading</p><p className="mt-0.5 text-sm font-semibold tabular-nums">{selectedLive.state.true_track != null ? `${Math.round(selectedLive.state.true_track)}°` : "—"}</p></div>
-                        </div>
-                        {selectedLive.state.latitude != null && selectedLive.state.longitude != null && (
-                          <div className="flex items-center gap-1.5 rounded-lg bg-background/70 px-2.5 py-2 text-[11px] text-muted-foreground">
-                            <LocateFixed className="h-3.5 w-3.5 text-success" />
-                            <span className="font-mono tabular-nums">{selectedLive.state.latitude.toFixed(4)}, {selectedLive.state.longitude.toFixed(4)}</span>
-                          </div>
+          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <div ref={listRef} className="min-w-0">
+              {filteredEntries.length === 0 ? (
+                <EmptyState
+                  title="No flights match"
+                  action={<Button type="button" variant="outline" onClick={() => { setQuery(""); setProgramFilter("all") }}>Show every flight</Button>}
+                />
+              ) : (
+                <Rows>
+                  {filteredEntries.map((entry) => {
+                    const status = scheduleState(entry, liveChecks[entry.key])
+                    return (
+                      <Row
+                        key={entry.key}
+                        onOpen={() => selectFlight(entry.key)}
+                        selected={selectedKey === entry.key}
+                        title={`${entry.papaTitle ? `${entry.papaTitle} ` : ""}${entry.papaName}`}
+                        detail={(
+                          <>
+                            <span className="font-semibold tabular-nums text-foreground">{entry.flightNumber}</span>
+                            {entry.adsbCallsign && ` (${entry.adsbCallsign})`}, {entry.departureAirport || "origin not known"} to {entry.arrivalAirport || "destination not known"}
+                            <span className="block">{entry.programName}</span>
+                          </>
                         )}
-                      </div>
-                    ) : (
-                      <div className="rounded-xl border border-dashed p-3 text-xs text-muted-foreground">
-                        <div className="flex items-center gap-2 font-medium text-foreground"><SignalLow className="h-4 w-4" /> No live signal</div>
-                        <p className="mt-1.5 text-[11px] leading-relaxed">{selectedLive?.message || "The live signal has not been checked yet."}</p>
-                      </div>
-                    )}
-
-                    <Button
-                      type="button"
-                      className="w-full gap-1.5 text-xs"
-                      size="sm"
-                      onClick={() => void refreshLive(selectedEntry)}
-                      disabled={refreshingKey === selectedEntry.key}
-                    >
-                      <RefreshCw className={cn("h-3.5 w-3.5", refreshingKey === selectedEntry.key && "animate-spin")} />
-                      Check live signal
-                    </Button>
-
-                  </div>
-                ) : (
-                  <div className="flex h-full min-h-64 flex-col items-center justify-center text-center text-muted-foreground">
-                    <MapPin className="h-8 w-8 opacity-40" />
-                    <p className="mt-2 text-xs">Select a flight to inspect its schedule and live signal.</p>
-                  </div>
-                )}
-              </aside>
+                        trailing={<Badge variant={status.tone} className="whitespace-normal text-left">{status.label}</Badge>}
+                      />
+                    )
+                  })}
+                </Rows>
+              )}
             </div>
-          )}
-        </CardContent>
-      </Card>
-    </section>
+
+            <aside ref={detailRef} aria-label="The chosen flight" className="min-w-0 scroll-mt-[calc(var(--strip-h)+1rem)] rounded-xl bg-card p-4 text-card-foreground [--sf:var(--card)]">
+              {selectedEntry && selectedStatus ? (
+                <>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-[1.25rem] font-extrabold leading-6 tabular-nums">{selectedEntry.flightNumber}</h3>
+                      <p className="mt-0.5 break-words text-caption text-muted-foreground">{selectedEntry.papaTitle ? `${selectedEntry.papaTitle} ` : ""}{selectedEntry.papaName}</p>
+                    </div>
+                    <Badge variant={selectedStatus.tone} className="whitespace-normal text-left">{selectedStatus.label}</Badge>
+                  </div>
+                  <p className="mt-2 text-caption text-muted-foreground">{selectedStatus.detail}</p>
+                  <Facts className="mt-1">
+                    <Fact name="Airline">{selectedEntry.airline || <span className="font-normal text-muted-foreground">Not supplied</span>}</Fact>
+                    <Fact name="Departs">{formatMoment(selectedEntry.scheduledDeparture)}</Fact>
+                    <Fact name="Arrives">{formatMoment(selectedEntry.scheduledArrival)}</Fact>
+                    {selectedLive?.state && (
+                      <>
+                        <Fact name="Last signal">{formatLastContact(selectedLive.state.last_contact)}</Fact>
+                        <Fact name="Height">{metersToFeet(selectedLive.state.baro_altitude) != null ? `${metersToFeet(selectedLive.state.baro_altitude)!.toLocaleString()} ft` : "Not known"}</Fact>
+                        <Fact name="Speed">{metersPerSecondToKnots(selectedLive.state.velocity) != null ? `${metersPerSecondToKnots(selectedLive.state.velocity)!.toLocaleString()} kts` : "Not known"}</Fact>
+                        <Fact name="Heading">{selectedLive.state.true_track != null ? `${Math.round(selectedLive.state.true_track)}°` : "Not known"}</Fact>
+                        {selectedLive.state.latitude != null && selectedLive.state.longitude != null && (
+                          <Fact name="Position"><span className="select-all tabular-nums">{selectedLive.state.latitude.toFixed(4)}, {selectedLive.state.longitude.toFixed(4)}</span></Fact>
+                        )}
+                      </>
+                    )}
+                  </Facts>
+                  {!selectedLive?.state && (selectedLive?.message || "The live signal has not been checked yet.") !== selectedStatus.detail && (
+                    <p className="mt-2 rounded-lg bg-muted px-3.5 py-2.5 text-caption">{selectedLive?.message || "The live signal has not been checked yet."}</p>
+                  )}
+                  <Button type="button" variant="outline" className="mt-3 w-full" onClick={() => void refreshLive(selectedEntry)} pending={refreshingKey === selectedEntry.key}>
+                    Check live signal
+                  </Button>
+                </>
+              ) : (
+                <p className="py-8 text-center text-row font-normal text-muted-foreground">Choose a flight to see its times and live signal.</p>
+              )}
+            </aside>
+          </div>
+        </>
+      )}
+    </Section>
   )
 }

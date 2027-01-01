@@ -190,14 +190,18 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     '@/components/cheetahs/FlowerChecklist': { __esModule: true, default: () => null, useTodaysFlowerLogs: () => ({}) },
     '@/components/cheetahs/CheetahPrerequisites': { __esModule: true, default: () => null },
     '@/components/cheetahs/next-call-sign': compile('components/cheetahs/next-call-sign.ts'),
-    '@/components/tango/TangoOperations': { __esModule: true, default: () => null },
+    '@/components/tango/TangoOperations': { __esModule: true, default: ({ actions, fleet }) => h('div', null, actions, fleet) },
     '@/components/tango/DriversPanel': { useTangoDriverRoster: () => ({ data: [] }), lagosDate: () => '2027-01-01', driverShortBlocker: () => null, driverOptionLabel: () => '', rethrowDriverError: error => { throw error } },
     '@/components/ui/card': { Card: box('section'), CardHeader: box('div'), CardContent: box('div'), CardTitle: box('h3'), CardDescription: box('p') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label }) => h('button', { onClick, type, disabled, 'aria-label': label }, children) },
     '@/components/ui/badge': { Badge: box('span') },
-    '@/components/ui/page-header': { PageHeader: ({ actions }) => h('header', null, actions) },
-    '@/components/ui/stat-card': { StatCard: () => null, StatGrid: () => null },
-    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: box('div'), DialogHeader: box('div'), DialogTitle: box('h2'), DialogDescription: box('p'), DialogClose: ({ children }) => h('button', { type: 'button' }, children) },
+    '@/components/ui/empty-state': { EmptyState: () => null },
+    '@/components/units/panel-parts': { PanelNotice: box('div'), PanelRow: box('li'), WarningText: box('span') },
+    '@/components/route/NumberPlate': { NumberPlate: ({ callSign }) => h('span', null, callSign) },
+    '@/components/route/PageParts': { Rows: box('ul'), Section: box('section') },
+    '@/components/journeys/FormParts': { NativeSelect: props => h('select', props), FormFooter: box('div') },
+    '@/lib/utils': { cn: (...parts) => parts.filter(Boolean).join(' ') },
+    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: box('div'), DialogHeader: box('div'), DialogTitle: box('h2'), DialogDescription: box('p'), DialogFooter: box('div'), DialogClose: ({ children }) => h('button', { type: 'button' }, children) },
     '@/components/ui/input': { Input: props => h('input', props) },
     '@/components/ui/label': { Label: ({ children, htmlFor }) => h('label', { htmlFor }, children) },
     '@/components/ui/textarea': { Textarea: props => h('textarea', props) },
@@ -215,6 +219,8 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
       },
     },
   }
+  // The real Field, so a label still has to reach its control.
+  imports['@/components/ui/field'] = compile('components/ui/field.tsx', imports)
   imports['@/components/tango/FleetPicker'] = compile('components/tango/FleetPicker.tsx', imports)
   const Page = compile('app/(dashboard)/tango/CheetahsClient.tsx', imports, { window: dom.window, document }).default
   const root = createRoot(document.getElementById('root'))
@@ -317,7 +323,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
   await t.test('only the registration number is required, and what is left empty is saved as empty', async () => {
     await open({ canManage: false, canAddRecords: true })
     assert.deepEqual([...dialog().querySelectorAll('[required]')].map(field => field.id), ['registration_number'])
-    assert.deepEqual([...dialog().querySelectorAll('label')].filter(label => label.textContent.includes('*')).map(label => label.htmlFor), ['registration_number'])
+    assert.deepEqual([...dialog().querySelectorAll('label')].filter(label => label.textContent.includes('(required)')).map(label => label.htmlFor), ['registration_number'])
     await set(document.getElementById('registration_number'), '   ')
     await act(async () => button('Add Cheetah').click())
     assert.deepEqual([said, db.writes.length], [['Enter the registration number'], 0])
@@ -335,12 +341,12 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     await open({ canManage: true }, [bare, full])
     const page = document.getElementById('root').textContent
     assert.doesNotMatch(page, /null|\(\)|Capacity:\s+passengers/)
-    assert.match(page, /Toyota Prado \(2023\) • ABC-010-XY/)
-    assert.match(page, /Black • Capacity: 4 passengers/)
+    assert.match(page, /ABC-010-XY[\s\S]*Toyota Prado 2023/)
+    assert.match(page, /Black, 4 passengers/)
     await open({ canManage: true }, [bare, full])
     await act(async () => document.querySelector('[aria-label="Edit CHEETAH-009"]').click())
     await set(document.getElementById('year'), '2024')
-    await act(async () => button('Update Cheetah').click())
+    await act(async () => button('Save Cheetah').click())
     assert.deepEqual(plain([db.writes[0].update.make, db.writes[0].update.year, db.writes[0].update.capacity]), [null, 2024, null])
   })
 

@@ -6,7 +6,11 @@ import { detachTileLayer } from '@/lib/maps/tile-layer-detach'
 import { DARK_TILE_FILTER, STREET_TILE_SOURCES, type TileSource } from '@/lib/maps/basemap-sources'
 import 'leaflet/dist/leaflet.css'
 import { toast } from 'sonner'
-import { Layers, Locate, Maximize, Minimize, WifiOff } from 'lucide-react'
+import { Check, Layers, Locate, MapPinned, Maximize, Minimize, WifiOff } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
+import { LEAFLET_LOOK } from '@/components/tracking/leaflet-look'
+import { crossPath } from '@/lib/route/geometry'
 import { useLocationSharing } from '@/hooks/useLocationSharing'
 import { createLocationSharingGuard } from '@/lib/location-sharing'
 import { updatePin, type PinView } from './pin-updates'
@@ -34,7 +38,7 @@ export type LiveTrackingLeafletProps = {
   center: [number, number]
   locations: LiveTrackingLeafletLocation[]
   getUserStatus: (location: LiveTrackingLeafletLocation) => PinStatus
-  getRoleDisplay: (role?: string | null) => { label: string; color: string }
+  getRoleDisplay: (role?: string | null) => { label: string }
   /** Show TomTom traffic flow overlay */
   showTraffic?: boolean
   /** Same-origin traffic tile URL; the TomTom key remains server-side. */
@@ -56,58 +60,63 @@ const escapeHtml = (value: string) =>
     '"': '&quot;',
   }[char] as string))
 
+/** The drawing CallSignGlyph makes for Broken Arrow, for a popup that is plain HTML. */
+const BROKEN_ARROW_MARK = `<svg width="34" height="15.45" viewBox="0 0 44 20" fill="none" aria-hidden="true" style="flex:none"><path d="M2.5 6H13M31 14H41.5${crossPath(22, 10, 5.4)}" stroke="#B3141A" stroke-width="3.8" stroke-linecap="round"/></svg>`
+
 const buildPopupContent = (
   location: LiveTrackingLeafletLocation,
   status: PinStatus,
-  roleDisplay: { label: string; color: string },
+  roleDisplay: { label: string },
   inEmergency: boolean
 ) => {
   const name = escapeHtml(location.full_name)
-  const oscar = escapeHtml(location.oscar || 'Unknown')
-  const statusLabel = escapeHtml(status.label)
-  const roleLabel = escapeHtml(roleDisplay.label)
-  const papaName = location.papa_name ? escapeHtml(location.papa_name) : null
+  // Leaflet's popup is white in both themes, so its words keep the light theme's colours.
+  const line = (text: string, style = 'color:#4C5762') => `<p style="font-size:.875rem;line-height:1.125rem;margin:2px 0 0;${style}">${text}</p>`
   // papa_name is set only for an officer on the duty team of a journey that is
   // under way, so it alone marks them as that Papa's DO right now, whatever
   // their own unit or Oscar is.
-  const titleDisplay = papaName ? `${name} - ${papaName}` : name
-  const papaLine = papaName
-    ? `<p style="font-size:max(11px,.6875rem);color:#2563EB;font-weight:600;margin:2px 0 6px">DO for ${papaName}</p>`
-    : ''
-
-  const speedLine =
-    location.speed !== null && location.speed !== undefined
-      ? `<p style="font-size:max(11px,.6875rem);color:#666;margin:4px 0 0">Speed: ${Math.round(location.speed * 3.6)} km/h</p>`
-      : `<p style="font-size:max(11px,.6875rem);color:#999;margin:4px 0 0">Speed: N/A</p>`
-
-  let batteryLine = ''
-  if (location.battery_level !== null && location.battery_level !== undefined) {
-    const lvl = location.battery_level
-    const col = lvl <= 20 ? '#EF4444' : lvl <= 50 ? '#F59E0B' : '#22C55E'
-    batteryLine = `<p style="font-size:.75rem;font-weight:600;color:${col};margin:6px 0 0">Battery: ${lvl}%</p>`
-  } else {
-    batteryLine = `<p style="font-size:max(11px,.6875rem);color:#999;margin:6px 0 0">Battery: N/A</p>`
-  }
+  const papaLine = location.papa_name ? line(`DO for ${escapeHtml(location.papa_name)}`, 'color:#12161B;font-weight:600') : ''
+  const who = [roleDisplay.label, location.oscar].filter(Boolean).map(part => escapeHtml(part as string)).join(', ')
+  const seen = `${escapeHtml(status.label)}, ${status.fresh ? 'updated' : 'last seen'} ${escapeHtml(status.lastSeen)}`
+  const speed = location.speed !== null && location.speed !== undefined ? `Speed: ${Math.round(location.speed * 3.6)} km/h` : 'Speed not reported'
+  const level = location.battery_level
+  const battery = level !== null && level !== undefined
+    ? line(`Battery: ${level}%`, level <= 20 ? 'color:#6E4C00;font-weight:600' : undefined)
+    : line('Battery not reported')
 
   const latNum = Number(location.latitude)
   const lngNum = Number(location.longitude)
   const latDisplay = Number.isFinite(latNum) ? latNum.toFixed(5) : 'N/A'
   const lngDisplay = Number.isFinite(lngNum) ? lngNum.toFixed(5) : 'N/A'
-  const seenLine = `${status.fresh ? 'Updated' : 'Last seen'}: ${escapeHtml(status.lastSeen)}`
 
   return `
-    <div style="min-width:220px">
-      <p style="font-weight:700;font-size:.875rem;margin-bottom:2px">${titleDisplay}</p>
-      <p style="font-size:.75rem;color:#444;margin:0 0 4px">${oscar}</p>
+    <div style="font-family:inherit;overflow-wrap:anywhere">
+      <p style="font-weight:800;font-size:1rem;line-height:1.25rem;margin:0;color:#12161B">${name}</p>
+      ${inEmergency ? line(`${BROKEN_ARROW_MARK}Broken Arrow`, 'display:flex;align-items:center;gap:8px;color:#B3141A;font-weight:700') : ''}
       ${papaLine}
-      ${inEmergency ? '<p style="font-size:.75rem;font-weight:700;color:#b91c1c;margin:0 0 6px">Broken Arrow</p>' : ''}
-      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:max(10px,.625rem);font-weight:600;color:#fff;background:${roleDisplay.color};margin-right:4px;margin-bottom:6px">${roleLabel}</span>
-      <span style="display:inline-block;padding:2px 8px;border-radius:9999px;font-size:max(10px,.625rem);font-weight:600;color:#fff;background:${status.color}">${statusLabel}</span>
-      ${batteryLine}
-      ${speedLine}
-      <p style="font-size:max(11px,.6875rem);color:${status.fresh ? '#666' : '#b91c1c'};font-weight:${status.fresh ? 400 : 600};margin:8px 0 0">${seenLine}</p>
-      <p style="font-size:max(10px,.625rem);color:#999;margin:4px 0 0">${latDisplay}, ${lngDisplay}</p>
+      ${line(who)}
+      ${line(seen, status.fresh ? 'color:#12161B' : 'color:#6E4C00;font-weight:600')}
+      ${battery}
+      ${line(speed)}
+      ${line(`${latDisplay}, ${lngDisplay}`)}
     </div>`
+}
+
+/**
+ * The room for an officer's card: between the zoom control and the map buttons,
+ * which would lie over its words and its close button, and no taller than the
+ * map. Both columns grow with the text size; 45 and 60 are Leaflet's own edges
+ * around the words.
+ */
+const cardRoom = (map: L.Map): L.PopupOptions => {
+  const { x: width, y: height } = map.getSize()
+  const beside = 3.5 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) + 4
+  const maxWidth = Math.max(120, Math.min(300, width - 2 * beside - 45))
+  return {
+    maxWidth, minWidth: Math.min(200, maxWidth), maxHeight: Math.max(120, height - 60),
+    // The bottom keeps the pin itself above the credit line.
+    autoPanPaddingTopLeft: [beside, 8], autoPanPaddingBottomRight: [beside, 56],
+  }
 }
 
 type BasemapId = 'auto' | 'streets' | 'dark'
@@ -281,8 +290,12 @@ export default function LiveTrackingLeaflet({
       zoomControl: false, // custom-positioned below
     })
 
-    L.control.zoom({ position: 'bottomright' }).addTo(map)
+    // Bottom left: the four buttons need the whole right edge of a short map.
     L.control.scale({ position: 'bottomleft', imperial: false }).addTo(map)
+    L.control.zoom({ position: 'bottomleft' }).addTo(map)
+
+    // Turning the phone or opening the list leaves a card another amount of room.
+    map.on('resize', () => Object.values(markersRef.current).forEach(marker => Object.assign(marker.getPopup()?.options ?? {}, cardRoom(map))))
 
     // The basemap effect below attaches the tiles; doing it here as well
     // asked for the first screen of the map twice.
@@ -489,23 +502,23 @@ export default function LiveTrackingLeaflet({
 
       // Use highly stylized inline SVG rather than L.Icon.Default() (which fails in NextJS PWA)
       const svgMarker = `
-        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${roleDisplay.color}" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="filter: drop-shadow(0px 4px 6px rgba(0,0,0,0.3));">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="${status.color}" stroke="white" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
           <circle cx="12" cy="10" r="3" fill="white"></circle>
         </svg>
       `
 
       // A Broken Arrow is ringed whatever the pin's age, so it is found at a glance.
-      const ring = '<span style="position:absolute;inset:-7px;border-radius:9999px;border:3px solid #dc2626;box-shadow:0 0 0 2px #fff,0 0 8px 2px rgba(220,38,38,.6)"></span>'
+      const ring = '<span style="position:absolute;inset:-7px;border-radius:9999px;border:4px solid #C2161C;box-shadow:0 0 0 2px #fff"></span>'
       const html = isStale
-        ? `<div title="${escapeHtml(status.label)}" style="position:relative;background:${status.color};width:12px;height:12px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 4px ${status.color}55">${inEmergency ? ring : ''}</div>`
+        ? `<div title="${escapeHtml(status.label)}" style="position:relative;background:${status.color};width:14px;height:14px;border-radius:50%;border:2px solid white;box-shadow:0 0 0 1px #12161B">${inEmergency ? ring : ''}</div>`
         : `<div style="position:relative;width:28px;height:28px;margin-top:-14px;margin-left:-14px;">${inEmergency ? ring : ''}${svgMarker}</div>`
       const makeIcon = () => L.divIcon({
         className: 'custom-div-icon',
         html,
-        iconSize: isStale ? [12, 12] : [28, 28],
-        iconAnchor: isStale ? [6, 6] : [14, 28],
-        popupAnchor: isStale ? [0, -6] : [0, -28],
+        iconSize: isStale ? [14, 14] : [28, 28],
+        iconAnchor: isStale ? [7, 7] : [14, 28],
+        popupAnchor: isStale ? [0, -7] : [0, -28],
       })
 
       const next: PinView = { lat, lng, icon: html, popup }
@@ -514,7 +527,7 @@ export default function LiveTrackingLeaflet({
         if (markers[location.user_id] && before) {
           updatePin(markers[location.user_id], before, next, makeIcon)
         } else {
-          markers[location.user_id] = L.marker([lat, lng], { icon: makeIcon(), title: location.full_name }).addTo(map).bindPopup(popup)
+          markers[location.user_id] = L.marker([lat, lng], { icon: makeIcon(), title: location.full_name }).addTo(map).bindPopup(popup, cardRoom(map))
         }
         pinViewsRef.current[location.user_id] = next
       } catch { /* ignore marker update error during fast zoom/pan */ }
@@ -563,46 +576,51 @@ export default function LiveTrackingLeaflet({
   }, [layerMenuOpen])
 
   return (
-    <div className="relative h-full w-full">
+    <div
+      className={cn(
+        'relative h-full w-full bg-muted',
+        LEAFLET_LOOK,
+        // On a phone the credit line takes the whole width, so the scale and the zoom control stand above it.
+        'max-sm:[&_.leaflet-bottom.leaflet-left]:bottom-6',
+        // A pin with a popup is 44 px to a thumb without being drawn larger.
+        "[&_.custom-div-icon]:after:absolute [&_.custom-div-icon]:after:left-1/2 [&_.custom-div-icon]:after:top-1/2 [&_.custom-div-icon]:after:h-11 [&_.custom-div-icon]:after:w-11 [&_.custom-div-icon]:after:-translate-x-1/2 [&_.custom-div-icon]:after:-translate-y-1/2 [&_.custom-div-icon]:after:content-['']",
+      )}
+    >
       <div ref={containerRef} style={{ height: '100%', width: '100%' }} />
 
       {/* Tile-load failure banner — replaces silent grey with an honest message.
           Fires on explicit tile errors AND on silent/hung requests that never
           fire an event at all (the classic "blank map, no warning" case). */}
       {tilesFailing && (
-        <div className="pointer-events-none absolute inset-x-0 top-2 z-[500] flex justify-center pl-3 pr-16">
-          <div className="pointer-events-auto flex items-center gap-2 rounded-full border border-warning/40 bg-card px-3 py-1.5 text-xs font-medium text-foreground shadow-lg">
-            <WifiOff className="h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-            <span>The map picture could not load. Check your connection.</span>
-            <button
-              type="button"
-              onClick={retryTiles}
-              className="ml-1 shrink-0 rounded-full bg-muted px-2 py-0.5 font-semibold hover:bg-muted/70"
-            >
-              Retry
-            </button>
+        <div className="pointer-events-none absolute inset-x-0 top-2.5 z-[500] flex justify-center px-16">
+          <div role="status" className="pointer-events-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-border bg-card px-3 py-2 text-caption text-foreground">
+            <WifiOff className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
+            <span className="min-w-0 flex-[1_1_9rem]">The map picture could not load. Check your connection.</span>
+            <Button type="button" variant="outline" size="sm" onClick={retryTiles}>Retry</Button>
           </div>
         </div>
       )}
 
-      {/* Top-right control cluster: layers, locate, fit-all, fullscreen */}
-      <div className="absolute right-2.5 top-2.5 z-[500] flex flex-col items-end gap-1.5">
+      {/* Top-right control cluster: layers, locate, fit-all, fullscreen.
+          On a map too short for one column, the last ones start a second beside it. */}
+      <div className="absolute right-2.5 top-2.5 z-[500] flex max-h-[calc(100%-1.25rem)] flex-col flex-wrap-reverse gap-1.5">
         <div className="relative" ref={layerMenuRef}>
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="icon"
             aria-expanded={layerMenuOpen}
             onClick={() => setLayerMenuOpen((v) => !v)}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
             aria-label="Change map style"
             title={activeStyleLabel ? `Map style: ${activeStyleLabel}` : 'Map style'}
           >
-            <Layers className="h-4 w-4" />
-          </button>
+            <Layers aria-hidden="true" />
+          </Button>
           {layerMenuOpen && (
-            <div className="absolute right-0 top-11 w-36 overflow-hidden rounded-md border border-border bg-card shadow-lg">
+            <div className="absolute right-0 top-12 z-10 w-44 rounded-lg border border-border bg-popover p-1 text-popover-foreground">
               {([
-                { id: 'auto' as BasemapId, label: 'Auto (theme)' },
-                { id: 'streets' as BasemapId, label: 'Streets' },
+                { id: 'auto' as BasemapId, label: 'Same as the app' },
+                { id: 'streets' as BasemapId, label: 'Light' },
                 { id: 'dark' as BasemapId, label: 'Dark' },
               ]).map((opt) => (
                 <button
@@ -610,48 +628,52 @@ export default function LiveTrackingLeaflet({
                   type="button"
                   aria-pressed={basemap === opt.id}
                   onClick={() => { setBasemap(opt.id); setLayerMenuOpen(false) }}
-                  className={`block w-full px-3 py-2 text-left text-xs transition-colors hover:bg-muted ${basemap === opt.id ? 'bg-primary/10 font-semibold text-primary' : 'text-foreground'
-                    }`}
+                  className="flex min-h-11 w-full items-center justify-between gap-2 rounded-sm px-3 text-left text-caption font-semibold hover:bg-accent focus-visible:outline-offset-[-3px]"
                 >
                   {opt.label}
+                  {basemap === opt.id && <Check className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />}
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon"
           onClick={locateMe}
           disabled={!sharingEnabled}
-          className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
           aria-label="Center on my location"
           title={sharingEnabled ? "Locate me" : "Turn on location sharing to locate yourself"}
         >
-          <Locate className="h-4 w-4" />
-        </button>
+          <Locate aria-hidden="true" />
+        </Button>
 
-        <button
+        <Button
           type="button"
+          variant="outline"
+          size="icon"
           onClick={fitAllMarkers}
           disabled={locations.length === 0}
-          className="flex h-9 items-center justify-center rounded-md border border-border bg-card px-2 text-xs font-semibold text-foreground shadow-md transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-          title="Fit all markers in view"
+          aria-label="Show every officer"
+          title="Show every officer"
         >
-          FIT ALL
-        </button>
+          <MapPinned aria-hidden="true" />
+        </Button>
 
         {/* iPhone Safari cannot show part of a page full screen, so it is not offered. */}
         {document.fullscreenEnabled && (
-          <button
+          <Button
             type="button"
+            variant="outline"
+            size="icon"
             onClick={toggleFullscreen}
-            className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-card text-foreground shadow-md transition-colors hover:bg-muted"
             aria-label={isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen'}
             title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}
           >
-            {isFullscreen ? <Minimize className="h-4 w-4" /> : <Maximize className="h-4 w-4" />}
-          </button>
+            {isFullscreen ? <Minimize aria-hidden="true" /> : <Maximize aria-hidden="true" />}
+          </Button>
         )}
       </div>
     </div>

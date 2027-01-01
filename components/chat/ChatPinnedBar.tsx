@@ -29,23 +29,23 @@ export function ChatPinnedBar({ pins, names, findingId, onOpen, onUnpin }: Props
   const pin = pins[index]
   const sender = names.get(pin.sender_id)
   return (
-    <section aria-label="Pinned messages" className="flex flex-none items-center border-b bg-card">
+    <section aria-label="Pinned messages" className="flex flex-none items-center border-b bg-card nav:rounded-xl nav:border-b-0">
       <button type="button" title="Go to this message" aria-busy={sought >= 0}
         onClick={() => { if (sought >= 0) return; onOpen(pin.message_id); setChosen({ id: pins[(index + 1) % pins.length].message_id, newest }) }}
-        className="flex min-h-[3.25rem] min-w-0 flex-1 items-center gap-3 px-4 py-1.5 text-left transition-colors hover:bg-muted/50 active:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary">
+        className="flex min-h-[3.25rem] min-w-0 flex-1 items-center gap-3 px-4 py-1.5 text-left rounded-md hover:bg-muted active:bg-muted focus-visible:outline-offset-[-3px]">
         <span aria-hidden="true" className="flex h-9 w-[3px] shrink-0 flex-col gap-[3px]">
-          {pins.map((item, place) => <span key={item.message_id} className={cn('w-full flex-1 rounded-full transition-colors', place === index ? 'bg-primary' : 'bg-primary/25')} />)}
+          {pins.map((item, place) => <span key={item.message_id} className={cn('w-full flex-1 rounded-full', place === index ? 'bg-foreground' : 'bg-input')} />)}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5 text-xs leading-[1.125rem]">
-            {sought >= 0 ? <Loader2 aria-hidden="true" className="h-3 w-3 shrink-0 animate-spin text-primary" /> : <Pin aria-hidden="true" className="h-3 w-3 shrink-0 text-primary" />}
-            <span className="shrink-0 font-semibold text-primary">Pinned{pins.length > 1 && ` ${index + 1} of ${pins.length}`}</span>
+          <span className="flex items-center gap-1.5 text-caption">
+            {sought >= 0 ? <Loader2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 animate-spin" /> : <Pin aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
+            <span className="shrink-0 font-bold">Pinned{pins.length > 1 && ` ${index + 1} of ${pins.length}`}</span>
             {sender && <span className="truncate text-muted-foreground">{sender}</span>}
           </span>
-          <span className="block truncate text-sm leading-5">{pinPreview(pin)}</span>
+          <span className="block truncate text-body">{pinPreview(pin)}</span>
         </span>
       </button>
-      {onUnpin && <button type="button" aria-label="Unpin this message" title="Unpin" onClick={() => onUnpin(pin)} className="mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><PinOff aria-hidden="true" className="h-[1.125rem] w-[1.125rem]" /></button>}
+      {onUnpin && <button type="button" aria-label="Unpin this message" title="Unpin" onClick={() => onUnpin(pin)} className="mr-1 flex h-11 w-11 shrink-0 items-center justify-center rounded-md text-foreground hover:bg-muted active:bg-muted"><PinOff aria-hidden="true" className="h-[1.125rem] w-[1.125rem]" /></button>}
     </section>
   )
 }

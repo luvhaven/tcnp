@@ -6,28 +6,29 @@ import { Loader2 } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-[color,background-color,border-color,box-shadow,filter,transform] duration-fast ease-out focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none active:scale-[0.96] [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  // The focus ring is the page's own (:focus-visible in globals.css).
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-row transition-[color,background-color,border-color,transform] duration-fast ease-out disabled:pointer-events-none active:scale-[0.98] motion-reduce:transform-none [&_svg]:pointer-events-none [&_svg]:size-[1.125rem] [&_svg]:shrink-0",
   {
     variants: {
       variant: {
-        default:
-          "btn-sheen bg-primary text-primary-foreground shadow-elevation hover:shadow-elevation-md hover:brightness-[1.04]",
-        destructive:
-          "btn-sheen bg-destructive text-destructive-foreground shadow-elevation hover:shadow-elevation-md hover:brightness-[1.04]",
-        outline:
-          "border border-input bg-background shadow-xs hover:bg-accent hover:text-accent-foreground hover:border-primary/30",
-        secondary:
-          "bg-secondary text-secondary-foreground shadow-xs hover:bg-secondary/80",
-        ghost: "hover:bg-accent hover:text-accent-foreground",
-        link: "text-primary underline-offset-4 hover:underline",
+        /** The orange action: the next thing to do. One on a screen. */
+        default: "bg-primary text-primary-foreground hover:bg-primary-press active:bg-primary-press",
+        /** Any other main action: Accept, Start check, Save beside an orange one. */
+        dark: "bg-foreground text-card hover:bg-foreground/90 active:bg-foreground/80",
+        /** Delete, and nothing else. */
+        destructive: "border-[1.5px] border-destructive-text bg-transparent text-destructive-text hover:bg-destructive-wash active:bg-destructive-wash",
+        outline: "border-[1.5px] border-input bg-card text-foreground hover:bg-accent active:bg-accent [.hood_&]:bg-transparent [.hood_&]:hover:bg-hood-2",
+        secondary: "bg-secondary text-secondary-foreground hover:bg-accent active:bg-accent",
+        ghost: "text-foreground hover:bg-accent active:bg-accent",
+        link: "text-foreground underline underline-offset-4",
       },
       size: {
-        // Mobile-first: 44px-class touch targets on phones, the original
-        // denser desktop sizes from `sm` up.
-        default: "h-11 px-4 py-2 sm:h-9",
-        sm: "h-10 rounded-md px-3 text-xs sm:h-8",
-        lg: "h-11 rounded-md px-8 sm:h-10",
-        icon: "size-11 hit-area sm:size-9",
+        // 44px everywhere; only `sm` is lower with a mouse, for tables and toolbars.
+        default: "h-11 px-4",
+        sm: "h-11 px-3 sm:h-9",
+        /** The main button of a form: 56px on a phone. */
+        lg: "h-14 px-6 sm:h-11",
+        icon: "size-11 hit-area",
       },
     },
     defaultVariants: {
@@ -55,12 +56,18 @@ export interface ButtonProps
 const EXPLICIT_SIZE = /(?:^|\s)!?(?:h|size)-\S+/
 const RESPONSIVE_SIZE = /(?:^|\s)sm:(?:h|w|size)-\S+/g
 
+/** Not ready: grey, whatever the button is. A pending button keeps its colour. */
+const NOT_READY = "disabled:border-transparent disabled:bg-muted disabled:text-muted-foreground"
+const NOT_READY_BARE = "disabled:text-muted-foreground"
+
 function buttonClassName(
   variant: ButtonProps["variant"],
   size: ButtonProps["size"],
-  className: string | undefined
+  className: string | undefined,
+  pending: boolean
 ) {
   let base = buttonVariants({ variant, size })
+  if (!pending) base = `${base} ${variant === "ghost" || variant === "link" ? NOT_READY_BARE : NOT_READY}`
   if (className && EXPLICIT_SIZE.test(className)) base = base.replace(RESPONSIVE_SIZE, "")
   return cn(base, className)
 }
@@ -70,7 +77,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
     const Comp = asChild ? Slot : "button"
     return (
       <Comp
-        className={buttonClassName(variant, size, className)}
+        className={buttonClassName(variant, size, className, pending)}
         ref={ref}
         disabled={disabled || pending}
         aria-busy={pending || undefined}

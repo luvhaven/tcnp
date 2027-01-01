@@ -1,9 +1,7 @@
 "use client"
 
 import { Suspense, useMemo, useState } from "react"
-import Link from "next/link"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { friendlyErrorMessage, notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
@@ -11,31 +9,31 @@ import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { canManageTraining } from "@/lib/site-unit-permissions"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { HoodTab, HoodTabsList } from "@/components/route/HoodTabs"
+import { PageHood } from "@/components/route/PageHood"
+import { Row, Rows, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import TrainingOperations, { type TrainingFocus } from "@/components/training/TrainingOperations"
+import TrainingOperations, { TRAINING_LEADER_TABS, TRAINING_OPERATION_TABS, type TrainingFocus } from "@/components/training/TrainingOperations"
 import TrainingForYou from "@/components/training/TrainingForYou"
 import { sessionDay } from "@/components/training/training-logic"
 import { useTrainingSessions, type TrainingSession } from "@/components/training/training-queries"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Tabs, TabsContent, TabsTrigger } from "@/components/ui/tabs"
 import { Skeleton } from "@/components/ui/skeleton"
 import UnitTasks from "@/components/units/UnitTasks"
 import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import UnitTeam from "@/components/units/UnitTeam"
-import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
-import {
-  GraduationCap, Plus, Pencil, Trash2, MapPin, Clock, Users, BookOpen, ArrowRight, CalendarDays, FileText, Shield, X, ClipboardList, UsersRound
-} from "lucide-react"
-
-import { ErrorState } from "@/components/ui/error-state"
+import { canSeeUnitWork, isUnitWorkTab, useAddressTab } from "@/components/units/unit-work-tabs"
+import { ChevronRight, MoreHorizontal, Plus, X } from "lucide-react"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
@@ -67,8 +65,25 @@ const TARGET_OSCARS = [
   { id: "training_oscar", name: "Training Oscar" },
   { id: "victor_oscar", name: "Victor Oscar" },
   { id: "welfare_oscar", name: "Welfare Oscar" },
-  { id: "all", name: "All Units (Global)" }
+  { id: "all", name: "All units" }
 ]
+
+const TRAINING_LINE = "Sessions, courses and attendance"
+const SESSION_TYPES: Record<string, string> = { training: "Training", recruitment: "Recruitment", orientation: "Orientation", evaluation: "Evaluation", briefing: "Briefing" }
+const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ")
+const differs = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b)
+
+/** The day a session is on, as the first thing read in its row. */
+function DayMark({ date }: { date: string }) {
+  const day = new Date(`${date.slice(0, 10)}T00:00:00Z`)
+  if (Number.isNaN(day.getTime())) return null
+  return (
+    <span aria-hidden="true" className="w-11 shrink-0 text-center">
+      <span className="block text-title tabular-nums">{day.getUTCDate()}</span>
+      <span className="block text-caption text-muted-foreground">{day.toLocaleDateString("en-GB", { month: "short", timeZone: "UTC" })}</span>
+    </span>
+  )
+}
 
 function fmtTime(t: string | null) {
   if (!t) return null
@@ -87,9 +102,9 @@ export default function TrainingPage() {
 function TrainingSkeleton() {
   return (
     <div className="space-y-6" role="status" aria-label="Loading Training">
-      <Skeleton className="h-8 w-48 max-w-full" />
-      <Skeleton className="h-11 w-full max-w-md" />
-      <Skeleton className="h-40 w-full" />
+      <PageHood title="Training" description={TRAINING_LINE} />
+      <Skeleton className="h-28 w-full rounded-xl" />
+      <Skeleton className="h-40 w-full rounded-xl" />
     </div>
   )
 }
@@ -104,11 +119,16 @@ function TrainingContent() {
   const canEdit = canManageTraining(training)
   // Tasks and Programme team: Training members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(training)
-  const [pageTab, selectPageTab] = useAddressTab(canSeeWork ? ["training", "tasks", "team"] : ["training"])
+  const pageTabs: string[] = [
+    "training", ...TRAINING_OPERATION_TABS,
+    ...(canEdit ? [...TRAINING_LEADER_TABS, "documents"] : []),
+    ...(canSeeWork ? ["tasks", "team"] : []),
+  ]
+  const [pageTab, selectPageTab] = useAddressTab(pageTabs)
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<TrainingSession | null>(null)
-  // What "For you" asked the course section further down to open.
+  // What "For you" asked the Courses or Evaluations tab to open.
   const [focus, setFocus] = useState<TrainingFocus | null>(null)
   const [form, setForm] = useState({
     topic: "",
@@ -122,6 +142,8 @@ function TrainingContent() {
     target_unit_id: "",
     session_type: "training",
   })
+  /** Both forms as they opened, so closing one asks only when something changed. */
+  const [openedForm, setOpenedForm] = useState(form)
 
   // Oscar Doc states
   const [docDialogOpen, setDocDialogOpen] = useState(false)
@@ -132,9 +154,10 @@ function TrainingContent() {
     title: "",
     content: ""
   })
+  const [openedDocForm, setOpenedDocForm] = useState(docForm)
 
-  const { data, isLoading, isError: listFailed, refetch: refetchList, isRefetching: listRetrying } = useTrainingSessions()
-  const sessions = useMemo(() => data ?? [], [data])
+  const sessionsQuery = useTrainingSessions()
+  const sessions = useMemo(() => sessionsQuery.data ?? [], [sessionsQuery.data])
 
   const { data: units = [] } = useQuery({
     queryKey: ["units-lite", "training-schedules"],
@@ -145,7 +168,7 @@ function TrainingContent() {
     },
   })
 
-  const { data: documents = [], isLoading: docsLoading, isError: docsFailed, refetch: refetchDocs, isRefetching: docsRetrying } = useQuery({
+  const documentsQuery = useQuery({
     queryKey: ["oscar-documents"],
     queryFn: async () => {
       const { data, error } = await (supabase as any)
@@ -158,6 +181,8 @@ function TrainingContent() {
     },
     enabled: canEdit, // Only load these on training page if they can edit (admins)
   })
+
+  const documents = documentsQuery.data ?? []
 
   const [showAllPast, setShowAllPast] = useState(false)
 
@@ -213,13 +238,16 @@ function TrainingContent() {
 
   const openCreate = () => {
     setEditing(null)
-    setForm({ topic: "", description: "", location: "", session_date: today, start_time: "", end_time: "", speakersText: "", visibility: "all_members", target_unit_id: "", session_type: "training" })
+    const blank = { topic: "", description: "", location: "", session_date: today, start_time: "", end_time: "", speakersText: "", visibility: "all_members", target_unit_id: "", session_type: "training" }
+    setForm(blank)
+    setOpenedForm(blank)
+    saveMutation.reset()
     setDialogOpen(true)
   }
 
   const openEdit = (s: TrainingSession) => {
     setEditing(s)
-    setForm({
+    const values = {
       topic: s.topic,
       description: s.description ?? "",
       location: s.location ?? "",
@@ -230,7 +258,10 @@ function TrainingContent() {
       visibility: s.visibility || "all_members",
       target_unit_id: s.target_unit_id || "",
       session_type: s.session_type || "training",
-    })
+    }
+    setForm(values)
+    setOpenedForm(values)
+    saveMutation.reset()
     setDialogOpen(true)
   }
 
@@ -302,390 +333,331 @@ function TrainingContent() {
 
   const openDocCreate = () => {
     setEditingDoc(null)
-    setDocForm({ oscar: "all", doc_type: "sop", title: "", content: "" })
+    const blank = { oscar: "all", doc_type: "sop" as const, title: "", content: "" }
+    setDocForm(blank)
+    setOpenedDocForm(blank)
+    saveDocMutation.reset()
     setDocDialogOpen(true)
   }
 
   const openDocEdit = (d: OscarDoc) => {
     setEditingDoc(d)
-    setDocForm({ oscar: d.oscar, doc_type: d.doc_type, title: d.title, content: d.content })
+    const values = { oscar: d.oscar, doc_type: d.doc_type, title: d.title, content: d.content }
+    setDocForm(values)
+    setOpenedDocForm(values)
+    saveDocMutation.reset()
     setDocDialogOpen(true)
   }
 
   // A plain function, not a component made on every render: that remounted every
-  // card whenever anything on the page changed.
-  const sessionCard = (s: TrainingSession, muted = false) => (
-    <Card key={s.id} className={`card-hover h-full ${muted ? "opacity-70" : ""}`}>
-      <CardHeader className="pb-2">
-        <div className="flex items-start justify-between gap-2">
-          <div className="min-w-0">
-            <CardTitle className="text-base">{s.topic}</CardTitle>
-            <div className="mt-1 flex flex-wrap gap-1.5"><Badge variant="outline" className="text-[11px] capitalize">{(s.session_type || "training").replaceAll("_", " ")}</Badge>{(s.visibility || "all_members") !== "all_members" && <Badge variant="secondary" className="text-[11px]">{s.visibility === "training_unit" ? "Training Unit only" : units.find((unit) => unit.id === s.target_unit_id)?.name || "Target unit"}</Badge>}</div>
-            <CardDescription className="mt-1 flex flex-wrap items-center gap-2 text-xs">
-              <span className="inline-flex items-center gap-1"><CalendarDays className="h-3 w-3" /> {sessionDay(s.session_date, today)}</span>
-              {(s.start_time || s.end_time) && (
-                <span className="inline-flex items-center gap-1">
-                  <Clock className="h-3 w-3" /> {fmtTime(s.start_time)}{s.end_time ? ` – ${fmtTime(s.end_time)}` : ""}
-                </span>
-              )}
-              {s.location && <span className="inline-flex items-center gap-1"><MapPin className="h-3 w-3" /> {s.location}</span>}
-            </CardDescription>
-          </div>
-          {canEdit && (
-            <div className="flex shrink-0 gap-1">
-              <Button aria-label={`Edit training session: ${s.topic}`} variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(s)}><Pencil className="h-3.5 w-3.5" /></Button>
-              {!s.broadcast_sent_at && (
-                <Button aria-label={`Delete training session: ${s.topic}`}
-                  variant="ghost" size="icon" className="h-7 w-7 text-destructive"
-                  disabled={checkingDelete !== null || deleteMutation.isPending}
-                  onClick={() => { void askToDelete(s) }}
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
-              )}
-            </div>
-          )}
-        </div>
-      </CardHeader>
-      <CardContent className="space-y-2 pt-0">
-        {s.description && <p className="text-sm text-muted-foreground">{s.description}</p>}
-        {s.speakers.length > 0 && (
-          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-            <Users className="h-3.5 w-3.5" />
-            {s.speakers.join(" · ")}
+  // row whenever anything on the page changed.
+  const sessionRow = (s: TrainingSession) => {
+    const start = fmtTime(s.start_time), end = fmtTime(s.end_time)
+    const audience = (s.visibility || "all_members") === "all_members" ? null
+      : s.visibility === "training_unit" ? "Training Unit only"
+        : `For ${units.find((unit) => unit.id === s.target_unit_id)?.name || "one unit"}`
+    const kind = s.session_type && s.session_type !== "training" ? SESSION_TYPES[s.session_type] ?? sentence(s.session_type) : null
+    return (
+      <PanelRow key={s.id} className="flex items-start gap-3 py-3">
+        <DayMark date={s.session_date} />
+        <div className="min-w-0 flex-1">
+          <h3 className="break-words text-row">{s.topic}</h3>
+          <p className="mt-0.5 break-words text-caption text-muted-foreground">
+            {[sessionDay(s.session_date, today), start && end ? `${start} to ${end}` : start ?? (end && `until ${end}`), s.location].filter(Boolean).join(", ")}
           </p>
+          {(kind || audience) && <p className="mt-0.5 break-words text-caption font-semibold">{[kind, audience].filter(Boolean).join(", ")}</p>}
+          {s.description && <p className="mt-1.5 max-w-prose whitespace-pre-line break-words text-body">{s.description}</p>}
+          {s.speakers.length > 0 && <p className="mt-1.5 break-words text-caption text-muted-foreground">With {s.speakers.join(", ")}</p>}
+          {canEdit && s.broadcast_sent_at && <p className="mt-1.5 text-caption text-muted-foreground">Announced {formatLagosDateTime(s.broadcast_sent_at)}. Kept on record, so it cannot be deleted.</p>}
+        </div>
+        {canEdit && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" className="-mr-2 -mt-1.5 shrink-0" aria-label={`More for training session: ${s.topic}`} pending={checkingDelete === s.id}>{checkingDelete !== s.id && <MoreHorizontal aria-hidden="true" />}</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => openEdit(s)}>Edit session</DropdownMenuItem>
+              {!s.broadcast_sent_at && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem className="text-destructive-text focus:text-destructive-text" disabled={checkingDelete !== null || deleteMutation.isPending} onSelect={() => { void askToDelete(s) }}>Delete session</DropdownMenuItem>
+                </>
+              )}
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
-        {canEdit && s.broadcast_sent_at && <p className="text-xs text-muted-foreground">Announced {formatLagosDateTime(s.broadcast_sent_at)}. Kept on record, so it cannot be deleted.</p>}
-      </CardContent>
-    </Card>
-  )
+      </PanelRow>
+    )
+  }
+
+  const canSchedule = canEdit && pageTab === "training"
+  const facts = sessionsQuery.data
+    ? [upcoming.length === 0 ? "No session coming up" : `${upcoming.length} session${upcoming.length === 1 ? "" : "s"} coming up`, past.length > 0 && `${past.length} held`].filter(Boolean).join(", ")
+    : TRAINING_LINE
 
   return (
-    <div className="space-y-6 page-enter">
-      {/* Header */}
-      <PageHeader
-        icon={GraduationCap}
+    <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
+      <PageHood
         title="Training"
-        description="The SOP manual and every scheduled training session — topics, venues, times and speakers."
-        actions={canEdit && (
-          <Button onClick={openCreate}>
-            <Plus aria-hidden="true" /> Schedule Training
-          </Button>
+        description={facts}
+        actions={canSchedule && <Button onClick={openCreate}><Plus aria-hidden="true" />Schedule training</Button>}
+        quick={canSchedule && <Button size="icon" aria-label="Schedule training" onClick={openCreate}><Plus aria-hidden="true" /></Button>}
+        tabs={(
+          <HoodTabsList aria-label="Training sections">
+            <HoodTab value="training">Sessions</HoodTab>
+            <HoodTab value="courses">Courses</HoodTab>
+            <HoodTab value="attendance">Attendance</HoodTab>
+            <HoodTab value="evaluations">Evaluations</HoodTab>
+            {canEdit && (
+              <>
+                <HoodTab value="progress">Learner progress</HoodTab>
+                <HoodTab value="members">Members</HoodTab>
+                <HoodTab value="documents">Unit documents</HoodTab>
+              </>
+            )}
+            {canSeeWork && (
+              <>
+                <TabsTrigger value="tasks">Tasks</TabsTrigger>
+                <TabsTrigger value="team">Programme team</TabsTrigger>
+              </>
+            )}
+          </HoodTabsList>
         )}
       />
 
       {/* Covers TrainingOperations below too: it reads the same unit-access
           query, so its edit controls are hidden for the same reason. */}
       {training.loadFailed && (
-        <ErrorState
-          title="Could not check your unit access"
-          description="Training controls stay hidden until your membership loads."
-          onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}
-          className="rounded-2xl border"
-        />
+        <PanelNotice role="alert" onRetry={() => { void queryClient.invalidateQueries({ queryKey: ["unit-access"] }) }}>
+          Your unit access could not be checked. Training controls stay hidden until it loads.
+        </PanelNotice>
       )}
 
       {deleteError && (
-        <div role="alert" className="flex min-w-0 items-start gap-3 rounded-lg border border-destructive/30 p-4 text-sm">
-          <p className="min-w-0 flex-1">{friendlyErrorMessage(deleteError, "The record could not be deleted. Nothing was removed.")}</p>
-          <Button variant="ghost" size="icon" className="h-7 w-7 shrink-0" aria-label="Dismiss delete error" onClick={clearDeleteErrors}><X className="h-4 w-4" aria-hidden="true" /></Button>
+        <div role="alert" className="flex min-w-0 items-center gap-2 rounded-lg bg-warning-wash py-1 pl-3.5 pr-1 text-body">
+          <p className="min-w-0 flex-1 py-1.5">{friendlyErrorMessage(deleteError, "The record could not be deleted. Nothing was removed.")}</p>
+          <Button variant="ghost" size="icon" className="shrink-0" aria-label="Dismiss delete error" onClick={clearDeleteErrors}><X aria-hidden="true" /></Button>
         </div>
       )}
 
-      <Tabs value={pageTab} onValueChange={selectPageTab} className="space-y-6">
-        {canSeeWork && (
-          <TabsList className="grid h-auto w-full max-w-xl grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(6rem,1fr))] gap-1 p-1">
-            <TabsTrigger value="training" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><GraduationCap className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Training</TabsTrigger>
-            <TabsTrigger value="tasks" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><ClipboardList className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Tasks</TabsTrigger>
-            <TabsTrigger value="team" className="min-h-11 min-w-0 gap-1.5 whitespace-normal text-xs sm:text-sm"><UsersRound className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />Programme team</TabsTrigger>
-          </TabsList>
+      <TabsContent value="training" className="mt-0 space-y-6">
+        <TrainingForYou
+          userId={currentUser?.id}
+          canManage={canEdit}
+          nextSession={upcoming[0] ?? null}
+          onOpenCourse={(courseId) => { setFocus({ courseId }); selectPageTab("courses") }}
+          onOpenReflection={(evaluationId) => { setFocus({ evaluationId }); selectPageTab("evaluations") }}
+        />
+
+        <Section title="Coming up" count={sessionsQuery.data ? upcoming.length : null}>
+          <ListState
+            query={sessionsQuery}
+            isEmpty={upcoming.length === 0}
+            empty={<EmptyState title="No upcoming training" description="New sessions appear here as soon as they are scheduled." />}
+            errorTitle="Could not load the training sessions"
+          >
+            <Rows>{upcoming.map(sessionRow)}</Rows>
+          </ListState>
+        </Section>
+
+        <Rows>
+          <Row href="/sop" title="TCNP SOP Manual" detail="Call signs, what must be ready, who does what and how" trailing={<ChevronRight className="h-5 w-5" aria-hidden="true" />} />
+        </Rows>
+
+        {past.length > 0 && (
+          <Section title="Held" count={past.length}>
+            <Rows id="training-past-sessions">{(showAllPast ? past : past.slice(0, 6)).map(sessionRow)}</Rows>
+            {past.length > 6 && (
+              <Button
+                variant="outline"
+                className="mt-3 max-sm:w-full"
+                aria-expanded={showAllPast}
+                aria-controls="training-past-sessions"
+                onClick={() => setShowAllPast(v => !v)}
+              >
+                {showAllPast ? "Show fewer past sessions" : `Show all past sessions (${past.length})`}
+              </Button>
+            )}
+          </Section>
         )}
+      </TabsContent>
 
-        <TabsContent value="training" className="space-y-6">
-      <TrainingForYou
-        userId={currentUser?.id}
-        canManage={canEdit}
-        nextSession={upcoming[0] ?? null}
-        onOpenCourse={(courseId) => setFocus({ courseId })}
-        onOpenReflection={(evaluationId) => setFocus({ evaluationId })}
-      />
-
-      {/* Upcoming */}
-      <div>
-        <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Upcoming Sessions</p>
-        {isLoading ? (
-          <div className="grid gap-4 md:grid-cols-2">
-            {Array.from({ length: 2 }).map((_, i) => <div key={i} className="skeleton h-36 rounded-xl" />)}
-          </div>
-        ) : listFailed ? (
-        <ErrorState onRetry={() => { void refetchList() }} retrying={listRetrying} />
-      ) : upcoming.length === 0 ? (
-          <div className="empty-state rounded-xl border">
-            <GraduationCap className="h-10 w-10" />
-            <p className="font-medium">No upcoming training</p>
-            <p className="text-sm text-muted-foreground">New sessions appear here as soon as they are scheduled.</p>
-          </div>
-        ) : (
-          <div className="grid gap-4 md:grid-cols-2">
-            <AnimatePresence>
-              {upcoming.map(s => (
-                <motion.div key={s.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                  {sessionCard(s)}
-                </motion.div>
-              ))}
-            </AnimatePresence>
-          </div>
-        )}
-      </div>
-
-      {/* Past */}
-      {past.length > 0 && (
-        <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Past Sessions</p>
-          <div id="training-past-sessions" className="grid gap-4 md:grid-cols-2">
-            {(showAllPast ? past : past.slice(0, 6)).map(s => sessionCard(s, true))}
-          </div>
-          {past.length > 6 && (
-            <Button
-              variant="outline"
-              size="sm"
-              className="mt-3 w-full sm:w-auto"
-              aria-expanded={showAllPast}
-              aria-controls="training-past-sessions"
-              onClick={() => setShowAllPast(v => !v)}
-            >
-              {showAllPast ? "Show fewer past sessions" : `Show all past sessions (${past.length})`}
-            </Button>
-          )}
-        </div>
-      )}
+      {/* Courses, Attendance, Evaluations and the leaders' two tabs. It stays on the
+          page beside Sessions, which shares its reads, and is left out of the unit's work tabs. */}
+      {!isUnitWorkTab(pageTab, canSeeWork) && <TrainingOperations tab={pageTab} focus={focus} />}
 
       {/* Unit Documents (SOPs & Code of Conduct) */}
       {canEdit && (
-        <div className="mt-12 space-y-4 border-t pt-8">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-            <div className="min-w-0">
-              <h2 className="text-xl font-bold tracking-tight">Unit Documents</h2>
-              <p className="text-sm text-muted-foreground mt-1">Manage SOPs and Code of Conduct documents specific to each Oscar.</p>
-            </div>
-            <Button onClick={openDocCreate} className="gap-2 self-start shrink-0">
-              <Plus className="h-4 w-4" /> Add Document
-            </Button>
-          </div>
-
-          {docsLoading ? (
-            <div className="skeleton h-24 rounded-xl" />
-          ) : docsFailed ? (
-            <ErrorState title="Could not load unit documents" className="rounded-xl border" onRetry={() => { void refetchDocs() }} retrying={docsRetrying} />
-          ) : documents.length === 0 ? (
-            <div className="empty-state rounded-xl border">
-              <FileText className="h-8 w-8" />
-              <p className="font-medium">No documents yet</p>
-            </div>
-          ) : (
-            <div className="grid gap-3">
-              {documents.map(d => (
-                <Card key={d.id} className="card-hover">
-                  <div className="flex min-w-0 flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 flex-1 items-center gap-4">
-                      <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full ${d.doc_type === 'sop' ? 'bg-blue-500/10 text-blue-500' : 'bg-rose-500/10 text-rose-500'}`}>
-                        {d.doc_type === 'sop' ? <BookOpen className="h-4 w-4" /> : <Shield className="h-4 w-4" />}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                          <h4 className="min-w-0 max-w-full truncate font-medium" title={d.title}>{d.title}</h4>
-                          <Badge variant="secondary" className="shrink-0 text-xs capitalize font-medium">{d.doc_type === 'sop' ? 'SOP' : 'Code of Conduct'}</Badge>
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1 capitalize truncate">{TARGET_OSCARS.find(o => o.id === d.oscar)?.name || d.oscar}</p>
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 gap-1 self-end sm:self-auto">
-                      <Button variant="ghost" size="sm" aria-label={`Edit ${d.title}`} onClick={() => openDocEdit(d)}>Edit</Button>
-                      <Button variant="ghost" size="sm" className="text-destructive" aria-label={`Delete ${d.title}`} onClick={async () => {
-                        const ok = await confirm({ title: "Delete document?", message: `"${d.title}" will be permanently removed.`, confirmText: "Delete document", variant: "destructive" })
-                        if (ok) deleteDocMutation.mutate(d.id)
-                      }}>Delete</Button>
-                    </div>
-                  </div>
-                </Card>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-      {/* Courses and the manual follow the sessions: what is on next is what
-          an officer opens this page to see. */}
-      <TrainingOperations focus={focus} />
-
-      {/* SOP manual entry */}
-      <Link href="/sop" className="block">
-        <Card className="card-hover group border-primary/20 bg-gradient-to-r from-primary/5 to-transparent">
-          <CardContent className="flex items-center gap-4 p-5">
-            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <BookOpen className="h-6 w-6" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="font-semibold">TCNP SOP Manual</p>
-              <p className="text-sm text-muted-foreground">Call signs, prerequisites, responsibilities and full operating procedures.</p>
-            </div>
-            <ArrowRight className="h-5 w-5 shrink-0 text-muted-foreground transition-transform duration-200 group-hover:translate-x-1" />
-          </CardContent>
-        </Card>
-      </Link>
+        <TabsContent value="documents" className="mt-0">
+          <Section title="Unit documents" count={documentsQuery.data ? documents.length : null} actions={<Button variant="dark" onClick={openDocCreate}>Add document</Button>}>
+            <ListState
+              query={documentsQuery}
+              isEmpty={documents.length === 0}
+              empty={<EmptyState title="No unit documents yet" description="Add an SOP or a Code of Conduct for one Oscar, or for all units." />}
+              errorTitle="Could not load unit documents"
+            >
+              <Rows>
+                {documents.map(d => (
+                  <Row
+                    key={d.id}
+                    title={d.title}
+                    detail={`${d.doc_type === "sop" ? "SOP" : "Code of Conduct"} for ${TARGET_OSCARS.find(o => o.id === d.oscar)?.name || sentence(d.oscar)}`}
+                    menu={(
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" aria-label={`More for ${d.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onSelect={() => openDocEdit(d)}>Edit document</DropdownMenuItem>
+                          <DropdownMenuSeparator />
+                          <DropdownMenuItem className="text-destructive-text focus:text-destructive-text" onSelect={async () => {
+                            const ok = await confirm({ title: "Delete document?", message: `"${d.title}" will be permanently removed.`, confirmText: "Delete document", variant: "destructive" })
+                            if (ok) deleteDocMutation.mutate(d.id)
+                          }}>Delete document</DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    )}
+                  />
+                ))}
+              </Rows>
+            </ListState>
+          </Section>
         </TabsContent>
+      )}
 
-        {canSeeWork && (
-          <>
-            <TabsContent value="tasks" className="space-y-6">
-              <UnitTasks unitSlug="training" />
-            </TabsContent>
-            <TabsContent value="team" className="space-y-6">
-              <UnitTeam unitSlug="training" />
-              <UnitProgrammeTeam unitSlug="training" />
-            </TabsContent>
-          </>
-        )}
-      </Tabs>
+      {canSeeWork && (
+        <>
+          <TabsContent value="tasks" className="mt-0"><UnitTasks unitSlug="training" /></TabsContent>
+          <TabsContent value="team" className="mt-0 space-y-6">
+            <UnitTeam unitSlug="training" />
+            <UnitProgrammeTeam unitSlug="training" />
+          </TabsContent>
+        </>
+      )}
 
       {/* Create / edit dialog */}
-      <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+      <Dialog open={dialogOpen} dirty={differs(form, openedForm)} onOpenChange={(open) => { if (!saveMutation.isPending) setDialogOpen(open) }}>
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? "Edit Session" : "Schedule Training"}</DialogTitle>
-            <DialogDescription>Set the session type, audience, timing and speakers.</DialogDescription>
+            <DialogTitle>{editing ? "Edit session" : "Schedule training"}</DialogTitle>
+            <DialogDescription>What it is about, who it is for, when and where.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }} className="mt-2 space-y-4">
-            {saveMutation.isError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm">Could not save this session. Your entries are retained. {friendlyErrorMessage(saveMutation.error, "")}</p>}
-            <div className="space-y-2">
-              <Label htmlFor="training-field-1">Topic *</Label>
-              <Input id="training-field-1" value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Advanced Convoy Protocol" required />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="training-field-2">Description</Label>
-              <Textarea id="training-field-2" rows={2} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label id="training-field-3-label">Session type</Label>
-                <Select value={form.session_type} onValueChange={(session_type) => setForm({ ...form, session_type })}>
-                  <SelectTrigger aria-labelledby="training-field-3-label"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="training">Training</SelectItem>
-                    <SelectItem value="recruitment">Recruitment</SelectItem>
-                    <SelectItem value="orientation">Orientation</SelectItem>
-                    <SelectItem value="evaluation">Evaluation</SelectItem>
-                    <SelectItem value="briefing">Briefing</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label id="training-field-4-label">Visibility</Label>
-                <Select value={form.visibility} onValueChange={(visibility) => setForm({ ...form, visibility, target_unit_id: visibility === "target_unit" ? form.target_unit_id : "" })}>
-                  <SelectTrigger aria-labelledby="training-field-4-label"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all_members">All members</SelectItem>
-                    <SelectItem value="training_unit">Training Unit only</SelectItem>
-                    <SelectItem value="target_unit">Specific unit</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+          <form onSubmit={(e) => { e.preventDefault(); saveMutation.mutate() }} className="mt-4 space-y-4">
+            {saveMutation.isError && <PanelNotice role="alert">This session was not saved. What you entered is still here. {friendlyErrorMessage(saveMutation.error, "")}</PanelNotice>}
+            <Field id="training-field-1" label="Topic" required>
+              {(control) => <Input {...control} value={form.topic} onChange={(e) => setForm({ ...form, topic: e.target.value })} placeholder="e.g. Advanced convoy protocol" required />}
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="training-field-6" label="Date" required>
+                {(control) => <Input {...control} type="date" value={form.session_date} onChange={(e) => setForm({ ...form, session_date: e.target.value })} required />}
+              </Field>
+              <Field id="training-field-7" label="Location">
+                {(control) => <Input {...control} value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="e.g. The Den, Iganmu" />}
+              </Field>
+              <Field id="training-field-8" label="Start time">
+                {(control) => <Input {...control} type="time" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />}
+              </Field>
+              <Field id="training-field-9" label="End time">
+                {(control) => <Input {...control} type="time" value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} />}
+              </Field>
+              <Field id="training-field-3" label="Kind of session">
+                {(control) => (
+                  <Select value={form.session_type} onValueChange={(session_type) => setForm({ ...form, session_type })}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(SESSION_TYPES).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="training-field-4" label="Who it is for">
+                {(control) => (
+                  <Select value={form.visibility} onValueChange={(visibility) => setForm({ ...form, visibility, target_unit_id: visibility === "target_unit" ? form.target_unit_id : "" })}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="all_members">All members</SelectItem>
+                      <SelectItem value="training_unit">Training Unit only</SelectItem>
+                      <SelectItem value="target_unit">One unit</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
             {form.visibility === "target_unit" && (
-              <div className="space-y-2">
-                <Label id="training-field-5-label">Target unit</Label>
-                <Select value={form.target_unit_id} onValueChange={(target_unit_id) => setForm({ ...form, target_unit_id })}>
-                  <SelectTrigger aria-labelledby="training-field-5-label"><SelectValue placeholder="Choose a unit" /></SelectTrigger>
-                  <SelectContent>{units.map((unit) => <SelectItem key={unit.id} value={unit.id}>{unit.name}</SelectItem>)}</SelectContent>
-                </Select>
-              </div>
+              <Field id="training-field-5" label="Unit" required>
+                {(control) => (
+                  <Select value={form.target_unit_id} onValueChange={(target_unit_id) => setForm({ ...form, target_unit_id })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Choose a unit" /></SelectTrigger>
+                    <SelectContent>{units.map((unit) => <SelectItem key={unit.id} value={unit.id}>{unit.name}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
             )}
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="training-field-6">Date *</Label>
-                <Input id="training-field-6" type="date" value={form.session_date} onChange={(e) => setForm({ ...form, session_date: e.target.value })} required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="training-field-7">Location</Label>
-                <Input id="training-field-7" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} placeholder="e.g. The Den, Iganmu" />
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="training-field-8">Start time</Label>
-                <Input id="training-field-8" type="time" value={form.start_time} onChange={(e) => setForm({ ...form, start_time: e.target.value })} />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="training-field-9">End time</Label>
-                <Input id="training-field-9" type="time" value={form.end_time} onChange={(e) => setForm({ ...form, end_time: e.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="training-field-10">Speakers (comma separated)</Label>
-              <Input id="training-field-10" value={form.speakersText} onChange={(e) => setForm({ ...form, speakersText: e.target.value })} placeholder="Capt. A. Doe, Head of Command" />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" className="flex-1" disabled={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Schedule"}
-              </Button>
-            </div>
+            <Field id="training-field-10" label="Speakers" hint="Put a comma between names.">
+              {(control) => <Input {...control} value={form.speakersText} onChange={(e) => setForm({ ...form, speakersText: e.target.value })} placeholder="Capt. A. Doe, Head of Command" />}
+            </Field>
+            <Field id="training-field-2" label="Description">
+              {(control) => <Textarea {...control} rows={3} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveMutation.isPending}>{editing ? "Save changes" : "Schedule"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
       {/* Doc Create / Edit Dialog */}
-      <Dialog open={docDialogOpen} onOpenChange={setDocDialogOpen}>
-        <DialogContent className="max-w-xl max-h-[90vh] flex flex-col">
-          {saveDocMutation.isError && <p role="alert" className="rounded-lg border p-3 text-sm">Document not saved. Your entries are retained. {friendlyErrorMessage(saveDocMutation.error, "")}</p>}
+      <Dialog open={docDialogOpen} dirty={differs(docForm, openedDocForm)} onOpenChange={(open) => { if (!saveDocMutation.isPending) setDocDialogOpen(open) }}>
+        <DialogContent className="max-w-xl">
           <DialogHeader>
-            <DialogTitle>{editingDoc ? "Edit Unit Document" : "Add Unit Document"}</DialogTitle>
-            <DialogDescription>Assign a specialized SOP or Code of Conduct to an Oscar.</DialogDescription>
+            <DialogTitle>{editingDoc ? "Edit unit document" : "Add unit document"}</DialogTitle>
+            <DialogDescription>An SOP or a Code of Conduct for one Oscar, or for all units.</DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => { e.preventDefault(); saveDocMutation.mutate() }} className="mt-2 space-y-4 overflow-y-auto pr-2 pb-2">
-            <div className="grid grid-cols-2 gap-3">
-              <div className="space-y-2">
-                <Label id="training-field-11-label">Target Oscar Unit</Label>
-                <Select value={docForm.oscar} onValueChange={(val) => setDocForm({ ...docForm, oscar: val })}>
-                  <SelectTrigger aria-labelledby="training-field-11-label"><SelectValue placeholder="Select Unit..." /></SelectTrigger>
-                  <SelectContent>
-                    {TARGET_OSCARS.map(o => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label id="training-field-12-label">Document Type</Label>
-                <Select value={docForm.doc_type} onValueChange={(val: any) => setDocForm({ ...docForm, doc_type: val })}>
-                  <SelectTrigger aria-labelledby="training-field-12-label"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="sop">SOP Fragment</SelectItem>
-                    <SelectItem value="code_of_conduct">Code of Conduct</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
+          <form onSubmit={(e) => { e.preventDefault(); saveDocMutation.mutate() }} className="mt-4 space-y-4">
+            {saveDocMutation.isError && <PanelNotice role="alert">The document was not saved. What you entered is still here. {friendlyErrorMessage(saveDocMutation.error, "")}</PanelNotice>}
+            <Field id="training-field-13" label="Title" required>
+              {(control) => <Input {...control} value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} placeholder="e.g. Serial Oscar dress protocol" required />}
+            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="training-field-11" label="For">
+                {(control) => (
+                  <Select value={docForm.oscar} onValueChange={(val) => setDocForm({ ...docForm, oscar: val })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Choose a unit" /></SelectTrigger>
+                    <SelectContent>
+                      {TARGET_OSCARS.map(o => <SelectItem key={o.id} value={o.id}>{o.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="training-field-12" label="Kind of document">
+                {(control) => (
+                  <Select value={docForm.doc_type} onValueChange={(val: any) => setDocForm({ ...docForm, doc_type: val })}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="sop">SOP</SelectItem>
+                      <SelectItem value="code_of_conduct">Code of Conduct</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="training-field-13">Title</Label>
-              <Input id="training-field-13" value={docForm.title} onChange={(e) => setDocForm({ ...docForm, title: e.target.value })} placeholder="e.g. Serial Oscar Dress Protocol" required />
-            </div>
-            <div className="space-y-2 flex-1 flex flex-col">
-              <Label htmlFor="training-field-14">Content (Markdown supported)</Label>
-              <Textarea id="training-field-14"
-                className="min-h-[250px] font-mono text-base sm:text-sm leading-relaxed whitespace-pre-wrap resize-y"
-                value={docForm.content}
-                onChange={(e) => setDocForm({ ...docForm, content: e.target.value })}
-                placeholder="Enter document text or markdown here..."
-                required
-              />
-            </div>
-            <div className="flex gap-2 pt-2 border-t">
-              <Button type="button" variant="outline" className="flex-1" onClick={() => setDocDialogOpen(false)}>Cancel</Button>
-              <Button type="submit" className="flex-1" disabled={saveDocMutation.isPending}>
-                {saveDocMutation.isPending ? "Saving…" : editingDoc ? "Save Changes" : "Create Document"}
-              </Button>
-            </div>
+            <Field id="training-field-14" label="Text" required hint="Markdown works here: # for a heading, - for a list.">
+              {(control) => (
+                <Textarea
+                  {...control}
+                  className="min-h-[250px] resize-y whitespace-pre-wrap leading-relaxed"
+                  value={docForm.content}
+                  onChange={(e) => setDocForm({ ...docForm, content: e.target.value })}
+                  required
+                />
+              )}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveDocMutation.isPending}>{editingDoc ? "Save changes" : "Add document"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </div>
+    </Tabs>
   )
 }

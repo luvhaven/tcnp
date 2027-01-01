@@ -148,6 +148,10 @@ export function inspectionResult(answers: InspectionAnswers, note: string):
 const DONE_INSPECTIONS = ["passed", "attention", "failed"]
 export const isOpenInspection = (inspection: { status?: string | null }) => !DONE_INSPECTIONS.includes(inspection.status || "assigned")
 
+/** Still to do after its due time. */
+export const isLateInspection = (inspection: { status?: string | null; due_at?: string | null }, now = Date.now()) =>
+  isOpenInspection(inspection) && Boolean(inspection.due_at) && new Date(inspection.due_at as string).getTime() < now
+
 /** Inspections still to do by due time, then finished ones with the newest first. */
 export function orderInspections<T extends { status?: string | null; due_at?: string | null; inspected_at?: string | null }>(inspections: readonly T[]): T[] {
   const due = (row: T) => row.due_at ? new Date(row.due_at).getTime() : Number.MAX_SAFE_INTEGER

@@ -297,7 +297,7 @@ test('the account screens in a real page', NEEDS_DOM, async t => {
     // Asking for access first does not hide the reset on the sign-in tab.
     dom.window.history.replaceState(null, '', '/login?mode=signup')
     await mount(h(LoginPage))
-    await click(button('Sign In'))
+    await click(button('Sign in'))
     assert.ok(button('Continue your password reset'))
 
     // The waiting screen: a server that is busy is not called a lost connection, and nothing is given up.
@@ -383,15 +383,15 @@ test('the account screens in a real page', NEEDS_DOM, async t => {
     await mount(h(ProfilePage))
     assert.match(document.body.textContent, /Required details done/)
     assert.match(document.body.textContent, /Waiting for an administrator to assign: Oscar unit, Protocol team/)
-    assert.equal(button('Save Profile'), undefined, 'nothing to save yet')
+    assert.equal(button('Save profile'), undefined, 'nothing to save yet')
 
     // Typed, then put back: not an edit any more, so a newer record still shows.
     await type('profile-phone', '0801 ')
     await type('profile-phone', '0801')
-    assert.equal(button('Save Profile'), undefined)
+    assert.equal(button('Save profile'), undefined)
 
     await type('profile-city', 'Lekki')
-    assert.ok(button('Save Profile'))
+    assert.ok(button('Save profile'))
     user = { ...user, phone: '0809' } // corrected on another device; the fresh record arrives
     await render()
     assert.equal(document.getElementById('profile-phone').value, '0809')
@@ -413,7 +413,7 @@ test('the account screens in a real page', NEEDS_DOM, async t => {
     const { updated_at: _at, ...sent } = writes[0]
     assert.deepEqual(plain(sent), { city: 'Lekki', profile_completed_at: null })
     await render()
-    assert.equal(button('Save Profile'), undefined)
+    assert.equal(button('Save profile'), undefined)
 
     // Half a birthday is not a birthday. The first two selects are its month and day.
     selects.length = 0

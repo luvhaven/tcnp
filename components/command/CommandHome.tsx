@@ -1,25 +1,13 @@
 "use client"
 
+import type { ReactNode } from "react"
 import Link from "next/link"
-import {
-  Activity,
-  AlertTriangle,
-  ChevronRight,
-  Columns2,
-  MapPin,
-  Plane,
-  Plus,
-  Radar,
-  Route,
-  ShieldAlert,
-  Users,
-  Volume2,
-  type LucideIcon,
-} from "lucide-react"
+import { AlertTriangle, ChevronRight, Plus } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { PageHeader } from "@/components/ui/page-header"
+import { CallSignGlyph } from "@/components/route/CallSignGlyph"
+import { PageHood } from "@/components/route/PageHood"
 import { cn } from "@/lib/utils"
-import { commandGroups, type CommandIcon } from "@/lib/command-destinations"
+import { commandGroups } from "@/lib/command-destinations"
 import { formatLagosTime } from "@/lib/lagos-date"
 import type { ActiveJourneySummary } from "@/lib/ops-monitor"
 
@@ -29,84 +17,33 @@ export type CommandStats = {
   openIncidents: number
 }
 
-const ICONS: Record<CommandIcon, LucideIcon> = {
-  map: MapPin,
-  split: Columns2,
-  monitor: Activity,
-  flights: Plane,
-  journeys: Route,
-  incidents: AlertTriangle,
-  equipment: Volume2,
-}
+const HEADING = "min-w-0 text-[1.0625rem] font-extrabold leading-[1.375rem]"
+const SECOND = "block break-words text-[0.875rem] leading-[1.125rem] text-muted-foreground"
+const PANEL = "min-w-0 overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)]"
+const OPENS = "hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
 
-// The same tints the dashboard's stat cards use (components/ui/stat-card.tsx).
-const TINTS = {
-  neutral: "bg-muted text-muted-foreground",
-  primary: "bg-primary/10 text-primary",
-  info: "bg-info/10 text-info",
-  success: "bg-success/10 text-success",
-  warning: "bg-warning/10 text-warning",
-} as const
-type Tint = keyof typeof TINTS
+/** One of the three figures: the number, then what it counts. A row on a phone, a column on a wide screen. */
+const FACT = "flex min-h-[60px] min-w-0 items-center gap-3 px-3.5 py-2.5 sm:px-5 sm:py-4"
 
-const ICON_TINT: Record<CommandIcon, Tint> = {
-  map: "info",
-  split: "primary",
-  monitor: "success",
-  flights: "info",
-  journeys: "primary",
-  incidents: "warning",
-  equipment: "neutral",
-}
-
-const FOCUS = "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
-const HEADING = "text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground"
-const CARD = "rounded-2xl border bg-card shadow-xs"
-// Lift only where a pointer can hover: a tapped card on a phone would stay lifted.
-const LIFT = "transition-[border-color,box-shadow,transform] duration-base ease-out [@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-primary/40 [@media(hover:hover)]:hover:shadow-elevation-md active:scale-[0.99] motion-reduce:transform-none motion-reduce:transition-none"
-
-function Figure({ value, className }: { value: number | undefined; className?: string }) {
-  return (
-    <span className={cn("stat-figure block text-3xl font-bold text-foreground sm:text-4xl", className)}>
-      {value == null ? <span className="text-muted-foreground/50" aria-hidden="true">–</span> : value.toLocaleString()}
-    </span>
-  )
-}
-
-function StatBody({ label, value, hint, icon: Icon, tint, tone, dot, linked }: {
-  label: string
-  value: number | undefined
-  hint?: string
-  icon: LucideIcon
-  tint: Tint
-  tone?: string
-  dot?: boolean
-  /** Shows the arrow that says the card opens something. */
-  linked?: boolean
-}) {
+function FactBody({ label, value, hint, linked }: { label: string; value: number | undefined; hint?: string; linked?: boolean }) {
   return (
     <>
-      <span className="flex items-center justify-between gap-2">
-        <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-xl sm:h-10 sm:w-10", TINTS[tint])} aria-hidden="true">
-          <Icon className="h-4 w-4 sm:h-5 sm:w-5" />
-        </span>
-        {linked && (
-          <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" aria-hidden="true" />
-        )}
+      <span className="min-w-[2.5rem] shrink-0 text-[1.5rem] font-extrabold leading-[1.875rem] tabular-nums">
+        {value == null ? <span className="text-muted-foreground" aria-hidden="true">–</span> : value.toLocaleString()}
       </span>
-      <Figure value={value} className={cn("mt-3", tone)} />
-      <span className="mt-1 flex items-start gap-1.5 text-xs font-medium text-muted-foreground sm:text-sm">
-        {dot && <span className="mt-[0.4rem] h-1.5 w-1.5 shrink-0 sm:mt-[0.45rem] rounded-full bg-success" aria-hidden="true" />}
-        {label}
+      <span className="min-w-0 flex-1">
+        <span className="block break-words text-row">{label}</span>
+        {hint && <span className={SECOND}>{hint}</span>}
       </span>
-      {hint && <span className="mt-0.5 block text-xs text-muted-foreground">{hint}</span>}
+      {linked && <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />}
     </>
   )
 }
 
-// Top-aligned so the three figures stay on one line when a label wraps on a phone.
-const STAT = cn(CARD, "flex min-h-[5.5rem] min-w-0 flex-col justify-start p-3 sm:p-5")
-const STAT_LINK = cn(STAT, "group", LIFT, FOCUS)
+/** The title strip, the same while the page loads, fails or refuses. */
+export function CommandHood({ description, actions }: { description?: ReactNode; actions?: ReactNode }) {
+  return <PageHood title="Command Centre" description={description} actions={actions} />
+}
 
 /**
  * The Command Centre screen, without its data or its access check
@@ -132,28 +69,25 @@ export default function CommandHome({
   const groups = commandGroups(canOpenLiveMap)
   const brokenArrow = stats?.journeys.brokenArrow ?? []
   const planned = stats?.journeys.planned ?? 0
-  const openIncidents = stats?.openIncidents ?? 0
   const say = (value: number | undefined) => (value == null ? "loading" : String(value))
 
   return (
-    <div className="mx-auto w-full max-w-5xl space-y-6 page-enter">
+    <>
       {/* asChild keeps the action a single link: a <button> inside an <a> is
           invalid HTML and gives keyboard users two stops. */}
-      <PageHeader
-        icon={Radar}
-        title="Command Centre"
-        description="What is happening now, and where to go next."
+      <CommandHood
         actions={
-          <Button asChild className="min-h-11 w-full sm:w-auto">
+          <Button asChild>
             <Link href="/journeys"><Plus aria-hidden="true" />Plan journey</Link>
           </Button>
         }
       />
 
       <section aria-labelledby="command-now">
-        <div className="mb-3 flex items-baseline justify-between gap-3">
-          <h2 id="command-now" className={cn("shrink-0", HEADING)}>Right now</h2>
-          <p className={cn("text-right text-xs", statsStale ? "text-warning" : "text-muted-foreground")}>
+        <div className="mb-2 flex min-h-8 flex-wrap items-center justify-between gap-x-4 gap-y-1 px-2 nav:px-0">
+          <h2 id="command-now" className={HEADING}>Right now</h2>
+          <p className={cn("flex items-center gap-2 text-caption", statsStale ? "font-semibold text-warning-text" : "text-muted-foreground")}>
+            {statsStale && <AlertTriangle className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />}
             {statsStale
               ? stats ? "Couldn't refresh. Showing the last figures." : "Couldn't load. Trying again."
               : updatedAt
@@ -163,95 +97,66 @@ export default function CommandHome({
           {/* Spoken only when a refresh fails: the time above changes every minute. */}
           <span className="sr-only" role="status">{statsStale ? "These figures could not be refreshed." : ""}</span>
         </div>
-        {/* A live emergency is not one of the open incidents below: it comes first. */}
+        {/* A live emergency is not one of the open incidents below: it comes
+            first. While the red band at the top is up, it says this already,
+            unless there is more than one: the band may be about another. */}
         <div role="alert">
           {brokenArrow.length > 0 && (
             <Link
               href="/operations-monitor"
-              className={cn("mb-3 flex min-h-14 items-center gap-3 rounded-2xl bg-destructive px-4 py-3 text-destructive-foreground", FOCUS)}
+              className={cn(
+                "mb-3 flex min-h-[60px] flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-destructive px-3.5 py-2.5 text-destructive-foreground sm:px-5",
+                brokenArrow.length === 1 && "[html[data-emergency]_&]:hidden",
+              )}
             >
-              <ShieldAlert className="h-5 w-5 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 flex-1">
-                <span className="block font-semibold">Broken Arrow</span>
-                <span className="block break-words text-sm">{brokenArrow.join(", ")}</span>
+              <CallSignGlyph sign="broken_arrow" white width={52} />
+              <span className="min-w-0 flex-[1_1_9rem]">
+                <span className="block text-[1.0625rem] font-extrabold leading-[1.375rem]">Broken Arrow</span>
+                <span className="block break-words text-row font-normal">{brokenArrow.join(", ")}</span>
               </span>
-              <span className="flex shrink-0 items-center gap-0.5 text-sm font-medium">Open monitor<ChevronRight className="h-4 w-4" aria-hidden="true" /></span>
+              <span className="flex shrink-0 items-center gap-1 text-row">Open monitor<ChevronRight className="h-5 w-5" aria-hidden="true" /></span>
             </Link>
           )}
         </div>
-        <div className="grid grid-cols-3 gap-2 sm:gap-4 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
-          <Link href="/journeys" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Journeys under way: ${say(stats?.journeys.underWay)}, and ${say(stats?.journeys.planned)} planned. Open Journeys`}>
-            <StatBody label="Journeys under way" value={stats?.journeys.underWay} hint={planned > 0 ? `and ${planned} planned` : undefined} icon={Route} tint="primary" linked />
+        <div className={cn(PANEL, "divide-y divide-border sm:grid sm:grid-cols-3 sm:divide-x sm:divide-y-0")}>
+          <Link href="/journeys" className={cn(FACT, OPENS)} aria-label={`Journeys under way: ${say(stats?.journeys.underWay)}, and ${say(stats?.journeys.planned)} planned. Open Journeys`}>
+            <FactBody label="Journeys under way" value={stats?.journeys.underWay} hint={planned > 0 ? `and ${planned} planned` : undefined} linked />
           </Link>
           {canOpenOfficers ? (
-            <Link href="/officers?status=online" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Officers online: ${say(stats?.onlineOfficers)}. View online officers`}>
-              <StatBody label="Officers online" value={stats?.onlineOfficers} icon={Users} tint="success" dot linked />
+            <Link href="/officers?status=online" className={cn(FACT, OPENS)} aria-label={`Officers online: ${say(stats?.onlineOfficers)}. View online officers`}>
+              <FactBody label="Officers online" value={stats?.onlineOfficers} linked />
             </Link>
           ) : (
-            <div className={cn(STAT, statsStale && "border-warning/40")}>
-              <StatBody label="Officers online" value={stats?.onlineOfficers} icon={Users} tint="success" dot />
+            <div className={FACT}>
+              <FactBody label="Officers online" value={stats?.onlineOfficers} />
             </div>
           )}
-          <Link href="/incidents?status=open" className={cn(STAT_LINK, statsStale && "border-warning/40")} aria-label={`Open incidents: ${say(stats?.openIncidents)}. Open Incidents`}>
-            <StatBody
-              label="Open incidents"
-              value={stats?.openIncidents}
-              icon={AlertTriangle}
-              tint={openIncidents > 0 ? "warning" : "neutral"}
-              tone={openIncidents > 0 ? "text-warning" : undefined}
-              linked
-            />
+          <Link href="/incidents?status=open" className={cn(FACT, OPENS)} aria-label={`Open incidents: ${say(stats?.openIncidents)}. Open Incidents`}>
+            <FactBody label="Open incidents" value={stats?.openIncidents} hint={stats && stats.openIncidents > 0 ? "Review them" : undefined} linked />
           </Link>
         </div>
-
-        {openIncidents > 0 && (
-          <Link
-            href="/incidents?status=open"
-            className={cn(
-              "mt-3 flex min-h-12 items-center gap-3 rounded-2xl border border-warning/40 bg-warning/10 px-4 py-3 text-sm transition-colors hover:bg-warning/15",
-              FOCUS,
-            )}
-          >
-            <AlertTriangle className="h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <span className="min-w-0 flex-1 font-medium text-foreground">
-              {openIncidents === 1 ? "1 incident is open" : `${openIncidents} incidents are open`}
-            </span>
-            <span className="flex shrink-0 items-center gap-0.5 font-medium text-warning">
-              Review<ChevronRight className="h-4 w-4" aria-hidden="true" />
-            </span>
-          </Link>
-        )}
       </section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid gap-6 lg:grid-cols-2 lg:gap-4">
         {groups.map((group) => (
           <nav key={group.id} aria-labelledby={`command-${group.id}`}>
-            <h2 id={`command-${group.id}`} className={cn("mb-3", HEADING)}>{group.title}</h2>
-            <ul className="space-y-3">
-              {group.items.map((item) => {
-                const Icon = ICONS[item.icon]
-                return (
-                  <li key={item.href}>
-                    <Link
-                      href={item.href}
-                      className={cn(CARD, "group flex min-h-16 items-center gap-3 p-3 sm:gap-4 sm:p-4", LIFT, FOCUS)}
-                    >
-                      <span className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-xl", TINTS[ICON_TINT[item.icon]])} aria-hidden="true">
-                        <Icon className="h-5 w-5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold text-foreground">{item.title}</span>
-                        <span className="mt-0.5 block text-xs leading-snug text-muted-foreground sm:text-sm">{item.detail}</span>
-                      </span>
-                      <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5 group-hover:text-primary motion-reduce:transition-none" aria-hidden="true" />
-                    </Link>
-                  </li>
-                )
-              })}
+            <h2 id={`command-${group.id}`} className={cn("mb-2 px-2 nav:px-0", HEADING)}>{group.title}</h2>
+            <ul className={PANEL}>
+              {group.items.map((item) => (
+                <li key={item.href} className="relative before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+                  <Link href={item.href} className={cn("flex min-h-16 items-center gap-3 px-3.5 py-2.5", OPENS)}>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-row">{item.title}</span>
+                      <span className={cn("mt-0.5", SECOND)}>{item.detail}</span>
+                    </span>
+                    <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                  </Link>
+                </li>
+              ))}
             </ul>
           </nav>
         ))}
       </div>
-    </div>
+    </>
   )
 }

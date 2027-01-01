@@ -16,10 +16,15 @@ export const FEED_DELAY_MS = 30 * 1000
 
 export type Freshness = 'active' | 'stale' | 'offline'
 
+/**
+ * The marks on the map: the orange marker is where somebody is now, amber is an
+ * old position, grey a lost one. The word always stands beside the mark. The
+ * hexes are for the pins, which are plain HTML: --marker, --warning-edge, --input.
+ */
 export const FRESHNESS: Record<Freshness, { label: string; range: string; colorClass: string; hex: string }> = {
-  active: { label: 'Active', range: '< 2 min', colorClass: 'bg-green-600', hex: '#16a34a' },
-  stale: { label: 'Stale', range: '2–10 min', colorClass: 'bg-orange-600', hex: '#c2410c' },
-  offline: { label: 'Offline', range: '> 10 min', colorClass: 'bg-gray-500', hex: '#4b5563' },
+  active: { label: 'Active', range: 'under 2 min', colorClass: 'bg-marker', hex: '#e65500' },
+  stale: { label: 'Stale', range: '2 to 10 min', colorClass: 'bg-warning-edge', hex: '#946700' },
+  offline: { label: 'Offline', range: 'over 10 min', colorClass: 'bg-input', hex: '#7b8590' },
 }
 
 /**

@@ -1,10 +1,11 @@
 "use client"
 
 import { useMemo } from "react"
-import { ArrowRight, BedDouble, CalendarClock, ChevronDown, Plane, ShieldAlert, Utensils } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
+import { ChevronDown } from "lucide-react"
+import { PanelRow, StateBadge } from "@/components/nests/parts"
 import { formatRoomDate, groupArrivals, statusLabel, type ArrivalGroup } from "@/components/nests/room-state"
-import { todayInLagos } from "@/lib/lagos-date"
+import { Rows, Section } from "@/components/route/PageParts"
+import { formatLagosDate, formatLagosTime, todayInLagos } from "@/lib/lagos-date"
 import { dietaryNotes } from "@/lib/papa-meal-orders"
 
 type Props = {
@@ -41,65 +42,92 @@ function flightLegs(papa: any) {
 export default function NestArrivals({ papas, inHouse, roomFor }: Props) {
   const today = todayInLagos()
   const groups = useMemo(() => groupArrivals(papas, today, inHouse), [papas, today, inHouse])
-  const card = (papa: any) => <ArrivalCard key={papa.id} papa={papa} room={roomFor(papa.id)} />
+  const row = (papa: any) => <ArrivalRow key={papa.id} papa={papa} room={roomFor(papa.id)} />
   const nobodyDue = groups.today.length + groups.next.length + groups.here.length === 0
 
   return (
     <div className="space-y-6">
-      {nobodyDue && <p className="rounded-xl border border-dashed py-8 text-center text-sm text-muted-foreground">No Papa is due or staying now.</p>}
+      {nobodyDue && <p className="rounded-xl bg-card px-3.5 py-4 text-body text-muted-foreground">No Papa is due or staying now.</p>}
       {GROUPS.filter(({ key }) => groups[key].length > 0).map(({ key, title }) => (
-        <section key={key} className="space-y-3">
-          <h3 className="text-sm font-semibold">{title} ({groups[key].length})</h3>
-          {groups[key].map(card)}
-        </section>
+        <Section key={key} title={title} count={groups[key].length}>
+          <Rows>{groups[key].map(row)}</Rows>
+        </Section>
       ))}
       {groups.past.length > 0 && (
-        <details className="group rounded-xl border">
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-            Past ({groups.past.length})
-            <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+        <details className="group overflow-hidden rounded-xl bg-card">
+          <summary className="flex min-h-[3.25rem] cursor-pointer list-none items-center justify-between gap-3 px-3.5 text-row focus-visible:outline-offset-[-3px] [&::-webkit-details-marker]:hidden">
+            <span>Past <span className="font-semibold tabular-nums text-muted-foreground">{groups.past.length}</span></span>
+            <ChevronDown className="h-5 w-5 shrink-0 group-open:rotate-180" aria-hidden="true" />
           </summary>
-          <div className="space-y-3 border-t p-3">{groups.past.map(card)}</div>
+          <Rows className="rounded-none border-t border-border">{groups.past.map(row)}</Rows>
         </details>
       )}
     </div>
   )
 }
 
-function ArrivalCard({ papa, room }: { papa: any; room: ReturnType<Props["roomFor"]> }) {
-  const legs = flightLegs(papa)
+/** One fact of an arrival: its name on the left, what it is on the right. */
+function Line({ name, children }: { name: string; children: React.ReactNode }) {
   return (
-    <article className="rounded-xl border bg-card p-4">
-      <div className="flex flex-col gap-3 border-b pb-4 sm:flex-row sm:items-start sm:justify-between">
+    <>
+      <dt className="text-muted-foreground">{name}</dt>
+      <dd className="min-w-0 whitespace-pre-line break-words text-foreground">{children}</dd>
+    </>
+  )
+}
+
+/** One Papa: when, which room, how he comes, what he may not eat. */
+function ArrivalRow({ papa, room }: { papa: any; room: ReturnType<Props["roomFor"]> }) {
+  const legs = flightLegs(papa)
+  const arrival = papa.flight_arrival_time || papa.arrival_date
+  // Midnight on the arrival date stands for "that day", not for an hour anybody gave.
+  const time = papa.flight_arrival_time || /T(?!00:00)/.test(String(papa.arrival_date ?? "")) ? formatLagosTime(arrival) : ""
+  const entourage = Number(papa.entourage_count ?? papa.entourage_size ?? 0)
+  return (
+    <PanelRow className="py-3.5">
+      <div className="flex items-start justify-between gap-4">
         <div className="min-w-0">
-          <h4 className="break-words text-lg font-semibold">{[papa.title, papa.full_name].filter(Boolean).join(" ")}</h4>
-          <p className="mt-1 flex items-center gap-2 text-xs text-muted-foreground"><CalendarClock className="h-3.5 w-3.5" aria-hidden="true" />Arrival {formatRoomDate(papa.flight_arrival_time || papa.arrival_date)}</p>
-          {room && (
-            <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm">
-              <BedDouble className="h-4 w-4 text-primary" aria-hidden="true" />{room.text}
-              {room.status && <Badge variant={room.status === "ready" ? "success" : room.status === "out_of_service" ? "destructive" : "secondary"}>{statusLabel(room.status)}</Badge>}
-            </p>
+          <h3 className="break-words text-row">{[papa.title, papa.full_name].filter(Boolean).join(" ")}</h3>
+          <p className="mt-0.5 break-words text-caption text-muted-foreground">
+            {[entourage > 0 ? `Entourage of ${entourage}` : "No entourage", papa.arrival_city].filter(Boolean).join(", ")}
+          </p>
+        </div>
+        <p className="shrink-0 text-right tabular-nums">
+          <span className="sr-only">Arrival </span>
+          {time && <span className="block text-title">{time} </span>}
+          <span className={time ? "text-caption text-muted-foreground" : "text-row"}>{arrival ? formatLagosDate(arrival) : "No date yet"}</span>
+        </p>
+      </div>
+      <dl className="mt-2.5 grid grid-cols-[3.75rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-caption min-[1100px]:grid-cols-[3.75rem_minmax(0,1fr)_3.75rem_minmax(0,1fr)] min-[1100px]:gap-x-4">
+        {room && (
+          <Line name="Room">
+            <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+              <span className="min-w-0 break-words font-semibold">{room.text}</span>
+              {room.status && <StateBadge status={room.status}>{statusLabel(room.status)}</StateBadge>}
+            </span>
+          </Line>
+        )}
+        <Line name="Flight">
+          {legs.length === 0 ? <span className="text-muted-foreground">No flight on file yet</span> : (
+            <ul className="space-y-1.5">
+              {legs.map((leg: any, index: number) => (
+                <li key={leg.id || index}>
+                  <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                    <span className="font-semibold tabular-nums">{leg.flight_number || leg.adsb_callsign || "Flight not known"}</span>
+                    {/* Amber is for a flight that is late or will not come; landed is a tick. */}
+                    <StateBadge status={leg.status === "landed" ? "ready" : leg.status === "delayed" || leg.status === "cancelled" ? "attention" : leg.status}>{statusLabel(leg.status, "Scheduled")}</StateBadge>
+                  </span>
+                  <span className="mt-0.5 block text-muted-foreground">
+                    {leg.departure_airport || "Origin not known"} to {leg.arrival_airport || "destination not known"}, {leg.actual_arrival ? "arrived" : "arrives"} {formatRoomDate(leg.actual_arrival || leg.scheduled_arrival, "at a time not known")}
+                  </span>
+                </li>
+              ))}
+            </ul>
           )}
-        </div>
-        <div className="flex flex-wrap gap-2"><Badge variant="outline">{papa.entourage_count ?? papa.entourage_size ?? 0} entourage</Badge>{papa.arrival_city && <Badge variant="secondary">{papa.arrival_city}</Badge>}</div>
-      </div>
-      <div className="mt-4 grid gap-3 lg:grid-cols-[.8fr_1.2fr]">
-        <div className="space-y-3 rounded-lg bg-muted/30 p-3">
-          <div className="flex items-start gap-2"><Utensils className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden="true" /><div className="min-w-0"><p className="text-xs font-medium">Dietary and allergy notes</p><p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{dietaryNotes(papa)}</p></div></div>
-          {papa.special_requirements && <div className="flex items-start gap-2"><ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" /><div className="min-w-0"><p className="text-xs font-medium">Special requirements</p><p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{papa.special_requirements}</p></div></div>}
-        </div>
-        <div className="space-y-2">
-          {legs.length === 0 ? (
-            <p className="rounded-lg border border-dashed p-5 text-center text-xs text-muted-foreground"><Plane className="mx-auto mb-2 h-4 w-4" aria-hidden="true" />Flight itinerary pending</p>
-          ) : legs.map((leg: any, index: number) => (
-            <div key={leg.id || index} className="rounded-lg border p-3">
-              <div className="flex items-center justify-between gap-2"><p className="font-mono text-sm font-semibold">{leg.flight_number || leg.adsb_callsign || "Flight pending"}</p><Badge variant={leg.status === "landed" ? "success" : leg.status === "cancelled" ? "destructive" : leg.status === "delayed" ? "warning" : "secondary"}>{statusLabel(leg.status, "Scheduled")}</Badge></div>
-              <div className="mt-2 flex items-center gap-2 text-xs"><span>{leg.departure_airport || "Origin pending"}</span><ArrowRight className="h-3 w-3 text-muted-foreground" aria-hidden="true" /><span className="sr-only">to</span><span>{leg.arrival_airport || "Destination pending"}</span></div>
-              <p className="mt-2 text-xs text-muted-foreground">{leg.actual_arrival ? "Arrived" : "Arrives"} {formatRoomDate(leg.actual_arrival || leg.scheduled_arrival)}</p>
-            </div>
-          ))}
-        </div>
-      </div>
-    </article>
+        </Line>
+        <Line name="Food">{dietaryNotes(papa)}</Line>
+        {papa.special_requirements && <Line name="Needs">{papa.special_requirements}</Line>}
+      </dl>
+    </PanelRow>
   )
 }

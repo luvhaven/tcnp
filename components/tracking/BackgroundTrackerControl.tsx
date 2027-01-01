@@ -122,21 +122,21 @@ export function BackgroundTrackerControl({ className = '' }: { className?: strin
   else summary = `Connected, but nothing received yet. Finish the steps below${sharing ? '' : ', and turn on location sharing above'}.`
 
   return (
-    <section className={`space-y-3 rounded-xl border p-4 ${className}`} aria-label="Background tracking" data-status={!status ? 'checking' : live ? 'live' : status.connected ? 'waiting' : 'off'}>
+    <section className={`space-y-3 rounded-lg border border-border p-4 ${className}`} aria-label="Background tracking" data-status={!status ? 'checking' : live ? 'live' : status.connected ? 'waiting' : 'off'}>
       <div>
-        <h3 className="flex items-center gap-2 font-medium">
-          <Icon className={`h-4 w-4 ${live ? 'text-emerald-600 dark:text-emerald-400' : waiting ? 'text-amber-600 dark:text-amber-400' : ''}`} aria-hidden />
+        <h3 className="flex items-center gap-2 text-row">
+          <Icon className={`h-5 w-5 shrink-0 ${live ? 'text-success-text' : waiting ? 'text-warning-text' : ''}`} aria-hidden="true" />
           Background tracking
         </h3>
-        <p className="mt-1 text-sm text-muted-foreground" role="status" aria-live="polite">{summary}</p>
+        <p className="mt-1 text-caption text-muted-foreground" role="status" aria-live="polite">{summary}</p>
         {platform === 'android' && status && !status.connected && (
-          <p className="mt-1 text-sm text-muted-foreground">On Android the TCNP app does this by itself. Use {TRACKER_APP_NAME} only if you prefer TCNP in the browser.</p>
+          <p className="mt-1 text-caption text-muted-foreground">On Android the TCNP app does this by itself. Use {TRACKER_APP_NAME} only if you prefer TCNP in the browser.</p>
         )}
-        {error && <p className="mt-1 text-sm text-destructive" role="alert">{error}</p>}
+        {error && <p className="mt-1 text-caption font-semibold text-warning-text" role="alert">{error}</p>}
       </div>
 
       {status && !status.connected && (
-        <ol className="list-decimal space-y-3 pl-5 text-sm">
+        <ol className="list-decimal space-y-3 pl-5 text-row font-normal">
           <li>
             <p>Install {TRACKER_APP_NAME}. It is free.</p>
             <Button asChild variant="outline" size="sm" className="mt-1.5">
@@ -145,20 +145,20 @@ export function BackgroundTrackerControl({ className = '' }: { className?: strin
           </li>
           <li>
             <p>Come back here and connect it to your TCNP account.</p>
-            <Button type="button" size="sm" className="mt-1.5" disabled={busy} pending={busy} onClick={() => void connect()}>Connect tracker</Button>
+            <Button type="button" variant="dark" size="sm" className="mt-1.5" disabled={busy} pending={busy} onClick={() => void connect()}>Connect tracker</Button>
           </li>
         </ol>
       )}
 
       {status?.connected && setup && (
-        <ol className="list-decimal space-y-3 pl-5 text-sm">
+        <ol className="list-decimal space-y-3 pl-5 text-row font-normal">
           <li>
-            <p>Open {TRACKER_APP_NAME} with this button and tap <span className="font-medium">OK</span> when it asks to apply the new configuration.</p>
+            <p>Open {TRACKER_APP_NAME} with this button and tap <span className="font-bold">OK</span> when it asks to apply the new configuration.</p>
             {/* A real link, tapped by the officer: phones refuse to open another app from a script. */}
-            <Button asChild size="sm" className="mt-1.5"><a href={setup.link}>Open {TRACKER_APP_NAME}</a></Button>
+            <Button asChild variant="dark" size="sm" className="mt-1.5"><a href={setup.link}>Open {TRACKER_APP_NAME}</a></Button>
           </li>
           <li>
-            <p>Come back here and start it. When the phone asks about location, choose <span className="font-medium">{always}</span>.</p>
+            <p>Come back here and start it. When the phone asks about location, choose <span className="font-bold">{always}</span>.</p>
             <Button asChild variant="outline" size="sm" className="mt-1.5"><a href={TRACKER_START_LINK}>Start tracking</a></Button>
           </li>
           <li>Return to TCNP. This card turns green within a minute.</li>
@@ -166,12 +166,12 @@ export function BackgroundTrackerControl({ className = '' }: { className?: strin
       )}
 
       {status?.connected && setup && (
-        <details className="text-sm text-muted-foreground">
-          <summary className="cursor-pointer">The button did not open the app</summary>
+        <details className="text-caption text-muted-foreground">
+          <summary className="flex min-h-11 cursor-pointer items-center font-semibold text-foreground underline underline-offset-4">The button did not open the app</summary>
           <div className="mt-2 space-y-1.5">
             <p>Open {TRACKER_APP_NAME}, go to its settings and enter these by hand:</p>
-            <p>Server URL: <span className="select-all break-all font-mono text-foreground">{setup.trackUrl}</span></p>
-            <p>Device identifier: <span className="select-all break-all font-mono text-foreground">{setup.token}</span></p>
+            <p>Server URL: <span className="select-all break-all font-semibold text-foreground">{setup.trackUrl}</span></p>
+            <p>Device identifier: <span className="select-all break-all font-semibold text-foreground">{setup.token}</span></p>
             <p>Location accuracy High, distance 0, interval 15, stop detection off, offline buffering off. Then switch tracking on.</p>
           </div>
         </details>
@@ -190,7 +190,7 @@ export function BackgroundTrackerControl({ className = '' }: { className?: strin
       )}
 
       {status?.connected && (
-        <p className="text-xs text-muted-foreground">
+        <p className="text-caption text-muted-foreground">
           {TRACKER_APP_NAME} uses more battery while it runs. Stop it when you come off duty, and do not swipe it closed while on duty: {platform === 'ios' ? 'an iPhone' : 'the phone'} stops tracking when the app is force-closed or the phone restarts, until you open it again.
         </p>
       )}

@@ -64,6 +64,9 @@ async function setup(t) {
       },
     }),
     '@/components/ui/list-state': { ListState: ({ isEmpty, empty, children }) => isEmpty ? empty : children },
+    '@/components/route/PageParts': parts({
+      Row: ({ title, detail, onOpen }) => React.createElement('li', null, React.createElement('button', { type: 'button', onClick: onOpen }, title, detail)),
+    }),
     '@/components/ui/empty-state': { EmptyState: ({ title, description }) => React.createElement('p', null, title, '. ', description) },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/components/den/ChooseProgramme': { __esModule: true, default: box('div') },
@@ -123,9 +126,9 @@ test('the Den sees every Papa with his needs in full and how many people to cate
   assert.match(text, /People to cater for5 2 Papas and 3 with them/)
   assert.match(text, /1 Papa has no entourage number yet/)
   const [ada, bola] = [...document.querySelectorAll('li button')].map(node => node.textContent)
-  for (const need of ['Dietary: No nuts', 'Food: Jollof rice', 'Water: On stage, Warm', 'Face towels: Yes', 'Entourage of 3']) assert.ok(ada.includes(need), need)
+  for (const need of ['Dietary: No nuts', 'Food: Jollof rice', 'Water: On stage, Warm', 'Face towels: Yes', 'entourage of 3']) assert.ok(ada.includes(need), need)
   assert.match(bola, /No needs recorded yet/)
-  assert.match(bola, /Entourage not given/)
+  assert.match(bola, /entourage not given/)
 
   await page.click([...document.querySelectorAll('li button')][0])
   const card = document.getElementById('edit-needs')

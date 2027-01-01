@@ -14,11 +14,11 @@ function initials(name?: string | null): string {
  * no photo or it cannot load. Lists get the small stored copy, fetched only
  * when it comes on screen, and the browser keeps it for every later message.
  */
-export function ChatPersonAvatar({ name, photo, className }: { name?: string | null; photo?: string | null; className?: string }) {
+export function ChatPersonAvatar({ name, photo, className, initialsClassName }: { name?: string | null; photo?: string | null; className?: string; initialsClassName?: string }) {
   const [failed, setFailed] = useState<string | null>(null)
   return (
-    <Avatar className={cn('h-8 w-8', className)}>
-      <AvatarFallback aria-hidden="true" className="text-[11px] font-semibold text-muted-foreground">{initials(name)}</AvatarFallback>
+    <Avatar className={cn('h-9 w-9', className)}>
+      <AvatarFallback aria-hidden="true" className={initialsClassName}>{initials(name)}</AvatarFallback>
       {photo && failed !== photo && <AvatarImage src={photo} onError={() => setFailed(photo)} className="absolute inset-0" />}
     </Avatar>
   )

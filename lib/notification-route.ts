@@ -58,11 +58,11 @@ export type UnitWorkTab = 'tasks' | 'team'
 
 /**
  * Units whose page has no Tasks or Programme team tab of its own. The Den
- * keeps its own Work tab (tasks) and Floor access on its overview (team);
+ * keeps its own Work tab (tasks) and an Officers tab (team);
  * Command opens its page.
  */
 const UNIT_WORK_TAB_OVERRIDES: Readonly<Record<string, Readonly<Record<UnitWorkTab, string>>>> = {
-  november_den: { tasks: '/den?tab=work', team: '/den' },
+  november_den: { tasks: '/den?tab=work', team: '/den?tab=team' },
   command: { tasks: '/command', team: '/command' },
 }
 
@@ -279,7 +279,7 @@ export function describeNotificationForDevice(
   if (kind === 'location_paused') return { title: 'Your location is paused', body: 'TCNP is not sharing your location. Open TCNP and keep it on screen so Command can see you.' }
   if (kind === 'password_reset_requested_for_you') return { title: 'Password reset requested', body: 'Someone asked to reset your password. If it was not you, open TCNP, change your password and tell Command.' }
   if (kind === 'signup_approved') return { title: 'Account approved', body: 'Your TCNP account has been approved. Sign in and add your headshot to your profile.' }
-  if (kind === 'do_assignment' || n.type === 'assignment') return { title: 'New duty assignment', body: 'You have been assigned as a Duty Officer. Open My Operations to see the journey and acknowledge it.' }
+  if (kind === 'do_assignment' || n.type === 'assignment') return { title: 'New duty assignment', body: 'You have been assigned as a Duty Officer. Open My Ops to see the journey and acknowledge it.' }
   if (kind === 'password_reset_request') return { title: 'Password reset awaiting approval', body: `${who ?? 'An officer'} has asked to reset their password. Review the request and approve or reject it.` }
   if (kind === 'birthday_0700' || n.type === 'birthday_reminder') return { title: whoShort ? `Birthday today: ${whoShort}` : 'Birthday today', body: who ? `${who} is celebrating today. Open Welfare to send your wishes.` : 'An officer is celebrating today. Open Welfare to see who and send your wishes.' }
   if (kind === 'den_task_assigned' || kind === 'unit_task_assigned') return { title: 'New task for you', body: 'Your unit has given you a task. Open TCNP to see what it is and when it is due.' }
@@ -299,7 +299,7 @@ export function describeNotificationForDevice(
   if ((typeof url === 'string' && url.startsWith('/chat?')) || n.type === 'chat') return { title: 'Chat update', body: 'There is new activity in one of your conversations. Open it to read and reply.' }
   if (n.type === 'call_sign') return { title: 'Journey call sign', body: 'A journey has reported a new status. Open Operations Monitor to follow it.' }
   // Before the journey line: a reminder says something is due, not that it changed.
-  if (n.type === 'reminder' && !kind) return { title: 'Reminder', body: n.journey_id ? 'One of your journeys is due. Open My Operations to see what needs doing.' : 'Something on your schedule is due. Open TCNP to see what needs doing.' }
+  if (n.type === 'reminder' && !kind) return { title: 'Reminder', body: n.journey_id ? 'One of your journeys is due. Open My Ops to see what needs doing.' : 'Something on your schedule is due. Open TCNP to see what needs doing.' }
   if (n.journey_id) return { title: 'Journey update', body: 'A journey you are part of has changed. Open it to review the details and act.' }
   if (n.type === 'reminder') return { title: 'Reminder', body: 'Something on your schedule is due. Open TCNP to see what needs doing.' }
   if (n.type === 'alert' || n.type === 'warning' || n.type === 'error') return { title: 'Action needed', body: 'An alert needs your attention. Open TCNP to review it and respond.' }

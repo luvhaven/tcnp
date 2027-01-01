@@ -2,29 +2,28 @@
 
 import { useMemo, useState, type FormEvent } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { motion, AnimatePresence } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
 import { papaChoices } from "@/lib/papa-reuse"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Badge } from "@/components/ui/badge"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { EmptyState } from "@/components/ui/empty-state"
 import { ListState } from "@/components/ui/list-state"
 import { Skeleton } from "@/components/ui/skeleton"
 import {
-  Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle,
+  Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Armchair, Plus, Pencil, Trash2, CalendarDays, Landmark, ListOrdered, UserPlus, X, TriangleAlert } from "lucide-react"
+import { Pencil, Plus, Trash2, TriangleAlert } from "lucide-react"
+import { Section, Toolbar } from "@/components/route/PageParts"
+import { PanelNotice, WarningText } from "@/components/units/panel-parts"
 import { formatLagosDate, todayInLagos } from "@/lib/lagos-date"
 import { mustSave } from "@/lib/save-check"
 import { useProgrammes } from "@/lib/use-programmes"
@@ -479,38 +478,19 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-            <Armchair className="h-6 w-6 text-primary" /> Seat Arrangements
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            Seating of the day per programme, ordered by session.
-            {canEdit ? " Select a seat to assign who sits in it." : ""}
-          </p>
-        </div>
-        {canEdit && (
-          <Button onClick={openCreate} className="gap-1">
-            <Plus className="h-4 w-4" /> New Arrangement
-          </Button>
-        )}
-      </div>
-
-      {/* Filters */}
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="space-y-5">
+      <Toolbar className="gap-x-2">
         <Select value={filterProgram} onValueChange={setPickedProgram}>
-          <SelectTrigger aria-label="Show arrangements for" className="w-[12.5rem] h-9"><SelectValue placeholder="Programme" /></SelectTrigger>
+          <SelectTrigger aria-label="Show arrangements for" className="w-full bg-card sm:w-64"><SelectValue placeholder="Programme" /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">All programmes</SelectItem>
             {programs.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
           </SelectContent>
         </Select>
-        <Input type="date" aria-label="Show one date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="h-9 w-[10rem]" />
-        {filterDate && (
-          <Button variant="ghost" size="sm" onClick={() => setFilterDate("")}>Clear date</Button>
-        )}
-      </div>
+        <div className="w-44"><Input type="date" aria-label="Show one date" value={filterDate} onChange={(e) => setFilterDate(e.target.value)} className="bg-card" /></div>
+        {filterDate && <Button variant="ghost" onClick={() => setFilterDate("")}>Clear date</Button>}
+        {canEdit && <Button onClick={openCreate} className="ml-auto"><Plus aria-hidden="true" />New plan</Button>}
+      </Toolbar>
 
       <ListState
         query={arrangementsQuery}
@@ -519,10 +499,8 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
         skeleton={<div className="space-y-3">{[0, 1].map(i => <Skeleton key={i} className="h-48 rounded-xl" />)}</div>}
         empty={(
           <EmptyState
-            icon={Armchair}
             title={arrangements.length > 0 ? "No seat arrangements match these filters" : "No seat arrangements yet"}
             description={arrangements.length > 0 ? "Choose All programmes or clear the date to see the others." : canEdit ? "Create the seating of the day for a programme session." : "Arrangements appear here once Victor adds them."}
-            className="rounded-xl border"
           />
         )}
       >
@@ -530,152 +508,99 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
       <ListState query={assignmentsQuery} isEmpty={false} empty={null} errorTitle="Who is seated could not be loaded" skeleton={<Skeleton className="h-48 rounded-xl" />}>
         <div className="space-y-6">
           {grouped.map(group => (
-            <div key={group.date}>
-              <p className="mb-2 flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                <CalendarDays className="h-4 w-4" aria-hidden="true" /> {formatLagosDate(group.date, group.date)}
-              </p>
+            <Section key={group.date} title={formatLagosDate(group.date, group.date)}>
               <div className="space-y-4">
-                <AnimatePresence>
-                  {group.sessions.map(a => (
-                    <motion.div key={a.id} layout initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}>
-                      <Card className="card-hover overflow-hidden">
-                        <CardHeader className="pb-3">
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-                                <Badge variant="secondary" className="gap-1 text-xs uppercase">
-                                  <ListOrdered className="h-3 w-3" /> Session {a.session_order}
-                                </Badge>
-                                <span>{a.session_name}</span>
-                              </CardTitle>
-                              <CardDescription className="mt-1 flex flex-wrap items-center gap-2">
-                                {a.programs?.name && <Badge variant="outline" className="text-xs">{a.programs.name}</Badge>}
-                                {a.theatres?.name && (
-                                  <span className="inline-flex items-center gap-1 text-xs">
-                                    <Landmark className="h-3 w-3" /> {a.theatres.name}
-                                  </span>
-                                )}
-                              </CardDescription>
-                            </div>
-                            {canEdit && (
-                              <div className="flex shrink-0 gap-1">
-                                <Button aria-label={`Edit ${a.session_name}`} variant="ghost" size="icon" className="h-9 w-9" onClick={() => openEdit(a)}><Pencil className="h-4 w-4" aria-hidden="true" /></Button>
-                                <Button aria-label={`Delete ${a.session_name}`}
-                                  variant="ghost" size="icon" className="h-9 w-9 text-destructive"
-                                  onClick={async () => {
-                                    const ok = await confirm({ title: "Delete arrangement?", message: `${a.session_name} on ${formatLagosDate(a.arrangement_date, a.arrangement_date)} and everyone seated in it will be removed.`, confirmText: "Delete arrangement", variant: "destructive" })
-                                    if (ok) deleteMutation.mutate(a.id)
-                                  }}
-                                >
-                                  <Trash2 className="h-4 w-4" aria-hidden="true" />
-                                </Button>
-                              </div>
-                            )}
+                {group.sessions.map(a => {
+                  const total = a.layout.rows.reduce((sum, r) => sum + r.seats.length, 0)
+                  const taken = a.layout.rows.reduce(
+                    (sum, r) => sum + r.seats.filter((seat, si) => assignmentsBySeat.has(`${a.id}::${r.label}::${si + 1}`) || seat).length,
+                    0
+                  )
+                  const clashes = assignments.filter(x => x.arrangement_id === a.id && isDoubleBooked(x)).length
+                  const off = guestsOffPlan(a.layout.rows, seatingOf(a.id).map(seatedGuest))
+                  return (
+                    <article key={a.id} aria-label={a.session_name} className="min-w-0 rounded-xl bg-card p-4 [--sf:var(--card)]">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="break-words text-title-sm">{a.session_name}</h3>
+                          <p className="mt-0.5 break-words text-caption text-muted-foreground">{[`Session ${a.session_order}`, a.programs?.name, a.theatres?.name].filter(Boolean).join(", ")}</p>
+                          <div className="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1">
+                            {total > 0 && <span className="text-row tabular-nums">{taken} of {total} seats filled</span>}
+                            {clashes > 0 && <WarningText>{clashes} seated twice</WarningText>}
                           </div>
-                        </CardHeader>
-                        <CardContent className="space-y-3">
-                          {/* Stage marker */}
-                          <div className="mx-auto w-2/3 rounded-t-3xl border border-b-0 border-dashed border-primary/40 py-1 text-center text-xs uppercase tracking-[0.3em] text-primary">
-                            Mount Sinai (Stage)
+                        </div>
+                        {canEdit && (
+                          <div className="-mr-2 -mt-2 flex shrink-0">
+                            <Button aria-label={`Edit ${a.session_name}`} variant="ghost" size="icon" onClick={() => openEdit(a)}><Pencil aria-hidden="true" /></Button>
+                            <Button aria-label={`Delete ${a.session_name}`}
+                              variant="ghost" size="icon"
+                              onClick={async () => {
+                                const ok = await confirm({ title: "Delete arrangement?", message: `${a.session_name} on ${formatLagosDate(a.arrangement_date, a.arrangement_date)} and everyone seated in it will be removed.`, confirmText: "Delete arrangement", variant: "destructive" })
+                                if (ok) deleteMutation.mutate(a.id)
+                              }}
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </Button>
                           </div>
-                          {/* Seat map */}
-                          <div className="space-y-2 overflow-x-auto pb-2">
-                            {a.layout.rows.length === 0 ? (
-                              <p className="text-center text-sm text-muted-foreground">No seat map defined.</p>
-                            ) : (
-                              a.layout.rows.map((row, ri) => (
-                                <div key={ri} className="flex items-center gap-2">
-                                  <span className="sticky left-0 z-[1] w-14 shrink-0 break-words bg-card pr-1 text-right text-xs font-semibold text-muted-foreground">{row.label}</span>
-                                  <div className="flex gap-1.5">
-                                    {row.seats.map((seat, si) => {
-                                      const seatLabel = String(si + 1)
-                                      const assignment = assignmentsBySeat.get(`${a.id}::${row.label}::${seatLabel}`)
-                                      // An assignment supersedes the name typed
-                                      // into the layout JSON; arrangements made
-                                      // before seat assignments existed still
-                                      // show the text they were created with.
-                                      const occupant = assignment ? displayName(assignment) : seat
-                                      const clash = assignment ? isDoubleBooked(assignment) : false
-                                      const label = occupant
-                                        ? `${row.label} seat ${seatLabel} — ${occupant}${clash ? " (seated more than once)" : ""}`
-                                        : `${row.label} seat ${seatLabel} — empty`
-                                      const seatClasses = cn(
-                                        "flex h-11 min-w-[64px] max-w-[130px] sm:h-9 items-center justify-center gap-1 rounded-md border px-2 text-xs font-medium",
-                                        clash
-                                          ? "border-destructive/60 bg-destructive/10 text-foreground"
-                                          : occupant
-                                            ? "border-primary/40 bg-primary/10 text-foreground"
-                                            : "border-dashed border-muted-foreground/30 text-muted-foreground"
-                                      )
+                        )}
+                      </div>
 
-                                      if (!canEdit) {
-                                        return (
-                                          <div key={si} title={label} aria-label={label} className={seatClasses}>
-                                            {clash && <TriangleAlert className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" />}
-                                            <span className="truncate">{occupant || "—"}</span>
-                                          </div>
-                                        )
-                                      }
+                      {off.length > 0 && (
+                        <PanelNotice className="mt-3">No seat on this plan: {off.map(guest => guest.name).join(", ")}.{canEdit ? " Edit the plan and add their names to a row to seat them." : ""}</PanelNotice>
+                      )}
 
-                                      return (
-                                        <button
-                                          key={si}
-                                          type="button"
-                                          title={label}
-                                          aria-label={`${label}. Assign occupant.`}
-                                          onClick={() => openSeat(a.id, row.label, seatLabel, seat, assignment)}
-                                          className={cn(seatClasses, "transition-colors hover:border-primary hover:bg-primary/20")}
-                                        >
-                                          {clash && <TriangleAlert className="h-3 w-3 shrink-0 text-destructive" aria-hidden="true" />}
-                                          <span className="truncate">{occupant || "—"}</span>
-                                        </button>
-                                      )
-                                    })}
-                                  </div>
+                      {a.layout.rows.length === 0 ? (
+                        <p className="mt-3 text-body text-muted-foreground">No rows on this plan yet.</p>
+                      ) : (
+                        <>
+                          {/* Which way the room faces. */}
+                          <p className="mt-4 border-b-4 border-foreground pb-1 text-center text-caption font-semibold">Mount Sinai (stage)</p>
+                          {canEdit && <p className="mt-2 text-caption text-muted-foreground">Tap a seat to choose who sits in it.</p>}
+                          <div className="mt-3 space-y-2 overflow-x-auto pb-2" tabIndex={0} role="group" aria-label={`Seats for ${a.session_name}`}>
+                            {a.layout.rows.map((row, ri) => (
+                              <div key={ri} className="flex items-center gap-2">
+                                <span className="sticky left-0 z-[1] flex min-h-11 w-16 shrink-0 items-center break-words bg-card pr-1 text-caption font-semibold">{row.label}</span>
+                                <div className="flex gap-1.5">
+                                  {row.seats.map((seat, si) => {
+                                    const seatLabel = String(si + 1)
+                                    const assignment = assignmentsBySeat.get(`${a.id}::${row.label}::${seatLabel}`)
+                                    // An assignment supersedes the name typed
+                                    // into the layout JSON; arrangements made
+                                    // before seat assignments existed still
+                                    // show the text they were created with.
+                                    const occupant = assignment ? displayName(assignment) : seat
+                                    const clash = assignment ? isDoubleBooked(assignment) : false
+                                    const label = `${row.label} seat ${seatLabel}, ${occupant ? `${occupant}${clash ? " (seated more than once)" : ""}` : "empty"}`
+                                    const seatClasses = cn(
+                                      "flex h-11 min-w-16 max-w-[9.375rem] items-center justify-center gap-1 rounded-md border-[1.5px] px-2 text-caption",
+                                      clash
+                                        ? "border-warning bg-warning-wash font-semibold"
+                                        : occupant
+                                          ? "border-transparent bg-muted font-semibold"
+                                          : "border-dashed border-input text-muted-foreground"
+                                    )
+                                    const inside = (
+                                      <>
+                                        {clash && <TriangleAlert className="h-4 w-4 shrink-0 text-warning-text" aria-hidden="true" />}
+                                        <span className="truncate">{occupant || seatLabel}</span>
+                                      </>
+                                    )
+                                    return canEdit
+                                      ? <button key={si} type="button" title={label} aria-label={`${label}. Assign occupant.`} onClick={() => openSeat(a.id, row.label, seatLabel, seat, assignment)} className={cn(seatClasses, "hover:border-foreground focus-visible:outline-offset-[-3px]")}>{inside}</button>
+                                      : <div key={si} role="img" title={label} aria-label={label} className={seatClasses}>{inside}</div>
+                                  })}
                                 </div>
-                              ))
-                            )}
-                          </div>
-                          {(() => {
-                            const total = a.layout.rows.reduce((sum, r) => sum + r.seats.length, 0)
-                            const taken = a.layout.rows.reduce(
-                              (sum, r) => sum + r.seats.filter((seat, si) =>
-                                assignmentsBySeat.has(`${a.id}::${r.label}::${si + 1}`) || seat
-                              ).length,
-                              0
-                            )
-                            const clashes = assignments.filter(x => x.arrangement_id === a.id && isDoubleBooked(x)).length
-                            if (total === 0) return null
-                            return (
-                              <div className="flex flex-wrap items-center gap-2 border-t pt-2 text-xs text-muted-foreground">
-                                <span className="tabular-nums">{taken} of {total} seats filled</span>
-                                {clashes > 0 && (
-                                  <Badge variant="destructive" className="gap-1">
-                                    <TriangleAlert className="h-3 w-3" aria-hidden="true" />
-                                    {clashes} seated twice
-                                  </Badge>
-                                )}
                               </div>
-                            )
-                          })()}
-                          {(() => {
-                            const off = guestsOffPlan(a.layout.rows, seatingOf(a.id).map(seatedGuest))
-                            if (off.length === 0) return null
-                            return (
-                              <p className="flex items-start gap-2 rounded-lg border border-warning/40 bg-warning/5 p-2.5 text-xs">
-                                <TriangleAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />
-                                <span>No seat on this plan: {off.map(guest => guest.name).join(", ")}.{canEdit ? " Edit the plan and add their names to a row to seat them." : ""}</span>
-                              </p>
-                            )
-                          })()}
-                          {a.notes && <p className="border-t pt-2 text-xs text-muted-foreground">{a.notes}</p>}
-                        </CardContent>
-                      </Card>
-                    </motion.div>
-                  ))}
-                </AnimatePresence>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                      {a.notes && <p className="mt-3 whitespace-pre-line break-words border-t border-border pt-3 text-body">{a.notes}</p>}
+                    </article>
+                  )
+                })}
               </div>
-            </div>
+            </Section>
           ))}
         </div>
       </ListState>
@@ -683,10 +608,10 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
 
       {/* Seat assignment dialog */}
       <Dialog open={!!seatTarget} onOpenChange={(open) => !open && setSeatTarget(null)} dirty={JSON.stringify(seatForm) !== JSON.stringify(openedSeatForm)}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>
-              {seatTarget ? `${seatTarget.rowLabel} · seat ${seatTarget.seatLabel}` : "Assign seat"}
+              {seatTarget ? `${seatTarget.rowLabel}, seat ${seatTarget.seatLabel}` : "Assign seat"}
             </DialogTitle>
             <DialogDescription>
               Pick someone already in the system so the seat links to their record, or type a name for a guest who has none.
@@ -698,105 +623,83 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
               `${seatTarget.arrangementId}::${seatTarget.rowLabel}::${seatTarget.seatLabel}`
             )
             return (
-              <form onSubmit={(e) => { e.preventDefault(); if (!assignMutation.isPending) assignMutation.mutate() }} className="mt-2 space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="seat-occupant-kind">Occupant</Label>
-                  <Select
-                    value={seatForm.kind}
-                    onValueChange={(v) => setSeatForm({ ...seatForm, kind: v as typeof seatForm.kind })}
-                  >
-                    <SelectTrigger id="seat-occupant-kind"><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="minister">Senior minister</SelectItem>
-                      <SelectItem value="papa">Papa</SelectItem>
-                      <SelectItem value="other">Other guest (name only)</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
-
-                {seatForm.kind === "minister" && (
-                  <div className="space-y-2">
-                    <Label htmlFor="seat-minister">Senior minister</Label>
-                    <Select value={seatForm.ministerId} onValueChange={(v) => setSeatForm({ ...seatForm, ministerId: v })}>
-                      <SelectTrigger id="seat-minister"><SelectValue placeholder={ministersQuery.isLoading ? "Loading…" : "Choose a senior minister"} /></SelectTrigger>
+              <form onSubmit={(e) => { e.preventDefault(); if (!assignMutation.isPending) assignMutation.mutate() }} className="mt-4 space-y-4">
+                <Field id="seat-occupant-kind" label="Who sits here">
+                  {(control) => (
+                    <Select value={seatForm.kind} onValueChange={(v) => setSeatForm({ ...seatForm, kind: v as typeof seatForm.kind })}>
+                      <SelectTrigger {...control}><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {ministers.map((m: any) => (
-                          <SelectItem key={m.id} value={m.id}>
-                            {m.title ? `${m.title} ` : ""}{m.full_name}{m.organization ? ` · ${m.organization}` : ""}
-                          </SelectItem>
-                        ))}
+                        <SelectItem value="minister">Senior minister</SelectItem>
+                        <SelectItem value="papa">Papa</SelectItem>
+                        <SelectItem value="other">Other guest (name only)</SelectItem>
                       </SelectContent>
                     </Select>
+                  )}
+                </Field>
+
+                {seatForm.kind === "minister" && (
+                  <>
+                    <Field id="seat-minister" label="Senior minister" hint={ministersQuery.isSuccess && ministers.length === 0 ? "No senior ministers are recorded yet. Choose Other guest to type a name." : undefined}>
+                      {(control) => (
+                        <Select value={seatForm.ministerId} onValueChange={(v) => setSeatForm({ ...seatForm, ministerId: v })}>
+                          <SelectTrigger {...control}><SelectValue placeholder={ministersQuery.isLoading ? "Loading…" : "Choose a senior minister"} /></SelectTrigger>
+                          <SelectContent>
+                            {ministers.map((m: any) => (
+                              <SelectItem key={m.id} value={m.id}>
+                                {m.title ? `${m.title} ` : ""}{m.full_name}{m.organization ? `, ${m.organization}` : ""}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </Field>
                     {ministersQuery.isError && !ministersQuery.data && (
-                      <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The senior ministers could not be loaded.<Button type="button" size="sm" variant="outline" pending={ministersQuery.isFetching} onClick={() => void ministersQuery.refetch()}>Retry</Button></p>
+                      <PanelNotice role="alert" onRetry={() => void ministersQuery.refetch()} retrying={ministersQuery.isFetching}>The senior ministers could not be loaded.</PanelNotice>
                     )}
-                    {ministersQuery.isSuccess && ministers.length === 0 && (
-                      <p className="text-xs text-muted-foreground">No senior ministers are recorded yet. Choose Other guest to type a name.</p>
-                    )}
-                  </div>
+                  </>
                 )}
 
                 {seatForm.kind === "papa" && (
-                  <div className="space-y-2">
-                    <Label htmlFor="seat-papa">Papa</Label>
-                    <Select value={seatForm.papaId} onValueChange={(v) => setSeatForm({ ...seatForm, papaId: v })}>
-                      <SelectTrigger id="seat-papa"><SelectValue placeholder={papasQuery.isLoading ? "Loading…" : "Choose a Papa"} /></SelectTrigger>
-                      <SelectContent>
-                        {papaChoices(papas, {
-                          programId: arrangements.find((a: any) => a.id === seatTarget.arrangementId)?.program_id,
-                          selectedId: seatForm.papaId,
-                          programmes: programs,
-                        }).map((pp) => (
-                          <SelectItem key={pp.id} value={pp.id}>{pp.label}</SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                  <>
+                    <Field id="seat-papa" label="Papa">
+                      {(control) => (
+                        <Select value={seatForm.papaId} onValueChange={(v) => setSeatForm({ ...seatForm, papaId: v })}>
+                          <SelectTrigger {...control}><SelectValue placeholder={papasQuery.isLoading ? "Loading…" : "Choose a Papa"} /></SelectTrigger>
+                          <SelectContent>
+                            {papaChoices(papas, {
+                              programId: arrangements.find((a: any) => a.id === seatTarget.arrangementId)?.program_id,
+                              selectedId: seatForm.papaId,
+                              programmes: programs,
+                            }).map((pp) => (
+                              <SelectItem key={pp.id} value={pp.id}>{pp.label}</SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      )}
+                    </Field>
                     {papasQuery.isError && !papasQuery.data && (
-                      <p role="alert" className="flex flex-wrap items-center gap-2 text-xs text-destructive">The Papas could not be loaded.<Button type="button" size="sm" variant="outline" pending={papasQuery.isFetching} onClick={() => void papasQuery.refetch()}>Retry</Button></p>
+                      <PanelNotice role="alert" onRetry={() => void papasQuery.refetch()} retrying={papasQuery.isFetching}>The Papas could not be loaded.</PanelNotice>
                     )}
-                  </div>
+                  </>
                 )}
 
                 {seatForm.kind === "other" && (
-                  <div className="space-y-2">
-                    <Label htmlFor="seat-name">Name</Label>
-                    <Input
-                      id="seat-name"
-                      value={seatForm.occupantName}
-                      onChange={(e) => setSeatForm({ ...seatForm, occupantName: e.target.value })}
-                      placeholder="Name as it should read on the plan"
-                    />
-                  </div>
+                  <Field id="seat-name" label="Name">
+                    {(control) => <Input {...control} value={seatForm.occupantName} onChange={(e) => setSeatForm({ ...seatForm, occupantName: e.target.value })} placeholder="Name as it should read on the plan" />}
+                  </Field>
                 )}
 
-                <div className="space-y-2">
-                  <Label htmlFor="seat-notes">Notes</Label>
-                  <Input
-                    id="seat-notes"
-                    value={seatForm.notes}
-                    onChange={(e) => setSeatForm({ ...seatForm, notes: e.target.value })}
-                    placeholder="Aisle seat, needs assistance…"
-                  />
-                </div>
+                <Field id="seat-notes" label="Notes">
+                  {(control) => <Input {...control} value={seatForm.notes} onChange={(e) => setSeatForm({ ...seatForm, notes: e.target.value })} placeholder="Aisle seat, needs assistance" />}
+                </Field>
 
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <DialogClose className="flex-1">Cancel</DialogClose>
-                  {(existing || seatTarget.fallbackName) && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      className="gap-1 text-destructive"
-                      pending={unassignMutation.isPending}
-                      onClick={() => unassignMutation.mutate({ id: existing?.id ?? null, target: seatTarget })}
-                    >
-                      {!unassignMutation.isPending && <X className="h-4 w-4" aria-hidden="true" />} Clear seat
-                    </Button>
-                  )}
-                  <Button type="submit" className="flex-1 gap-1" disabled={assignMutation.isPending}>
-                    <UserPlus className="h-4 w-4" aria-hidden="true" />
-                    {assignMutation.isPending ? "Saving…" : existing ? "Update" : "Assign"}
-                  </Button>
-                </div>
+                {(existing || seatTarget.fallbackName) && (
+                  <Button type="button" variant="outline" className="w-full" pending={unassignMutation.isPending} onClick={() => unassignMutation.mutate({ id: existing?.id ?? null, target: seatTarget })}>Clear seat</Button>
+                )}
+                <DialogFooter>
+                  <DialogClose size="lg">Cancel</DialogClose>
+                  <Button type="submit" size="lg" pending={assignMutation.isPending}>{existing ? "Save seat" : "Assign seat"}</Button>
+                </DialogFooter>
               </form>
             )
           })()}
@@ -805,75 +708,59 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
 
       {/* Create / edit dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(form) !== JSON.stringify(openedForm)}>
-        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? "Edit Arrangement" : "New Seat Arrangement"}</DialogTitle>
+            <DialogTitle>{editing ? "Edit the seating plan" : "New seating plan"}</DialogTitle>
             <DialogDescription>
               One line per row: the row&apos;s name, a colon, then its seats separated by commas. Leave a seat blank to keep it empty.
               {editing && openedSeating.length > 0 ? " Guests already seated are shown by name. Move a name to move the guest; remove it and they lose the seat." : " Tap a seat on the plan afterwards to choose a senior minister or Papa for it."}
             </DialogDescription>
           </DialogHeader>
-          <form onSubmit={(e) => void submitArrangement(e)} className="mt-2 space-y-4">
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="seat-programme">Programme *</Label>
-                <Select value={form.program_id} onValueChange={(v) => setForm({ ...form, program_id: v })}>
-                  <SelectTrigger id="seat-programme"><SelectValue placeholder="Choose a programme" /></SelectTrigger>
-                  <SelectContent>
-                    {formProgrammes.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="seat-theatre">Theatre</Label>
-                <Select value={form.theatre_id || "none"} onValueChange={(v) => setForm({ ...form, theatre_id: v === "none" ? "" : v })}>
-                  <SelectTrigger id="seat-theatre"><SelectValue placeholder="None" /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="none">None</SelectItem>
-                    {theatres.map((t: any) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
-                    {/* Still listed while the theatres load, so the current choice never looks blank. */}
-                    {form.theatre_id && !theatres.some((t: any) => t.id === form.theatre_id) && <SelectItem value={form.theatre_id}>{editing?.theatres?.name ?? "Current theatre"}</SelectItem>}
-                  </SelectContent>
-                </Select>
-                {theatresFailed && theatres.length === 0 && <p role="alert" className="text-xs text-destructive">The theatres could not be loaded.</p>}
-              </div>
+          <form onSubmit={(e) => void submitArrangement(e)} className="mt-4 space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field id="seat-programme" label="Programme" required>
+                {(control) => (
+                  <Select value={form.program_id} onValueChange={(v) => setForm({ ...form, program_id: v })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="Choose a programme" /></SelectTrigger>
+                    <SelectContent>
+                      {formProgrammes.map((p: any) => <SelectItem key={p.id} value={p.id}>{p.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="seat-theatre" label="Theatre" error={theatresFailed && theatres.length === 0 ? "The theatres could not be loaded." : undefined}>
+                {(control) => (
+                  <Select value={form.theatre_id || "none"} onValueChange={(v) => setForm({ ...form, theatre_id: v === "none" ? "" : v })}>
+                    <SelectTrigger {...control}><SelectValue placeholder="None" /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="none">None</SelectItem>
+                      {theatres.map((t: any) => <SelectItem key={t.id} value={t.id}>{t.name}</SelectItem>)}
+                      {/* Still listed while the theatres load, so the current choice never looks blank. */}
+                      {form.theatre_id && !theatres.some((t: any) => t.id === form.theatre_id) && <SelectItem value={form.theatre_id}>{editing?.theatres?.name ?? "Current theatre"}</SelectItem>}
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="seat-session" label="Session name" required className="sm:col-span-2">
+                {(control) => <Input {...control} value={form.session_name} onChange={(e) => setForm({ ...form, session_name: e.target.value })} placeholder="Morning session" required />}
+              </Field>
+              <Field id="seat-date" label="Date" required>
+                {(control) => <Input {...control} type="date" value={form.arrangement_date} onChange={(e) => setForm({ ...form, arrangement_date: e.target.value })} required />}
+              </Field>
+              <Field id="seat-order" label="Order in the day" required>
+                {(control) => <Input {...control} type="number" inputMode="numeric" min="1" value={form.session_order} onChange={(e) => setForm({ ...form, session_order: e.target.value })} required />}
+              </Field>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <div className="space-y-2">
-                <Label htmlFor="seat-date">Date *</Label>
-                <Input id="seat-date" type="date" value={form.arrangement_date} onChange={(e) => setForm({ ...form, arrangement_date: e.target.value })} required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="seat-session">Session name *</Label>
-                <Input id="seat-session" value={form.session_name} onChange={(e) => setForm({ ...form, session_name: e.target.value })} placeholder="Morning Session" required />
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="seat-order">Order *</Label>
-                <Input id="seat-order" type="number" min="1" value={form.session_order} onChange={(e) => setForm({ ...form, session_order: e.target.value })} required />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="seat-rows">Seat rows *</Label>
-              <Textarea
-                id="seat-rows"
-                rows={6}
-                value={form.rowsText}
-                onChange={(e) => setForm({ ...form, rowsText: e.target.value })}
-                placeholder={"Row A: Prof, Duchess, Papa Smith\nRow B: Pastor A, , Pastor B"}
-                className="font-mono text-base sm:text-xs"
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="seat-plan-notes">Notes</Label>
-              <Textarea id="seat-plan-notes" rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Protocol notes for Deltas at this session…" />
-            </div>
-            <div className="flex gap-2 pt-1">
-              <DialogClose className="flex-1">Cancel</DialogClose>
-              <Button type="submit" className="flex-1" pending={saveMutation.isPending}>
-                {saveMutation.isPending ? "Saving…" : editing ? "Save Changes" : "Create"}
-              </Button>
-            </div>
+            <Field id="seat-rows" label="Seat rows" required>
+              {(control) => <Textarea {...control} rows={6} value={form.rowsText} onChange={(e) => setForm({ ...form, rowsText: e.target.value })} placeholder={"Row A: Prof, Duchess, Papa Smith\nRow B: Pastor A, , Pastor B"} required />}
+            </Field>
+            <Field id="seat-plan-notes" label="Notes">
+              {(control) => <Textarea {...control} rows={2} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder="Protocol notes for Deltas at this session" />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveMutation.isPending}>{editing ? "Save plan" : "Create plan"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>

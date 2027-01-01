@@ -169,32 +169,31 @@ test('the chat screen offers photos by room and sends them to that room\'s folde
   assert.match(system, /\{canPhoto && !editingMessage && <>/)
 })
 
-test('the message box: one rounded field with the photo button inside and a round send button', () => {
+test('the message box: the photo button, a field with its own outline, then the orange send button', () => {
   const system = read('components/chat/ChatSystem.tsx')
-  const from = system.indexOf('<div className="relative flex items-end gap-2">')
+  const from = system.indexOf('<div className="relative flex items-end gap-1.5">')
   const box = system.slice(from, system.indexOf('<SeenByDialog', from))
   assert.ok(from > 0)
-  const field = box.indexOf('rounded-3xl bg-muted/70')
   const photoButton = box.indexOf("aria-label={photo ? 'Choose a different photo' : 'Send a photo'}")
   const textarea = box.indexOf('<textarea ref={textareaRef}')
-  const fieldEnd = box.indexOf('</div>', textarea)
+  const fieldEnd = box.indexOf('/>', box.indexOf('className=', textarea))
   const send = box.indexOf("aria-label={editingMessage ? 'Save edited message' : 'Send message'}")
   const mentions = box.indexOf('id="chat-mention-list"')
-  assert.ok(field > 0 && photoButton > field && textarea > photoButton && fieldEnd > textarea && send > fieldEnd && mentions > send)
-  // Touch targets stay 44 px; the text stays 16 px on phones so iPhones do not zoom.
-  assert.match(box.slice(photoButton, textarea), /h-11 w-11 shrink-0 rounded-full/)
-  assert.match(box.slice(send, mentions), /h-11 w-11 shrink-0 rounded-full/)
-  assert.match(box.slice(textarea, fieldEnd), /min-h-11[^"']*text-base[^"']*sm:text-sm/)
+  assert.ok(photoButton > 0 && textarea > photoButton && fieldEnd > textarea && send > fieldEnd && mentions > send)
+  // Touch targets are at least 44 px; the text is 16 px everywhere, so iPhones do not zoom.
+  assert.match(box.slice(photoButton, textarea), /h-12 w-11 shrink-0/)
+  assert.match(box.slice(send, mentions), /h-12 w-12 shrink-0/)
+  assert.match(box.slice(textarea, fieldEnd), /min-h-12[^"']*text-body-lg/)
+  assert.doesNotMatch(box.slice(textarea, fieldEnd), /text-(?:xs|sm|caption|body)[\s"']/)
   // Same limits and keys; sending needs text, a photo or checked documents.
   assert.match(box, /maxLength=\{4000\} rows=\{1\}/)
   assert.match(box, /if \(event\.key === 'Enter' && !event\.shiftKey && !coarse\) \{ event\.preventDefault\(\); void send\(\) \}/)
   assert.match(box, /disabled=\{!chat\.allowed \|\| \(!draft\.trim\(\) && !\(\(photo \|\| uploads\.ready\.length > 0\) && !editingMessage\)\) \|\| \(uploads\.busy && !editingMessage\) \|\| \(sending && Boolean\(editingMessage\)\) \|\| stagingPhoto \|\| Boolean\(failedMessage\) \|\| chat\.connection === 'offline'\}/)
   assert.match(box, /\(photo \|\| uploads\.items\.length > 0\) && !editingMessage \? 'Add a caption…'/)
-  // Focus is shown by the rounded field's own ring. The app-wide square
-  // outline is switched off on the text area inside it (a plain outline-none
-  // loses to that rule), and there is no hover tooltip over the box.
-  assert.match(box.slice(textarea, fieldEnd), /outline-none focus-visible:outline-none/)
-  assert.match(box.slice(field, photoButton), /focus-within:ring-2 focus-within:ring-primary\/35/)
+  // The field has an outline of its own, so the app-wide focus ring shows on
+  // it and must not be switched off. There is no hover tooltip over the box.
+  assert.match(box.slice(textarea, fieldEnd), /border-\[1\.5px\] border-input/)
+  assert.doesNotMatch(box.slice(textarea, fieldEnd), /outline-none/)
   assert.doesNotMatch(box.slice(textarea, fieldEnd), /title=/)
   // The standing "mention someone" tip is for keyboards; phones get the space back.
   // No standing hints under the box: mentions are explained in the chat help.

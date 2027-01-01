@@ -45,15 +45,19 @@ function component(path, name, props, imports, globals) {
   }
 }
 
+const names = new Proxy({}, { get: (_target, name) => String(name) })
+const ROUTE = { 'lucide-react': names, '@/components/route/PageHood': names, '@/components/route/PageParts': names, '@/components/route/EmptyRoad': names, '@/components/ui/button': names, '@/components/ui/dialog': names }
+
 function roomList(props) {
   const chosen = []
-  const ui = component('components/chat/ChatRoomList.tsx', 'ChatRoomList', { rooms: ROOMS, openId: null, unread: {}, onSelect: room => chosen.push(room.id), onHelp() {}, ...props }, { './ChatRoomAvatar': { ChatRoomAvatar: 'Avatar' } })
-  const rows = () => ui.render().filter(node => node.type === 'li').map(row => nodes(row).find(node => node.type === 'button'))
+  const ui = component('components/chat/ChatRoomList.tsx', 'ChatRoomList', { rooms: ROOMS, openId: null, unread: {}, onSelect: room => chosen.push(room.id), onHelp() {}, ...props }, { ...ROUTE, '@/components/chat/ChatRoomAvatar': { ChatRoomAvatar: 'Avatar' } })
+  const rows = () => ui.render().filter(node => node.type === 'Row')
   return {
     ui, chosen, rows,
-    names: () => rows().map(row => text(nodes(row).filter(node => node.type === 'span')[1])),
+    names: () => rows().map(row => row.props.title),
+    waiting: row => row.props.trailing ? text(row.props.trailing.type(row.props.trailing.props)) : '',
     filter: label => ui.render().find(node => node.type === 'button' && node.props['aria-pressed'] !== undefined && text(node).startsWith(label)),
-    search(value) { ui.render().find(node => node.props?.['aria-label'] === 'Search chats').props.onChange({ target: { value } }) },
+    search(value) { ui.render().find(node => node.type === 'SearchField').props.onChange({ target: { value } }) },
   }
 }
 
@@ -61,14 +65,15 @@ function frame(props) {
   const selected = []
   const classes = new Set()
   const ui = component('components/chat/ChatWorkspace.tsx', 'ChatWorkspace',
-    { rooms: ROOMS, selectedRoomId: program.id, wide: true, showConversation: false, children: 'CONVERSATION', onSelectRoom: room => selected.push(room.id), onRetry() {}, ...props },
-    { './ChatRoomList': { ChatRoomList: 'ChatRoomList' }, '@/components/ui/button': { Button: 'Button' }, '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])) },
+    { rooms: ROOMS, selectedRoomId: program.id, wide: true, showConversation: false, children: 'CONVERSATION', onSelectRoom: room => selected.push(room.id), onBack() { selected.push('back') }, onRetry() {}, ...props },
+    { ...ROUTE, '@/components/route/shell': { useNavWide: () => Boolean(props.wide) }, '@/components/chat/ChatRoomList': { ChatRoomList: 'ChatRoomList' } },
     { document: { documentElement: { classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name) }, remove: name => classes.delete(name) } } } })
   const tree = ui.render()
+  const strip = tree.find(node => node.type === 'PageHood').props
   return {
-    selected, classes, first: ui.effects[0],
+    selected, classes, first: ui.effects[0], strip,
     list: tree.find(node => node.type === 'ChatRoomList'),
-    listShown: !nodes(tree[0].props.children[0])[0].props.className.includes('hidden'),
+    listShown: !nodes(tree.find(node => node.type === 'section').props.children)[0].props.className.split(' ').includes('hidden'),
     conversation: tree.some(node => node.props?.children === 'CONVERSATION'),
     alerts: tree.filter(node => typeof node.type === 'function').length,
   }
@@ -77,13 +82,13 @@ function frame(props) {
 test('the list names every room, keeps a program together, and marks what is unread', () => {
   const ui = roomList({ unread: {} })
   assert.deepEqual(ui.names(), ['Convention', 'Retreat', 'Music Ministers', 'Pastor A', 'Team Wisdom', 'Alpha Oscar'])
-  assert.deepEqual(ROOMS.map(list.chatRoomDetail), ['Team chat', 'Program chat', 'Papa · Convention', 'Convention', 'Program chat', 'Oscar chat'])
+  assert.deepEqual(ROOMS.map(list.chatRoomDetail), ['Team chat', 'Programme chat', 'Papa, Convention', 'Convention', 'Programme chat', 'Oscar chat'])
 
   const busy = roomList({ unread: { [papa.id]: count(4), [oscar.id]: count(1, 1) } })
   assert.deepEqual(busy.names().slice(0, 4), ['Convention', 'Retreat', 'Alpha Oscar', 'Pastor A'], 'the main programme chats, then a mention, then unread')
-  assert.match(text(busy.rows()[2]), /1 unread, you were mentioned/)
-  assert.match(text(busy.rows()[3]), /4 unread$/)
-  busy.rows()[3].props.onClick()
+  assert.match(busy.waiting(busy.rows()[2]), /1 unread, you were mentioned/)
+  assert.match(busy.waiting(busy.rows()[3]), /4 unread$/)
+  busy.rows()[3].props.onOpen()
   assert.deepEqual(busy.chosen, [papa.id])
 })
 
@@ -95,7 +100,7 @@ test('news puts a room up: mentions, then unread, then read; reading one moves n
   ui.ui.props.openId = papa.id
   ui.ui.props.unread = { [team.id]: count(1) }
   assert.deepEqual(news(ui).slice(0, 2), ['Pastor A', 'Team Wisdom'])
-  assert.equal(ui.rows()[2].props['aria-current'], 'true')
+  assert.equal(ui.rows()[2].props.selected, true)
   // A message elsewhere puts what still waits before what was read.
   ui.ui.props.unread = { [team.id]: count(1), [music.id]: count(1) }
   assert.deepEqual(news(ui), ['Music Ministers', 'Team Wisdom', 'Pastor A'])
@@ -173,4 +178,34 @@ test('a failed or empty directory says so on both sizes', () => {
     assert.equal(failed.alerts, 1, 'said once')
   }
   assert.match(roomList({ rooms: [] }).ui.render().filter(node => node.props?.role === 'status').map(text).join(), /will appear here/)
+})
+
+test('the title strip names the open conversation, and only a phone shows a way back from it', () => {
+  const facts = { members: 4, online: 1, state: 'connected' }
+  const beside = frame({ wide: true, facts })
+  assert.equal(text(beside.strip.title), 'Convention')
+  assert.equal(text(beside.strip.description), '4 members, 1 online')
+  assert.ok(!beside.strip.leading)
+  assert.ok(nodes(beside.strip.actions).some(node => node.props['aria-label'] === 'Search this conversation'))
+
+  const list = frame({ wide: false, showConversation: false, facts })
+  assert.equal(list.strip.title, 'Chat')
+  assert.ok(!list.strip.leading && !list.strip.quick && !list.strip.description)
+
+  const unread = { [program.id]: count(9), [papa.id]: count(2), [team.id]: count(3, 1) }
+  const open = frame({ wide: false, showConversation: true, selectedRoomId: program.id, unread, facts: { ...facts, state: 'offline' } })
+  assert.equal(text(open.strip.title), 'Convention')
+  assert.equal(text(open.strip.description), 'Offline')
+  assert.equal(open.strip.leading.props['aria-label'], 'Back to all chats, 5 unread in other rooms, you were mentioned')
+  open.strip.leading.props.onClick()
+  assert.deepEqual(open.selected, ['back'])
+  assert.deepEqual(nodes(open.strip.quick).map(node => node.props['aria-label']).filter(Boolean), ['Search this conversation', 'Members of Convention'])
+})
+
+test('an unavailable deep link still permits choosing an authorized chat', () => {
+  const ui = frame({ wide: true, rooms: [team], selectedRoomId: null })
+  assert.equal(ui.conversation, false)
+  assert.equal(ui.strip.title, 'Chat')
+  ui.list.props.onSelect(team)
+  assert.deepEqual(ui.selected, [team.id])
 })

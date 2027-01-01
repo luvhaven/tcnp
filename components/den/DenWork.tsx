@@ -3,17 +3,15 @@
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, CalendarClock, ClipboardList, ListChecks, MoreHorizontal, Plus, Trash2 } from "lucide-react"
+import { Check, MoreHorizontal, Plus, Trash2, X } from "lucide-react"
 import { toast } from "sonner"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Card } from "@/components/ui/card"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -21,24 +19,14 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { useDenProgrammeTeam } from "@/hooks/useDenProgrammeTeam"
 import { DEN_PLAN_KEY } from "@/lib/den-plan"
-import {
-  DEN_MY_TASK_STATUSES,
-  DEN_MY_WORK_KEY,
-  DEN_TASK_STATUS_LABEL,
-  DEN_WORK_KEY,
-  checklistProgress,
-  compareDenTasks,
-  fromLocalInputValue,
-  isTaskOpen,
-  isTaskOverdue,
-  parseChecklistItems,
-  toLocalInputValue,
-  type DenTask,
-  type DenTaskStatus,
-} from "@/lib/den-work"
+import { DEN_MY_TASK_STATUSES, DEN_MY_WORK_KEY, DEN_TASK_STATUS_LABEL, DEN_WORK_KEY, checklistProgress, compareDenTasks, fromLocalInputValue, isTaskOpen, isTaskOverdue, parseChecklistItems, toLocalInputValue, type DenTask, type DenTaskStatus } from "@/lib/den-work"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { cn } from "@/lib/utils"
+import { Choice, FormWindow, Pair, RecordRow } from "@/components/nests/parts"
+import { Rows, Section } from "@/components/route/PageParts"
+import { useHoodAction } from "@/components/den/hood-action"
+import { Field } from "@/components/ui/field"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
@@ -305,273 +293,218 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
   const overdue = taskList.filter(task => isTaskOverdue(task)).length
   const activeTemplates = (templates.data ?? []).filter(template => template.is_active)
 
+  useHoodAction(canCoordinate && scoped ? "Add task" : null, () => openTask(null))
+
   if (!scoped) {
     return (
       <div className="space-y-6">
-        <Card>
-          <CardContent>
-            <ChooseProgramme icon={ClipboardList} description="Tasks and checklists belong to a programme." />
-          </CardContent>
-        </Card>
+        <ChooseProgramme description="Tasks and checklists belong to a programme." className="rounded-xl bg-card" />
         {templateSection()}
         {templateDialogNode()}
       </div>
     )
   }
 
+  const taskRow = (task: DenTask) => {
+    const late = isTaskOverdue(task)
+    const mine = task.assigned_to === currentUserId
+    return (
+      <RecordRow
+        key={task.id}
+        title={task.title}
+        actions={(
+          <>
+            {canCoordinate || mine ? (
+              <Select value={task.status} disabled={setStatus.isPending} onValueChange={(value) => setStatus.mutate({ task, status: value as DenTaskStatus })}>
+                <SelectTrigger className="h-11 w-40" aria-label={`Status of ${task.title}`}><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {DEN_MY_TASK_STATUSES.map(status => <SelectItem key={status} value={status}>{DEN_TASK_STATUS_LABEL[status]}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            ) : <Badge variant={task.status === "done" ? "success" : "secondary"}>{DEN_TASK_STATUS_LABEL[task.status]}</Badge>}
+            {canCoordinate && (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" aria-label={`More for task ${task.title}`} variant="ghost" size="icon"><MoreHorizontal aria-hidden="true" /></Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => openTask(task)}>Edit task</DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-destructive-text"
+                    onSelect={async () => { if (await confirm({ message: `Remove the task "${task.title}"?`, variant: "destructive" })) setStatus.mutate({ task, status: "cancelled" }) }}
+                  >
+                    Remove task
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
+          </>
+        )}
+      >
+        <p>
+          {mine ? <span className="font-semibold text-foreground">You</span> : nameOf(task.assigned_to)}
+          {task.due_at && (
+            <span className={late ? "font-semibold text-warning-text" : undefined}>
+              , {late ? "overdue since " : "due "}{format(new Date(task.due_at), "EEE d MMM, HH:mm")}
+            </span>
+          )}
+        </p>
+        {task.description && <p className="whitespace-pre-line">{task.description}</p>}
+      </RecordRow>
+    )
+  }
+  const finished = taskList.filter(task => !isTaskOpen(task))
+
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-              <ClipboardList className="h-5 w-5" aria-hidden="true" />
-              Tasks
-              {programName && <Badge variant="outline">{programName}</Badge>}
-              {overdue > 0 && <Badge variant="destructive">{overdue} overdue</Badge>}
-            </CardTitle>
-            <CardDescription>
-              {taskList.length === 0 ? "Who does what, and by when." : `${openTasks.length} open, ${taskList.length - openTasks.length} done.`}
-            </CardDescription>
-          </div>
-          {canCoordinate && (
-            <Button size="sm" className="shrink-0" onClick={() => openTask(null)}>
-              <Plus aria-hidden="true" />
-              Add task
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={tasks}
-            isEmpty={taskList.length === 0}
-            errorTitle="Could not load tasks"
-            empty={<EmptyState icon={ClipboardList} title="No tasks for this programme yet" description={canCoordinate ? "Add the first task and give it an owner and a deadline." : undefined} className="py-8" />}
-          >
-            <ul className="divide-y rounded-xl border">
-              {taskList.map(task => {
-                const late = isTaskOverdue(task)
-                const mine = task.assigned_to === currentUserId
-                const editable = canCoordinate || mine
-                return (
-                  <li key={task.id} className="flex items-start gap-2 p-3 large-text:flex-wrap sm:items-center sm:gap-3">
-                    <div className="min-w-0 flex-1 large-text:basis-24">
-                      <p className={cn("text-sm font-medium", task.status === "done" && "text-muted-foreground line-through")}>{task.title}</p>
-                      <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                        <span>{nameOf(task.assigned_to)}</span>
-                        {task.due_at && (
-                          <span className={cn("inline-flex items-center gap-1", late && "font-medium text-destructive dark:text-red-400")}>
-                            {late ? <AlertTriangle className="h-3 w-3" aria-hidden="true" /> : <CalendarClock className="h-3 w-3" aria-hidden="true" />}
-                            {late ? "Overdue: " : "Due "}{format(new Date(task.due_at), "EEE d MMM, HH:mm")}
-                          </span>
-                        )}
-                      </p>
-                      {task.description && <p className="mt-1 whitespace-pre-line text-sm text-muted-foreground">{task.description}</p>}
-                    </div>
-                    {editable ? (
-                      <Select value={task.status} disabled={setStatus.isPending} onValueChange={(value) => setStatus.mutate({ task, status: value as DenTaskStatus })}>
-                        <SelectTrigger className="h-9 w-[7.75rem] shrink-0 sm:w-[8.75rem]" aria-label={`Status of ${task.title}`}><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          {DEN_MY_TASK_STATUSES.map(status => <SelectItem key={status} value={status}>{DEN_TASK_STATUS_LABEL[status]}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    ) : (
-                      <Badge variant={task.status === "done" ? "secondary" : "outline"} className="shrink-0">{DEN_TASK_STATUS_LABEL[task.status]}</Badge>
-                    )}
-                    {canCoordinate && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button aria-label={`More for task ${task.title}`} variant="ghost" size="icon" className="h-9 w-9 shrink-0">
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem onSelect={() => openTask(task)}>Edit task</DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="text-destructive focus:text-destructive"
-                            onSelect={async () => { if (await confirm({ message: `Remove the task "${task.title}"?`, variant: "destructive" })) setStatus.mutate({ task, status: "cancelled" }) }}
-                          >
-                            Remove task
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </ListState>
-        </CardContent>
-      </Card>
+      <Section
+        title="Tasks to do"
+        count={tasks.data ? openTasks.length : undefined}
+        actions={overdue > 0 && <span className="text-caption font-semibold text-warning-text">{overdue} overdue</span>}
+      >
+        <ListState
+          query={tasks}
+          isEmpty={openTasks.length === 0}
+          errorTitle="The tasks did not load"
+          empty={taskList.length > 0
+            ? <EmptyState road="finished" title="Every task is done" />
+            : <EmptyState title="No tasks for this programme yet" description={canCoordinate ? "Add the first task and give it an owner and a deadline." : undefined} />}
+        >
+          <Rows>{openTasks.map(taskRow)}</Rows>
+        </ListState>
+      </Section>
 
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <ListChecks className="h-5 w-5" aria-hidden="true" />
-              Checklists
-            </CardTitle>
-            <CardDescription>Run the same steps the same way every time. Any officer on the programme can tick an item.</CardDescription>
-          </div>
-          {canCoordinate && (
-            <Button size="sm" className="shrink-0" onClick={() => { setStartForm({ template: activeTemplates[0]?.id ?? "blank", title: "" }); setStartOpen(true) }}>
-              <Plus aria-hidden="true" />
-              Start checklist
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={checklists}
-            isEmpty={(checklists.data ?? []).length === 0}
-            errorTitle="Could not load checklists"
-            skeleton={<Skeleton className="h-32 rounded-xl" />}
-            empty={<EmptyState icon={ListChecks} title="No checklists running for this programme" description={canCoordinate ? "Start one from a template, or blank." : undefined} className="py-8" />}
-          >
-            <div className="grid gap-4 lg:grid-cols-2">
-              {(checklists.data ?? []).map(list => {
-                const progress = checklistProgress(list.items)
-                return (
-                  <section key={list.id} className="rounded-xl border p-3">
-                    <header className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <h3 className="truncate text-sm font-semibold">{list.title}</h3>
-                        <p className="text-xs text-muted-foreground">{progress.done} of {progress.total} done</p>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        {progress.complete && <Badge variant="secondary">Complete</Badge>}
+      <Section
+        title="Checklists"
+        count={checklists.data ? checklists.data.length : undefined}
+        actions={canCoordinate && (
+          <Button type="button" variant="outline" onClick={() => { setStartForm({ template: activeTemplates[0]?.id ?? "blank", title: "" }); setStartOpen(true) }}><Plus aria-hidden="true" />Start checklist</Button>
+        )}
+      >
+        <ListState
+          query={checklists}
+          isEmpty={(checklists.data ?? []).length === 0}
+          errorTitle="The checklists did not load"
+          skeleton={<Skeleton className="h-32 rounded-xl" />}
+          empty={<EmptyState title="No checklists running" description={canCoordinate ? "Start one from a template, or blank. Any officer on the programme can tick it." : undefined} />}
+        >
+          <div className="grid items-start gap-3 min-[1100px]:grid-cols-2">
+            {(checklists.data ?? []).map(list => {
+              const progress = checklistProgress(list.items)
+              return (
+                <Card key={list.id} className="min-w-0 px-3.5 py-3">
+                  <header className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="break-words text-title-sm">{list.title}</h3>
+                      <p className="flex items-center gap-1.5 text-caption tabular-nums text-muted-foreground">
+                        {progress.complete && <Check className="h-4 w-4 text-success-text" strokeWidth={3} aria-hidden="true" />}
+                        {progress.done} of {progress.total} done
+                      </p>
+                    </div>
+                    {canCoordinate && (
+                      <Button
+                        type="button" aria-label={`Delete checklist ${list.title}`}
+                        variant="ghost" size="icon" className="-mr-1.5 -mt-1 text-destructive-text"
+                        onClick={async () => { if (await confirm({ message: `Delete the checklist "${list.title}" and its ticks?`, variant: "destructive" })) removeRow.mutate({ table: "den_checklists", id: list.id }) }}
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    )}
+                  </header>
+                  <ul className="mt-2 divide-y divide-border">
+                    {list.items.map(item => (
+                      <li key={item.id} className="flex items-center gap-1">
+                        <label className="flex min-h-12 min-w-0 flex-1 cursor-pointer items-center gap-3 py-1.5 text-body">
+                          <input
+                            type="checkbox"
+                            className="h-6 w-6 shrink-0 accent-[hsl(var(--foreground))]"
+                            checked={Boolean(item.done_at)}
+                            onChange={(event) => tick.mutate({ item, done: event.target.checked })}
+                          />
+                          <span className={cn("min-w-0 break-words", item.done_at && "text-muted-foreground")}>{item.label}</span>
+                        </label>
                         {canCoordinate && (
-                          <Button
-                            aria-label={`Delete checklist ${list.title}`}
-                            variant="ghost" size="icon" className="h-7 w-7"
-                            onClick={async () => { if (await confirm({ message: `Delete the checklist "${list.title}" and its ticks?`, variant: "destructive" })) removeRow.mutate({ table: "den_checklists", id: list.id }) }}
-                          >
-                            <Trash2 className="h-3.5 w-3.5 text-destructive" />
+                          <Button type="button" aria-label={`Remove item ${item.label}`} variant="ghost" size="icon" className="-mr-1.5" disabled={removeItem.isPending} onClick={() => removeItem.mutate({ item, checklistId: list.id })}>
+                            <X aria-hidden="true" />
                           </Button>
                         )}
-                      </div>
-                    </header>
-                    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-                      <div className="h-full rounded-full bg-primary transition-[width] duration-300" style={{ width: `${progress.total ? (progress.done / progress.total) * 100 : 0}%` }} />
-                    </div>
-                    <ul className="mt-3 space-y-1">
-                      {list.items.map(item => (
-                        <li key={item.id} className="flex items-center gap-2">
-                          <label className="flex min-h-10 min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-sm hover:bg-muted">
-                            <input
-                              type="checkbox"
-                              className="h-5 w-5 shrink-0 accent-primary"
-                              checked={Boolean(item.done_at)}
-                              onChange={(event) => tick.mutate({ item, done: event.target.checked })}
-                            />
-                            <span className={cn("min-w-0", item.done_at && "text-muted-foreground line-through")}>{item.label}</span>
-                          </label>
-                          {canCoordinate && (
-                            <Button aria-label={`Remove item ${item.label}`} variant="ghost" size="icon" className="h-6 w-6 shrink-0" disabled={removeItem.isPending} onClick={() => removeItem.mutate({ item, checklistId: list.id })}>
-                              <Trash2 className="h-3 w-3 text-muted-foreground" />
-                            </Button>
-                          )}
-                        </li>
-                      ))}
-                    </ul>
-                    {canCoordinate && (
-                      <form
-                        className="mt-2 flex gap-2"
-                        onSubmit={(event) => {
-                          event.preventDefault()
-                          const label = (newItem[list.id] ?? "").trim()
-                          if (label && !addItem.isPending) addItem.mutate({ checklist: list, label })
-                        }}
-                      >
-                        <Input
-                          aria-label={`Add an item to ${list.title}`}
-                          placeholder="Add an item"
-                          className="h-8"
-                          value={newItem[list.id] ?? ""}
-                          onChange={(event) => setNewItem(current => ({ ...current, [list.id]: event.target.value }))}
-                        />
-                        <Button type="submit" size="sm" variant="outline" disabled={!(newItem[list.id] ?? "").trim()}>Add</Button>
-                      </form>
-                    )}
-                  </section>
-                )
-              })}
-            </div>
-          </ListState>
-        </CardContent>
-      </Card>
+                      </li>
+                    ))}
+                  </ul>
+                  {canCoordinate && (
+                    <form
+                      className="mt-2 flex gap-2"
+                      onSubmit={(event) => {
+                        event.preventDefault()
+                        const label = (newItem[list.id] ?? "").trim()
+                        if (label && !addItem.isPending) addItem.mutate({ checklist: list, label })
+                      }}
+                    >
+                      <Input
+                        aria-label={`Add an item to ${list.title}`}
+                        placeholder="Add an item"
+                        className="h-11"
+                        value={newItem[list.id] ?? ""}
+                        onChange={(event) => setNewItem(current => ({ ...current, [list.id]: event.target.value }))}
+                      />
+                      <Button type="submit" variant="outline" className="shrink-0" disabled={!(newItem[list.id] ?? "").trim()}>Add</Button>
+                    </form>
+                  )}
+                </Card>
+              )
+            })}
+          </div>
+        </ListState>
+      </Section>
+
+      {finished.length > 0 && <Section title="Finished tasks" count={finished.length}><Rows>{finished.map(taskRow)}</Rows></Section>}
 
       {templateSection()}
 
-      <Dialog open={Boolean(taskDialog)} dirty={JSON.stringify(taskForm) !== JSON.stringify(openedTask)} onOpenChange={(open) => { if (!open) setTaskDialog(null) }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{taskDialog?.editing ? "Edit task" : "Add a task"}</DialogTitle>
-            <DialogDescription>The officer you assign is notified. Only officers on this programme can be chosen.</DialogDescription>
-          </DialogHeader>
-          <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (taskForm.title.trim() && !saveTask.isPending) saveTask.mutate() }}>
-            <div className="space-y-2">
-              <Label htmlFor="den-task-title">Task *</Label>
-              <Input id="den-task-title" required maxLength={200} placeholder="e.g., Confirm the caterer's delivery time" value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="den-task-owner">Assigned to</Label>
-                <Select value={taskForm.assigned_to} onValueChange={(value) => setTaskForm({ ...taskForm, assigned_to: value })}>
-                  <SelectTrigger id="den-task-owner"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={UNASSIGNED}>Unassigned</SelectItem>
-                    {(team.data ?? []).map(member => <SelectItem key={member.user_id} value={member.user_id}>{member.full_name ?? "Officer"}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                {team.data?.length === 0 && <p className="text-xs text-muted-foreground">No Den officer is on this programme yet. Add officers from the Overview tab.</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-task-due">Deadline</Label>
-                <Input id="den-task-due" type="datetime-local" value={taskForm.due} onChange={(event) => setTaskForm({ ...taskForm, due: event.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-task-notes">Details</Label>
-              <Textarea id="den-task-notes" rows={3} maxLength={2000} value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} />
-            </div>
-            <div className="flex justify-end gap-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveTask.isPending} disabled={!taskForm.title.trim()}>{taskDialog?.editing ? "Save task" : "Add task"}</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={Boolean(taskDialog)}
+        onClose={() => setTaskDialog(null)}
+        dirty={JSON.stringify(taskForm) !== JSON.stringify(openedTask)}
+        title={taskDialog?.editing ? "Edit task" : "Add a task"}
+        description="The officer you assign is notified. Only officers on this programme can be chosen."
+        onSubmit={() => { if (taskForm.title.trim()) saveTask.mutate() }}
+        pending={saveTask.isPending}
+        disabled={!taskForm.title.trim()}
+        submitLabel={taskDialog?.editing ? "Save task" : "Add task"}
+      >
+        <Field id="den-task-title" label="Task" required>{control => <Input {...control} required maxLength={200} placeholder="Confirm the caterer's delivery time" value={taskForm.title} onChange={(event) => setTaskForm({ ...taskForm, title: event.target.value })} />}</Field>
+        <Pair>
+          <Choice
+            id="den-task-owner" label="Assigned to" none="Nobody yet"
+            value={taskForm.assigned_to === UNASSIGNED ? "" : taskForm.assigned_to}
+            onChange={(value) => setTaskForm({ ...taskForm, assigned_to: value || UNASSIGNED })}
+            options={(team.data ?? []).map(member => ({ value: member.user_id, label: member.full_name ?? "Officer" }))}
+            hint={team.data?.length === 0 ? "No Den officer is on this programme yet. Add officers under Team, Officers." : undefined}
+          />
+          <Field id="den-task-due" label="Deadline">{control => <Input {...control} type="datetime-local" value={taskForm.due} onChange={(event) => setTaskForm({ ...taskForm, due: event.target.value })} />}</Field>
+        </Pair>
+        <Field id="den-task-notes" label="Details">{control => <Textarea {...control} rows={3} maxLength={2000} value={taskForm.description} onChange={(event) => setTaskForm({ ...taskForm, description: event.target.value })} />}</Field>
+      </FormWindow>
 
-      <Dialog open={startOpen} onOpenChange={setStartOpen}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Start a checklist</DialogTitle>
-            <DialogDescription>For {programName ?? "this programme"}. A template brings its items with it.</DialogDescription>
-          </DialogHeader>
-          <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (!startChecklist.isPending) startChecklist.mutate() }}>
-            <div className="space-y-2">
-              <Label htmlFor="den-checklist-template">Template</Label>
-              <Select value={startForm.template} onValueChange={(value) => setStartForm({ ...startForm, template: value })}>
-                <SelectTrigger id="den-checklist-template"><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  {activeTemplates.map(template => <SelectItem key={template.id} value={template.id}>{template.title} ({template.items.length})</SelectItem>)}
-                  <SelectItem value="blank">Blank checklist</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-checklist-title">Title{startForm.template === "blank" ? " *" : ""}</Label>
-              <Input id="den-checklist-title" required={startForm.template === "blank"} maxLength={150} placeholder={startForm.template === "blank" ? "e.g., Saturday evening set-up" : "Leave blank to use the template's title"} value={startForm.title} onChange={(event) => setStartForm({ ...startForm, title: event.target.value })} />
-            </div>
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setStartOpen(false)}>Cancel</Button>
-              <Button type="submit" pending={startChecklist.isPending} disabled={startForm.template === "blank" && !startForm.title.trim()}>Start checklist</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={startOpen}
+        onClose={() => setStartOpen(false)}
+        title="Start a checklist"
+        description={`For ${programName ?? "this programme"}. A template brings its items with it.`}
+        onSubmit={() => startChecklist.mutate()}
+        pending={startChecklist.isPending}
+        disabled={startForm.template === "blank" && !startForm.title.trim()}
+        submitLabel="Start checklist"
+      >
+        <Choice
+          id="den-checklist-template" label="Template" value={startForm.template} onChange={(template) => setStartForm({ ...startForm, template })}
+          options={[...activeTemplates.map(template => ({ value: template.id, label: `${template.title} (${template.items.length})` })), { value: "blank", label: "Blank checklist" }]}
+        />
+        <Field id="den-checklist-title" label="Title" required={startForm.template === "blank"} hint={startForm.template === "blank" ? undefined : "Leave it empty to use the template's title."}>
+          {control => <Input {...control} required={startForm.template === "blank"} maxLength={150} placeholder="Saturday evening set-up" value={startForm.title} onChange={(event) => setStartForm({ ...startForm, title: event.target.value })} />}
+        </Field>
+      </FormWindow>
 
       {templateDialogNode()}
     </div>
@@ -581,83 +514,61 @@ export default function DenWork({ selectedProgram, programName, canCoordinate, c
     const list = templates.data ?? []
     if (!canManage && list.length === 0) return null
     return (
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="text-base">Checklist templates</CardTitle>
-            <CardDescription>The Den&apos;s standard ways of working, reused on every programme.</CardDescription>
-          </div>
-          {canManage && (
-            <Button size="sm" variant="outline" className="shrink-0" onClick={() => openTemplate(null)}>
-              <Plus aria-hidden="true" />
-              New template
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent>
-          <ListState
-            query={templates}
-            isEmpty={list.length === 0}
-            errorTitle="Could not load templates"
-            empty={<EmptyState icon={ListChecks} title="No templates yet" description="Write down a routine once, such as Den set-up or close-down, and reuse it." className="py-6" />}
-          >
-            <ul className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-              {list.map(template => (
-                <li key={template.id} className="flex items-start justify-between gap-2 rounded-xl border p-3">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{template.title}</p>
-                    <p className="text-xs text-muted-foreground">{template.items.length} {template.items.length === 1 ? "item" : "items"}</p>
-                    {template.description && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{template.description}</p>}
-                  </div>
-                  {canManage && (
-                    <div className="flex shrink-0 gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => openTemplate(template)}>Edit</Button>
-                      <Button
-                        aria-label={`Delete template ${template.title}`}
-                        variant="ghost" size="icon" className="h-8 w-8"
-                        onClick={async () => { if (await confirm({ message: `Delete the template "${template.title}"? Checklists already started from it are kept.`, variant: "destructive" })) removeRow.mutate({ table: "den_checklist_templates", id: template.id }) }}
-                      >
-                        <Trash2 className="h-4 w-4 text-destructive" />
-                      </Button>
-                    </div>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </ListState>
-        </CardContent>
-      </Card>
+      <Section
+        title="Checklist templates"
+        count={templates.data ? list.length : undefined}
+        actions={canManage && <Button type="button" variant="outline" onClick={() => openTemplate(null)}><Plus aria-hidden="true" />New template</Button>}
+      >
+        <ListState
+          query={templates}
+          isEmpty={list.length === 0}
+          errorTitle="The templates did not load"
+          empty={<EmptyState title="No templates yet" description="Write down a routine once, such as Den set-up or close-down, and reuse it." />}
+        >
+          <Rows>
+            {list.map(template => (
+              <RecordRow
+                key={template.id}
+                title={template.title}
+                actions={canManage && (
+                  <>
+                    <Button type="button" variant="outline" size="sm" aria-label={`Edit template ${template.title}`} onClick={() => openTemplate(template)}>Edit</Button>
+                    <Button
+                      type="button" aria-label={`Delete template ${template.title}`}
+                      variant="ghost" size="icon" className="text-destructive-text"
+                      onClick={async () => { if (await confirm({ message: `Delete the template "${template.title}"? Checklists already started from it are kept.`, variant: "destructive" })) removeRow.mutate({ table: "den_checklist_templates", id: template.id }) }}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  </>
+                )}
+              >
+                <p>{template.items.length} {template.items.length === 1 ? "item" : "items"}{template.description && `. ${template.description}`}</p>
+              </RecordRow>
+            ))}
+          </Rows>
+        </ListState>
+      </Section>
     )
   }
 
   function templateDialogNode() {
     return (
-      <Dialog open={Boolean(templateDialog)} dirty={JSON.stringify(templateForm) !== JSON.stringify(openedTemplate)} onOpenChange={(open) => { if (!open) setTemplateDialog(null) }}>
-        <DialogContent className="max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{templateDialog?.editing ? "Edit template" : "New checklist template"}</DialogTitle>
-            <DialogDescription>One item per line. Changing a template does not change checklists already started from it.</DialogDescription>
-          </DialogHeader>
-          <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (templateForm.title.trim() && !saveTemplate.isPending) saveTemplate.mutate() }}>
-            <div className="space-y-2">
-              <Label htmlFor="den-template-title">Name *</Label>
-              <Input id="den-template-title" required maxLength={150} placeholder="e.g., Den set-up before service" value={templateForm.title} onChange={(event) => setTemplateForm({ ...templateForm, title: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-template-description">When to use it</Label>
-              <Input id="den-template-description" maxLength={300} value={templateForm.description} onChange={(event) => setTemplateForm({ ...templateForm, description: event.target.value })} />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-template-items">Items * ({parseChecklistItems(templateForm.items).length})</Label>
-              <Textarea id="den-template-items" required rows={8} placeholder={"Water and glasses set out\nFace towels folded\nMenu cards on the table"} value={templateForm.items} onChange={(event) => setTemplateForm({ ...templateForm, items: event.target.value })} />
-            </div>
-            <div className="flex justify-end gap-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={saveTemplate.isPending} disabled={!templateForm.title.trim() || parseChecklistItems(templateForm.items).length === 0}>Save template</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+      <FormWindow
+        open={Boolean(templateDialog)}
+        onClose={() => setTemplateDialog(null)}
+        dirty={JSON.stringify(templateForm) !== JSON.stringify(openedTemplate)}
+        title={templateDialog?.editing ? "Edit template" : "New checklist template"}
+        description="Changing a template does not change checklists already started from it."
+        onSubmit={() => { if (templateForm.title.trim()) saveTemplate.mutate() }}
+        pending={saveTemplate.isPending}
+        disabled={!templateForm.title.trim() || parseChecklistItems(templateForm.items).length === 0}
+        submitLabel="Save template"
+      >
+        <Field id="den-template-title" label="Name" required>{control => <Input {...control} required maxLength={150} placeholder="Den set-up before service" value={templateForm.title} onChange={(event) => setTemplateForm({ ...templateForm, title: event.target.value })} />}</Field>
+        <Field id="den-template-description" label="When to use it">{control => <Input {...control} maxLength={300} value={templateForm.description} onChange={(event) => setTemplateForm({ ...templateForm, description: event.target.value })} />}</Field>
+        <Field id="den-template-items" label="Items" required hint={`One on each line, ${parseChecklistItems(templateForm.items).length} so far.`}>{control => <Textarea {...control} required rows={8} placeholder={"Water and glasses set out\nFace towels folded\nMenu cards on the table"} value={templateForm.items} onChange={(event) => setTemplateForm({ ...templateForm, items: event.target.value })} />}</Field>
+      </FormWindow>
     )
   }
 }

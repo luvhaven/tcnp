@@ -872,16 +872,19 @@ test('scrolling near the oldest message fetches earlier ones; a failure waits fo
 
 test('Connecting shows only when it takes long, and never hides the room detail before that', async () => {
   const app = ui({ chat: { connection: 'connecting' } })
-  const runner = app.mount({ roomDetail: 'Team chat' })
+  // The page's hood shows the members and who is online, unless these facts name another state.
+  const facts = []
+  const onFacts = fact => facts.push(fact.state)
+  const runner = app.mount({ onFacts })
   await runner.flush()
   const status = () => runner.find(node => node.type === 'p' && node.props?.role === 'status').props.children
-  assert.equal(status(), 'Team chat')
+  assert.deepEqual([facts.at(-1), status()], ['connected', ''], 'nothing is said, and "Connected" is not claimed either')
   app.browser.runTimers()
   await runner.flush()
-  assert.equal(status(), 'Connecting…')
+  assert.deepEqual([facts.at(-1), status()], ['connecting', 'Connecting'])
   app.chat.connection = 'connected'
   await runner.rerender()
-  assert.equal(status(), 'Team chat')
+  assert.deepEqual([facts.at(-1), status()], ['connected', 'Connected'])
   runner.unmount()
 })
 
@@ -922,6 +925,7 @@ function ui(options = {}) {
     '@/lib/chat-photos': { canPostChatPhoto: () => Boolean(options.uploadPhoto), chatPhotoOf: () => null, photoRoomKey: () => options.uploadPhoto ? 'swift' : null, CHAT_PHOTO_PLACEHOLDER: 'Photo' },
     '@/hooks/useChatPhotoUrl': { stageChatPhoto: async file => ({ file, previewUrl: `blob:${file}`, width: 4, height: 3 }), uploadChatPhoto: (...args) => options.uploadPhoto(...args) },
     '@/lib/chat-conversation': conversation, '@/lib/utils': utils,
+    '@/components/route/EmptyRoad': { RoadMessage: 'RoadMessage' },
     '@/components/ui/button': { Button: 'Button' }, '@/components/ui/input': { Input: 'Input' },
     '@/components/ui/avatar': { Avatar: 'Avatar', AvatarFallback: 'AvatarFallback' },
     '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])),
@@ -1110,20 +1114,22 @@ test('the room hears when its pins change, and when a pinned message is edited o
   assert.equal(refreshed(), 2)
 })
 
-test('the header says where you are, searches on request, and shows Back only where there is a list to go back to', async () => {
-  const runner = ui().mount()
+test('the search box shows when the title strip asks for it, and closing it brings every message back', async () => {
+  const props = { embedded: true, searchOpen: false, onCloseSearch() { props.searchOpen = false } }
+  const app = ui(), runner = app.mount(props)
   await runner.flush()
   const label = name => runner.find(node => node.props?.['aria-label'] === name)
-  assert.ok(!label('Back to all chats'))
-  assert.ok(!label('Search messages'), 'the search box waits until it is asked for')
-  label('Search this conversation').props.onClick()
-  await runner.flush()
-  label('Search messages').props.onChange({ target: { value: 'nothing says this' } })
+  assert.ok(!label('Search this conversation'), 'the search box waits until it is asked for')
+  props.searchOpen = true
+  await runner.rerender()
+  label('Search this conversation').props.onChange({ target: { value: 'nothing says this' } })
   await runner.flush()
   assert.ok(!runner.find(node => node.type === 'MessageBubble'))
-  label('Search messages').props.onKeyDown({ key: 'Escape', stopPropagation() {} })
-  await runner.flush()
-  assert.ok(!label('Search messages'))
+  let kept = false
+  label('Search this conversation').props.onKeyDown({ key: 'Escape', stopPropagation() { kept = true } })
+  assert.equal(kept, true)
+  await runner.rerender()
+  assert.ok(!label('Search this conversation'))
   assert.ok(runner.find(node => node.type === 'MessageBubble'), 'closing the search shows every message again')
   runner.unmount()
 })
@@ -1679,9 +1685,7 @@ test('a name typed without being picked is pointed out once, then sent as it is'
 test('search ignores the space a phone keyboard adds, and finds a sender by name', async () => {
   const app = ui({ chat: { messages: [row(MESSAGE, { content: 'See the cocktail.', read_by: [ME] }), row(uuid(6), { content: 'Yes', users: { full_name: 'Ada Obi' }, read_by: [ME] })] } }), runner = app.mount()
   await runner.flush()
-  runner.find(node => node.props?.['aria-label'] === 'Search this conversation').props.onClick()
-  await runner.flush()
-  const search = async value => { runner.find(node => node.props?.['aria-label'] === 'Search messages').props.onChange({ target: { value } }); await runner.flush(); return runner.find(node => node.type === 'MessageBubble')?.props }
+  const search = async value => { runner.find(node => node.props?.['aria-label'] === 'Search this conversation').props.onChange({ target: { value } }); await runner.flush(); return runner.find(node => node.type === 'MessageBubble')?.props }
   assert.equal((await search('cocktail ')).msg.id, MESSAGE)
   assert.equal((await search('cocktail ')).searchQuery, 'cocktail')
   assert.equal((await search('ada')).msg.id, uuid(6))

@@ -2,19 +2,18 @@
 
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Clock, KeyRound, UserPlus } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Label } from "@/components/ui/label"
+import { Field } from "@/components/ui/field"
 import { ListState } from "@/components/ui/list-state"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
+import { FormWindow, PanelRow } from "@/components/nests/parts"
+import { Rows, Section } from "@/components/route/PageParts"
 import { initialsOf } from "@/components/den/DenTeam"
 import { useDenTeam, type DenTeamMember } from "@/hooks/useDenTeam"
 import { DEN_FLOOR_GRANTS_KEY, DEN_UNIT_SLUG, describeProgrammeStanding, type DenFloorCandidate } from "@/lib/den"
@@ -140,38 +139,26 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
   })
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2 text-base">
-          <KeyRound className="h-5 w-5" aria-hidden="true" />
-          Programme team
-          {programName && <Badge variant="outline">{programName}</Badge>}
-        </CardTitle>
-        <CardDescription>
-          Being in November (Den) does not put an officer on a programme. Add the officers this programme needs,
-          then switch on floor access for those who will publish menus and take guests&apos; meal orders.
-        </CardDescription>
-        {scoped && availableMembers.length > 1 && (
-          <div>
-            <Button size="sm" variant="outline" pending={addAllAvailable.isPending} disabled={addToProgramme.isPending} onClick={() => addAllAvailable.mutate()}>
-              {!addAllAvailable.isPending && <UserPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />}
-              Add all {availableMembers.length} who are available
-            </Button>
-          </div>
-        )}
-      </CardHeader>
-      <CardContent>
-        {!scoped ? (
-          <ChooseProgramme icon={KeyRound} description="The team is set one programme at a time." className="py-8" />
-        ) : (
-          // Both lists are needed: without the team, "No Den officers to add" would be a guess.
-          <ListState
-            query={team === undefined ? teamQuery : candidates}
-            isEmpty={members.length === 0}
-            errorTitle="Could not load the programme team"
-            empty={<EmptyState icon={KeyRound} title="No Den officers to add yet" className="py-8" />}
-          >
-          <ul className="divide-y rounded-xl border">
+    <Section
+      title="On this programme"
+      actions={scoped && availableMembers.length > 1 && (
+        <Button type="button" size="sm" variant="outline" pending={addAllAvailable.isPending} disabled={addToProgramme.isPending} onClick={() => addAllAvailable.mutate()}>
+          Add all {availableMembers.length} available
+        </Button>
+      )}
+    >
+      {!scoped ? (
+        <ChooseProgramme description="The team is set one programme at a time." className="rounded-xl bg-card" />
+      ) : (
+        // Both lists are needed: without the team, "No Den officers to add" would be a guess.
+        <ListState
+          query={team === undefined ? teamQuery : candidates}
+          isEmpty={members.length === 0}
+          errorTitle="The programme team did not load"
+          empty={<EmptyState title="No Den officers to add yet" />}
+        >
+          <p className="mb-2 px-2 text-caption text-muted-foreground nav:px-0">Add the officers this programme needs. Then switch on floor access for those who publish menus and take meal orders.</p>
+          <Rows>
             {members.map(member => {
               const candidate = candidates.data?.get(member.id)
               const standing = describeProgrammeStanding(candidate)
@@ -179,18 +166,19 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
               const name = member.full_name ?? "Officer"
               const adding = addToProgramme.isPending && addToProgramme.variables?.member.id === member.id
               return (
-                <li key={member.id} className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2 p-3">
-                  <Avatar className="h-8 w-8 shrink-0">
-                    {member.photo_url && <AvatarImage src={member.photo_url} alt="" />}
-                    <AvatarFallback className="text-xs">{initialsOf(member.full_name)}</AvatarFallback>
-                  </Avatar>
-                  <div className="min-w-0 flex-1 basis-40">
-                    <p className="truncate text-sm font-medium">{name}</p>
-                    <p className="text-xs text-muted-foreground">{standing.label}</p>
+                <PanelRow key={member.id} className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                  <div className="flex min-w-0 flex-[1_1_12rem] items-center gap-3">
+                    <Avatar>
+                      {member.photo_url && <AvatarImage src={member.photo_url} alt="" />}
+                      <AvatarFallback>{initialsOf(member.full_name)}</AvatarFallback>
+                    </Avatar>
+                    <div className="min-w-0">
+                      <p className="break-words text-row">{name}</p>
+                      <p className="mt-0.5 break-words text-caption text-muted-foreground">{standing.label}</p>
+                    </div>
                   </div>
-
                   {standing.state === "on_programme" && (
-                    <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                    <label className="ml-auto flex min-h-11 shrink-0 cursor-pointer items-center gap-2.5 text-caption">
                       Floor access
                       <Switch
                         aria-label={`Floor access for ${name}`}
@@ -200,67 +188,37 @@ export default function DenFloorAccess({ selectedProgram, programName, currentUs
                       />
                     </label>
                   )}
-                  {standing.state === "pending" && (
-                    <Badge variant="secondary" className="shrink-0">
-                      <Clock className="mr-1 h-3 w-3" aria-hidden="true" />
-                      Awaiting approval
-                    </Badge>
-                  )}
+                  {standing.state === "pending" && <Badge variant="secondary" className="ml-auto">Awaiting approval</Badge>}
                   {standing.state === "available" && (
-                    <Button size="sm" className="shrink-0" pending={adding} disabled={addToProgramme.isPending} onClick={() => addToProgramme.mutate({ member })}>
-                      {!adding && <UserPlus className="mr-1.5 h-4 w-4" aria-hidden="true" />}
-                      Add to programme
-                    </Button>
+                    <Button type="button" size="sm" variant="dark" className="ml-auto" pending={adding} disabled={addToProgramme.isPending} onClick={() => addToProgramme.mutate({ member })}>Add to programme</Button>
                   )}
                   {standing.state === "not_available" && (
-                    <Button size="sm" variant="outline" className="shrink-0" disabled={addToProgramme.isPending} onClick={() => { setNeedsReason(member); setReason("") }}>
-                      Request to add
-                    </Button>
+                    <Button type="button" size="sm" variant="outline" className="ml-auto" disabled={addToProgramme.isPending} onClick={() => { setNeedsReason(member); setReason("") }}>Ask to add</Button>
                   )}
-                </li>
+                </PanelRow>
               )
             })}
-          </ul>
-          </ListState>
-        )}
-      </CardContent>
+          </Rows>
+        </ListState>
+      )}
 
-      <Dialog open={Boolean(needsReason)} dirty={Boolean(reason.trim())} onOpenChange={(open) => { if (!open) setNeedsReason(null) }}>
-        <DialogContent className="max-w-md">
-          <DialogHeader>
-            <DialogTitle>Add {needsReason?.full_name ?? "this officer"} to {programLabel}</DialogTitle>
-            <DialogDescription>
-              They did not indicate availability for this programme, so an executive, an admin or the Head of Command
-              must approve. If you are one of them, the officer is added straight away.
-            </DialogDescription>
-          </DialogHeader>
-          <form
-            className="mt-2 space-y-4"
-            onSubmit={(event) => {
-              event.preventDefault()
-              if (needsReason && reason.trim() && !addToProgramme.isPending) {
-                addToProgramme.mutate({ member: needsReason, why: reason.trim() })
-              }
-            }}
-          >
-            <div className="space-y-2">
-              <Label htmlFor="den-addition-reason">Why are they needed? *</Label>
-              <Textarea
-                id="den-addition-reason"
-                required
-                maxLength={500}
-                placeholder="e.g., We are two officers short for the Saturday evening service."
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-              />
-            </div>
-            <div className="flex justify-end gap-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={addToProgramme.isPending} disabled={!reason.trim()}>Send for approval</Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
-    </Card>
+      <FormWindow
+        open={Boolean(needsReason)}
+        onClose={() => setNeedsReason(null)}
+        title={`Add ${needsReason?.full_name ?? "this officer"} to ${programLabel}`}
+        description="They did not say they were available, so an executive, an admin or the Head of Command must approve. If you are one of them, the officer is added straight away."
+        dirty={Boolean(reason.trim())}
+        onSubmit={() => { if (needsReason && reason.trim()) addToProgramme.mutate({ member: needsReason, why: reason.trim() }) }}
+        pending={addToProgramme.isPending}
+        disabled={!reason.trim()}
+        submitLabel="Send for approval"
+      >
+        <Field label="Why are they needed?" required id="den-addition-reason">
+          {control => (
+            <Textarea {...control} required maxLength={500} placeholder="We are two officers short for the Saturday evening service." value={reason} onChange={(event) => setReason(event.target.value)} />
+          )}
+        </Field>
+      </FormWindow>
+    </Section>
   )
 }

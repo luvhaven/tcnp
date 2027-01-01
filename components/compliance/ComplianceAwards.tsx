@@ -1,22 +1,23 @@
 "use client"
 
-import { useMemo, useState, type FormEvent } from "react"
+import { useEffect, useMemo, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { Award, CheckCircle2, Crown, Loader2, Plus, Trophy } from "lucide-react"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { ErrorState } from "@/components/ui/error-state"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
+import { Rows, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { OfficerPicker } from "@/components/compliance/OfficerPicker"
 import { complianceKeys, useActiveOfficers } from "@/components/compliance/compliance-queries"
 import { AWARD_CATEGORY_STATUSES, NOMINEE_STATUSES, complianceWriteMessage, isNotProvisioned } from "@/components/compliance/inspection-logic"
@@ -54,6 +55,14 @@ const STATUS_LABEL: Record<string, string> = {
  * winners of announced or closed categories (existing RLS). The Compliance
  * head manages them (existing RLS: can_manage_unit('compliance')).
  */
+type FormState = "untouched" | "changed" | "saving"
+/** Tells the dialog around a form whether closing would lose something, or has to wait for the save. */
+function useFormState(saving: boolean, changed: boolean, onState: (state: FormState) => void) {
+  const state: FormState = saving ? "saving" : changed ? "changed" : "untouched"
+  useEffect(() => { onState(state) }, [state, onState])
+  useEffect(() => () => onState("untouched"), [onState])
+}
+
 /** Moving a category here makes its winners visible to every officer or ends it: confirm first. */
 const CONFIRM_CATEGORY_STATUS: Partial<Record<string, { title: string; message: (name: string) => string; confirmText: string }>> = {
   announced: {
@@ -73,6 +82,7 @@ export default function ComplianceAwards({ canManage, isUnitMember }: { canManag
   const confirm = useConfirm()
   const [categoryDialog, setCategoryDialog] = useState(false)
   const [nomineeFor, setNomineeFor] = useState<Category | null>(null)
+  const [formState, setFormState] = useState<FormState>("untouched")
 
   const awardsQuery = useQuery({
     queryKey: [...complianceKeys.awards, "board", canManage],
@@ -200,137 +210,120 @@ export default function ComplianceAwards({ canManage, isUnitMember }: { canManag
   if (!canManage && !isUnitMember && !awardsQuery.isLoading && !awardsQuery.isError && categories.length === 0) return null
 
   return (
-    <section aria-labelledby="formal-awards-title" className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <h2 id="formal-awards-title" className="flex items-center gap-2 text-lg font-semibold"><Award className="h-5 w-5 text-primary" aria-hidden="true" />Formal awards</h2>
-          <p className="text-sm text-muted-foreground">Award categories, nominees and winners from the unit&apos;s Awards initiatives.</p>
-        </div>
-        {canManage && (
-          <Button variant="outline" onClick={() => setCategoryDialog(true)} disabled={!data || data.projects.length === 0}>
-            <Plus aria-hidden="true" /> New category
-          </Button>
-        )}
-      </div>
+    <Section
+      title="Formal awards"
+      count={data ? categories.length : null}
+      actions={canManage && Boolean(data?.projects.length) && <Button variant="outline" onClick={() => setCategoryDialog(true)}>New category</Button>}
+    >
       {canManage && data && data.projects.length === 0 && (
-        <p className="text-xs text-muted-foreground">Create an Awards initiative under Unit initiatives first; categories belong to one.</p>
+        <p className="mb-3 px-2 text-caption text-muted-foreground nav:px-0">To add a category, first create an Awards initiative on the Initiatives tab.</p>
       )}
 
-      {awardsQuery.isLoading ? (
-        <div className="space-y-2" role="status" aria-label="Loading awards"><Skeleton className="h-28 w-full" /></div>
-      ) : awardsQuery.isError ? (
-        <ErrorState title="Could not load awards" onRetry={() => void awardsQuery.refetch()} retrying={awardsQuery.isRefetching} />
-      ) : categories.length === 0 ? (
-        <p className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">No award categories yet.</p>
-      ) : (
-        <ul className="grid gap-3 lg:grid-cols-2">
+      <ListState
+        query={awardsQuery}
+        isEmpty={categories.length === 0}
+        empty={<EmptyState title="No award categories yet" />}
+        errorTitle="Could not load awards"
+        skeleton={<div aria-hidden="true"><Skeleton className="h-28 w-full rounded-xl" /></div>}
+      >
+        <ul role="list" className="space-y-3">
           {categories.map((category) => {
             const nominees = nomineesByCategory.get(category.id) ?? []
+            const changing = pendingCategoryId === category.id
             return (
-              <li key={category.id} className="rounded-xl border border-border/70 p-4">
-                <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-start min-[400px]:justify-between">
-                  <div className="min-w-0">
-                    <p className="font-semibold">{category.name}</p>
-                    {category.description && <p className="text-sm text-muted-foreground">{category.description}</p>}
+              <li key={category.id} className="overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)]">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border p-3.5">
+                  <div className="min-w-0 flex-[1_1_12rem]">
+                    <h3 className="break-words text-title-sm">{category.name}</h3>
+                    {category.description && <p className="mt-0.5 break-words text-caption text-muted-foreground">{category.description}</p>}
                   </div>
                   {canManage ? (
                     <Select
-                      value={pendingCategoryId === category.id ? categoryStatusMutation.variables?.status ?? category.status : category.status}
+                      value={changing ? categoryStatusMutation.variables?.status ?? category.status : category.status}
                       onValueChange={(status) => void changeCategoryStatus(category, status)}
-                      disabled={pendingCategoryId === category.id}
+                      disabled={changing}
                     >
-                      <SelectTrigger className="min-h-11 min-[400px]:w-44" aria-label={`Status of ${category.name}`} aria-busy={pendingCategoryId === category.id}><SelectValue /></SelectTrigger>
+                      <SelectTrigger className="h-11 w-full min-[400px]:w-48" aria-label={`Status of ${category.name}`} aria-busy={changing}><SelectValue /></SelectTrigger>
                       <SelectContent>
                         {AWARD_CATEGORY_STATUSES.map((status) => <SelectItem key={status} value={status}>{STATUS_LABEL[status]}</SelectItem>)}
                       </SelectContent>
                     </Select>
                   ) : (
-                    <Badge variant="outline" className="w-fit">{STATUS_LABEL[category.status] ?? category.status}</Badge>
+                    <Badge variant="outline">{STATUS_LABEL[category.status] ?? category.status}</Badge>
                   )}
                 </div>
-                <ul className="mt-3 space-y-2">
-                  {nominees.length === 0 && <li className="text-sm text-muted-foreground">No nominees yet.</li>}
-                  {nominees.map((nominee) => {
-                    const name = nominee.nominee?.full_name || nominee.nominee_name || "Nominee"
-                    return (
-                      <li key={nominee.id} className={cn("rounded-lg border p-2.5", nominee.is_winner ? "border-amber-500/40 bg-amber-500/5" : "border-border/60")}>
-                        <div className="flex flex-col gap-2 min-[400px]:flex-row min-[400px]:items-center">
-                          <div className="min-w-0 flex-1">
-                            <p className="flex items-center gap-1.5 font-medium">
-                              {nominee.is_winner && <Crown className="h-4 w-4 shrink-0 text-amber-500" aria-label="Winner" />}
-                              <span className="truncate">{name}</span>
-                            </p>
-                            {nominee.reason && <p className="text-xs text-muted-foreground">{nominee.reason}</p>}
+                {nominees.length === 0 ? <p className="px-3.5 py-4 text-body text-muted-foreground">No nominees yet.</p> : (
+                  <Rows className="rounded-none">
+                    {nominees.map((nominee) => {
+                      const name = nominee.nominee?.full_name || nominee.nominee_name || "Nominee"
+                      const saving = pendingNomineeId === nominee.id
+                      const canShow = canManage && nominee.is_winner && Boolean(nominee.nominee_user_id)
+                      return (
+                        <PanelRow key={nominee.id} className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                          <div className="min-w-0 flex-[1_1_12rem]">
+                            <p className="break-words text-row">{name}</p>
+                            {nominee.reason && <p className="mt-0.5 break-words text-caption text-muted-foreground">{nominee.reason}</p>}
                           </div>
+                          {canShow && (onWall.has(nominee.id)
+                            ? <Badge variant="success">On the wall</Badge>
+                            : <Button variant="outline" aria-label={`Add ${name} to the recognition wall`} disabled={toWallMutation.isPending} onClick={() => toWallMutation.mutate({ nominee, category })}>Add to wall</Button>)}
                           {canManage ? (
-                            <div className="flex gap-1">
-                              <Select
-                                value={pendingNomineeId === nominee.id ? nomineeStatusMutation.variables?.status ?? nominee.status : nominee.status}
-                                onValueChange={(status) => { if (status !== nominee.status) nomineeStatusMutation.mutate({ nominee, status }) }}
-                                disabled={pendingNomineeId === nominee.id}
-                              >
-                                <SelectTrigger className="min-h-11 min-[400px]:w-36" aria-label={`Status of ${name}`} aria-busy={pendingNomineeId === nominee.id}><SelectValue /></SelectTrigger>
-                                <SelectContent>
-                                  {NOMINEE_STATUSES.map((status) => <SelectItem key={status} value={status}>{STATUS_LABEL[status]}</SelectItem>)}
-                                </SelectContent>
-                              </Select>
-                              {nominee.is_winner && nominee.nominee_user_id && onWall.has(nominee.id) && (
-                                <Badge variant="outline" className="min-h-11 shrink-0 gap-1 border-amber-500/40 text-amber-700 dark:text-amber-300">
-                                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />On the wall
-                                </Badge>
-                              )}
-                              {nominee.is_winner && nominee.nominee_user_id && !onWall.has(nominee.id) && (
-                                <Button variant="ghost" size="icon" className="h-11 w-11 shrink-0" aria-label={`Add ${name} to the recognition wall`} title="Add to the recognition wall" disabled={toWallMutation.isPending} onClick={() => toWallMutation.mutate({ nominee, category })}>
-                                  <Trophy aria-hidden="true" />
-                                </Button>
-                              )}
-                            </div>
+                            <Select
+                              value={saving ? nomineeStatusMutation.variables?.status ?? nominee.status : nominee.status}
+                              onValueChange={(status) => { if (status !== nominee.status) nomineeStatusMutation.mutate({ nominee, status }) }}
+                              disabled={saving}
+                            >
+                              <SelectTrigger className="h-11 w-full min-[400px]:w-40" aria-label={`Status of ${name}`} aria-busy={saving}><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                {NOMINEE_STATUSES.map((status) => <SelectItem key={status} value={status}>{STATUS_LABEL[status]}</SelectItem>)}
+                              </SelectContent>
+                            </Select>
                           ) : (
-                            <Badge variant="outline" className="w-fit">{STATUS_LABEL[nominee.status] ?? nominee.status}</Badge>
+                            <Badge variant={nominee.is_winner ? "success" : "outline"}>{STATUS_LABEL[nominee.status] ?? nominee.status}</Badge>
                           )}
-                        </div>
-                      </li>
-                    )
-                  })}
-                </ul>
+                        </PanelRow>
+                      )
+                    })}
+                  </Rows>
+                )}
                 {canManage && (
-                  <Button variant="ghost" size="sm" className="mt-2 gap-1" onClick={() => setNomineeFor(category)}>
-                    <Plus aria-hidden="true" /> Nominee
-                  </Button>
+                  <div className="border-t border-border p-3.5">
+                    <Button variant="outline" aria-label={`Add nominee to ${category.name}`} onClick={() => setNomineeFor(category)}>Add nominee</Button>
+                  </div>
                 )}
               </li>
             )
           })}
         </ul>
-      )}
+      </ListState>
 
       {canManage && (
         <>
-          <Dialog open={categoryDialog} onOpenChange={setCategoryDialog}>
+          <Dialog open={categoryDialog} dirty={formState === "changed"} onOpenChange={(open) => { if (formState !== "saving") setCategoryDialog(open) }}>
             <DialogContent className="max-w-md">
               <DialogHeader>
                 <DialogTitle>New award category</DialogTitle>
-                <DialogDescription>For example: Best dressed officer of the year.</DialogDescription>
+                <DialogDescription>For example, Best dressed officer of the year.</DialogDescription>
               </DialogHeader>
-              {categoryDialog && <CategoryForm projects={data?.projects ?? []} onDone={() => { setCategoryDialog(false); void invalidate() }} />}
+              {categoryDialog && <CategoryForm projects={data?.projects ?? []} onState={setFormState} onDone={() => { setCategoryDialog(false); void invalidate() }} />}
             </DialogContent>
           </Dialog>
-          <Dialog open={Boolean(nomineeFor)} onOpenChange={(open) => { if (!open) setNomineeFor(null) }}>
-            <DialogContent className="max-h-[92vh] max-w-md overflow-y-auto">
+          <Dialog open={Boolean(nomineeFor)} dirty={formState === "changed"} onOpenChange={(open) => { if (!open && formState !== "saving") setNomineeFor(null) }}>
+            <DialogContent className="max-w-md">
               <DialogHeader>
                 <DialogTitle>Add nominee</DialogTitle>
                 <DialogDescription>{nomineeFor?.name}</DialogDescription>
               </DialogHeader>
-              {nomineeFor && <NomineeForm category={nomineeFor} onDone={() => { setNomineeFor(null); void invalidate() }} />}
+              {nomineeFor && <NomineeForm category={nomineeFor} onState={setFormState} onDone={() => { setNomineeFor(null); void invalidate() }} />}
             </DialogContent>
           </Dialog>
         </>
       )}
-    </section>
+    </Section>
   )
 }
 
-function CategoryForm({ projects, onDone }: { projects: readonly AwardsProject[]; onDone: () => void }) {
+function CategoryForm({ projects, onState, onDone }: { projects: readonly AwardsProject[]; onState: (state: FormState) => void; onDone: () => void }) {
   const [form, setForm] = useState({ project_id: projects[0]?.id ?? "", name: "", description: "", status: "open" })
   const mutation = useMutation({
     mutationFn: async () => {
@@ -350,40 +343,41 @@ function CategoryForm({ projects, onDone }: { projects: readonly AwardsProject[]
     onSuccess: () => { toast.success("Category created"); onDone() },
     onError: (error: Error) => notifyError(error, "Could not create the category"),
   })
+  useFormState(mutation.isPending, Boolean(form.name.trim() || form.description.trim()), onState)
   const submit = (event: FormEvent) => { event.preventDefault(); mutation.mutate() }
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <div className="space-y-2">
-        <Label htmlFor="award-category-project">Awards initiative</Label>
-        <Select value={form.project_id} onValueChange={(value) => setForm((current) => ({ ...current, project_id: value }))}>
-          <SelectTrigger id="award-category-project" aria-label="Awards initiative"><SelectValue placeholder="Choose" /></SelectTrigger>
-          <SelectContent>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.title}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="award-category-name">Name</Label>
-        <Input id="award-category-name" maxLength={120} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="award-category-description">Description</Label>
-        <Textarea id="award-category-description" rows={2} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} />
-      </div>
-      <div className="space-y-2">
-        <Label htmlFor="award-category-status">Status</Label>
-        <Select value={form.status} onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}>
-          <SelectTrigger id="award-category-status" aria-label="Status"><SelectValue /></SelectTrigger>
-          <SelectContent>{AWARD_CATEGORY_STATUSES.map((status) => <SelectItem key={status} value={status}>{STATUS_LABEL[status]}</SelectItem>)}</SelectContent>
-        </Select>
-      </div>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" className="flex-1" onClick={onDone}>Cancel</Button>
-        <Button type="submit" className="flex-1" disabled={mutation.isPending}>{mutation.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}Create</Button>
-      </div>
+    <form onSubmit={submit} className="mt-4 space-y-4">
+      <Field id="award-category-name" label="Name" required>
+        {(control) => <Input {...control} required maxLength={120} value={form.name} onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))} />}
+      </Field>
+      <Field id="award-category-project" label="Awards initiative">
+        {(control) => (
+          <Select value={form.project_id} onValueChange={(value) => setForm((current) => ({ ...current, project_id: value }))}>
+            <SelectTrigger {...control}><SelectValue placeholder="Choose" /></SelectTrigger>
+            <SelectContent>{projects.map((project) => <SelectItem key={project.id} value={project.id}>{project.title}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+      </Field>
+      <Field id="award-category-description" label="Description">
+        {(control) => <Textarea {...control} rows={2} value={form.description} onChange={(event) => setForm((current) => ({ ...current, description: event.target.value }))} />}
+      </Field>
+      <Field id="award-category-status" label="Status">
+        {(control) => (
+          <Select value={form.status} onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}>
+            <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+            <SelectContent>{AWARD_CATEGORY_STATUSES.map((status) => <SelectItem key={status} value={status}>{STATUS_LABEL[status]}</SelectItem>)}</SelectContent>
+          </Select>
+        )}
+      </Field>
+      <DialogFooter>
+        <DialogClose size="lg">Cancel</DialogClose>
+        <Button type="submit" size="lg" pending={mutation.isPending}>Create category</Button>
+      </DialogFooter>
     </form>
   )
 }
 
-function NomineeForm({ category, onDone }: { category: Category; onDone: () => void }) {
+function NomineeForm({ category, onState, onDone }: { category: Category; onState: (state: FormState) => void; onDone: () => void }) {
   const officersQuery = useActiveOfficers(true)
   const [form, setForm] = useState({ officer_id: "", other_name: "", reason: "" })
   const mutation = useMutation({
@@ -400,33 +394,32 @@ function NomineeForm({ category, onDone }: { category: Category; onDone: () => v
     onSuccess: () => { toast.success("Nominee added"); onDone() },
     onError: (error: Error) => notifyError(error, "Could not add the nominee"),
   })
+  useFormState(mutation.isPending, Boolean(form.officer_id || form.other_name.trim() || form.reason.trim()), onState)
   const submit = (event: FormEvent) => { event.preventDefault(); mutation.mutate() }
   return (
-    <form onSubmit={submit} className="space-y-4">
-      <fieldset className="space-y-2">
-        <legend className="text-sm font-medium">Officer</legend>
+    <form onSubmit={submit} className="mt-4 space-y-4">
+      <fieldset>
+        <legend className="mb-1.5 text-caption font-semibold">Officer</legend>
         {officersQuery.isLoading ? (
-          <div className="skeleton h-40 rounded-lg" role="status" aria-label="Loading officers" />
+          <div role="status" aria-label="Loading officers"><Skeleton className="h-40 rounded-lg" /></div>
         ) : officersQuery.isError ? (
-          <p role="alert" className="text-sm text-muted-foreground">Could not load officers; type a name instead.</p>
+          <PanelNotice role="alert" onRetry={() => { void officersQuery.refetch() }} retrying={officersQuery.isFetching}>The officers did not load. You can type a name instead.</PanelNotice>
         ) : (
           <OfficerPicker id="award-nominee" officers={officersQuery.data ?? []} value={form.officer_id} onChange={(officerId) => setForm((current) => ({ ...current, officer_id: current.officer_id === officerId ? "" : officerId }))} />
         )}
       </fieldset>
       {!form.officer_id && (
-        <div className="space-y-2">
-          <Label htmlFor="award-nominee-name">Or a name (no account)</Label>
-          <Input id="award-nominee-name" maxLength={120} value={form.other_name} onChange={(event) => setForm((current) => ({ ...current, other_name: event.target.value }))} />
-        </div>
+        <Field id="award-nominee-name" label="Or a name" hint="For someone without an account.">
+          {(control) => <Input {...control} maxLength={120} value={form.other_name} onChange={(event) => setForm((current) => ({ ...current, other_name: event.target.value }))} />}
+        </Field>
       )}
-      <div className="space-y-2">
-        <Label htmlFor="award-nominee-reason">Reason</Label>
-        <Textarea id="award-nominee-reason" rows={3} value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} />
-      </div>
-      <div className="flex gap-2">
-        <Button type="button" variant="outline" className="flex-1" onClick={onDone}>Cancel</Button>
-        <Button type="submit" className="flex-1" disabled={mutation.isPending}>{mutation.isPending && <Loader2 className="animate-spin" aria-hidden="true" />}Add</Button>
-      </div>
+      <Field id="award-nominee-reason" label="Reason">
+        {(control) => <Textarea {...control} rows={3} value={form.reason} onChange={(event) => setForm((current) => ({ ...current, reason: event.target.value }))} />}
+      </Field>
+      <DialogFooter>
+        <DialogClose size="lg">Cancel</DialogClose>
+        <Button type="submit" size="lg" pending={mutation.isPending}>Add nominee</Button>
+      </DialogFooter>
     </form>
   )
 }

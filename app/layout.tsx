@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import localFont from "next/font/local";
 import "./globals.css";
 import "leaflet/dist/leaflet.css";
 import { SafeProviders } from "@/components/providers/SafeProviders";
@@ -8,6 +9,17 @@ import { INSTALL_BOOTSTRAP_SCRIPT } from "@/lib/pwa-install";
 import { NATIVE_BOOTSTRAP_SCRIPT } from "@/lib/native-bootstrap";
 import { BOOT_WATCHDOG_SCRIPT } from "@/lib/boot-watchdog";
 import { InlineScript } from "@/components/utils/InlineScript";
+
+/**
+ * Overpass, corrected for Yoruba tone marks (scripts/route-font.py) and served
+ * from this app. globals.css and tailwind.config.ts read the variable.
+ */
+const route = localFont({
+  src: "./fonts/route.woff2",
+  weight: "400 900",
+  display: "swap",
+  variable: "--font-route",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -23,7 +35,8 @@ export const metadata: Metadata = {
   },
   appleWebApp: {
     capable: true,
-    statusBarStyle: "default",
+    // White figures on the hood, which pads itself by the safe area.
+    statusBarStyle: "black-translucent",
     title: "TCNP Central",
   },
   // Stop iOS from turning call-signs / IDs into phone links; explicit tel: links still work
@@ -33,11 +46,8 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  // Match the browser/PWA chrome to the active theme
-  themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#F26522" },
-    { media: "(prefers-color-scheme: dark)", color: "#0d1017" },
-  ],
+  // The hood is this near-black in both themes.
+  themeColor: "#06080B",
   width: "device-width",
   initialScale: 1,
   // NOTE: no maximumScale — pinch zoom must stay available (WCAG 1.4.4).
@@ -54,7 +64,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning>
-      <body>
+      <body className={route.variable}>
         {/* Apply saved theme before first paint — prevents light-mode flash for dark users */}
         <InlineScript html={THEME_BOOTSTRAP_SCRIPT} />
         {/* And the saved text size, so the page is never laid out twice */}

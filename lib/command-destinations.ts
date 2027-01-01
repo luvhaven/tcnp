@@ -1,14 +1,11 @@
 // What the Command Centre page links to, in the order it shows them.
 // Plain data so the rules can be tested without rendering the page.
 
-export type CommandIcon = 'map' | 'split' | 'monitor' | 'flights' | 'journeys' | 'incidents' | 'equipment'
-
 export type CommandDestination = {
   href: string
   title: string
   /** One plain sentence: what the officer finds there. */
   detail: string
-  icon: CommandIcon
 }
 
 export type CommandGroup = { id: 'watch' | 'manage'; title: string; items: CommandDestination[] }
@@ -25,14 +22,12 @@ const LIVE_MAP: CommandDestination = {
   href: '/tracking/live',
   title: 'Live map',
   detail: 'Where officers and convoys are right now.',
-  icon: 'map',
 }
 
 const MONITOR_AND_MAP: CommandDestination = {
   href: '/command/watch?from=command',
-  title: 'Monitor + map',
+  title: 'Command Watch',
   detail: 'Journey status and the live map side by side.',
-  icon: 'split',
 }
 
 /**
@@ -48,15 +43,13 @@ export function commandGroups(canOpenLiveMap: boolean): CommandGroup[] {
         ...(canOpenLiveMap ? [LIVE_MAP, MONITOR_AND_MAP] : []),
         {
           href: '/operations-monitor',
-          title: 'Operations monitor',
+          title: 'Ops Monitor',
           detail: 'Every active journey and who is on it.',
-          icon: 'monitor',
         },
         {
           href: PAPA_FLIGHTS_HREF,
           title: 'Papa flights',
           detail: 'Live flight map and arrival times for Papas in the air.',
-          icon: 'flights',
         },
       ],
     },
@@ -68,19 +61,16 @@ export function commandGroups(canOpenLiveMap: boolean): CommandGroup[] {
           href: '/journeys',
           title: 'Journeys',
           detail: "Plan a Papa's movement and follow its progress.",
-          icon: 'journeys',
         },
         {
           href: '/incidents',
           title: 'Incidents',
           detail: 'Report a problem or follow up an open one.',
-          icon: 'incidents',
         },
         {
           href: '/echo',
           title: 'Echo and equipment',
           detail: 'Equipment readiness and pre-programme checklists.',
-          icon: 'equipment',
         },
       ],
     },

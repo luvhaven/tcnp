@@ -1,41 +1,26 @@
 "use client"
 
-import { openStoredFile } from '@/lib/save-file'
+import { openStoredFile } from "@/lib/save-file"
 import { useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { ExternalLink, FileText, FolderOpen, Image as ImageIcon, Link2, NotebookText, Plus, Search, Trash2, Video } from "lucide-react"
+import { ExternalLink, Search, Trash2 } from "lucide-react"
 import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { EmptyState } from "@/components/ui/empty-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import {
-  DEN_BUCKET,
-  DEN_REPOSITORY_CATEGORIES,
-  DEN_REPOSITORY_CATEGORY_LABEL,
-  DEN_REPOSITORY_KEY,
-  fileRejection,
-  formatBytes,
-  kindForMime,
-  normalizeLink,
-  parseTags,
-  storagePathFor,
-  toPrefixQuery,
-  type DenRepositoryCategory,
-  type DenRepositoryItem,
-  type DenRepositoryKind,
-} from "@/lib/den-repository"
+import { DEN_BUCKET, DEN_REPOSITORY_CATEGORIES, DEN_REPOSITORY_CATEGORY_LABEL, DEN_REPOSITORY_KEY, fileRejection, formatBytes, kindForMime, normalizeLink, parseTags, storagePathFor, toPrefixQuery, type DenRepositoryCategory, type DenRepositoryItem } from "@/lib/den-repository"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
+import { Choice, FormWindow, Pair, RecordRow } from "@/components/nests/parts"
+import { Rows, SearchField, Segmented, Toolbar } from "@/components/route/PageParts"
+import { useHoodAction } from "@/components/den/hood-action"
+import { Field } from "@/components/ui/field"
 
 type Props = {
   /** Head of November (Den) or a platform admin: manages the repository. */
@@ -47,9 +32,6 @@ type Props = {
 
 type Source = "file" | "link" | "note"
 
-const KIND_ICON: Record<DenRepositoryKind, typeof FileText> = {
-  document: FileText, image: ImageIcon, video: Video, link: Link2, note: NotebookText, report: NotebookText,
-}
 const COLUMNS = "id, title, description, category, kind, storage_path, file_name, mime_type, size_bytes, external_url, body, tags, program_id, source_report_id, created_at"
 const EMPTY_FORM = { source: "file" as Source, title: "", description: "", category: "sop" as DenRepositoryCategory, tags: "", link: "", body: "", file: null as File | null, forProgramme: false }
 
@@ -158,209 +140,127 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
   const list = items.data ?? []
   const filtered = Boolean(prefixQuery) || category !== "all"
 
+  useHoodAction(canManage ? "Add" : null, () => { setForm(EMPTY_FORM); setAddOpen(true) })
+  const rejection = form.file ? fileRejection(form.file) : null
+
   return (
-    <>
-      <Card>
-        <CardHeader className="flex flex-col gap-3 space-y-0 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-1.5">
-            <CardTitle className="flex items-center gap-2 text-base">
-              <FolderOpen className="h-5 w-5" aria-hidden="true" />
-              Repository
-            </CardTitle>
-            <CardDescription>SOPs, templates, guides, reports, photos and videos. Everything the Den has learned, in one place.</CardDescription>
-          </div>
-          {canManage && (
-            <Button size="sm" className="shrink-0" onClick={() => { setForm(EMPTY_FORM); setAddOpen(true) }}>
-              <Plus aria-hidden="true" />
-              Add
-            </Button>
-          )}
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-col gap-2 sm:flex-row">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+    <div className="space-y-4">
+      <Toolbar>
+        <SearchField label="Search the repository" placeholder="Titles, tags, notes, reports" value={search} onChange={(event) => setSearch(event.target.value)} />
+        <Select value={category} onValueChange={(value) => setCategory(value as typeof category)}>
+          <SelectTrigger className="h-11 w-full nav:w-52" aria-label="Filter by kind"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">Everything</SelectItem>
+            {DEN_REPOSITORY_CATEGORIES.map(value => <SelectItem key={value} value={value}>{DEN_REPOSITORY_CATEGORY_LABEL[value]}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </Toolbar>
+
+      <ListState
+        query={items}
+        isEmpty={list.length === 0}
+        errorTitle="The repository did not load"
+        empty={<EmptyState
+          title={filtered ? "Nothing matches" : "The repository is empty"}
+          description={filtered
+            ? "Try fewer or different words, or look in Everything."
+            : canManage ? "Start with the documents the team asks for most: the Den SOP, set-up guide and report template." : "The Team Lead adds documents here."}
+          action={filtered ? <Button type="button" variant="outline" onClick={() => { setSearch(""); setCategory("all") }}>Clear search</Button> : undefined}
+        />}
+      >
+        <Rows>
+          {list.map(item => (
+            <RecordRow
+              key={item.id}
+              title={item.title}
+              actions={(
+                <>
+                  <Button type="button" size="sm" variant="outline" aria-label={`${item.storage_path || item.external_url ? "Open" : "Read"} ${item.title}`} onClick={() => open(item)}>
+                    {item.storage_path || item.external_url ? <ExternalLink aria-hidden="true" /> : null}
+                    {item.storage_path ? "Open file" : item.external_url ? "Open link" : "Read"}
+                  </Button>
+                  {/* A filed report is managed from the Reports tab, where deleting it also removes its media. */}
+                  {canManage && !item.source_report_id && (
+                    <Button
+                      type="button" aria-label={`Remove ${item.title}`}
+                      variant="ghost" size="icon" className="text-destructive-text"
+                      disabled={removeItem.isPending}
+                      onClick={async () => { if (await confirm({ message: `Remove "${item.title}" from the repository? This cannot be undone.`, variant: "destructive" })) removeItem.mutate(item) }}
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </Button>
+                  )}
+                </>
+              )}
+            >
+              <p>{[DEN_REPOSITORY_CATEGORY_LABEL[item.category] ?? item.category, item.size_bytes && formatBytes(item.size_bytes), format(new Date(item.created_at), "d MMM yyyy")].filter(Boolean).join(", ")}</p>
+              {item.description && <p className="text-foreground">{item.description}</p>}
+              {item.tags.length > 0 && <p>Tags: {item.tags.join(", ")}</p>}
+            </RecordRow>
+          ))}
+        </Rows>
+      </ListState>
+
+      <FormWindow
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        dirty={JSON.stringify({ ...form, file: null }) !== JSON.stringify({ ...EMPTY_FORM, file: null }) || Boolean(form.file)}
+        title="Add to the repository"
+        description="A file, a link, or a note the team can search."
+        onSubmit={() => { if (form.title.trim()) addItem.mutate() }}
+        pending={addItem.isPending}
+        disabled={!form.title.trim() || (form.source === "file" && (!form.file || Boolean(rejection)))}
+        submitLabel={form.source === "file" ? "Upload" : "Save"}
+      >
+        <Segmented
+          label="What are you adding?" value={form.source} onChange={(source: Source) => setForm({ ...form, source })} className="flex w-full"
+          options={[{ value: "file", label: "File" }, { value: "link", label: "Link" }, { value: "note", label: "Note" }]}
+        />
+
+        {form.source === "file" && (
+          <Field id="den-repo-file" label="File" required error={rejection} hint={form.file ? `${form.file.name}, ${formatBytes(form.file.size)}` : "Documents, photos and videos up to 50 MB each."}>
+            {control => (
               <Input
-                type="search"
-                aria-label="Search the repository"
-                placeholder="Search titles, tags, notes and reports"
-                className="pl-9"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                {...control}
+                type="file"
+                required
+                onChange={(event) => {
+                  const file = event.target.files?.[0] ?? null
+                  setForm({ ...form, file, title: form.title || (file ? file.name.replace(/\.[^.]+$/, "") : "") })
+                }}
               />
-            </div>
-            <Select value={category} onValueChange={(value) => setCategory(value as typeof category)}>
-              <SelectTrigger className="sm:w-[200px]" aria-label="Filter by kind"><SelectValue /></SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Everything</SelectItem>
-                {DEN_REPOSITORY_CATEGORIES.map(value => <SelectItem key={value} value={value}>{DEN_REPOSITORY_CATEGORY_LABEL[value]}</SelectItem>)}
-              </SelectContent>
-            </Select>
-          </div>
-
-          <ListState
-            query={items}
-            isEmpty={list.length === 0}
-            errorTitle="Could not load the repository"
-            skeleton={<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">{Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-28 rounded-xl" />)}</div>}
-            empty={<EmptyState
-              icon={FolderOpen}
-              title={filtered ? "Nothing matches" : "The repository is empty"}
-              description={filtered
-                ? "Try fewer or different words, or look in Everything."
-                : canManage ? "Start with the documents the team asks for most: the Den SOP, set-up guide and report template." : "The Team Lead adds documents here."}
-              action={filtered ? <Button variant="outline" onClick={() => { setSearch(""); setCategory("all") }}>Clear search</Button> : undefined}
-              className="py-10"
-            />}
-          >
-            <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-              {list.map(item => {
-                const Icon = KIND_ICON[item.kind] ?? FileText
-                return (
-                  <li key={item.id} className="flex flex-col rounded-xl border bg-card p-3">
-                    <div className="flex items-start gap-3">
-                      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary" aria-hidden="true">
-                        <Icon className="h-4 w-4" />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <p className="line-clamp-2 text-sm font-medium">{item.title}</p>
-                        <p className="text-xs text-muted-foreground">
-                          {DEN_REPOSITORY_CATEGORY_LABEL[item.category] ?? item.category}
-                          {item.size_bytes ? ` · ${formatBytes(item.size_bytes)}` : ""}
-                          {` · ${format(new Date(item.created_at), "d MMM yyyy")}`}
-                        </p>
-                      </div>
-                    </div>
-                    {item.description && <p className="mt-2 line-clamp-2 text-sm text-muted-foreground">{item.description}</p>}
-                    {item.tags.length > 0 && (
-                      <div className="mt-2 flex flex-wrap gap-1">
-                        {item.tags.slice(0, 5).map(tag => <Badge key={tag} variant="outline" className="font-normal">{tag}</Badge>)}
-                      </div>
-                    )}
-                    <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-                      <Button size="sm" variant="outline" onClick={() => open(item)}>
-                        {item.storage_path || item.external_url ? <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : null}
-                        {item.storage_path ? "Open file" : item.external_url ? "Open link" : "Read"}
-                      </Button>
-                      {/* A filed report is managed from the Reports tab, where deleting it also removes its media. */}
-                      {canManage && !item.source_report_id && (
-                        <Button
-                          aria-label={`Remove ${item.title}`}
-                          variant="ghost" size="icon" className="h-8 w-8"
-                          disabled={removeItem.isPending}
-                          onClick={async () => { if (await confirm({ message: `Remove "${item.title}" from the repository? This cannot be undone.`, variant: "destructive" })) removeItem.mutate(item) }}
-                        >
-                          <Trash2 className="h-4 w-4 text-destructive" />
-                        </Button>
-                      )}
-                    </div>
-                  </li>
-                )
-              })}
-            </ul>
-          </ListState>
-        </CardContent>
-      </Card>
-
-      <Dialog open={addOpen} onOpenChange={setAddOpen} dirty={JSON.stringify({ ...form, file: null }) !== JSON.stringify({ ...EMPTY_FORM, file: null }) || Boolean(form.file)}>
-        <DialogContent className="max-h-[90vh] max-w-lg overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>Add to the repository</DialogTitle>
-            <DialogDescription>Upload a file, save a link, or write a note the team can search.</DialogDescription>
-          </DialogHeader>
-          <form className="mt-2 space-y-4" onSubmit={(event) => { event.preventDefault(); if (form.title.trim() && !addItem.isPending) addItem.mutate() }}>
-            <div className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1" role="group" aria-label="What are you adding?">
-              {(["file", "link", "note"] as Source[]).map(source => (
-                <button
-                  key={source}
-                  type="button"
-                  aria-pressed={form.source === source}
-                  onClick={() => setForm({ ...form, source })}
-                  className={`rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${form.source === source ? "bg-background shadow-xs" : "text-muted-foreground hover:text-foreground"}`}
-                >
-                  {source === "note" ? "Written note" : source === "link" ? "Link" : "File"}
-                </button>
-              ))}
-            </div>
-
-            {form.source === "file" && (
-              <div className="space-y-2">
-                <Label htmlFor="den-repo-file">File *</Label>
-                <Input
-                  id="den-repo-file"
-                  type="file"
-                  required
-                  onChange={(event) => {
-                    const file = event.target.files?.[0] ?? null
-                    setForm({ ...form, file, title: form.title || (file ? file.name.replace(/\.[^.]+$/, "") : "") })
-                  }}
-                />
-                <p className="text-xs text-muted-foreground">
-                  {form.file ? (fileRejection(form.file) ?? `${form.file.name} · ${formatBytes(form.file.size)}`) : "Documents, photos and videos up to 50 MB each."}
-                </p>
-              </div>
             )}
-            {form.source === "link" && (
-              <div className="space-y-2">
-                <Label htmlFor="den-repo-link">Link *</Label>
-                <Input id="den-repo-link" type="url" required placeholder="https://" value={form.link} onChange={(event) => setForm({ ...form, link: event.target.value })} />
-              </div>
-            )}
-            {form.source === "note" && (
-              <div className="space-y-2">
-                <Label htmlFor="den-repo-body">Note *</Label>
-                <Textarea id="den-repo-body" required rows={8} maxLength={20000} placeholder="Write the procedure or guidance here. Every word is searchable." value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} />
-              </div>
-            )}
+          </Field>
+        )}
+        {form.source === "link" && <Field id="den-repo-link" label="Link" required>{control => <Input {...control} type="url" required placeholder="https://" value={form.link} onChange={(event) => setForm({ ...form, link: event.target.value })} />}</Field>}
+        {form.source === "note" && <Field id="den-repo-body" label="Note" required>{control => <Textarea {...control} required rows={8} maxLength={20000} placeholder="Write the procedure or guidance here. Every word is searchable." value={form.body} onChange={(event) => setForm({ ...form, body: event.target.value })} />}</Field>}
 
-            <div className="space-y-2">
-              <Label htmlFor="den-repo-title">Title *</Label>
-              <Input id="den-repo-title" required maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />
-            </div>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2">
-                <Label htmlFor="den-repo-category">Kind</Label>
-                <Select value={form.category} onValueChange={(value) => setForm({ ...form, category: value as DenRepositoryCategory })}>
-                  <SelectTrigger id="den-repo-category"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {DEN_REPOSITORY_CATEGORIES.filter(value => value !== "report").map(value => <SelectItem key={value} value={value}>{DEN_REPOSITORY_CATEGORY_LABEL[value]}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="den-repo-tags">Tags</Label>
-                <Input id="den-repo-tags" placeholder="set-up, catering, wofbec" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} />
-              </div>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="den-repo-description">Description</Label>
-              <Input id="den-repo-description" maxLength={300} placeholder="One line on what this is and when to use it" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />
-            </div>
-            {selectedProgram !== "all" && (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4 accent-primary" checked={form.forProgramme} onChange={(event) => setForm({ ...form, forProgramme: event.target.checked })} />
-                This belongs to {programName ?? "the selected programme"}
-              </label>
-            )}
-            <div className="flex justify-end gap-2">
-              <DialogClose>Cancel</DialogClose>
-              <Button type="submit" pending={addItem.isPending} disabled={!form.title.trim() || (form.source === "file" && (!form.file || Boolean(fileRejection(form.file))))}>
-                {form.source === "file" ? "Upload" : "Save"}
-              </Button>
-            </div>
-          </form>
-        </DialogContent>
-      </Dialog>
+        <Field id="den-repo-title" label="Title" required>{control => <Input {...control} required maxLength={200} value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} />}</Field>
+        <Pair>
+          <Choice
+            id="den-repo-category" label="Kind" value={form.category} onChange={(value) => setForm({ ...form, category: value as DenRepositoryCategory })}
+            options={DEN_REPOSITORY_CATEGORIES.filter(value => value !== "report").map(value => ({ value, label: DEN_REPOSITORY_CATEGORY_LABEL[value] }))}
+          />
+          <Field id="den-repo-tags" label="Tags" hint="Put a comma between them.">{control => <Input {...control} placeholder="set-up, catering" value={form.tags} onChange={(event) => setForm({ ...form, tags: event.target.value })} />}</Field>
+        </Pair>
+        <Field id="den-repo-description" label="Description">{control => <Input {...control} maxLength={300} placeholder="What this is and when to use it" value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} />}</Field>
+        {selectedProgram !== "all" && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-3 text-body">
+            <input type="checkbox" className="h-6 w-6 shrink-0 accent-[hsl(var(--foreground))]" checked={form.forProgramme} onChange={(event) => setForm({ ...form, forProgramme: event.target.checked })} />
+            This belongs to {programName ?? "the selected programme"}
+          </label>
+        )}
+      </FormWindow>
 
       <Dialog open={Boolean(reading)} onOpenChange={(isOpen) => { if (!isOpen) setReading(null) }}>
-        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
+        <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>{reading?.title}</DialogTitle>
             {reading?.description && <DialogDescription>{reading.description}</DialogDescription>}
           </DialogHeader>
-          <p className="mt-2 whitespace-pre-line text-sm leading-relaxed">{reading?.body}</p>
+          <p className="mt-3 whitespace-pre-line break-words text-body-lg">{reading?.body}</p>
         </DialogContent>
       </Dialog>
-    </>
+    </div>
   )
 }

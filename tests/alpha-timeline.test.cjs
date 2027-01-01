@@ -432,7 +432,7 @@ async function renderPage(t, { url, alphaAccess, commandAccess = {} }) {
   await act(async () => root.render(React.createElement(QueryClientProvider, { client: queryClient }, React.createElement(Page))))
   await act(async () => { for (let i = 0; i < 5; i++) await new Promise(resolve => setTimeout(resolve, 0)) })
   const clickTab = label => act(async () => [...document.querySelectorAll('[role="tab"]')].find(node => node.textContent === label).click())
-  return { seen, dom, clickTab, navigate, text: () => document.body.textContent, addAirport: () => [...document.querySelectorAll('button')].some(node => node.textContent.includes('Add Airport')) }
+  return { seen, dom, clickTab, navigate, text: () => document.body.textContent, addAirport: () => [...document.querySelectorAll('button')].some(node => node.textContent.includes('Add airport')) }
 }
 
 test('Alpha page: ?tab=timeline opens the timeline for an Alpha member with read-only briefings and no Eagle Square edits', { skip: !JSDOM }, async t => {

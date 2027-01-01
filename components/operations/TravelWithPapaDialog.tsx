@@ -1,10 +1,10 @@
 'use client'
 
 import { useRef, useState } from 'react'
-import { Plane } from 'lucide-react'
 import { DO_TRAVEL_CITIES, normaliseTravelCity } from '@/lib/duty-workflow'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { cn } from '@/lib/utils'
 
 const OTHER = '__other__'
@@ -56,7 +56,7 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
         </DialogHeader>
 
         <fieldset className="mt-4 space-y-2">
-          <legend className="mb-2 text-sm font-medium">Where are you going with him?</legend>
+          <legend className="mb-2 text-row">Where are you going with him?</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
             {[...DO_TRAVEL_CITIES, OTHER].map(value => {
               const selected = choice === value
@@ -69,9 +69,8 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
                   disabled={pending}
                   onClick={() => setChoice(value)}
                   className={cn(
-                    'flex min-h-12 items-center justify-center rounded-xl border px-3 text-base font-semibold',
-                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60',
-                    selected ? 'border-primary bg-primary/10 text-foreground ring-1 ring-primary' : 'border-border bg-card text-foreground hover:bg-muted',
+                    'flex min-h-14 min-w-0 items-center justify-center rounded-lg px-3 py-2 text-center text-body-lg font-bold disabled:cursor-not-allowed',
+                    selected ? 'bg-primary-wash shadow-[inset_0_0_0_2px_hsl(var(--foreground))] [--sf:var(--primary-wash)]' : 'bg-muted hover:bg-accent [--sf:var(--muted)]',
                   )}
                 >
                   {value === OTHER ? 'Another city' : value}
@@ -80,7 +79,7 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
             })}
           </div>
           {choice === OTHER && (
-            <input
+            <Input
               type="text"
               value={other}
               maxLength={60}
@@ -89,12 +88,12 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
               onChange={event => setOther(event.target.value)}
               aria-label="City you are travelling to"
               placeholder="City, e.g. Port Harcourt"
-              className="mt-1 min-h-12 w-full rounded-lg border border-input bg-background px-3 text-base"
+              className="mt-1"
             />
           )}
         </fieldset>
 
-        <ul className="mt-4 space-y-1.5 rounded-xl bg-muted/40 p-3 text-sm text-muted-foreground">
+        <ul className="mt-4 space-y-1.5 text-body text-muted-foreground">
           <li>Command is told straight away.</li>
           <li>SITREPs pause while you travel. Report as soon as you arrive.</li>
           <li>Broken Arrow stays available throughout.</li>
@@ -102,8 +101,7 @@ export function TravelWithPapaDialog({ open, onOpenChange, papaName, onConfirm }
 
         <DialogFooter className="mt-5">
           <Button variant="outline" disabled={pending} onClick={() => close(false)}>Not travelling</Button>
-          <Button pending={pending} disabled={!city} onClick={() => void submit()}>
-            <Plane className="h-4 w-4" aria-hidden />
+          <Button variant="dark" pending={pending} disabled={!city} onClick={() => void submit()}>
             {city ? `Travelling to ${city}` : 'Choose a city'}
           </Button>
         </DialogFooter>

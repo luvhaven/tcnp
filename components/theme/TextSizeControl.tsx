@@ -58,9 +58,9 @@ export function TextSizeControl({ className }: { className?: string }) {
 
   return (
     <div id="text-size" role="group" aria-labelledby="text-size-label" className={cn('scroll-mt-4', className)}>
-      <div className="flex min-h-9 items-center justify-between gap-3">
-        <p className="text-sm">
-          <span id="text-size-label" className="font-medium">Text size</span>
+      <div className="flex min-h-11 items-center justify-between gap-3">
+        <p className="text-body">
+          <span id="text-size-label" className="font-bold">Text size</span>
           <span role="status" className="ml-2 text-muted-foreground">{NAMES[size]}</span>
         </p>
         {size !== DEFAULT_TEXT_SIZE && (
@@ -70,8 +70,8 @@ export function TextSizeControl({ className }: { className?: string }) {
       {/* aria-disabled, not disabled: a disabled button would drop the keyboard's place.
           Sizes in px: this row is the one thing that must not move while it is used. */}
       <div ref={track} onPointerEnter={() => { held.current = true }} onPointerLeave={release} className="mt-2 flex items-center gap-[12px]">
-        <Button type="button" variant="outline" size="icon" aria-label="Smaller text" aria-disabled={smallest} className="size-[44px] aria-disabled:opacity-50 sm:size-[36px]" onClick={() => change(stepTextSize(size, -1))}>
-          <span aria-hidden="true" className="text-xs font-semibold">A</span>
+        <Button type="button" variant="outline" size="icon" aria-label="Smaller text" aria-disabled={smallest} className="size-[44px] aria-disabled:opacity-50" onClick={() => change(stepTextSize(size, -1))}>
+          <span aria-hidden="true" className="text-caption font-bold">A</span>
         </Button>
         <input
           ref={slider}
@@ -83,13 +83,13 @@ export function TextSizeControl({ className }: { className?: string }) {
           onChange={event => change(TEXT_SIZES[Number(event.target.value)])}
           aria-labelledby="text-size-label"
           aria-valuetext={`${NAMES[size]}, ${size}%`}
-          className="h-[44px] min-w-0 flex-1 cursor-pointer accent-primary"
+          className="h-[44px] min-w-0 flex-1 cursor-pointer accent-foreground"
         />
-        <Button type="button" variant="outline" size="icon" aria-label="Larger text" aria-disabled={largest} className="size-[44px] aria-disabled:opacity-50 sm:size-[36px]" onClick={() => change(stepTextSize(size, 1))}>
-          <span aria-hidden="true" className="text-xl font-semibold leading-none">A</span>
+        <Button type="button" variant="outline" size="icon" aria-label="Larger text" aria-disabled={largest} className="size-[44px] aria-disabled:opacity-50" onClick={() => change(stepTextSize(size, 1))}>
+          <span aria-hidden="true" className="text-[1.375rem] font-bold leading-none">A</span>
         </Button>
       </div>
-      <p className="mt-2 text-xs text-muted-foreground">Applies to the whole app on this device.</p>
+      <p className="mt-2 text-caption text-muted-foreground">Applies to the whole app on this device.</p>
     </div>
   )
 }

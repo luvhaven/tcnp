@@ -4,7 +4,7 @@ import React from "react"
 import { motion, AnimatePresence, MotionConfig } from "framer-motion"
 import { Check } from "lucide-react"
 
-const CONFETTI_COLORS = ["#F26522", "#22C55E", "#3B82F6", "#EAB308", "#EC4899", "#0D9488"]
+const CONFETTI_COLORS = ["hsl(var(--marker))", "hsl(var(--foreground))", "hsl(var(--input))"]
 const PARTICLE_COUNT = 14
 
 /**
@@ -33,7 +33,7 @@ function Burst({ message }: { message?: string }) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        className="absolute inset-0 bg-background/40 backdrop-blur-[2px]"
+        className="absolute inset-0 bg-background/60"
       />
       <div className="relative flex flex-col items-center gap-3" role="status">
         {particles.map((p) => (
@@ -55,7 +55,7 @@ function Burst({ message }: { message?: string }) {
           initial={{ scale: 0 }}
           animate={{ scale: [0, 1.15, 1] }}
           transition={{ duration: 0.45, ease: "easeOut" }}
-          className="flex h-16 w-16 items-center justify-center rounded-full bg-emerald-500 text-white shadow-lg shadow-emerald-500/30"
+          className="flex h-16 w-16 items-center justify-center rounded-full bg-foreground text-card"
         >
           <motion.div
             initial={{ pathLength: 0, opacity: 0 }}
@@ -70,7 +70,7 @@ function Burst({ message }: { message?: string }) {
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.4 }}
-            className="rounded-full bg-card px-4 py-1.5 text-sm font-semibold shadow-md"
+            className="rounded-lg bg-card px-4 py-2 text-row shadow-elevation-lg"
           >
             {message}
           </motion.p>

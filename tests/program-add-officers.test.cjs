@@ -39,13 +39,15 @@ test('the list shows every officer: no cap of 30, and officers who are not activ
   assert.match(read('app/api/admin/bulk-assign-program/route.ts'), /const mappedUsers = loadedUsers\.filter\(\(u: any\) => isActive\(u\) \|\| \(platformAdministrator && isPending\(u\)\)\)/)
 })
 
-test('the Programmes page offers Add officers to platform administrators and the programme\'s HOP, on programmes that can take officers', () => {
+test('the programmes page offers Add officers to platform administrators and the programme\'s HOP, on programmes that can take officers', () => {
   const page = read('app/(dashboard)/programs/ProgramsClient.tsx')
   assert.match(page, /const canAddOfficers = isPlatformAdministrator\(currentUser\?\.role, currentUser\?\.has_admin_access\)/)
   assert.match(page, /const showAddOfficers = \(canAddOfficers \|\| heads\) && \['planning', 'active'\]\.includes\(program\.status\)/)
-  // One button on wide screens and the same action in the phone menu.
-  assert.equal((page.match(/setAddOfficersTo\(\{ id: program\.id, name: program\.name \}\)/g) || []).length, 2)
-  assert.match(page, /hasOverflowActions = canExport \|\| showAvailability \|\| showAddOfficers \|\| canEditProgram/)
+  // One button in the programme's panel, on every screen, and never inside its menu.
+  assert.equal((page.match(/setAddOfficersTo\(\{ id: program\.id, name: program\.name \}\)/g) || []).length, 1)
+  assert.match(page, /\{showAddOfficers && \(\s*<Button [^{]*?onClick=\{\(\) => setAddOfficersTo/)
+  // Everything left in the menu has a rule of its own, and an empty menu is not drawn.
+  assert.match(page, /hasOverflowActions = canExport \|\| showAvailability \|\| canDeletePrograms/)
   // The routes behind it apply the same rule, so nobody is offered a button that refuses them.
   const assign = read('app/api/admin/bulk-assign-program/route.ts')
   assert.match(assign, /const platformAdministrator = isPlatformAdministrator\(role, currentUser\?\.has_admin_access\)/)

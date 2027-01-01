@@ -13,13 +13,13 @@ const groupOf = (room: ChatRoomSummary) => room.kind === 'team' || room.kind ===
 /** A room's name as it stands alone in the list. */
 export const chatRoomTitle = (room: ChatRoomSummary) => room.kind === 'program' ? room.programName || room.label : room.label
 
-/** What kind of room it is, with the program a Papa or Music Ministers room belongs to. */
+/** What kind of room it is, with the programme a Papa or Music Ministers room belongs to. */
 export function chatRoomDetail(room: ChatRoomSummary): string {
-  if (room.kind === 'program') return 'Program chat'
+  if (room.kind === 'program') return 'Programme chat'
   if (room.kind === 'team') return 'Team chat'
   if (room.kind === 'oscar') return 'Oscar chat'
   const kind = room.kind === 'papa' ? 'Papa' : null
-  return [kind, room.programName].filter(Boolean).join(' · ') || 'Program'
+  return [kind, room.programName].filter(Boolean).join(', ') || 'Programme'
 }
 
 /**
@@ -41,7 +41,7 @@ export function bumpChatRooms(recent: readonly string[], before: UnreadRooms, af
 
 /**
  * The programme's main chat always stands at the top. Then the rooms with news
- * (bumpChatRooms), then each program with its rooms, the teams and the Oscars.
+ * (bumpChatRooms), then each programme with its rooms, the teams and the Oscars.
  */
 export function orderChatRooms(rooms: readonly ChatRoomSummary[], recent: readonly string[]): ChatRoomSummary[] {
   const place = new Map(recent.map((id, index) => [id, index]))

@@ -2,15 +2,16 @@
 
 import { useMemo, useState } from "react"
 import { useMutation } from "@tanstack/react-query"
-import { Car, Plus, Search, UserRound } from "lucide-react"
+import { Car, Check, Plus, Search, UserRound } from "lucide-react"
 import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { FormFooter, NativeSelect } from "@/components/journeys/FormParts"
 import { createClient } from "@/lib/supabase/client"
 import { notifyError } from "@/lib/notify"
 import { isOpenProgramme, useProgrammes } from "@/lib/use-programmes"
+import { cn } from "@/lib/utils"
 import {
   knownDrivers, matchesFleetSearch, putCheetahsOnProgramme, rosterKnownDrivers, usualCheetah,
   type FleetCheetah, type FleetDriver, type KnownDriver, type RosterRow,
@@ -69,67 +70,69 @@ function FleetPicker({ one, many, placeholder, note, icon: Icon, programmes, sta
 
   return (
     <form
-      className="space-y-4"
+      className="mt-4 space-y-4"
       onSubmit={(event) => {
         event.preventDefault()
         if (programmeId && chosen.length > 0 && !saving) onAdd(chosen.map((item) => item.key), programmeId)
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">
-        <div className="space-y-2">
-          <Label htmlFor="fleet-picker-programme">Programme</Label>
-          <select
-            id="fleet-picker-programme"
-            value={programmeId}
-            onChange={(event) => setProgrammeId(event.target.value)}
-            className="flex h-11 w-full rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 sm:h-10 sm:text-sm"
-          >
-            <option value="">Select programme</option>
-            {programmes.map((programme) => <option key={programme.id} value={programme.id}>{programme.name}</option>)}
-          </select>
-        </div>
-        <div className="space-y-2">
-          <Label htmlFor="fleet-picker-search">Find a {one}</Label>
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-            <Input
-              id="fleet-picker-search"
-              type="search"
-              autoComplete="off"
-              placeholder={placeholder}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              // Enter while typing must not add whatever is already ticked.
-              onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }}
-              className="h-11 pl-9 text-base sm:h-10 sm:text-sm"
-            />
-          </div>
-        </div>
+        <Field id="fleet-picker-programme" label="Programme" required>
+          {(control) => (
+            <NativeSelect {...control} required value={programmeId} onChange={(event) => setProgrammeId(event.target.value)}>
+              <option value="">Choose a programme</option>
+              {programmes.map((programme) => <option key={programme.id} value={programme.id}>{programme.name}</option>)}
+            </NativeSelect>
+          )}
+        </Field>
+        <Field id="fleet-picker-search" label={`Find a ${one}`}>
+          {(control) => (
+            <span className="relative block">
+              <Search className="pointer-events-none absolute left-3.5 top-1/2 h-5 w-5 -translate-y-1/2" aria-hidden="true" />
+              <Input
+                {...control}
+                type="search"
+                autoComplete="off"
+                placeholder={placeholder}
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                // Enter while typing must not add whatever is already ticked.
+                onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault() }}
+                className="pl-11"
+              />
+            </span>
+          )}
+        </Field>
       </div>
 
       {found.length === 0 ? (
-        <p role="status" className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+        <p role="status" className="rounded-lg bg-muted px-4 py-6 text-center text-body text-muted-foreground">
           No {one} on record matches &ldquo;{search.trim()}&rdquo;. Create a new {one} to add one.
         </p>
       ) : (
-        <ul aria-label={`${many} on record`} className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border">
+        <ul aria-label={`${many} on record`} role="list" className="max-h-[45vh] divide-y divide-border overflow-y-auto overscroll-contain rounded-lg border border-border">
           {found.slice(0, SHOWN).map((item) => {
             const off = item.added || Boolean(item.blocked)
             return (
               <li key={item.key}>
-                <label className={`flex min-h-14 items-center gap-3 px-3 py-2 ${off ? "opacity-60" : "cursor-pointer hover:bg-muted/50 has-[:checked]:bg-primary/5"}`}>
-                  <input type="checkbox" className="h-5 w-5 shrink-0" checked={picked.has(item.key) && !off} disabled={off || saving} onChange={() => toggle(item.key)} />
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground" aria-hidden="true">
+                <label className={cn("group flex min-h-[60px] items-center gap-3 px-3 py-2", off ? "text-muted-foreground" : "cursor-pointer hover:bg-muted has-[:checked]:bg-muted")}>
+                  <input type="checkbox" className="h-5 w-5 shrink-0 accent-foreground" checked={picked.has(item.key) && !off} disabled={off || saving} onChange={() => toggle(item.key)} />
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted group-hover:bg-card group-has-[:checked]:bg-card" aria-hidden="true">
                     {item.photo
                       // eslint-disable-next-line @next/next/no-img-element
                       ? <img src={item.photo} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
                       : <Icon className="h-5 w-5" />}
                   </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block break-words text-sm font-medium">{item.title}</span>
-                    <span className="block break-words text-xs text-muted-foreground">{item.detail}</span>
+                    <span className="block break-words text-body font-bold">{item.title}</span>
+                    <span className="block break-words text-caption text-muted-foreground">{item.detail}</span>
                     {/* Under the details: beside them, a long reason leaves no room on a small phone. */}
-                    {off && <Badge variant="secondary" className="mt-1 whitespace-normal">{item.added ? "Already added" : item.blocked}</Badge>}
+                    {off && (
+                      <span className="mt-0.5 flex items-center gap-1.5 text-caption font-semibold">
+                        {item.added && <Check className="h-4 w-4 shrink-0" aria-hidden="true" />}
+                        <span>{item.added ? "Already added" : item.blocked}</span>
+                      </span>
+                    )}
                   </span>
                 </label>
               </li>
@@ -138,20 +141,21 @@ function FleetPicker({ one, many, placeholder, note, icon: Icon, programmes, sta
         </ul>
       )}
       {found.length > SHOWN && (
-        <p className="text-xs text-muted-foreground">Showing {SHOWN} of {found.length}. Type to narrow the list.</p>
+        <p className="text-caption text-muted-foreground">Showing {SHOWN} of {found.length}. Type to narrow the list.</p>
       )}
 
-      <p className="text-xs text-muted-foreground">{note}</p>
+      <p className="text-caption text-muted-foreground">{note}</p>
 
-      <div className="flex flex-col-reverse gap-2 border-t pt-4 sm:flex-row sm:justify-between">
-        <Button type="button" variant="outline" onClick={() => onCreateNew(search.trim(), programmeId)} disabled={saving} className="min-h-11 sm:min-h-10">
+      {/* On a phone always two rows: the words on the second button change as rows are ticked. */}
+      <FormFooter>
+        <Button type="button" variant="outline" onClick={() => onCreateNew(search.trim(), programmeId)} disabled={saving} className="max-sm:min-w-full sm:mr-auto">
           <Plus aria-hidden="true" />
           Create new {one}
         </Button>
-        <Button type="submit" disabled={!programmeId || chosen.length === 0} pending={saving} className="min-h-11 sm:min-h-10">
-          {chosen.length === 0 ? "Add to programme" : !programmeId ? "Select a programme first" : `Add ${chosen.length} ${chosen.length === 1 ? one : many}`}
+        <Button type="submit" disabled={!programmeId || chosen.length === 0} pending={saving}>
+          {chosen.length === 0 ? "Add to programme" : !programmeId ? "Choose a programme" : `Add ${chosen.length} ${chosen.length === 1 ? one : many}`}
         </Button>
-      </div>
+      </FormFooter>
     </form>
   )
 }
@@ -209,7 +213,7 @@ export function KnownCheetahPicker({ cheetahs, programmes, asMember, onAdded, on
             car, plate, cheetah.driver_name,
             programme && `${open.has(cheetah.program_id!) ? "Now on" : "Last on"} ${programme}`,
             cheetah.status === "maintenance" && "In maintenance",
-          ].filter(Boolean).join(" · "),
+          ].filter(Boolean).join(", "),
           text: [cheetah.call_sign, plate, car, cheetah.color, cheetah.driver_name, programme].filter(Boolean).join(" "),
           added: Boolean(programmeId) && cheetah.program_id === programmeId,
           blocked: cheetah.status === "retired" ? "Retired" : null,
@@ -281,7 +285,7 @@ export function KnownDriverPicker<T extends FleetDriver>({ drivers, cheetahs, as
         return {
           key: person.key,
           title: driver.full_name,
-          detail: [driver.phone, driver.status === "off_duty" && "Off duty", car && `With ${callSignOf(car)}`, past].filter(Boolean).join(" · "),
+          detail: [driver.phone, driver.status === "off_duty" && "Off duty", car && `With ${callSignOf(car)}`, past].filter(Boolean).join(", "),
           text: [driver.full_name, driver.phone, past].filter(Boolean).join(" "),
           photo: ids.map((id) => photoById?.get(id)).find(Boolean),
           added,

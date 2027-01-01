@@ -6,6 +6,7 @@ import { authUnanswered } from '@/components/officers/auth-unanswered'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { isOfficerOnline } from '@/lib/presence'
 import OfficersClient from './OfficersClient'
+import OfficersLoading from './loading'
 import { canViewOfficerParticipation } from '@/lib/officer-participation'
 import { OfficerParticipationPage } from '@/components/officers/OfficerParticipationPage'
 
@@ -71,7 +72,7 @@ export default async function OfficersPage() {
   }))
 
   return (
-    <Suspense fallback={<div className="p-8 text-center text-muted-foreground">Loading officers directory…</div>}>
+    <Suspense fallback={<OfficersLoading />}>
       <OfficersClient
         viewer={{ id: user.id, email: user.email ?? null, role: caller.role, has_admin_access: caller.has_admin_access === true }}
         initialOfficers={error ? undefined : enrichedInitialOfficers}

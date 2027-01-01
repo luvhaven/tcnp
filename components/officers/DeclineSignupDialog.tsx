@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, type FormEvent } from "react"
-import { UserX } from "lucide-react"
+import { AlertTriangle } from "lucide-react"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { SIGNUP_DECLINE_REASON_MAX, SIGNUP_DECLINE_REASON_MIN } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
@@ -80,8 +80,8 @@ function DeclineForm({ applicant, pending, onClose, onDecline }: {
           They will not be able to sign in, and they will see &quot;Your sign-up was not approved. Contact your unit head.&quot; The account is kept, and an admin can reopen it.
         </DialogDescription>
       </DialogHeader>
-      <div className="space-y-2">
-        <Label htmlFor="decline-reason">Reason (required)</Label>
+      <div className="space-y-1.5">
+        <Label htmlFor="decline-reason">Reason<span className="font-normal text-muted-foreground"> (required)</span></Label>
         <Textarea
           id="decline-reason"
           rows={3}
@@ -95,21 +95,19 @@ function DeclineForm({ applicant, pending, onClose, onDecline }: {
           readOnly={pending}
           required
         />
-        <p id="decline-reason-help" className={showReasonError ? "text-sm text-destructive" : "text-xs text-muted-foreground"}>
+        <p id="decline-reason-help" className={showReasonError ? "text-caption font-semibold text-warning-text" : "text-caption text-muted-foreground"}>
           {showReasonError ? reasonError : `Recorded with your name. ${trimmed.length}/${SIGNUP_DECLINE_REASON_MAX}`}
         </p>
       </div>
       {error && (
-        <p id="decline-error" role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-          {error}
+        <p id="decline-error" role="alert" className="flex items-start gap-2.5 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+          <AlertTriangle className="h-5 w-5 shrink-0 text-warning-text" aria-hidden="true" />
+          <span className="min-w-0">{error}</span>
         </p>
       )}
       <DialogFooter>
-        <Button type="button" variant="outline" className="h-11" onClick={onClose} disabled={pending}>Cancel</Button>
-        <Button type="submit" variant="destructive" className="h-11" pending={pending} disabled={pending}>
-          {!pending && <UserX aria-hidden="true" />}
-          {pending ? "Declining…" : "Decline signup"}
-        </Button>
+        <Button type="button" variant="outline" size="lg" onClick={onClose} disabled={pending}>Cancel</Button>
+        <Button type="submit" variant="dark" size="lg" pending={pending}>{pending ? "Declining…" : "Decline signup"}</Button>
       </DialogFooter>
     </form>
   )

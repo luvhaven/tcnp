@@ -5,7 +5,7 @@ import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle,
 } from "@/components/ui/dialog"
 import { Button } from "@/components/ui/button"
-import { ZoomIn, ZoomOut, RotateCcw, Check, ScanFace, Loader2, ImageOff } from "lucide-react"
+import { ZoomIn, ZoomOut, RotateCcw, Loader2, ImageOff, AlertTriangle } from "lucide-react"
 import {
   PHOTO_CANNOT_OPEN_MESSAGE, PHOTO_CANNOT_PREPARE_MESSAGE, convertWithImageBitmap, drawScaled, encodeCanvas,
 } from "@/lib/headshot-image"
@@ -44,7 +44,7 @@ export function HeadshotCropDialog({
   onClose,
   onCropped,
   onChooseAnother,
-  title = "Frame Your Headshot",
+  title = "Frame your headshot",
   description = "Drag to move the photo, pinch or use the slider to zoom. Only the framed area is used.",
   shape = "circle",
   outputSize = OUTPUT_SIZE,
@@ -316,13 +316,11 @@ export function HeadshotCropDialog({
   return (
     <Dialog open={open} onOpenChange={(v) => !v && onClose()}>
       {/* The crop window is a fixed 288px because the export maths depends on
-          it, so on a short screen (phone landscape, or portrait once browser
-          chrome is subtracted) header + circle + slider + actions exceeded the
-          viewport. The dialog is position:fixed, so the overflow simply wasn't
-          reachable — "Use Photo" sat below the fold with nothing to scroll.
-          dvh tracks the *dynamic* viewport, so this stays correct while mobile
-          browser chrome collapses on scroll. */}
-      <DialogContent className="flex max-h-[92dvh] max-w-sm flex-col overflow-y-auto overscroll-contain">
+          it, so on a short screen (a phone on its side) everything together is
+          taller than the screen. The dialog scrolls inside it, and the buttons
+          stay pinned to its foot. --app-h (globals.css) follows the browser's
+          own bars, with a plain height for iOS 15. */}
+      <DialogContent className="flex max-h-[calc(var(--app-h)-2.5rem)] max-w-sm flex-col">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -335,8 +333,7 @@ export function HeadshotCropDialog({
             tabIndex={0}
             aria-label="Photo position. Use the arrow keys to move the photo."
             className={cn(
-              "outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
-              "relative mx-auto overflow-hidden border-2 border-primary/50 bg-muted touch-none select-none",
+              "relative mx-auto touch-none select-none overflow-hidden border-2 border-input bg-muted",
               shape === "square" ? "rounded-2xl" : "rounded-full",
             )}
             style={{ width: VIEWPORT_SIZE, height: VIEWPORT_SIZE, cursor: dragging ? "grabbing" : "grab" }}
@@ -369,7 +366,7 @@ export function HeadshotCropDialog({
               />
             )}
             {(detecting || opening) && (
-              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/30 text-xs text-white">
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-black/30 text-caption text-white">
                 <Loader2 className="h-6 w-6 animate-spin" aria-hidden="true" />
                 {opening && <span role="status">{status === "converting" ? "Converting photo…" : "Opening photo…"}</span>}
               </div>
@@ -382,10 +379,13 @@ export function HeadshotCropDialog({
           </div>
 
           {errorMessage && (
-            <div role="alert" className="space-y-2 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-center text-sm">
-              <p>{errorMessage}</p>
+            <div role="alert" className="space-y-2 rounded-lg bg-warning-wash px-3.5 py-2.5 text-body">
+              <p className="flex items-start gap-2">
+                <AlertTriangle className="mt-px h-[1.125rem] w-[1.125rem] shrink-0 text-warning-text" aria-hidden="true" />
+                <span className="min-w-0">{errorMessage}</span>
+              </p>
               {failedToOpen && onChooseAnother && (
-                <Button type="button" variant="outline" size="sm" onClick={onChooseAnother}>
+                <Button type="button" variant="outline" onClick={onChooseAnother}>
                   Choose another photo
                 </Button>
               )}
@@ -393,14 +393,13 @@ export function HeadshotCropDialog({
           )}
 
           {faceFound !== null && (
-            <p className="flex items-center justify-center gap-1.5 text-center text-[11px] text-muted-foreground">
-              <ScanFace className="h-3.5 w-3.5" />
+            <p className="text-center text-caption text-muted-foreground">
               {faceFound ? "Framed on the face. Adjust it if needed." : "No face was found. Drag and zoom to frame it."}
             </p>
           )}
 
           <div className="flex items-center gap-2 px-2">
-            <ZoomOut className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <ZoomOut className="h-5 w-5 shrink-0" aria-hidden="true" />
             <input
               type="range"
               min={MIN_ZOOM}
@@ -408,25 +407,24 @@ export function HeadshotCropDialog({
               step={0.05}
               value={zoom}
               onChange={(e) => handleZoomChange(Number(e.target.value))}
-              className="h-1.5 w-full cursor-pointer accent-primary"
+              className="h-11 w-full min-w-0 cursor-pointer accent-foreground"
               aria-label="Zoom"
             />
-            <ZoomIn className="h-4 w-4 shrink-0 text-muted-foreground" />
+            <ZoomIn className="h-5 w-5 shrink-0" aria-hidden="true" />
           </div>
 
           {/* Pinned to the bottom of the scroll area: even if the crop window
               does push the dialog past the viewport, the confirm action stays
               on screen rather than requiring a scroll to discover. */}
-          <div className="sticky bottom-0 -mx-4 -mb-4 flex gap-2 border-t bg-background px-4 pb-4 pt-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6">
-            <Button type="button" variant="outline" className="flex-1 gap-1.5" onClick={reset} disabled={status !== "ready"}>
-              <RotateCcw className="h-4 w-4" /> Reset
+          <div className="sticky bottom-0 -mx-4 -mb-4 flex flex-wrap gap-2 border-t bg-card px-4 pb-4 pt-3 sm:-mx-6 sm:-mb-6 sm:px-6 sm:pb-6 [&>*]:flex-[1_1_6rem]">
+            <Button type="button" variant="outline" onClick={reset} disabled={status !== "ready"}>
+              <RotateCcw aria-hidden="true" /> Reset
             </Button>
-            <Button type="button" variant="ghost" className="flex-1" onClick={onClose}>
+            <Button type="button" variant="outline" onClick={onClose}>
               Cancel
             </Button>
-            <Button type="button" className="flex-1 gap-1.5" onClick={() => void confirmCrop()} disabled={status !== "ready" || !naturalSize || preparing}>
-              {preparing ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Check className="h-4 w-4" aria-hidden="true" />}
-              {preparing ? "Preparing…" : "Use Photo"}
+            <Button type="button" onClick={() => void confirmCrop()} pending={preparing} disabled={status !== "ready" || !naturalSize}>
+              {preparing ? "Preparing" : "Use photo"}
             </Button>
           </div>
         </div>

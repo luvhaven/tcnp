@@ -1,9 +1,9 @@
 "use client"
 
 import * as React from "react"
-import { AlertTriangle, RefreshCcw } from "lucide-react"
+import { RefreshCcw } from "lucide-react"
+import { RoadMessage } from "@/components/route/EmptyRoad"
 import { Button } from "@/components/ui/button"
-import { cn } from "@/lib/utils"
 
 export interface ErrorStateProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "title"> {
   title?: React.ReactNode
@@ -24,20 +24,19 @@ export function ErrorState({
   ...props
 }: ErrorStateProps) {
   return (
-    <div
-      role="alert"
-      className={cn("flex flex-col items-center justify-center px-4 py-12 text-center", className)}
-      {...props}
-    >
-      <AlertTriangle className="h-10 w-10 text-destructive" aria-hidden="true" />
-      <p className="mt-4 text-sm font-medium text-foreground">{title}</p>
-      {description && <p className="mt-1 max-w-sm text-sm text-muted-foreground">{description}</p>}
-      {onRetry && (
-        <Button variant="outline" size="sm" className="mt-4" onClick={onRetry} pending={retrying}>
-          {!retrying && <RefreshCcw aria-hidden="true" />}
-          Try again
-        </Button>
-      )}
+    <div className={className} {...props}>
+      <RoadMessage
+        state="failed"
+        title={title}
+        action={onRetry && (
+          <Button variant="outline" onClick={onRetry} pending={retrying}>
+            {!retrying && <RefreshCcw aria-hidden="true" />}
+            Try again
+          </Button>
+        )}
+      >
+        {description}
+      </RoadMessage>
     </div>
   )
 }

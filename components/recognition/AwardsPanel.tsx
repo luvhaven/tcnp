@@ -1,17 +1,19 @@
 "use client"
 
-import { FormEvent, useMemo, useState } from "react"
+import { FormEvent, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { CheckCircle2, Crown, Plus, Trophy, Vote } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
-import { Textarea } from "@/components/ui/textarea"
+import { Rows, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { mustSave } from "@/lib/save-check"
@@ -37,7 +39,17 @@ export function useAwardCategories(year: number) {
   })
 }
 
-export default function AwardsPanel({ year, userId, canManage }: { year: number; userId: string | null; canManage: boolean }) {
+/** The award a vote is open on comes first, then the ones taking nominations. */
+const STATUS_ORDER: Record<AwardCategory["status"], number> = { voting: 0, nominating: 1, closed: 2 }
+
+export default function AwardsPanel({ year, userId, canManage, adding = false, onAddingChange }: {
+  year: number
+  userId: string | null
+  canManage: boolean
+  /** The "Add an award" form, opened from the page's hood. */
+  adding?: boolean
+  onAddingChange?: (open: boolean) => void
+}) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -108,7 +120,7 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
       const { error } = await (supabase as any).from("award_categories").insert({ year, name, description: form.description.trim() || null })
       if (error) throw error
     },
-    onSuccess: () => { toast.success("Award category added"); setForm({ name: "", description: "" }); refresh() },
+    onSuccess: () => { toast.success("Award category added"); setForm({ name: "", description: "" }); onAddingChange?.(false); refresh() },
     onError: (error) => notifyError(error, "The category could not be added"),
   })
 
@@ -157,32 +169,23 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
     if (ok) setStatus.mutate({ category, status: "closed", winner: nominee.user_id })
   }
 
-  if (categories.isPending) return <div className="space-y-3"><Skeleton className="h-32 w-full" /><Skeleton className="h-32 w-full" /></div>
+  if (categories.isPending) return <div role="status" className="space-y-3"><span className="sr-only">Loading</span><Skeleton className="h-32 w-full rounded-xl" /><Skeleton className="h-32 w-full rounded-xl" /></div>
   if (categories.isError && !categories.data) return <RecognitionLoadError query={categories} title="Could not load the awards" />
 
   const onCreate = (event: FormEvent) => { event.preventDefault(); createCategory.mutate() }
+  const list = [...(categories.data ?? [])].sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status])
 
   return (
-    <div className="space-y-4">
-      {canManage && (
-        <Card>
-          <CardHeader className="pb-3">
-            <CardTitle className="flex items-center gap-2 text-base"><Plus className="h-4 w-4" aria-hidden="true" />Add an award for {year}</CardTitle>
-            <CardDescription>Nominate from the Activity tab, open voting, then close it and declare the winner from the votes.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form onSubmit={onCreate} className="grid gap-3 sm:grid-cols-[1fr_1.4fr_auto] sm:items-end">
-              <div className="space-y-1.5"><Label htmlFor="award-name">Award</Label><Input id="award-name" maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Protocol Officer of the Year" /></div>
-              <div className="space-y-1.5"><Label htmlFor="award-description">What it recognises</Label><Input id="award-description" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Most duties carried out to the SOP" /></div>
-              <Button type="submit" pending={createCategory.isPending}>Add award</Button>
-            </form>
-          </CardContent>
-        </Card>
+    <div className="space-y-6">
+      {(categories.isError || (details.isError && details.data)) && (
+        <PanelNotice onRetry={() => { void categories.refetch(); if (categoryIds.length > 0) void details.refetch() }} retrying={categories.isFetching || details.isFetching}>
+          The awards could not be refreshed and may be out of date.
+        </PanelNotice>
       )}
 
-      {(categories.data ?? []).length === 0 ? (
-        <p className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">No awards for {year} yet.</p>
-      ) : (categories.data ?? []).map((category) => {
+      {list.length === 0 ? (
+        <EmptyState title={`No awards for ${year} yet`} description={canManage ? "Add one with Add award, then nominate officers from the Activity tab." : "You can vote here once an award opens."} />
+      ) : list.map((category) => {
         const nominees = (details.data?.nominees ?? []).filter((n) => n.category_id === category.id)
         const myVote = details.data?.myVotes.get(category.id) ?? null
         const tally = details.data?.tallies[category.id] ?? {}
@@ -191,109 +194,128 @@ export default function AwardsPanel({ year, userId, canManage }: { year: number;
         const front = leaders(nominees, tally)
         const topVotes = front[0] ? tally[front[0].user_id] ?? 0 : 0
         const winner = category.winner_user_id ? details.data?.people.get(category.winner_user_id) : null
+        const facts = [category.description?.trim().replace(/\.$/, ''), category.status !== "nominating" && details.data ? `${details.data.turnout[category.id] ?? 0} voted` : null].filter(Boolean)
         return (
-          <Card key={category.id}>
-            <CardHeader className="pb-3">
-              <div className="flex flex-wrap items-start justify-between gap-2">
-                <div>
-                  <CardTitle className="flex items-center gap-2 text-base"><Trophy className="h-4 w-4 text-amber-500" aria-hidden="true" />{category.name}</CardTitle>
-                  {category.description && <CardDescription className="mt-1">{category.description}</CardDescription>}
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge variant={category.status === "voting" ? "default" : "outline"}>{AWARD_STATUS_LABEL[category.status]}</Badge>
-                  {category.status !== "nominating" && details.data && <Badge variant="secondary">{details.data.turnout[category.id] ?? 0} voted</Badge>}
-                </div>
-              </div>
-            </CardHeader>
-            <CardContent className="space-y-3">
+          <Section
+            key={category.id}
+            title={category.name}
+            actions={<Badge variant={category.status === "voting" ? "default" : category.status === "closed" ? "secondary" : "outline"}>{AWARD_STATUS_LABEL[category.status]}</Badge>}
+          >
+            {facts.length > 0 && <p className="mb-2.5 max-w-prose px-2 text-caption text-muted-foreground nav:px-0">{facts.join(". ")}</p>}
+
+            <div className="overflow-hidden rounded-xl bg-card text-card-foreground [--sf:var(--card)]">
               {category.winner_user_id && details.data && (
-                <p className="flex items-center gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm font-medium">
-                  <Crown className="h-4 w-4 text-amber-500" aria-hidden="true" />Winner: {winner?.full_name ?? "An officer whose profile is no longer listed"}{winner?.oscar ? ` · ${winner.oscar}` : ""}
-                </p>
+                <div className="flex items-center gap-3 border-b border-border bg-primary-wash px-3.5 py-3.5 [--sf:var(--primary-wash)]">
+                  <Avatar className="h-14 w-14">
+                    {winner?.photo_url ? <AvatarImage src={winner.photo_url} /> : <AvatarFallback className="bg-card text-title-sm" aria-hidden="true">{(winner?.full_name ?? "?").slice(0, 1)}</AvatarFallback>}
+                  </Avatar>
+                  <p className="min-w-0">
+                    <span className="block text-caption">Winner</span>
+                    <span className="block break-words text-title">{winner?.full_name ?? "An officer whose profile is no longer listed"}</span>
+                    {winner?.oscar && <span className="block text-caption">{winner.oscar}</span>}
+                  </p>
+                </div>
               )}
+
               {!details.data ? (
-                details.isError ? <RecognitionLoadError query={details} title="Could not load the nominees and votes" /> : <Skeleton className="h-20 w-full" />
+                details.isError ? <RecognitionLoadError query={details} title="Could not load the nominees and votes" /> : <div className="p-3.5" role="status"><span className="sr-only">Loading</span><Skeleton className="h-20 w-full" /></div>
               ) : nominees.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No nominees yet.</p>
+                <p className="px-3.5 py-5 text-body text-muted-foreground">No nominees yet.</p>
               ) : (
-                <ul className="space-y-2" aria-label={`${category.name} nominees`}>
+                <Rows className="rounded-none" aria-label={`${category.name} nominees`}>
                   {(hasTally ? ranked : nominees).map((nominee) => {
                     const person = details.data?.people.get(nominee.user_id)
                     const isMe = nominee.user_id === userId
                     const chosen = myVote === nominee.user_id
+                    const votes = tally[nominee.user_id] ?? 0
+                    const second = [person?.oscar, typeof nominee.evidence?.score === "number" ? `activity score ${nominee.evidence.score}` : null].filter(Boolean).join(", ")
                     return (
-                      <li key={nominee.id} className={cn("flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3", chosen && "border-primary bg-primary/5")}>
-                        <div className="flex min-w-0 items-center gap-3">
-                          {person?.photo_url
-                            ? <img src={person.photo_url} alt="" className="h-10 w-10 shrink-0 rounded-full object-cover" />
-                            : <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold" aria-hidden="true">{(person?.full_name ?? "?").slice(0, 1)}</span>}
-                          <div className="min-w-0">
-                            <p className="truncate font-medium">{person?.full_name ?? "Officer"}{isMe ? " (you)" : ""}</p>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {[person?.oscar, typeof nominee.evidence?.score === "number" ? `activity score ${nominee.evidence.score}` : null].filter(Boolean).join(" · ")}
-                            </p>
-                            {nominee.reason && <p className="mt-1 text-xs text-muted-foreground">{nominee.reason}</p>}
-                          </div>
+                      <PanelRow key={nominee.id} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 py-2.5", chosen && "bg-primary-wash shadow-[inset_4px_0_0_hsl(var(--marker))] [--sf:var(--primary-wash)]")}>
+                        <Avatar>
+                          {person?.photo_url ? <AvatarImage src={person.photo_url} /> : <AvatarFallback aria-hidden="true">{(person?.full_name ?? "?").slice(0, 1)}</AvatarFallback>}
+                        </Avatar>
+                        <div className="min-w-0 flex-[1_1_9rem]">
+                          <p className="break-words text-row">{person?.full_name ?? "Officer"}{isMe ? " (you)" : ""}</p>
+                          {second && <p className={cn("break-words text-caption", !chosen && "text-muted-foreground")}>{second}</p>}
+                          {nominee.reason && <p className={cn("mt-1 break-words text-caption", !chosen && "text-muted-foreground")}>{nominee.reason}</p>}
+                          {category.status === "voting" && isMe && <p className="mt-1 text-caption text-muted-foreground">You cannot vote for yourself</p>}
                         </div>
-                        <div className="flex items-center gap-2">
-                          {hasTally && <Badge variant="outline" className="tabular-nums">{tally[nominee.user_id] ?? 0} vote{(tally[nominee.user_id] ?? 0) === 1 ? "" : "s"}</Badge>}
-                          {category.status === "voting" && (
-                            isMe
-                              ? <span className="text-xs text-muted-foreground">You cannot vote for yourself</span>
-                              : chosen
-                                ? <span className="flex items-center gap-1 text-sm font-medium text-primary"><CheckCircle2 className="h-4 w-4" aria-hidden="true" />Your vote</span>
-                                : <Button type="button" size="sm" variant="outline" className="gap-1.5" disabled={castVote.isPending} onClick={() => castVote.mutate({ categoryId: category.id, nomineeId: nominee.user_id })}><Vote className="h-4 w-4" aria-hidden="true" />{myVote ? "Change vote" : "Vote"}</Button>
+                        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+                          {hasTally && <span className="text-caption font-semibold tabular-nums">{votes} vote{votes === 1 ? "" : "s"}</span>}
+                          {category.status === "voting" && !isMe && (chosen
+                            ? <Badge variant="success">Your vote</Badge>
+                            : <Button type="button" variant={myVote ? "outline" : "dark"} aria-label={`${myVote ? "Change vote to" : "Vote for"} ${person?.full_name ?? "this officer"}`} disabled={castVote.isPending} onClick={() => castVote.mutate({ categoryId: category.id, nomineeId: nominee.user_id })}>{myVote ? "Change vote" : "Vote"}</Button>
                           )}
                           {canManage && category.status === "nominating" && (
-                            <Button type="button" size="sm" variant="ghost" aria-label={`Remove ${person?.full_name ?? "this officer"}`} onClick={async () => {
+                            <Button type="button" variant="ghost" aria-label={`Remove ${person?.full_name ?? "this officer"}`} onClick={async () => {
                               if (await confirm({ title: "Remove this nomination?", message: `Remove ${person?.full_name ?? "this officer"} from ${category.name}?`, confirmText: "Remove", variant: "destructive" })) removeNominee.mutate(nominee.id)
                             }}>Remove</Button>
                           )}
                         </div>
-                      </li>
+                      </PanelRow>
                     )
                   })}
-                </ul>
+                </Rows>
               )}
 
               {canManage && (
-                <div className="flex flex-wrap gap-2 border-t pt-3">
-                  {category.status === "nominating" && details.data && (
-                    <Button type="button" size="sm" disabled={nominees.length < 2 || setStatus.isPending} onClick={async () => {
-                      if (await confirm({ title: "Open voting?", message: `Nominations for ${category.name} close and every officer can vote once.`, confirmText: "Open voting" })) setStatus.mutate({ category, status: "voting" })
-                    }}>{nominees.length < 2 ? "Needs two nominees to open voting" : "Open voting"}</Button>
+                <div className="flex flex-wrap items-center gap-2 border-t border-border px-3.5 py-3">
+                  {category.status === "nominating" && details.data && (nominees.length < 2
+                    ? <p className="min-w-0 flex-1 text-caption text-muted-foreground">Needs two nominees to open voting</p>
+                    : <Button type="button" variant="dark" disabled={setStatus.isPending} onClick={async () => {
+                        if (await confirm({ title: "Open voting?", message: `Nominations for ${category.name} close and every officer can vote once.`, confirmText: "Open voting" })) setStatus.mutate({ category, status: "voting" })
+                      }}>Open voting</Button>
                   )}
                   {category.status === "voting" && (
-                    <Button type="button" size="sm" disabled={setStatus.isPending} onClick={async () => {
+                    <Button type="button" variant="outline" disabled={setStatus.isPending} onClick={async () => {
                       if (await confirm({ title: "Close voting?", message: `No more votes for ${category.name} can be cast or changed.`, confirmText: "Close voting" })) setStatus.mutate({ category, status: "closed" })
                     }}>Close voting</Button>
                   )}
                   {category.status === "closed" && !category.winner_user_id && hasTally && front.length === 1 && (
-                    <Button type="button" size="sm" className="gap-1.5" disabled={setStatus.isPending} onClick={() => { void declare(category, front[0], topVotes, false) }}>
-                      <Crown className="h-4 w-4" aria-hidden="true" />Declare the winner from the votes
-                    </Button>
+                    <Button type="button" variant="dark" disabled={setStatus.isPending} onClick={() => { void declare(category, front[0], topVotes, false) }}>Declare the winner</Button>
                   )}
                   {category.status === "closed" && !category.winner_user_id && hasTally && front.length > 1 && (
-                    <div role="group" aria-label={`Settle the tie for ${category.name}`} className="w-full space-y-2 rounded-lg border border-warning/40 bg-warning/10 p-3">
-                      <p className="text-sm">{front.length} nominees are tied on {topVotes} vote{topVotes === 1 ? "" : "s"}. Choose the winner.</p>
+                    <div role="group" aria-label={`Settle the tie for ${category.name}`} className="w-full space-y-2.5 rounded-lg bg-warning-wash p-3.5">
+                      <p className="text-body">{front.length} nominees are tied on {topVotes} vote{topVotes === 1 ? "" : "s"}. Choose the winner.</p>
                       <div className="flex flex-wrap gap-2">
                         {front.map((nominee) => (
-                          <Button key={nominee.id} type="button" size="sm" variant="outline" className="h-auto min-h-10 whitespace-normal sm:min-h-8" disabled={setStatus.isPending} onClick={() => { void declare(category, nominee, topVotes, true) }}>
-                            <Crown className="h-4 w-4" aria-hidden="true" />{details.data?.people.get(nominee.user_id)?.full_name ?? "Officer"}
+                          <Button key={nominee.id} type="button" variant="outline" className="h-auto min-h-11 whitespace-normal py-2" disabled={setStatus.isPending} onClick={() => { void declare(category, nominee, topVotes, true) }}>
+                            {details.data?.people.get(nominee.user_id)?.full_name ?? "Officer"}
                           </Button>
                         ))}
                       </div>
                     </div>
                   )}
-                  <Button type="button" size="sm" variant="ghost" className="ml-auto text-destructive" disabled={deleteCategory.isPending} onClick={async () => {
+                  <Button type="button" variant="ghost" className="ml-auto text-destructive-text" disabled={deleteCategory.isPending} onClick={async () => {
                     if (await confirm({ title: "Delete this award?", message: `${category.name} and all its nominees and votes will be removed. This cannot be undone.`, confirmText: "Delete award", variant: "destructive" })) deleteCategory.mutate(category)
                   }}>Delete award</Button>
                 </div>
               )}
-            </CardContent>
-          </Card>
+            </div>
+          </Section>
         )
       })}
+
+      <Dialog open={adding && canManage} onOpenChange={(open) => { if (createCategory.isPending) return; if (!open) setForm({ name: "", description: "" }); onAddingChange?.(open) }} dirty={Boolean(form.name.trim() || form.description.trim())}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add an award for {year}</DialogTitle>
+            <DialogDescription>Nominate from the Activity tab, open voting, then close it and declare the winner from the votes.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={onCreate} className="mt-4 space-y-4">
+            <Field id="award-name" label="Award" required>
+              {(control) => <Input {...control} maxLength={120} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Protocol Officer of the Year" />}
+            </Field>
+            <Field id="award-description" label="What it recognises">
+              {(control) => <Input {...control} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Most duties carried out to the SOP" />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={createCategory.isPending}>Add award</Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

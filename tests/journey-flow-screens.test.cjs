@@ -21,7 +21,7 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
   const tag = name => ({ children, pending, variant, size, asChild, ...rest }) => h(name, { ...rest, disabled: rest.disabled || pending || undefined }, children)
   const all = {
     'lucide-react': nothing,
-    '@/components/ui/card': passAll, '@/components/ui/badge': { Badge: pass }, '@/components/ui/stat-card': nothing, '@/components/ui/tabs': passAll, '@/components/ui/select': passAll,
+    '@/components/ui/card': passAll, '@/components/ui/badge': { Badge: pass }, '@/components/ui/tabs': passAll, '@/components/ui/select': passAll,
     '@/components/ui/button': { Button: tag('button') }, '@/components/ui/input': { Input: tag('input') }, '@/components/ui/textarea': { Textarea: tag('textarea') }, '@/components/ui/label': { Label: tag('label') },
     '@/components/ui/page-header': { PageHeader: ({ actions }) => h('header', null, actions) },
     '@/components/ui/empty-state': nothing, '@/components/ui/error-state': nothing, '@/components/ui/skeleton': nothing, '@/components/ui/call-sign-chip': nothing, '@/components/ui/date-time-picker': nothing,
@@ -57,12 +57,15 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
       Object.getOwnPropertyDescriptor(dom.window[{ SELECT: 'HTMLSelectElement', TEXTAREA: 'HTMLTextAreaElement', INPUT: 'HTMLInputElement' }[node.tagName]].prototype, 'value').set.call(node, value)
       node.dispatchEvent(new dom.window.Event(node.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }))
     }),
+    /** A row of a list, by words in it. */
+    open: async name => { const node = [...doc.querySelectorAll('li > button')].find(button => button.textContent.includes(name)); assert.ok(node, name); await act(async () => node.click()); await settle() },
+    openId: async id => { const row = doc.getElementById(`journey-${id}`), node = row.matches('button') ? row : row.querySelector('button'); await act(async () => node.click()); await settle() },
     submit: async () => { await act(async () => doc.querySelector('form').dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }))); await settle() },
   }
 }
 
 // ── Journeys ─────────────────────────────────────────────────────────────────
-async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, latestProgrammes = programmes, user = { id: 'me', role: 'admin', has_admin_access: false }, calls = [] }) {
+async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, latestProgrammes = programmes, user = { id: 'me', role: 'admin', has_admin_access: false }, calls = [], address = '' }) {
   const writes = [], errors = []
   const db = {
     auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) }, removeChannel() {},
@@ -78,7 +81,7 @@ async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, 
     },
   }
   const page = await open(t, 'app/(dashboard)/journeys/JourneysClient.tsx', { initialJourneys: journeys, initialPrograms: programmes }, (h, nothing) => ({
-    'next/navigation': { useSearchParams: () => new URLSearchParams() }, 'next/link': { default: () => null },
+    'next/navigation': { useSearchParams: () => new URLSearchParams(address) }, 'next/link': { default: () => null },
     sonner: { toast: { success() {}, warning: message => errors.push(message), error: message => errors.push(message) } },
     '@/lib/supabase/client': { createClient: () => db }, '@/lib/notify': { notifyError: error => errors.push(error.message), UserFacingError: Error },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user }) }, '@/components/command/useCallOfficer': { useCallOfficer: () => ({ callingId: null, call: async (...who) => { calls.push(who) } }) },
@@ -91,13 +94,13 @@ const PROGRAMMES = [{ id: 'p1', name: 'Retreat', status: 'active', theatre_id: n
 const CHEETAHS = [{ id: 'car', call_sign: 'C1', registration_number: 'ABC' }]
 const PAPAS = [{ id: 'grace', full_name: 'Grace Adeyemi', title: 'Pastor', program_id: 'p1' }, { id: 'tolu', full_name: 'Tolu Bello', title: '', program_id: 'p1' }]
 const fill = async (page, programme, papa) => {
-  await page.click('Create Journey')
+  await page.click('Create journey')
   for (const [id, value] of [['program_id', programme], ['origin', 'Eagle Square'], ['destination', 'Nest'], ['papa_id', papa], ['assigned_cheetah_id', 'car']]) await page.set(id, value)
 }
 
 test('a Papa, music minister or not, is chosen by name and can have journey after journey', { skip: !JSDOM }, async t => {
   const { page, errors, journeyWrites } = await openJourneys(t, { papas: PAPAS })
-  await page.click('Create Journey')
+  await page.click('Create journey')
   await page.set('program_id', 'p1')
   assert.deepEqual([...page.doc.getElementById('papa_id').options].map(option => option.value).filter(Boolean).sort(), ['grace', 'tolu'], 'only Papas, no group to choose')
   await page.click('Cancel')
@@ -109,16 +112,18 @@ test('a Papa, music minister or not, is chosen by name and can have journey afte
 test('a completed programme takes no new journeys, but a journey already on it keeps it', { skip: !JSDOM }, async t => {
   const closed = [{ id: 'p3', name: 'Finished', status: 'completed', theatre_id: null }, { id: 'p4', name: 'Shelved', status: 'archived', theatre_id: null }]
   const { page } = await openJourneys(t, {
-    papas: PAPAS, programmes: [...PROGRAMMES, ...closed],
+    papas: PAPAS, address: 'tab=completed', programmes: [...PROGRAMMES, ...closed],
     // Crusade was completed after this page was loaded.
     latestProgrammes: [PROGRAMMES[0], { ...PROGRAMMES[1], status: 'completed' }, ...closed],
     journeys: [{ id: 'old', status: 'planned', created_at: '2026-12-01T10:00:00Z', program_id: 'p3', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', programs: { name: 'Finished', status: 'completed' } }],
   })
   const choices = id => [...page.doc.getElementById(id).options].map(option => option.value).filter(Boolean)
-  await page.click('Create Journey')
+  await page.click('Create journey')
   assert.deepEqual(choices('program_id'), ['p1'])
   await page.click('Cancel')
-  await page.click('Edit')
+  // Its programme is over and it never ran, so it is among the finished ones, and can still be edited there.
+  await page.open('Did not take place')
+  await page.click('Edit journey for this Papa')
   assert.equal(page.doc.getElementById('edit_program_id').value, 'p3')
 })
 
@@ -129,14 +134,18 @@ test('a live journey says when it is late, and leadership can call its duty offi
   const calls = [], card = (page, id) => page.doc.getElementById(`journey-${id}`)
 
   const { page } = await openJourneys(t, { papas: PAPAS, journeys, calls })
-  assert.match(card(page, 'late').textContent, /ETD \S*\s?\d\d:\d\d late by 40 min/)
-  assert.match(card(page, 'road').textContent, /ETA \S*\s?\d\d:\d\d in 25 min/)
-  assert.doesNotMatch(card(page, 'road').textContent, /late by|min ago/, 'it has left, so its departure is not counted')
-  assert.match(card(page, 'empty').textContent, /No ETD/)
-  assert.doesNotMatch(card(page, 'road').textContent, /Call Myself/)
+  assert.match(card(page, 'late').textContent, /\d\d:\d\dLate by 40 min/)
+  assert.match(card(page, 'road').textContent, /\d\d:\d\dArrives in 25 min/)
+  assert.doesNotMatch(card(page, 'road').textContent, /late by|min ago/i, 'it has left, so its departure is not counted')
+  assert.match(card(page, 'empty').textContent, /No time planned/)
+  await page.openId('road')
+  assert.match(page.doc.body.textContent, /\d\d:\d\din 25 min/)
+  assert.doesNotMatch(page.doc.body.textContent, /Call Myself/)
+  await page.openId('late')
+  assert.match(page.doc.body.textContent, /\d\d:\d\dlate by 40 min/)
   await page.click('Call Ada Obi')
   assert.deepEqual(calls, [['ada', 'Ada Obi']])
-  assert.equal(page.doc.querySelector('[role=dialog]'), null, 'calling does not open the call-sign dialog')
+  assert.equal(page.doc.getElementById('call-signs-label') === null, true, 'calling does not open the call-sign dialog')
 })
 
 for (const role of ['delta_oscar', 'hod', 'hop']) test(`${role} may not read phone numbers, so is not offered the call`, { skip: !JSDOM }, async t => {
@@ -144,7 +153,8 @@ for (const role of ['delta_oscar', 'hod', 'hop']) test(`${role} may not read pho
     papas: PAPAS, user: { id: 'me', role, has_admin_access: false },
     journeys: [{ id: 'one', status: 'planned', etd: null, eta: null, created_at: '2026-12-01T10:00:00Z', program_id: 'p1', papa_id: 'grace', origin: 'Nest', destination: 'Theatre', assigned_duty_officer_id: 'ada', assigned_do: { full_name: 'Ada Obi' } }],
   })
-  assert.match(page.doc.getElementById('journey-one').textContent, /DO: Ada Obi/)
+  await page.openId('one')
+  assert.match(page.doc.body.textContent, /Ada Obi/)
   assert.doesNotMatch(page.doc.body.textContent, /Call Ada Obi/)
 })
 
@@ -190,7 +200,7 @@ test('after a trip the rating comes first, until the next mission is under way',
   // Upcoming says when, exactly, and calls a journey that has not left late.
   const from = minutes => new Date(Date.now() + minutes * 60_000 + 5_000).toISOString()
   await show({ journeys: [mission('soon', 'planned', { etd: from(25) }), mission('late', 'planned', { etd: from(-41) })], completedAssignments: [] })
-  assert.match(page.doc.querySelector('section[aria-label=Late]').textContent, /Yours.*\d\d:\d\dlate by 40 min/)
+  assert.match(page.doc.querySelector('section[aria-label=Late]').textContent, /Late.*\d\d:\d\d late by 40 min, yours/)
   assert.match(page.doc.body.textContent, /in 25 min/)
   assert.doesNotMatch(page.doc.body.textContent, /ago|about/)
 })

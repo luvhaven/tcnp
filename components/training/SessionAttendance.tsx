@@ -3,16 +3,16 @@
 import { useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
-import { CalendarCheck, CheckCircle2, Loader2, Megaphone, Search } from "lucide-react"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { formatLagosDate, formatLagosDateTime, todayInLagos } from "@/lib/lagos-date"
 import { cn } from "@/lib/utils"
+import { Rows, SearchField, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow } from "@/components/units/panel-parts"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { EmptyState } from "@/components/ui/empty-state"
-import { Input } from "@/components/ui/input"
 import { ListState, type ListStateQuery } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useTrainingSessions } from "@/components/training/training-queries"
@@ -23,11 +23,14 @@ const supabase = createClient()
 export type AttendanceOfficer = { id: string; full_name: string | null; email: string | null; oscar: string | null; team: string | null }
 type Attendance = { training_schedule_id: string; user_id: string; status: string }
 
+/** The chosen mark is filled. The two that need a second look are amber, so they stand out down a long register. */
+const PRESSED = "border-foreground bg-foreground text-card"
+const PRESSED_LATE = "border-warning-edge bg-warning-wash text-warning-text"
 const MARKS = [
-  { value: "present", label: "Present", tone: "border-success bg-success/15 text-success" },
-  { value: "late", label: "Late", tone: "border-warning bg-warning/15 text-warning" },
-  { value: "absent", label: "Absent", tone: "border-destructive bg-destructive/10 text-destructive" },
-  { value: "excused", label: "Excused", tone: "border-foreground/40 bg-muted text-foreground" },
+  { value: "present", label: "Present", tone: PRESSED },
+  { value: "late", label: "Late", tone: PRESSED_LATE },
+  { value: "absent", label: "Absent", tone: PRESSED_LATE },
+  { value: "excused", label: "Excused", tone: PRESSED },
 ] as const
 
 const MARKING = ["training-attendance-mark"]
@@ -215,71 +218,58 @@ export default function SessionAttendance({ canManage, currentUserId, officersQu
   const ownMark = currentUserId ? markByOfficer.get(currentUserId) : undefined
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h3 className="text-lg font-semibold tracking-tight">Session attendance</h3>
-          <p className="text-sm text-muted-foreground">A clear record for every in-person and virtual training event.</p>
+    <Section title="Attendance">
+      {session && (
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Select value={sessionId} onValueChange={setChosenId} disabled={bulkMarking}>
+            <SelectTrigger className="w-full sm:w-[22rem]" aria-label="Training session"><SelectValue placeholder="Choose a session" /></SelectTrigger>
+            <SelectContent>
+              {sessions.map((item) => <SelectItem key={item.id} value={item.id}>{sessionDay(item.session_date, today)}, {item.topic}</SelectItem>)}
+            </SelectContent>
+          </Select>
+          {canManage && (
+            <Button variant="outline" className="max-sm:w-full" onClick={() => { void broadcast() }} pending={broadcastTraining.isPending}>
+              {session.broadcast_sent_at ? "Announce again" : "Announce to officers"}
+            </Button>
+          )}
         </div>
-        {session && (
-          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">
-            <Select value={sessionId} onValueChange={setChosenId} disabled={bulkMarking}>
-              <SelectTrigger className="w-full sm:w-[20rem]" aria-label="Training session"><SelectValue placeholder="Choose a session" /></SelectTrigger>
-              <SelectContent>
-                {sessions.map((item) => <SelectItem key={item.id} value={item.id}>{sessionDay(item.session_date, today)} · {item.topic}</SelectItem>)}
-              </SelectContent>
-            </Select>
-            {canManage && (
-              <Button variant="outline" onClick={() => { void broadcast() }} pending={broadcastTraining.isPending}>
-                {!broadcastTraining.isPending && <Megaphone aria-hidden="true" />}
-                {session.broadcast_sent_at ? "Broadcast again" : "Broadcast"}
-              </Button>
-            )}
-          </div>
-        )}
-      </div>
-      {canManage && session?.broadcast_sent_at && <p className="text-xs text-muted-foreground">Last broadcast {formatLagosDateTime(session.broadcast_sent_at)}.</p>}
+      )}
+      {canManage && session?.broadcast_sent_at && <p className="mb-3 px-2 text-caption text-muted-foreground nav:px-0">Last announced {formatLagosDateTime(session.broadcast_sent_at)}.</p>}
       {canManage && future && session && (
-        <p role="status" className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm">
-          This session is on {formatLagosDate(session.session_date)}. It has not happened yet.
-        </p>
+        <PanelNotice className="mb-3">This session is on {formatLagosDate(session.session_date)}. It has not happened yet.</PanelNotice>
       )}
 
       <ListState query={sessionsQuery} isEmpty={!session} errorTitle="Could not load training sessions"
-        empty={<EmptyState className="rounded-2xl border" icon={CalendarCheck} title="Schedule a session first" />}>
+        empty={<EmptyState title="No sessions yet" description={canManage ? "Schedule one on the Sessions tab, then mark who came." : "Your attendance shows here after a session."} />}>
         <ListState query={attendanceQuery} isEmpty={false} empty={null} errorTitle="Could not load attendance">
           {canManage ? (
             <ListState query={officersQuery} isEmpty={officers.length === 0} errorTitle="Could not load officers"
-              empty={<EmptyState className="rounded-2xl border" title="No active officers found" />}>
-              <div className="space-y-3">
-                <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="relative w-full sm:max-w-sm">
-                    <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-                    <Input type="search" value={search} onChange={(event) => setSearch(event.target.value)} className="pl-9" placeholder="Search officers" aria-label="Search officers by name, unit or team" />
-                  </div>
-                  <Button variant="outline" onClick={() => { void markAllShownPresent() }} disabled={unmarkedShown.length === 0} pending={bulkMarking}>
-                    {!bulkMarking && <CheckCircle2 aria-hidden="true" />}
-                    {bulkMarking ? "Marking…" : unmarkedShown.length === 0 ? "Everyone shown is marked" : `Mark all shown present (${unmarkedShown.length})`}
-                  </Button>
-                </div>
-                <ul className="divide-y overflow-hidden rounded-2xl border bg-card/70" aria-label="Register">
-                  {shown.length === 0 && <li className="py-8 text-center text-sm text-muted-foreground">No officers match that search.</li>}
+              empty={<EmptyState title="No active officers found" />}>
+              <p className="mb-2.5 px-2 text-caption text-muted-foreground nav:px-0">
+                {officers.filter((officer) => markByOfficer.has(officer.id)).length} of {officers.length} officers marked
+              </p>
+              <div className="mb-3 flex min-w-0 flex-wrap items-center gap-2">
+                <SearchField label="Search officers by name, unit or team" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Name, unit or team" />
+                <Button variant="outline" className="max-sm:w-full" onClick={() => { void markAllShownPresent() }} disabled={unmarkedShown.length === 0} pending={bulkMarking}>
+                  {bulkMarking ? "Marking…" : unmarkedShown.length === 0 ? "Everyone shown is marked" : `Mark all shown present (${unmarkedShown.length})`}
+                </Button>
+              </div>
+              {shown.length === 0 ? <EmptyState title="No officers match that search" /> : (
+                <Rows aria-label="Register">
                   {shown.map((officer) => {
                     const status = markByOfficer.get(officer.id)
                     const name = officer.full_name || officer.email || "Officer"
                     const busy = saving.has(officer.id)
                     return (
-                      <li key={officer.id} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                      <PanelRow key={officer.id} className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between">
                         <div className="min-w-0">
-                          <p className="truncate text-sm font-medium">{name}</p>
-                          <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                            <span className="truncate">{officer.oscar || officer.team || "Protocol member"}</span>
-                            {busy
-                              ? <span role="status" className="inline-flex shrink-0 items-center gap-1"><Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />Saving</span>
-                              : !status && <span className="shrink-0">· Not marked</span>}
+                          <p className="break-words text-row">{name}</p>
+                          <p className="break-words text-caption text-muted-foreground">
+                            {officer.oscar || officer.team || "Protocol member"}
+                            {busy ? <span role="status">, saving</span> : !status && ", not marked"}
                           </p>
                         </div>
-                        <div role="group" aria-label={`Attendance for ${name}`} className="grid shrink-0 grid-cols-4 gap-1">
+                        <div role="group" aria-label={`Attendance for ${name}`} className="grid shrink-0 grid-cols-2 gap-1.5 min-[360px]:grid-cols-4 large-text:max-sm:grid-cols-2 sm:w-[21rem]">
                           {MARKS.map((option) => (
                             <button
                               key={option.value}
@@ -288,31 +278,31 @@ export default function SessionAttendance({ canManage, currentUserId, officersQu
                               disabled={busy || bulkMarking}
                               onClick={() => { if (status !== option.value) void mark(officer.id, option.value) }}
                               className={cn(
-                                "min-h-11 rounded-md border px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:min-h-9",
-                                status === option.value ? option.tone : "border-border bg-background text-muted-foreground hover:bg-muted",
+                                "min-h-11 min-w-0 rounded-md border-[1.5px] px-1 text-caption font-semibold",
+                                status === option.value ? option.tone : "border-input bg-card hover:bg-muted active:bg-muted",
                               )}
                             >
                               {option.label}
                             </button>
                           ))}
                         </div>
-                      </li>
+                      </PanelRow>
                     )
                   })}
-                </ul>
-              </div>
+                </Rows>
+              )}
             </ListState>
           ) : (
-            <div className="flex items-center justify-between gap-4 rounded-2xl border bg-card/70 p-5">
-              <div>
-                <p className="font-medium">Your attendance</p>
-                <p className="text-sm text-muted-foreground">The Training team records the official status.</p>
+            <div className="flex items-center justify-between gap-4 rounded-xl bg-card p-3.5 [--sf:var(--card)]">
+              <div className="min-w-0">
+                <p className="text-row">Your attendance</p>
+                <p className="text-caption text-muted-foreground">The Training team records the official status.</p>
               </div>
-              <Badge variant="outline" className={cn("capitalize", MARKS.find((option) => option.value === ownMark)?.tone)}>{ownMark || "Not marked"}</Badge>
+              <Badge variant={ownMark === "present" ? "success" : ownMark === "late" || ownMark === "absent" ? "warning" : "outline"}>{MARKS.find((option) => option.value === ownMark)?.label ?? ownMark ?? "Not marked"}</Badge>
             </div>
           )}
         </ListState>
       </ListState>
-    </div>
+    </Section>
   )
 }

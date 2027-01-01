@@ -1,12 +1,13 @@
 "use client"
 
-import Link from "next/link"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, ArrowRight, CalendarDays, Check, ClipboardList } from "lucide-react"
+import { AlertTriangle, CalendarDays, Check, ChevronRight, Clock } from "lucide-react"
 import { toast } from "sonner"
-import { Badge } from "@/components/ui/badge"
+import { RouteLink } from "@/components/route/ActionSign"
+import { Row, Rows, Section } from "@/components/route/PageParts"
 import { Button } from "@/components/ui/button"
+import { Card } from "@/components/ui/card"
 import { ErrorState } from "@/components/ui/error-state"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { DEN_ANALYTICS_KEY, type DenAnalytics } from "@/lib/den-analytics"
@@ -14,7 +15,6 @@ import { DEN_PLAN_KEY } from "@/lib/den-plan"
 import { ATTENDANCE_LABEL, DEN_MY_WORK_KEY, DEN_ROSTER_KEY, DEN_WORK_KEY, attendanceState, compareDenTasks, isTaskOverdue, type DenTask } from "@/lib/den-work"
 import { notifyError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
-import { cn } from "@/lib/utils"
 
 type MyTask = DenTask & { project: { program_id: string | null; program: { name: string } | null } | null }
 type MyShift = { id: string; checked_in_at: string | null; checked_out_at: string | null; shift: { id: string; title: string; starts_at: string; ends_at: string; program: { name: string } | null } | null }
@@ -24,7 +24,7 @@ type MyShift = { id: string; checked_in_at: string | null; checked_out_at: strin
  * upcoming shifts. Renders nothing for officers with neither, so it can sit
  * on the Dashboard and My Operations for everyone without adding noise.
  */
-export default function MyDenWork({ currentUserId }: { currentUserId: string | null }) {
+export default function MyDenWork({ currentUserId, inDen = false }: { currentUserId: string | null; /** Shown on the Den itself, so it does not link there. */ inDen?: boolean }) {
   const supabase = createClient()
   const db = supabase as any
   const queryClient = useQueryClient()
@@ -110,10 +110,9 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
   // Officers outside the Den are not told about a list they do not have.
   if (work.isError && !work.data && (denUnit.isMember || leadsTheDen)) {
     return (
-      <section aria-labelledby="my-den-work" className="rounded-2xl border bg-card p-4 shadow-xs sm:p-5">
-        <h2 id="my-den-work" className="text-sm font-semibold">My Den work</h2>
-        <ErrorState className="py-6" title="Could not load your Den tasks and shifts" onRetry={() => void work.refetch()} retrying={work.isRefetching} />
-      </section>
+      <Section title="My Den work">
+        <Card className="p-0"><ErrorState title="Could not load your Den tasks and shifts" onRetry={() => void work.refetch()} retrying={work.isRefetching} /></Card>
+      </Section>
     )
   }
   if (tasks.length === 0 && shifts.length === 0 && alerts.length === 0) return null
@@ -121,97 +120,80 @@ export default function MyDenWork({ currentUserId }: { currentUserId: string | n
   const overdue = tasks.filter(task => isTaskOverdue(task)).length
 
   return (
-    <section aria-labelledby="my-den-work" className="rounded-2xl border bg-card p-4 shadow-xs sm:p-5">
-      <header className="flex items-center justify-between gap-3">
-        <h2 id="my-den-work" className="flex flex-wrap items-center gap-2 text-sm font-semibold">
-          <ClipboardList className="h-4 w-4 text-primary" aria-hidden="true" />
-          My Den work
-          {overdue > 0 && <Badge variant="destructive">{overdue} overdue</Badge>}
-        </h2>
-        <Link href="/den?tab=work" className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-primary hover:underline">
-          Open the Den
-          <ArrowRight className="h-3 w-3" aria-hidden="true" />
-        </Link>
-      </header>
-
-      {alerts.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-2" aria-label="Needs the Den lead's attention">
-          {alerts.map(alert => (
-            <li key={alert.tab}>
-              <Link
-                href={`/den?tab=${alert.tab}`}
-                className="inline-flex items-center gap-1.5 rounded-full border border-warning/40 bg-warning/10 px-3 py-1 text-xs font-medium text-warning hover:bg-warning/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                {alert.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {tasks.length > 0 && (
-        <ul className="mt-3 divide-y rounded-xl border">
-          {tasks.map(task => {
-            const late = isTaskOverdue(task)
-            return (
-              <li key={task.id} className="flex items-center gap-3 p-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{task.title}</p>
-                  <p className={cn("flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground", late && "font-medium text-destructive")}>
-                    {late && <AlertTriangle className="h-3 w-3" aria-hidden="true" />}
-                    {task.due_at ? `${late ? "Overdue: " : "Due "}${format(new Date(task.due_at), "EEE d MMM, HH:mm")}` : "No deadline"}
-                    {task.project?.program?.name && <span className="font-normal text-muted-foreground">· {task.project.program.name}</span>}
-                  </p>
-                </div>
+    <Section
+      title={<>My Den work{overdue > 0 && <span className="text-body font-bold text-warning-text"> {overdue} overdue</span>}</>}
+      actions={!inDen && <RouteLink href="/den?tab=work" className="-my-1.5 inline-flex min-h-11 items-center text-row text-primary-text">Open the Den</RouteLink>}
+    >
+      <Rows>
+        {/* A shift to check in to is now; tasks are for the day. */}
+        {shifts.map(row => {
+          const state = attendanceState(row.shift!, row)
+          return (
+            <Row
+              key={row.id}
+              leading={<CalendarDays className="h-6 w-6 shrink-0" aria-hidden="true" />}
+              title={row.shift!.title}
+              detail={<>
+                <span className="tabular-nums">{format(new Date(row.shift!.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(row.shift!.ends_at), "HH:mm")}</span>
+                {row.shift!.program?.name && `, ${row.shift!.program.name}`}
+                {state !== "upcoming" && (
+                  <span className="flex items-center gap-1 font-bold text-foreground">
+                    {state === "checked_in" && <Check className="h-4 w-4 shrink-0 text-success-text" aria-hidden="true" />}
+                    {ATTENDANCE_LABEL[state]}
+                  </span>
+                )}
+              </>}
+              trailing={(state === "open" || state === "checked_in") && (
                 <Button
-                  size="sm" variant="outline" className="shrink-0"
+                  variant={state === "open" ? "dark" : "outline"}
+                  pending={attend.isPending && attend.variables?.row.id === row.id}
+                  disabled={attend.isPending}
+                  onClick={() => attend.mutate({ row, action: state === "open" ? "in" : "out" })}
+                >
+                  {state === "open" ? "Check in" : "Check out"}
+                </Button>
+              )}
+            />
+          )
+        })}
+        {alerts.map(alert => (
+          <Row
+            key={alert.tab}
+            href={`/den?tab=${alert.tab}`}
+            leading={<AlertTriangle className="h-6 w-6 shrink-0 text-warning-text" aria-hidden="true" />}
+            title={alert.label}
+            detail="Needs the Den lead's attention"
+            trailing={<ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />}
+          />
+        ))}
+        {tasks.map(task => {
+          const late = isTaskOverdue(task)
+          const due = task.due_at ? format(new Date(task.due_at), "EEE d MMM, HH:mm") : null
+          return (
+            <Row
+              key={task.id}
+              title={task.title}
+              detail={<span className="flex flex-wrap items-center gap-x-2">
+                {late ? <span className="inline-flex items-center gap-1 font-bold text-warning-text"><Clock className="h-4 w-4 shrink-0" aria-hidden="true" />Overdue: {due}</span> : due ? `Due ${due}` : "No deadline"}
+                {task.project?.program?.name && <span>{task.project.program.name}</span>}
+              </span>}
+              trailing={(
+                <Button
+                  variant="outline"
+                  aria-label={`Mark ${task.title} done`}
                   pending={complete.isPending && complete.variables?.id === task.id}
                   disabled={complete.isPending}
                   onClick={() => complete.mutate(task)}
                 >
-                  <Check className="mr-1 h-4 w-4" aria-hidden="true" />
+                  <Check aria-hidden="true" />
                   Done
                 </Button>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-
-      {shifts.length > 0 && (
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-          {shifts.map(row => {
-            const state = attendanceState(row.shift!, row)
-            return (
-              <li key={row.id} className="flex items-start gap-2 rounded-xl border p-3">
-                <CalendarDays className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{row.shift!.title}</p>
-                  <p className="text-xs text-muted-foreground">
-                    {format(new Date(row.shift!.starts_at), "EEE d MMM, HH:mm")} to {format(new Date(row.shift!.ends_at), "HH:mm")}
-                    {row.shift!.program?.name && ` · ${row.shift!.program.name}`}
-                  </p>
-                  {state !== "upcoming" && <p className={cn("mt-0.5 text-xs", state === "checked_in" && "font-medium text-success")}>{ATTENDANCE_LABEL[state]}</p>}
-                </div>
-                {(state === "open" || state === "checked_in") && (
-                  <Button
-                    size="sm"
-                    variant={state === "open" ? "default" : "outline"}
-                    className="shrink-0"
-                    pending={attend.isPending && attend.variables?.row.id === row.id}
-                    disabled={attend.isPending}
-                    onClick={() => attend.mutate({ row, action: state === "open" ? "in" : "out" })}
-                  >
-                    {state === "open" ? "Check in" : "Check out"}
-                  </Button>
-                )}
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </section>
+              )}
+            />
+          )
+        })}
+      </Rows>
+    </Section>
   )
 }
 

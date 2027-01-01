@@ -181,7 +181,7 @@ test('the screens and the route are wired to the travel report, and survive a da
 
   const card = fs.readFileSync('components/operations/CurrentMissionCard.tsx', 'utf8')
   assert.match(card, /I am travelling with Papa/)
-  assert.match(card, /We have arrived in \{travel\.city\}/)
+  assert.match(card, /label=\{`We have arrived in \$\{travel\.city\}`\} busy=\{sending\} onClick=\{\(\) => void onTravel\('arrive'\)\}/)
   assert.match(card, /Not travelling after all/)
   assert.match(card, /dutyCompletionReasons\(journey, returnDestination, travel\)/)
   assert.match(card, /returning=\{sitrepReturning\(returnDestination, stage === 'arrived'\)\}/)

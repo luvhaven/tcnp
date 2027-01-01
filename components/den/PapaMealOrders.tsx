@@ -2,15 +2,12 @@
 
 import { useMemo, useState } from "react"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
-import { AnimatePresence, motion } from "framer-motion"
 import { toast } from "sonner"
-import { notifyError, UserFacingError } from '@/lib/notify'
+import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
 import { ListState } from "@/components/ui/list-state"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
@@ -19,17 +16,15 @@ import { useUnitAccess } from "@/hooks/useUnitAccess"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { fetchDenGuests } from "@/lib/den-guests"
 import { DEN_GUESTS_KEY } from "@/lib/den-plan"
-import {
-  MEAL_TYPES, NO_DIETARY_NOTE, ORDER_STATUS_LABEL, buildOrderPayload, confirmedOrders, denDietaryNotes, denNotesCaveat, dietaryNotes,
-  findExistingOrder, hasDietaryRestriction, menuForSlot, menuItemsForSlot, menusForProgramme, normalizeSelectedItems,
-  offMenuItems, orderListText, orderProgress, papaDisplayName, toggleItem,
-  type DietaryDenNote, type MenuForSlot, type OrderStatus, type OrderablePapa, type PapaMealOrder,
-} from "@/lib/papa-meal-orders"
-import {
-  ClipboardList, Check, ChevronDown, Store, Utensils, ShieldAlert, Share2, Undo2,
-} from "lucide-react"
+import { MEAL_TYPES, NO_DIETARY_NOTE, ORDER_STATUS_LABEL, buildOrderPayload, confirmedOrders, denDietaryNotes, denNotesCaveat, dietaryNotes, findExistingOrder, hasDietaryRestriction, menuForSlot, menuItemsForSlot, menusForProgramme, normalizeSelectedItems, offMenuItems, orderListText, orderProgress, papaDisplayName, toggleItem, type DietaryDenNote, type MenuForSlot, type OrderStatus, type OrderablePapa, type PapaMealOrder } from "@/lib/papa-meal-orders"
+import { Check, ChevronDown } from "lucide-react"
 import { todayInLagos } from "@/lib/lagos-date"
 import { mustSave } from "@/lib/save-check"
+import { cn } from "@/lib/utils"
+import { Notice } from "@/components/nests/parts"
+import { Rows, Section } from "@/components/route/PageParts"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 
 const supabase = createClient()
 
@@ -234,7 +229,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
       message: `The order for ${papaDisplayName(papa)} will no longer be counted or shared.`,
       confirmText: "Cancel order",
       cancelText: "Keep it",
-      variant: "destructive",
+      variant: "dark",
     })) statusMutation.mutate({ orderId, status: "cancelled" })
   }
 
@@ -278,289 +273,228 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
   const toggleDraftItem = (label: string) => setDraftItems(current => toggleItem(current, label))
 
   if (chooseFirst) {
-    return <ChooseProgramme icon={ClipboardList} description="Meal orders are taken one programme at a time, for every Papa on it." className="py-8" />
+    return <ChooseProgramme description="Meal orders are taken one programme at a time, for every Papa on it." className="rounded-xl bg-card" />
   }
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h3 className="flex items-center gap-2 text-lg font-semibold">
-          <ClipboardList className="h-5 w-5 text-primary" /> Meal orders
-        </h3>
-        <p className="text-sm text-muted-foreground">
-          Take each Papa&apos;s order at their chair and confirm it, then share the list with the vendor.
-        </p>
-      </div>
-
-      {/* Day and meal stay reachable with a thumb while the list scrolls. */}
-      <div className="sticky top-0 z-10 grid grid-cols-2 gap-x-3 gap-y-2 rounded-xl border bg-background/95 p-3 backdrop-blur sm:grid-cols-[auto_1fr_auto] sm:items-end sm:gap-3">
-        <div className="space-y-1">
-          <Label htmlFor="meal-order-date" className="text-xs">Day</Label>
+    <Section title="Meal orders">
+      <div className="space-y-3">
+        {/* Day and meal stay reachable with a thumb while the list scrolls, unless large words make them half the screen. */}
+        <div className="sticky top-[var(--strip-h)] z-10 grid grid-cols-[repeat(auto-fit,minmax(9.5rem,1fr))] items-center gap-x-3 gap-y-2 rounded-xl bg-card px-3.5 py-3 nav:grid-cols-[11rem_11rem_1fr] large-text:max-nav:static">
           <Input
-            id="meal-order-date" type="date" value={orderDate} className="h-11"
+            id="meal-order-date" aria-label="Day" type="date" value={orderDate} className="h-11"
             // Clearing the box gives an empty date, which cannot be looked up.
             onChange={event => { if (event.target.value) changeSlot({ date: event.target.value }) }}
           />
-        </div>
-        <div className="space-y-1">
-          <Label htmlFor="meal-order-meal" className="text-xs">Meal</Label>
           <Select value={mealType} onValueChange={value => changeSlot({ meal: value })}>
-            <SelectTrigger id="meal-order-meal" className="h-11"><SelectValue /></SelectTrigger>
+            <SelectTrigger id="meal-order-meal" aria-label="Meal" className="h-11"><SelectValue /></SelectTrigger>
             <SelectContent>
-              {MEAL_TYPES.map(meal => (
-                <SelectItem key={meal.value} value={meal.value} className="py-3">{meal.label}</SelectItem>
-              ))}
+              {MEAL_TYPES.map(meal => <SelectItem key={meal.value} value={meal.value}>{meal.label}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
-        <div className="col-span-2 flex items-center gap-2 text-sm sm:col-span-1 sm:pb-1">
-          {papasQuery.data && ordersQuery.data && (
-            <Badge variant="secondary" className="tabular-nums">{progress.taken}/{progress.total} ordered</Badge>
-          )}
-          {vendors.length > 0 && (
-            <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
-              <Store className="h-3 w-3" aria-hidden="true" />{vendors.join(", ")}
-            </span>
+          {((papasQuery.data && ordersQuery.data) || vendors.length > 0) && (
+            <p className="col-span-full min-w-0 break-words text-body nav:col-auto">
+              {papasQuery.data && ordersQuery.data && <span className="font-bold tabular-nums">{progress.taken} of {progress.total} ordered</span>}
+              {vendors.length > 0 && <span className="text-muted-foreground"> from {vendors.join(", ")}</span>}
+            </p>
           )}
         </div>
-      </div>
 
-      {!schemaReady && (
-        <p className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">
-          Meal ordering is not live on this environment yet — its database migration has not been applied.
-          Orders cannot be taken or read until it is.
-        </p>
-      )}
+        {!schemaReady && <Notice>Meal ordering is not live here yet. Orders cannot be taken or read until its database change is applied.</Notice>}
 
-      {schemaReady && confirmed.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-xl border p-3 sm:flex-row sm:items-center sm:justify-between">
-          <p className="text-sm">
-            {confirmed.length} confirmed. The vendor is not told by the app: share the list with them.
-            {drafts > 0 && ` ${drafts} still in draft, not on the list.`}
-            {unlisted > 0 && ` ${unlisted} confirmed for Papas not shown here, so not on the list.`}
-          </p>
-          <Button type="button" variant="outline" className="h-11 shrink-0 gap-2" disabled={!papasQuery.data || unlisted === confirmed.length} onClick={() => void shareOrderList()}>
-            <Share2 className="h-4 w-4" aria-hidden="true" />Share order list
-          </Button>
-        </div>
-      )}
+        {!denAccess.isLoading && !readsDenNotes && (
+          <Notice>Some allergy notes written by the Den may not be shown to you here. Check with a Den officer before you confirm an order.</Notice>
+        )}
+        {denNotesQuery.isError && (
+          <Notice retrying={denNotesQuery.isFetching} onRetry={() => void denNotesQuery.refetch()}>The Den&apos;s allergy notes could not be loaded, so an allergy may be missing below.</Notice>
+        )}
 
-      {!denAccess.isLoading && !readsDenNotes && (
-        <p className="rounded-xl border border-warning/40 bg-warning/10 p-4 text-sm">
-          Some allergy notes written by the Den may not be shown to you here. Check with a Den officer before you confirm an order.
-        </p>
-      )}
-      {denNotesQuery.isError && (
-        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
-          The Den&apos;s allergy notes could not be loaded, so an allergy may be missing below.{" "}
-          <button type="button" className="font-medium underline" onClick={() => void denNotesQuery.refetch()}>Try again</button>
-        </p>
-      )}
+        {menusQuery.isError ? (
+          <Notice retrying={menusQuery.isFetching} onRetry={() => void menusQuery.refetch()}>The menu could not be loaded, so dishes may be missing.</Notice>
+        ) : menusQuery.data && !anyMenu && schemaReady && (
+          <p className="px-2 text-body text-muted-foreground nav:px-0">No menu is published for this day and meal. You can still record what a Papa asked for as a note.</p>
+        )}
 
-      {menusQuery.isError ? (
-        <p role="alert" className="rounded-xl border border-destructive/40 bg-destructive/10 p-4 text-sm">
-          The menu could not be loaded, so dishes may be missing.{" "}
-          <button type="button" className="font-medium underline" onClick={() => void menusQuery.refetch()}>Try again</button>
-        </p>
-      ) : menusQuery.data && !anyMenu && schemaReady && (
-        <p className="rounded-xl border border-dashed p-4 text-sm text-muted-foreground">
-          No menu is published for this day and meal. You can still record what a Papa asked for as a note.
-        </p>
-      )}
-
-      {/* Both are needed: a list of Papas without their orders would read as "No order taken". */}
-      <ListState
-        query={ordersQuery.data === undefined ? ordersQuery : papasQuery}
-        isEmpty={papas.length === 0}
-        errorTitle={ordersQuery.data === undefined ? "We couldn't load the orders" : "We couldn't load the Papas"}
-        empty={
-          <div className="rounded-xl border border-dashed py-14 text-center">
-            <Utensils className="mx-auto h-8 w-8 text-muted-foreground" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium">No Papas to order for in this view</p>
-          </div>
-        }
-      >
-        <ul className="space-y-2">
-          {papas.map(papa => {
-            const foodNotes = denDietaryNotes(denNotes, papa.id)
-            const caveat = denNotesCaveat({
-              readable: readsDenNotes, loaded: denNotesQuery.data !== undefined, failed: denNotesQuery.isError, shown: foodNotes.length,
-            })
-            const existing = findExistingOrder(orders, papa.id, orderDate, mealType)
-            const isOpen = openPapaId === papa.id
-            const ordered = !!existing && existing.status !== "cancelled"
-            const settled = existing?.status === "submitted" || existing?.status === "fulfilled"
-            const orderedItems = normalizeSelectedItems(existing?.selected_items)
-            const available = menuItemsForSlot(menusForProgramme(menus, papa.program_id), orderDate, mealType)
-            const offMenu = offMenuItems(orderedItems, available)
-            const edited = draftNote !== (existing?.note ?? "")
-              || draftItems.length !== orderedItems.length || draftItems.some(label => !orderedItems.includes(label))
-            return (
-              <li key={papa.id} className="overflow-hidden rounded-xl border bg-card">
-                {/* The whole row is the target — a 56px bar, not an icon to aim at. */}
-                <button
-                  type="button"
-                  onClick={() => openPapa(papa)}
-                  aria-expanded={isOpen}
-                  className="flex min-h-[56px] w-full items-center gap-3 p-4 text-left"
-                >
-                  <span
-                    aria-hidden
-                    className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${ordered ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"}`}
+        {/* Both are needed: a list of Papas without their orders would read as "No order taken". */}
+        <ListState
+          query={ordersQuery.data === undefined ? ordersQuery : papasQuery}
+          isEmpty={papas.length === 0}
+          errorTitle={ordersQuery.data === undefined ? "The orders did not load" : "The Papas did not load"}
+          empty={<EmptyState title="No Papas to order for here" description="Choose another programme to see its Papas." />}
+        >
+          <Rows>
+            {papas.map(papa => {
+              const foodNotes = denDietaryNotes(denNotes, papa.id)
+              const caveat = denNotesCaveat({
+                readable: readsDenNotes, loaded: denNotesQuery.data !== undefined, failed: denNotesQuery.isError, shown: foodNotes.length,
+              })
+              const existing = findExistingOrder(orders, papa.id, orderDate, mealType)
+              const isOpen = openPapaId === papa.id
+              const settled = existing?.status === "submitted" || existing?.status === "fulfilled"
+              const orderedItems = normalizeSelectedItems(existing?.selected_items)
+              const available = menuItemsForSlot(menusForProgramme(menus, papa.program_id), orderDate, mealType)
+              const offMenu = offMenuItems(orderedItems, available)
+              const edited = draftNote !== (existing?.note ?? "")
+                || draftItems.length !== orderedItems.length || draftItems.some(label => !orderedItems.includes(label))
+              const panelId = `meal-order-${papa.id}`
+              return (
+                <li key={papa.id} className="relative before:absolute before:inset-x-3.5 before:top-0 before:h-px before:bg-border first:before:hidden">
+                  {/* The whole row is the target, not an icon to aim at. */}
+                  <button
+                    type="button"
+                    onClick={() => openPapa(papa)}
+                    aria-expanded={isOpen}
+                    aria-controls={isOpen ? panelId : undefined}
+                    className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-2.5 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]"
                   >
-                    {ordered ? <Check className="h-4 w-4" /> : <Utensils className="h-4 w-4" />}
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{papaDisplayName(papa)}</span>
-                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {existing ? `${ORDER_STATUS_LABEL[existing.status as OrderStatus] ?? existing.status} · ${orderedItems.length} item(s)` : "No order taken"}
-                    </span>
-                  </span>
-                  {(hasDietaryRestriction(papa) || foodNotes.length > 0) && (
-                    <Badge variant="outline" className="shrink-0 gap-1 text-xs">
-                      <ShieldAlert className="h-3 w-3" aria-hidden="true" />{foodNotes[0]?.category === "allergy" ? "Allergy" : "Dietary"}
-                    </Badge>
-                  )}
-                  <ChevronDown className={`h-4 w-4 shrink-0 text-muted-foreground transition-transform ${isOpen ? "rotate-180" : ""}`} />
-                </button>
-
-                <AnimatePresence initial={false}>
-                  {isOpen && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      className="overflow-hidden border-t"
-                    >
-                      <div className="space-y-4 p-4">
-                        {/* Dietary context stays on screen while ordering, never shortened. */}
-                        <div className="rounded-lg bg-muted/40 p-3">
-                          <p className="flex items-center gap-2 text-xs font-medium"><Utensils className="h-3.5 w-3.5 text-primary" />Dietary and allergy notes</p>
-                          {foodNotes.length > 0 && (
-                            <ul className="mt-1 space-y-1 text-sm">
-                              {foodNotes.map((note, index) => (
-                                <li key={index} className="whitespace-pre-wrap break-words">
-                                  <span className="font-medium">{note.category === "allergy" ? "Allergy" : "Dietary"} (Den note):</span> {note.note}
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                          {(foodNotes.length === 0 || dietaryNotes(papa) !== NO_DIETARY_NOTE) && (
-                            <p className="mt-1 whitespace-pre-line break-words text-sm text-muted-foreground">{dietaryNotes(papa)}</p>
-                          )}
-                          {caveat && <p role="status" className="mt-1 text-sm font-medium text-warning">{caveat}</p>}
-                          {papa.special_requirements && (
-                            <p className="mt-2 flex items-start gap-2 text-sm text-muted-foreground">
-                              <ShieldAlert className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warning" aria-hidden="true" />{papa.special_requirements}
-                            </p>
-                          )}
-                        </div>
-
-                        {menusQuery.data && anyMenu && available.length === 0 && (
-                          <p className="text-sm text-muted-foreground">There is no menu for this Papa&apos;s programme at this meal. Record what he asked for as a note.</p>
+                    <span className="min-w-0 flex-1">
+                      <span className="block break-words text-row">{papaDisplayName(papa)}</span>
+                      <span className="mt-0.5 flex flex-wrap items-center gap-x-2.5 text-caption text-muted-foreground">
+                        {settled && <Check className="-mr-1 h-4 w-4 text-success-text" strokeWidth={3} aria-hidden="true" />}
+                        {existing ? `${ORDER_STATUS_LABEL[existing.status as OrderStatus] ?? existing.status}, ${orderedItems.length} ${orderedItems.length === 1 ? "item" : "items"}` : "No order taken"}
+                        {(hasDietaryRestriction(papa) || foodNotes.length > 0) && (
+                          <span className="font-semibold text-foreground">{foodNotes[0]?.category === "allergy" ? "Has an allergy" : "Has food needs"}</span>
                         )}
-                        {available.length + offMenu.length > 0 && (
-                          <ul className="space-y-2">
-                            {[...available, ...offMenu].map(label => {
-                              const checked = draftItems.includes(label)
-                              return (
-                                <li key={label}>
-                                  <button
-                                    type="button"
-                                    role="checkbox"
-                                    aria-checked={checked}
-                                    disabled={!canOrder}
-                                    onClick={() => toggleDraftItem(label)}
-                                    className={`flex min-h-[52px] w-full items-center gap-3 rounded-lg border p-3 text-left disabled:opacity-60 ${checked ? "border-primary bg-primary/5" : ""}`}
-                                  >
-                                    <span
-                                      aria-hidden
-                                      className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-md border ${checked ? "border-primary bg-primary text-primary-foreground" : ""}`}
-                                    >
-                                      {checked && <Check className="h-4 w-4" />}
-                                    </span>
-                                    <span className="text-sm">
-                                      {label}
-                                      {/* Only once the menu has loaded can a dish be said to have left it. */}
-                                      {menusQuery.data && offMenu.includes(label) && (
-                                        <span className="block text-xs text-warning">No longer on the menu</span>
-                                      )}
-                                    </span>
-                                  </button>
-                                </li>
-                              )
-                            })}
+                      </span>
+                    </span>
+                    <ChevronDown className={cn("h-5 w-5 shrink-0 text-muted-foreground", isOpen && "rotate-180")} aria-hidden="true" />
+                  </button>
+
+                  {isOpen && (
+                    <div id={panelId} className="space-y-4 px-3.5 pb-4 pt-1">
+                      {/* Dietary context stays on screen while ordering, never shortened. */}
+                      <div className="break-words rounded-lg bg-muted px-3.5 py-3 text-body">
+                        <h4 className="text-row">Food and allergies</h4>
+                        {foodNotes.length > 0 && (
+                          <ul className="mt-1 space-y-1">
+                            {foodNotes.map((note, index) => (
+                              <li key={index} className="whitespace-pre-wrap">
+                                <span className="font-semibold">{note.category === "allergy" ? "Allergy" : "Dietary"} (Den note):</span> {note.note}
+                              </li>
+                            ))}
                           </ul>
                         )}
-
-                        <div className="space-y-1">
-                          <Label htmlFor={`order-note-${papa.id}`} className="text-xs">Anything else the Papa asked for</Label>
-                          <Textarea
-                            id={`order-note-${papa.id}`} value={draftNote} disabled={!canOrder}
-                            onChange={event => setDraftNote(event.target.value)}
-                            placeholder="Less pepper, serve at 1pm…"
-                          />
-                        </div>
-
-                        {canOrder && (
-                          <div className="flex flex-col gap-2 sm:flex-row">
-                            {existing && settled ? (
-                              <>
-                                {/* Saving changes keeps the status: a confirmed order must not slip back to a draft. */}
-                                <Button
-                                  type="button" variant="outline" className="h-11 flex-1"
-                                  disabled={!edited || saveMutation.isPending}
-                                  onClick={() => saveMutation.mutate({ papaId: papa.id, status: existing.status as OrderStatus })}
-                                >
-                                  Update order
-                                </Button>
-                                <Button
-                                  type="button" className="h-11 flex-1 gap-2"
-                                  variant={existing.status === "fulfilled" ? "outline" : "default"}
-                                  disabled={edited || statusMutation.isPending}
-                                  onClick={() => statusMutation.mutate({ orderId: existing.id, status: existing.status === "fulfilled" ? "submitted" : "fulfilled" })}
-                                >
-                                  {existing.status === "fulfilled" ? "Not served yet" : <><Check className="h-4 w-4" aria-hidden="true" />Mark served</>}
-                                </Button>
-                              </>
-                            ) : (
-                              <>
-                                <Button
-                                  type="button" variant="outline" className="h-11 flex-1"
-                                  disabled={saveMutation.isPending}
-                                  onClick={() => saveMutation.mutate({ papaId: papa.id, status: "draft" })}
-                                >
-                                  Save draft
-                                </Button>
-                                <Button
-                                  type="button" className="h-11 flex-1 gap-2"
-                                  disabled={saveMutation.isPending}
-                                  onClick={() => saveMutation.mutate({ papaId: papa.id, status: "submitted" })}
-                                >
-                                  <Check className="h-4 w-4" aria-hidden="true" />Confirm order
-                                </Button>
-                              </>
-                            )}
-                            {existing && existing.status !== "cancelled" && (
-                              <Button
-                                type="button" variant="ghost" className="h-11 gap-2 text-destructive"
-                                disabled={statusMutation.isPending}
-                                onClick={() => void cancelOrder(papa, existing.id)}
-                              >
-                                <Undo2 className="h-4 w-4" aria-hidden="true" />Cancel order
-                              </Button>
-                            )}
-                          </div>
+                        {(foodNotes.length === 0 || dietaryNotes(papa) !== NO_DIETARY_NOTE) && (
+                          <p className="mt-1 whitespace-pre-line">{dietaryNotes(papa)}</p>
                         )}
+                        {caveat && <p role="status" className="mt-1 font-semibold text-warning-text">{caveat}</p>}
+                        {papa.special_requirements && <p className="mt-2 whitespace-pre-line"><span className="font-semibold">Also:</span> {papa.special_requirements}</p>}
                       </div>
-                    </motion.div>
+
+                      {menusQuery.data && anyMenu && available.length === 0 && (
+                        <p className="text-body text-muted-foreground">There is no menu for this Papa&apos;s programme at this meal. Record what was asked for as a note.</p>
+                      )}
+                      {available.length + offMenu.length > 0 && (
+                        <ul className="divide-y divide-border">
+                          {[...available, ...offMenu].map(label => {
+                            const checked = draftItems.includes(label)
+                            return (
+                              <li key={label}>
+                                <button
+                                  type="button"
+                                  role="checkbox"
+                                  aria-checked={checked}
+                                  disabled={!canOrder}
+                                  onClick={() => toggleDraftItem(label)}
+                                  className="flex min-h-[3.25rem] w-full items-center gap-3 py-2 text-left text-body focus-visible:outline-offset-[-3px] disabled:cursor-default"
+                                >
+                                  <span
+                                    aria-hidden="true"
+                                    className={cn("grid h-7 w-7 shrink-0 place-items-center rounded-sm border-[1.5px]", checked ? "border-foreground bg-foreground text-card" : "border-input")}
+                                  >
+                                    {checked && <Check className="h-5 w-5" strokeWidth={3} />}
+                                  </span>
+                                  <span className="min-w-0 break-words">
+                                    {label}
+                                    {/* Only once the menu has loaded can a dish be said to have left it. */}
+                                    {menusQuery.data && offMenu.includes(label) && (
+                                      <span className="block text-caption font-semibold text-warning-text">No longer on the menu</span>
+                                    )}
+                                  </span>
+                                </button>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      )}
+
+                      <Field label="Anything else the Papa asked for" id={`order-note-${papa.id}`}>
+                        {control => (
+                          <Textarea {...control} value={draftNote} disabled={!canOrder} onChange={event => setDraftNote(event.target.value)} placeholder="Less pepper, serve at 1pm" />
+                        )}
+                      </Field>
+
+                      {canOrder && (
+                        <div className="flex flex-wrap gap-2">
+                          {existing && settled ? (
+                            <>
+                              <Button
+                                type="button" className="flex-[1_1_9rem] nav:flex-none"
+                                variant={existing.status === "fulfilled" ? "outline" : "dark"}
+                                disabled={edited || statusMutation.isPending}
+                                onClick={() => statusMutation.mutate({ orderId: existing.id, status: existing.status === "fulfilled" ? "submitted" : "fulfilled" })}
+                              >
+                                {existing.status === "fulfilled" ? "Not served yet" : "Mark served"}
+                              </Button>
+                              {/* Saving changes keeps the status: a confirmed order must not slip back to a draft. */}
+                              <Button
+                                type="button" variant="outline" className="flex-[1_1_9rem] nav:flex-none"
+                                disabled={!edited || saveMutation.isPending} pending={saveMutation.isPending}
+                                onClick={() => saveMutation.mutate({ papaId: papa.id, status: existing.status as OrderStatus })}
+                              >
+                                Update order
+                              </Button>
+                            </>
+                          ) : (
+                            <>
+                              <Button
+                                type="button" className="flex-[1_1_9rem] nav:flex-none"
+                                disabled={saveMutation.isPending}
+                                pending={saveMutation.isPending && saveMutation.variables?.status === "submitted"}
+                                onClick={() => saveMutation.mutate({ papaId: papa.id, status: "submitted" })}
+                              >
+                                Confirm order
+                              </Button>
+                              <Button
+                                type="button" variant="outline" className="flex-[1_1_9rem] nav:flex-none"
+                                disabled={saveMutation.isPending}
+                                pending={saveMutation.isPending && saveMutation.variables?.status === "draft"}
+                                onClick={() => saveMutation.mutate({ papaId: papa.id, status: "draft" })}
+                              >
+                                Save draft
+                              </Button>
+                            </>
+                          )}
+                          {existing && existing.status !== "cancelled" && (
+                            <Button
+                              type="button" variant="ghost" className="flex-[1_1_9rem] nav:flex-none"
+                              disabled={statusMutation.isPending}
+                              onClick={() => void cancelOrder(papa, existing.id)}
+                            >
+                              Cancel order
+                            </Button>
+                          )}
+                        </div>
+                      )}
+                    </div>
                   )}
-                </AnimatePresence>
-              </li>
-            )
-          })}
-        </ul>
-      </ListState>
-    </div>
+                </li>
+              )
+            })}
+          </Rows>
+        </ListState>
+
+        {schemaReady && confirmed.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-xl bg-card px-3.5 py-3">
+            <p className="min-w-0 flex-1 basis-64 text-body">
+              <span className="font-bold">{confirmed.length} confirmed.</span> The vendor is not told by the app: share the list with them.
+              {drafts > 0 && ` ${drafts} still in draft, not on the list.`}
+              {unlisted > 0 && ` ${unlisted} confirmed for Papas not shown here, so not on the list.`}
+            </p>
+            <Button type="button" variant="dark" disabled={!papasQuery.data || unlisted === confirmed.length} onClick={() => void shareOrderList()}>Share order list</Button>
+          </div>
+        )}
+      </div>
+    </Section>
   )
 }

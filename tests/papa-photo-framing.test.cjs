@@ -152,7 +152,7 @@ test('Papa photo: pick, frame, save; then adjust the saved photo; Escape closes 
 
   const doc = dom.window.document
   const cropImage = () => doc.querySelector('img[alt="Crop preview"]')
-  const button = label => [...doc.querySelectorAll('button')].find(b => b.textContent.includes(label))
+  const button = label => [...doc.querySelectorAll('button')].find(b => b.textContent.toLowerCase().includes(label.toLowerCase()))
   const settle = () => act(async () => { await new Promise(r => setTimeout(r, 0)) })
   async function openInCropper(w, h) {
     Object.defineProperty(cropImage(), 'naturalWidth', { configurable: true, value: w })
@@ -171,7 +171,7 @@ test('Papa photo: pick, frame, save; then adjust the saved photo; Escape closes 
   assert.match(doc.body.textContent, /Frame the face/)
 
   await openInCropper(900, 1600)
-  await act(async () => button('Use Photo').click())
+  await act(async () => button('Use photo').click())
   await settle()
   assert.deepEqual(drawn[drawn.length - 1].map(Math.round), [0, 0, 900, 900, 0, 0, 800, 800], 'the top of the photo, saved at 800 x 800')
   assert.equal(requests.length, 1)

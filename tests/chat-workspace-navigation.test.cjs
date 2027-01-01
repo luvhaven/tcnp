@@ -54,8 +54,6 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
     '@/hooks/useChatUnreadRooms': { useChatUnreadRooms: () => ({}) },
     '@/hooks/useMediaQuery': { useMediaQuery: () => wide },
     '@/hooks/useWarmChats': { useWarmChats() {} },
-    '@/lib/chat-room-list': { chatRoomTitle: room => room.label, chatRoomDetail: room => room.kind },
-    '@/components/chat/ChatRoomAvatar': { ChatRoomAvatar: 'ChatRoomAvatar' },
     '@/lib/utils': { isPlatformAdministrator: role => ['captain', 'vice_captain', 'head_of_command', 'admin', 'super_admin'].includes(role) },
     '@/components/chat/ChatSystem': { default: 'ChatSystem' },
     '@/components/chat/TeamChatRoom': { default: 'TeamChatRoom' },
@@ -64,6 +62,8 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
     '@/components/chat/AdminChatControls': { AdminChatControls: 'AdminChatControls' },
     '@/components/ErrorBoundary': { ErrorBoundary: 'ErrorBoundary' },
     '@/components/ui/button': { Button: 'Button' },
+    '@/components/route/PageHood': { PageHood: 'PageHood' },
+    '@/components/route/EmptyRoad': { RoadMessage: 'RoadMessage' },
   }
   const mod = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), {
@@ -230,20 +230,20 @@ test('a refused directory refresh hides cached rooms and their conversations; on
 test('room actions and member management retain the exact selected scope', () => {
   const app = workspace('programId=one&papaId=two')
   let rendered = app.render()
-  assert.equal(rendered.engine.props.actions.props.programId, 'one')
-  assert.equal(rendered.engine.props.actions.props.papaId, 'two')
-  assert.equal(rendered.engine.props.actions.props.team, null)
-  rendered.engine.props.onOpenMembers()
+  assert.equal(rendered.frame.props.actions.props.programId, 'one')
+  assert.equal(rendered.frame.props.actions.props.papaId, 'two')
+  assert.equal(rendered.frame.props.actions.props.team, null)
+  rendered.frame.props.onOpenMembers()
   assert.equal(app.render().members.props.open, true)
   rendered.frame.props.onSelectRoom(team)
   rendered = app.render()
   assert.equal(rendered.members.props.open, false)
   assert.equal(rendered.members.props.room, team)
-  assert.equal(rendered.engine.props.actions.props.programId, null)
-  assert.equal(rendered.engine.props.actions.props.papaId, null)
-  assert.equal(rendered.engine.props.actions.props.team, 'wisdom')
+  assert.equal(rendered.frame.props.actions.props.programId, null)
+  assert.equal(rendered.frame.props.actions.props.papaId, null)
+  assert.equal(rendered.frame.props.actions.props.team, 'wisdom')
   app.setProfile({ id: 'officer', role: 'tango_oscar', team: 'wisdom' })
-  assert.equal(app.render().engine.props.actions, null)
+  assert.equal(app.render().frame.props.actions, null)
 })
 
 test('the chat that opened by itself stays open when the order of the chats changes', () => {
@@ -269,7 +269,7 @@ test('on a phone the list comes first, and Back returns to it from a conversatio
   assert.equal(rendered.frame.props.showConversation, true)
   assert.equal(app.entries.length, 2, 'the conversation is a step the phone can go back from')
 
-  for (const goBack of [() => app.back(), () => app.render().engine.props.onBack()]) {
+  for (const goBack of [() => app.back(), () => app.render().frame.props.onBack()]) {
     goBack()
     rendered = app.render()
     assert.equal(rendered.engine, undefined)
@@ -284,7 +284,7 @@ test('on a phone the list comes first, and Back returns to it from a conversatio
 test('a conversation opened by a notification also has a way back to the list', () => {
   const app = workspace('programId=one&papaId=two&highlight=message-two', undefined, { wide: false })
   assert.equal(app.render().engine.props.papaId, 'two')
-  app.render().engine.props.onBack()
+  app.render().frame.props.onBack()
   const rendered = app.render()
   assert.equal(rendered.engine, undefined)
   assert.equal(rendered.statuses.length, 0)
@@ -292,11 +292,24 @@ test('a conversation opened by a notification also has a way back to the list', 
   assert.equal(app.entries[0].query, '')
 })
 
-test('a wide screen needs no back button and adds no steps while moving between rooms', () => {
+test('a wide screen adds no steps while moving between rooms', () => {
   const app = workspace('')
   assert.equal(app.render().engine.props.programId, 'one', 'the first program chat opens beside the list')
   app.render().frame.props.onSelectRoom(papa)
   app.render().frame.props.onSelectRoom(team)
-  assert.equal(app.render().engine.props.onBack, undefined)
   assert.equal(app.entries.length, 1)
+})
+
+test('the search belongs to the room it was opened in, and the strip shows only that room\'s figures', () => {
+  const app = workspace('programId=one')
+  app.render().frame.props.onSearch()
+  assert.equal(app.render().engine.props.searchOpen, true)
+  assert.equal(app.render().frame.props.searchOpen, true)
+  app.render().engine.props.onFacts({ roomId: program.id, members: 4, online: 1, state: 'connected' })
+  assert.equal(app.render().frame.props.facts.members, 4)
+  app.render().frame.props.onSelectRoom(team)
+  assert.equal(app.render().engine.props.searchOpen, false)
+  assert.equal(app.render().frame.props.facts, null)
+  app.render().frame.props.onSelectRoom(program)
+  assert.equal(app.render().engine.props.searchOpen, false)
 })

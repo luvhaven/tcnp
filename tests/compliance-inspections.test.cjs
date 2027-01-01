@@ -249,6 +249,8 @@ function mountHarness(t, { currentUserId, canInspect, mine = [], all = [], offic
     DialogHeader: ({ children }) => React.createElement('div', null, children),
     DialogTitle: ({ children }) => React.createElement('h2', null, children),
     DialogDescription: ({ children }) => React.createElement('p', null, children),
+    DialogFooter: ({ children }) => React.createElement('div', null, children),
+    DialogClose: ({ children }) => React.createElement('button', { type: 'button' }, children),
   }
   const globals = { window: dom.window, document: dom.window.document, navigator: dom.window.navigator }
   const cache = new Map()

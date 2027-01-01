@@ -50,7 +50,7 @@ test('notification routes: approval, DO assignment and a reset requested for you
   assert.equal(route({ type: 'info', journey_id: 'j-1' }), '/journeys?highlight=j-1')
   assert.equal(route({ type: 'alert', metadata: { kind: 'password_reset_requested_for_you' } }), '/change-password')
   assert.match(describe({ type: 'alert', metadata: { kind: 'password_reset_requested_for_you' } }).title, /Password reset requested/)
-  assert.match(describe({ type: 'assignment', journey_id: 'j-1' }).body, /My Operations/)
+  assert.match(describe({ type: 'assignment', journey_id: 'j-1' }).body, /My Ops/)
   assert.match(describe({ type: 'info', metadata: { kind: 'signup_approved' } }).title, /approved/)
   assert.equal(route({ type: 'alert', metadata: { kind: 'location_offline', reason: 'battery_critical' } }), '/tracking/live')
   assert.match(describe({ type: 'alert', metadata: { kind: 'location_offline' } }).body, /Live Tracking/)

@@ -69,6 +69,7 @@ function chat(initialProfile, options = {}) {
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: options.loading ?? false }) },
     '@/lib/utils': utils,
     '@/components/ui/button': { Button: 'Button' },
+    '@/components/route/PageParts': { Segmented: 'Segmented' },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async question => { questions.push(question); return options.agree ?? true } },
     '@/components/chat/ChatSystem': { default: SharedChatSystem },
     '@tanstack/react-query': {
@@ -87,9 +88,13 @@ function chat(initialProfile, options = {}) {
       tree,
       channel: nodes(tree).find(node => node.type === SharedChatSystem),
       buttons: nodes(tree).filter(node => node.type === 'Button'),
+      // The rooms an administrator can switch between.
+      rooms: nodes(tree).filter(node => node.type === 'Segmented').flatMap(node => node.props.options.map(option => ({ label: option.label, open: () => node.props.onChange(option.value) }))),
     }
   }
   function select(teamLabel) {
+    const room = render().rooms.find(room => room.label === teamLabel)
+    if (room) return room.open()
     const button = render().buttons.find(button => button.props.children === teamLabel)
     assert.ok(button, `Missing room choice: ${teamLabel}`)
     button.props.onClick()
@@ -104,7 +109,7 @@ for (const role of ['captain', 'vice_captain']) {
     const profile = { id: `${role}-id`, role, team: null }
     const app = chat(profile)
     assert.equal(app.render().channel.props.team, 'strength')
-    assert.equal(app.render().buttons.length, 3)
+    assert.equal(app.render().rooms.length, 3)
     for (const [team, label] of [['wisdom', 'Team Wisdom'], ['swift', 'Team Swift'], ['strength', 'Team Strength']]) {
       const previousKey = app.render().channel.key
       app.select(label)
@@ -125,6 +130,7 @@ test('ordinary officers get no cross-team selector and cannot retain an unauthor
   const app = chat(profile)
   app.select('Team Swift')
   profile.role = 'tango_oscar'
+  assert.equal(app.render().rooms.length, 0)
   assert.equal(app.render().buttons.length, 0)
   assert.equal(app.render().channel.props.team, 'wisdom')
   profile.team = null

@@ -1,14 +1,16 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react"
+import { createPortal } from "react-dom"
 import { useNotifications, AppNotification, NotificationType, resolveNotificationRoute } from "@/hooks/useNotifications"
 import { Button } from "@/components/ui/button"
+import { EmptyRoad } from "@/components/route/EmptyRoad"
+import { CallSignGlyph } from "@/components/route/CallSignGlyph"
 import { syncAppBadge } from "@/lib/device-push"
 import { createClient } from "@/lib/supabase/client"
 import { motion, AnimatePresence } from "framer-motion"
 import {
   Bell,
-  BellOff,
   CheckCheck,
   Trash2,
   X,
@@ -36,22 +38,23 @@ import { OPEN_NOTIFICATIONS_EVENT, UNREAD_NOTIFICATIONS_EVENT } from "@/lib/sign
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-const TYPE_META: Record<
-  NotificationType,
-  { icon: React.ElementType; color: string; bg: string; border: string }
-> = {
-  info:              { icon: Info,          color: "text-info",        bg: "bg-info/10",        border: "border-l-info" },
-  success:           { icon: CheckCircle2,  color: "text-success",     bg: "bg-success/10",     border: "border-l-success" },
-  warning:           { icon: AlertTriangle, color: "text-warning",     bg: "bg-warning/10",     border: "border-l-warning" },
-  error:             { icon: AlertOctagon,  color: "text-destructive", bg: "bg-destructive/10", border: "border-l-destructive" },
-  broken_arrow:      { icon: AlertOctagon,  color: "text-destructive", bg: "bg-destructive/15", border: "border-l-destructive" },
-  call_sign:         { icon: Radio,         color: "text-primary",     bg: "bg-primary/5",      border: "border-l-primary" },
-  chat:              { icon: MessageCircle, color: "text-primary",     bg: "bg-primary/10",     border: "border-l-primary" },
-  announcement:      { icon: Megaphone,     color: "text-info",        bg: "bg-info/10",        border: "border-l-info" },
-  birthday_reminder: { icon: CakeSlice,     color: "text-primary",     bg: "bg-primary/5",      border: "border-l-primary" },
-  alert:             { icon: AlertTriangle, color: "text-warning",     bg: "bg-warning/10",     border: "border-l-warning" },
-  reminder:          { icon: Clock3,        color: "text-info",        bg: "bg-info/10",        border: "border-l-info" },
-  assignment:        { icon: ClipboardList, color: "text-primary",     bg: "bg-primary/5",      border: "border-l-primary" },
+/** Broken Arrow has one mark everywhere: the snapped line. */
+const BrokenArrowMark = () => <CallSignGlyph sign="broken_arrow" width={28} />
+
+/** The icon says what kind it is. Red is for Broken Arrow alone, amber for what is late or needs care. */
+const TYPE_META: Record<NotificationType, { icon: React.ElementType; color: string }> = {
+  info:              { icon: Info,          color: "text-muted-foreground" },
+  success:           { icon: CheckCircle2,  color: "text-success-text" },
+  warning:           { icon: AlertTriangle, color: "text-warning-text" },
+  error:             { icon: AlertOctagon,  color: "text-warning-text" },
+  broken_arrow:      { icon: BrokenArrowMark, color: "text-destructive-text" },
+  call_sign:         { icon: Radio,         color: "text-muted-foreground" },
+  chat:              { icon: MessageCircle, color: "text-muted-foreground" },
+  announcement:      { icon: Megaphone,     color: "text-muted-foreground" },
+  birthday_reminder: { icon: CakeSlice,     color: "text-muted-foreground" },
+  alert:             { icon: AlertTriangle, color: "text-warning-text" },
+  reminder:          { icon: Clock3,        color: "text-muted-foreground" },
+  assignment:        { icon: ClipboardList, color: "text-muted-foreground" },
 }
 
 function getTypeMeta(type: string) {
@@ -82,35 +85,33 @@ function NotificationItem({
   // helps only today: under an older day's heading it said the same thing twice.
   const clock = formatLagosTime(notification.created_at)
   const when = !clock ? "just now"
-    : dayLabel(notification.created_at) === "Today" ? `${clock} · ${formatDistanceToNow(new Date(notification.created_at), { addSuffix: true })}`
+    : dayLabel(notification.created_at) === "Today" ? `${clock}, ${formatDistanceToNow(new Date(notification.created_at), { addSuffix: true })}`
     : clock
 
   return (
     <motion.div
       layout
-      initial={{ opacity: 0, y: -8, scale: 0.97 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      exit={{ opacity: 0, x: 40, scale: 0.95 }}
-      transition={{ type: "spring", stiffness: 400, damping: 30 }}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0, x: 40 }}
+      transition={{ duration: 0.16, ease: "easeOut" }}
       className={cn(
-        "group relative flex gap-3 border-l-[3px] px-4 py-3 transition-colors",
-        meta.border,
-        // Only what is still unread is tinted, so the two can be told apart.
-        !notification.is_read && meta.bg,
-        isBrokenArrow && !notification.is_read && "animate-pulse-once"
+        "group relative flex gap-3 px-4 py-3",
+        // What is still unread is tinted, so the two can be told apart.
+        !notification.is_read && (isBrokenArrow ? "bg-destructive-wash" : "bg-muted/60")
       )}
     >
       {/* Type Icon */}
-      <div className={cn("mt-0.5 flex-shrink-0", meta.color)}>
-        <Icon className="h-4 w-4" aria-hidden="true" />
+      <div className={cn("flex h-5 w-7 flex-shrink-0 items-center justify-center", meta.color)}>
+        <Icon className="h-5 w-5" aria-hidden="true" />
       </div>
 
       {/* Content */}
       <button
         type="button"
-        // Clear of the buttons beside it: 44px each on a phone, 32px from sm up.
+        // Clear of the buttons beside it: 44px each, 32px with a mouse.
         className={cn(
-          "min-w-0 flex-1 cursor-pointer rounded-md text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring sm:pr-16",
+          "min-w-0 flex-1 cursor-pointer rounded-sm text-left [@media(hover:hover)_and_(min-width:640px)]:pr-16",
           notification.is_read ? "pr-12" : "pr-24"
         )}
         aria-expanded={route ? undefined : expanded}
@@ -121,22 +122,18 @@ function NotificationItem({
         }}
       >
         <span className="flex items-start justify-between gap-2">
-          <span className={cn("min-w-0 break-words text-sm leading-snug text-foreground", !notification.is_read && "font-semibold", isBrokenArrow && "uppercase tracking-wide")}>
+          <span className={cn("min-w-0 break-words text-body text-foreground", !notification.is_read && "font-bold")}>
             {!notification.is_read && <span className="sr-only">Unread: </span>}
             {notification.title}
           </span>
           {!notification.is_read && (
-            <motion.span
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              className="mt-1 h-2 w-2 flex-shrink-0 rounded-full bg-primary"
-            />
+            <span aria-hidden="true" className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-marker" />
           )}
         </span>
-        <span className={cn("mt-0.5 text-xs text-muted-foreground", expanded ? "block whitespace-pre-line break-words" : "line-clamp-2")}>
+        <span className={cn("mt-0.5 text-caption text-muted-foreground", expanded ? "block whitespace-pre-line break-words" : "line-clamp-2")}>
           {notification.message}
         </span>
-        <span className="mt-1 block text-xs text-muted-foreground">{when}</span>
+        <span className="mt-1 block text-caption text-muted-foreground">{when}</span>
       </button>
 
       {/* Actions.
@@ -157,7 +154,7 @@ function NotificationItem({
             title="Mark as read"
             aria-label="Mark notification as read"
             onClick={(e) => { e.stopPropagation(); onMarkRead(notification.id) }}
-            className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-primary"
+            className="grid h-11 w-11 [@media(hover:hover)_and_(min-width:640px)]:h-8 [@media(hover:hover)_and_(min-width:640px)]:w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground"
           >
             <CheckCheck className="h-4 w-4" />
           </button>
@@ -167,7 +164,7 @@ function NotificationItem({
           title="Dismiss"
           aria-label="Dismiss notification"
           onClick={(e) => { e.stopPropagation(); onDelete(notification) }}
-          className="grid h-8 w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-destructive"
+          className="grid h-11 w-11 [@media(hover:hover)_and_(min-width:640px)]:h-8 [@media(hover:hover)_and_(min-width:640px)]:w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-destructive-text"
         >
           <Trash2 className="h-4 w-4" />
         </button>
@@ -264,17 +261,17 @@ function DismissAll({ onDismissAll }: { onDismissAll: () => Promise<boolean> }) 
     if (done) setConfirming(false)
   }
   return (
-    <div className="border-t bg-card/80 px-4 py-2">
+    <div className="border-t px-4 py-1.5">
       {confirming ? (
         <div role="group" aria-label="Dismiss all notifications" className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs text-muted-foreground">
+          <p className="text-caption text-muted-foreground">
             Dismiss all your notifications, older ones too? This can&apos;t be undone.
           </p>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" className="h-9 text-xs" disabled={dismissing} onClick={() => setConfirming(false)}>
+            <Button variant="outline" size="sm" className="h-11 text-caption sm:h-9" disabled={dismissing} onClick={() => setConfirming(false)}>
               Keep
             </Button>
-            <Button variant="destructive" size="sm" className="h-9 text-xs" disabled={dismissing} onClick={() => { void dismiss() }}>
+            <Button variant="destructive" size="sm" className="h-11 text-caption sm:h-9" disabled={dismissing} onClick={() => { void dismiss() }}>
               {dismissing ? 'Dismissing…' : 'Yes, dismiss all'}
             </Button>
           </div>
@@ -284,9 +281,9 @@ function DismissAll({ onDismissAll }: { onDismissAll: () => Promise<boolean> }) 
           variant="ghost"
           size="sm"
           onClick={() => setConfirming(true)}
-          className="h-9 w-full gap-1.5 text-xs text-muted-foreground hover:text-destructive"
+          className="h-11 w-full gap-1.5 text-caption"
         >
-          <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+          <Trash2 aria-hidden="true" />
           Dismiss all
         </Button>
       )}
@@ -316,10 +313,24 @@ export default function NotificationCenter() {
   // A dismissed alert stops counting at once, though it is deleted a little later.
   const unreadCount = Math.max(0, storedUnread - hidden.filter(h => !(newest.find(n => n.id === h.id) ?? h).is_read).length)
   const panelRef = useRef<HTMLDivElement>(null)
+  const bellRef = useRef<HTMLDivElement>(null)
+  // Under the bell where there is one, and else at the top of the screen. The
+  // hood can be pushed down by the offline strip, so it is measured.
+  const [top, setTop] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    if (!open) return
+    const place = () => {
+      const bell = bellRef.current?.getBoundingClientRect()
+      setTop(bell && bell.height > 0 ? Math.max(0, Math.round(bell.bottom)) + 8 : null)
+    }
+    place()
+    window.addEventListener('resize', place)
+    return () => window.removeEventListener('resize', place)
+  }, [open])
   // Keep the app-icon badge equal to the true unread total, like a messaging app.
   useEffect(() => { if (!loading) void syncAppBadge(unreadCount) }, [unreadCount, loading])
-  // On phone screens that hide the header, the bell lives in the "More" menu:
-  // it shows this count and opens this same inbox.
+  // On phone screens without a title strip, the bell is in the "More" menu: it
+  // shows this count and opens this same inbox.
   useEffect(() => {
     ;(window as Window & { __tcnpUnreadNotifications?: number }).__tcnpUnreadNotifications = unreadCount
     window.dispatchEvent(new Event(UNREAD_NOTIFICATIONS_EVENT))
@@ -335,13 +346,13 @@ export default function NotificationCenter() {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { setOpen(false); document.getElementById('notification-bell')?.focus() }
     }
-    // Closing on an outside press is done here, on the document. A full-screen
-    // backdrop cannot do it: the header has a backdrop filter, which confines
-    // any fixed-position child to the header's own 64px box, so presses on the
-    // page below never reached it.
+    // Closing on an outside press is done here, on the document, without a
+    // backdrop over the page. The bell closes it by itself.
     const onPress = (event: PointerEvent) => {
-      if (panelRef.current && event.target instanceof Node && !panelRef.current.contains(event.target)) setOpen(false)
+      if (event.target instanceof Node && !panelRef.current?.contains(event.target) && !bellRef.current?.contains(event.target)) setOpen(false)
     }
+    // The panel is not beside the bell in the page, so the keyboard is taken to it.
+    panelRef.current?.focus({ preventScroll: true })
     document.addEventListener('keydown', onKey)
     document.addEventListener('pointerdown', onPress)
     return () => {
@@ -380,145 +391,107 @@ export default function NotificationCenter() {
   }
 
   return (
-    <div className="relative" ref={panelRef}>
-      {/* ─── Bell Button ─── */}
-      <Button
-        id="notification-bell"
-        variant="ghost"
-        size="icon"
-        onClick={() => setOpen((o) => !o)}
-        className="relative"
-        aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
-        aria-expanded={open}
-        aria-controls={open ? 'notification-panel' : undefined}
-      >
-        <motion.div
-          key={swings}
-          animate={swings > 0 ? { rotate: [0, -15, 15, -10, 10, 0] } : {}}
-          transition={{ duration: 0.5 }}
+    <>
+      <div ref={bellRef} className="relative shrink-0">
+        <button
+          id="notification-bell"
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="relative grid h-11 w-11 place-items-center rounded-md text-foreground hover:bg-muted active:bg-muted"
+          aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ''}`}
+          aria-expanded={open}
+          aria-controls={open ? 'notification-panel' : undefined}
         >
-          <Bell className="h-5 w-5" aria-hidden="true" />
-        </motion.div>
-
-        <AnimatePresence>
+          <motion.span
+            key={swings}
+            animate={swings > 0 ? { rotate: [0, -15, 15, -10, 10, 0] } : {}}
+            transition={{ duration: 0.5 }}
+          >
+            <Bell className="h-6 w-6" aria-hidden="true" />
+          </motion.span>
           {unreadCount > 0 && (
-            <motion.span
-              key="badge"
-              initial={{ scale: 0 }}
-              animate={{ scale: 1 }}
-              exit={{ scale: 0 }}
-              transition={{ type: "spring", stiffness: 500, damping: 25 }}
-              className={cn(
-                "notification-badge badge-pop",
-                // Only an unread emergency keeps moving.
-                emergencyCount > 0 && "motion-safe:!animate-pulse"
-              )}
-            >
+            <span className="absolute right-0.5 top-[3px] h-5 min-w-5 whitespace-nowrap rounded-full bg-primary px-[5px] text-center text-caption font-extrabold leading-5 text-primary-foreground shadow-[0_0_0_2px_hsl(var(--sf))]">
               {unreadCount > 99 ? "99+" : unreadCount}
-            </motion.span>
+            </span>
           )}
-        </AnimatePresence>
-      </Button>
+        </button>
+      </div>
 
-      {/* ─── Notification Panel ─── */}
-      <AnimatePresence>
-        {open && (
-          <>
+      {/* In a portal: it keeps the page's theme, and the hood's edges cannot clip it. */}
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>
+          {open && (
             <motion.div
               key="panel"
+              ref={panelRef}
               id="notification-panel"
               role="region"
               aria-label="Notification inbox"
-              initial={{ opacity: 0, y: -8, scale: 0.96 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -8, scale: 0.96 }}
-              transition={{ type: "spring", stiffness: 400, damping: 28 }}
+              tabIndex={-1}
+              initial={{ opacity: 0, y: -8 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -8 }}
+              transition={{ duration: 0.16, ease: "easeOut" }}
+              style={{ '--panel-top': top === null ? 'calc(var(--safe-top) + 8px)' : `${top}px` } as CSSProperties}
               className={cn(
-                // Mobile: fixed so it never overflows. Fixed to the header, whose
-                // backdrop filter confines it, and which is taller by the notch
-                // in the installed app; without that the panel covered the bell.
-                "notification-panel fixed right-2 top-[calc(var(--safe-top)+4.25rem)] z-50",
-                // sm+: back to absolute anchored to the bell button
-                "sm:absolute sm:right-0 sm:top-[calc(100%+8px)]",
-                // Responsive width: fills the screen on mobile, capped at 380px on desktop
-                "w-[calc(100vw-1rem)] max-w-[23.75rem] sm:w-[min(23.75rem,calc(100vw-2rem))] overflow-hidden",
-                "rounded-xl border bg-popover shadow-2xl shadow-black/15 ring-1 ring-border/50",
+                "notification-panel fixed right-2 top-[var(--panel-top)] z-50 nav:right-6",
+                "w-[calc(100vw-1rem)] max-w-[400px] overflow-hidden outline-none",
+                "rounded-lg bg-popover text-popover-foreground shadow-elevation-xl",
                 // dvh, not vh: iOS Safari's 100vh includes the area behind its toolbar.
                 // Also clear the bottom nav and the home-indicator inset.
-                "flex flex-col max-h-[calc(100dvh_-_5rem_-_var(--safe-top)_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))] sm:max-h-[520px]",
-                // The offline strip pushes the header down, and this panel with it.
-                "max-sm:[.offline-strip~*_&]:max-h-[calc(100dvh_-_11.25rem_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom))]"
+                "flex flex-col max-h-[calc(100dvh_-_var(--panel-top)_-_var(--bottom-nav-h,0px)_-_var(--safe-bottom)_-_8px)] sm:max-h-[min(560px,calc(100dvh_-_var(--panel-top)_-_8px))]"
               )}
             >
               {/* Header */}
-              <div className="flex items-center justify-between large-text:flex-wrap large-text:gap-y-1 border-b bg-card/80 px-4 py-3 backdrop-blur-sm">
-                <div className="flex items-center gap-2">
-                  <Bell className="h-4 w-4 text-primary" />
-                  <h3 className="text-sm font-semibold">Notifications</h3>
-                  {unreadCount > 0 && (
-                    <span className="rounded-full bg-primary px-2 py-0.5 text-xs font-bold text-primary-foreground">
-                      {unreadCount}
-                    </span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1 large-text:ml-auto">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 pl-4 pr-1.5 pt-1.5">
+                <h2 className="text-title-sm">Notifications</h2>
+                <div className="ml-auto flex items-center">
                   {unreadCount > 0 && (
                     <Button
                       variant="ghost"
                       size="sm"
                       onClick={() => { void markAllRead() }}
-                      className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-primary"
+                      className="h-11 gap-1.5 px-2.5 text-caption"
                     >
-                      <CheckCheck className="h-3.5 w-3.5" />
+                      <CheckCheck aria-hidden="true" />
                       Mark all read
                     </Button>
                   )}
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7"
-                    onClick={() => setOpen(false)}
+                    className="h-11 w-11"
+                    onClick={() => { setOpen(false); document.getElementById('notification-bell')?.focus() }}
                     aria-label="Close notifications"
                   >
-                    <X className="h-4 w-4" aria-hidden="true" />
+                    <X className="h-5 w-5" aria-hidden="true" />
                   </Button>
                 </div>
               </div>
 
               {/* Filter Tabs */}
-              <div className="flex border-b bg-muted/30 px-2 pt-1">
-                {(["all", "unread", "broken_arrow"] as FilterTab[]).map((tab) => (
-                  <button
-                    key={tab}
-                    type="button"
-                    onClick={() => setFilter(tab)}
-                    aria-pressed={filter === tab}
-                    className={cn(
-                      "relative min-h-11 px-3 py-2 text-xs font-medium transition-colors sm:min-h-0",
-                      filter === tab
-                        ? "text-primary"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                  >
-                    {TAB_LABEL[tab]}
-                    {filter === tab && (
-                      <motion.div
-                        layoutId="tab-indicator"
-                        className="absolute bottom-0 left-0 right-0 h-0.5 rounded-full bg-primary"
-                      />
-                    )}
-                    {tab === "unread" && unreadCount > 0 && (
-                      <span className="ml-1 rounded-full bg-primary/20 px-1.5 py-0.5 text-xs font-semibold text-primary">
-                        {unreadCount}
-                      </span>
-                    )}
-                    {tab === "broken_arrow" && emergencyCount > 0 && (
-                      <span className="ml-1 rounded-full bg-destructive/15 px-1.5 py-0.5 text-xs font-semibold text-destructive">
-                        {emergencyCount}
-                      </span>
-                    )}
-                  </button>
-                ))}
+              <div className="relative flex gap-x-7 border-b px-4">
+                {(["all", "unread", "broken_arrow"] as FilterTab[]).map((tab) => {
+                  const count = tab === "unread" ? unreadCount : tab === "broken_arrow" ? emergencyCount : 0
+                  return (
+                    <button
+                      key={tab}
+                      type="button"
+                      onClick={() => setFilter(tab)}
+                      aria-pressed={filter === tab}
+                      className={cn(
+                        // The space between the words belongs to them: "All" alone is 19px wide.
+                        "relative min-h-11 whitespace-nowrap text-caption font-semibold before:absolute before:inset-y-0 before:inset-x-[-14px] focus-visible:outline-offset-[-3px]",
+                        filter === tab
+                          ? "font-extrabold text-foreground after:absolute after:inset-x-0 after:bottom-[-1px] after:h-0.5 after:bg-foreground"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      {TAB_LABEL[tab]}
+                      {count > 0 && <span className="ml-1 tabular-nums text-muted-foreground">{count}</span>}
+                    </button>
+                  )
+                })}
               </div>
 
               {/* Notification List */}
@@ -539,21 +512,20 @@ export default function NotificationCenter() {
                   </div>
                 ) : filtered.length === 0 && (list.status === "failed" || (error && filter === "all")) ? (
                   <div role="alert" className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-                    <p className="text-sm text-muted-foreground">Notifications couldn&apos;t load. Check your connection.</p>
-                    <button type="button" onClick={() => { void reload(); void list.reload() }} className="min-h-11 rounded-md border px-4 text-xs font-medium hover:bg-muted sm:min-h-8">
+                    <EmptyRoad state="failed" />
+                    <p className="text-body text-muted-foreground">Notifications couldn&apos;t load. Check your connection.</p>
+                    <button type="button" onClick={() => { void reload(); void list.reload() }} className="min-h-11 rounded-md px-4 text-row shadow-[inset_0_0_0_1.5px_hsl(var(--input))] hover:bg-muted">
                       Retry
                     </button>
                   </div>
                 ) : filtered.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-3 py-12 text-center">
-                    <div className="rounded-full bg-muted p-4">
-                      <BellOff className="h-6 w-6 text-muted-foreground" />
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-muted-foreground">
+                  <div className="px-6 py-10 text-center">
+                    <EmptyRoad className="mx-auto" />
+                    <div className="mt-4">
+                      <p className="text-row">
                         {filter === "unread" ? "You're all caught up!" : filter === "broken_arrow" ? "No emergency alerts" : "No notifications"}
                       </p>
-                      <p className="mt-0.5 text-xs text-muted-foreground">
+                      <p className="mt-0.5 text-caption text-muted-foreground">
                         {filter === "unread"
                           ? "No unread notifications."
                           : filter === "broken_arrow"
@@ -567,8 +539,7 @@ export default function NotificationCenter() {
                     <div>
                       {days.map(({ day, rows }) => (
                         <section key={day} aria-label={day}>
-                          <h4 className="sticky top-0 z-10 border-b border-border/50 bg-popover px-4 py-1.5 text-xs font-semibold text-muted-foreground">{day}</h4>
-                          {/* No divide colour: it also painted over the type colour on each row's left edge. */}
+                          <h4 className="sticky top-0 z-10 border-b bg-popover px-4 py-1.5 text-caption font-bold text-muted-foreground">{day}</h4>
                           <div className="divide-y">
                             {rows.map((n) => (
                               <NotificationItem
@@ -588,12 +559,12 @@ export default function NotificationCenter() {
                 {!loading && filtered.length > 0 && (list.hasOlder || list.status === "failed") && (
                   <div className="border-t p-2">
                     {list.status === "failed" && (
-                      <p role="alert" className="px-2 pb-1 text-center text-xs text-muted-foreground">Older notifications could not be loaded.</p>
+                      <p role="alert" className="px-2 pb-1 text-center text-caption text-muted-foreground">Older notifications could not be loaded.</p>
                     )}
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="w-full text-xs"
+                      className="w-full text-caption"
                       pending={list.status === "loading"}
                       onClick={() => { if (list.status === "failed") void list.reload(); else list.loadOlder() }}
                     >
@@ -606,9 +577,9 @@ export default function NotificationCenter() {
               {/* Undo. The region is always here, so a screen reader hears it fill. */}
               <div role="status">
                 {undoCount > 0 && (
-                  <div className="flex items-center justify-between gap-2 border-t bg-muted/50 py-1 pl-4 pr-2">
-                    <p className="text-sm">{undoCount === 1 ? "Notification dismissed" : `${undoCount} notifications dismissed`}</p>
-                    <Button variant="ghost" size="sm" className="h-11 px-4 font-semibold text-primary sm:h-9" onClick={undo}>
+                  <div className="flex items-center justify-between gap-2 border-t bg-muted py-1 pl-4 pr-2">
+                    <p className="text-body">{undoCount === 1 ? "Notification dismissed" : `${undoCount} notifications dismissed`}</p>
+                    <Button variant="ghost" size="sm" className="h-11 px-4 font-bold sm:h-9" onClick={undo}>
                       Undo
                     </Button>
                   </div>
@@ -620,21 +591,22 @@ export default function NotificationCenter() {
 
               {/* Footer */}
               {notifications.length > 0 && showActivityLog && (
-                <div className="border-t bg-card/80 px-4 py-2.5">
+                <div className="border-t px-4">
                   <button
                     type="button"
                     onClick={() => { setOpen(false); router.push('/audit-logs') }}
-                    className="flex min-h-11 w-full items-center justify-between text-sm text-muted-foreground transition-colors hover:text-primary sm:min-h-0 sm:text-xs"
+                    className="flex min-h-11 w-full items-center justify-between text-row"
                   >
                     <span>View full activity log</span>
-                    <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
+                    <ChevronRight className="h-4 w-4" aria-hidden="true" />
                   </button>
                 </div>
               )}
             </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </div>
+          )}
+        </AnimatePresence>,
+        document.body,
+      )}
+    </>
   )
 }

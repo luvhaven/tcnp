@@ -107,23 +107,26 @@ test('chat and the live map take the whole phone screen above the tab bar', () =
   for (const path of ['/dashboard', '/chatter', '/tracking', '/journeys']) assert.equal(immersive.test(path), false, path)
   assert.match(layout, /data-immersive=\{immersive \? "" : undefined\}/)
   const css = fs.readFileSync('app/globals.css', 'utf8')
-  assert.match(css, /@media \(max-width: 859px\) \{[^{]*:is\(\[data-immersive\], \[data-headerless\]\) \.app-header \{\s*height: 0;/, 'phones only: desktop keeps its header')
-  // Chat has no title block on any screen: the list and the conversation are the page.
-  assert.match(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), /<h1 className="sr-only">Chat<\/h1>/)
+  // Phones only: desktop keeps the sheet's padding and the title strip. A phone
+  // gets no title of the frame's own there, only the black space under the clock.
+  assert.match(css, /@media \(max-width: 859px\) \{\s*\[data-immersive\] \.page-sheet \{/)
+  const shell = fs.readFileSync('components/route/AppShell.tsx', 'utf8')
+  assert.match(layout, /<AppShell[\s\S]*?immersive=\{immersive\}/)
+  assert.match(shell, /<HoodFrame title=\{title\} plain bare=\{immersive && !wide\} \/>/)
+  // Chat names the open room in that strip, once. Nothing in the page repeats
+  // it: on a phone the conversation is all there is under the strip.
+  assert.match(fs.readFileSync('components/chat/ChatWorkspace.tsx', 'utf8'), /<PageHood[\s\S]{0,120}title=\{active \? <span className="line-clamp-2">\{chatRoomTitle\(active\)\}<\/span> : 'Chat'\}/)
+  assert.doesNotMatch(fs.readFileSync('app/(dashboard)/chat/page.tsx', 'utf8'), /<h1/)
+  // The tab bar makes way for the keyboard and for an open conversation.
   assert.match(layout, /data-chat-page=/)
   assert.match(css, /:is\(\.chat-keyboard-open, \.chat-conversation-open\) \.bottom-nav \{ display: none; \}/)
-
-  // Only chat and the live map go without the header: every other page keeps
-  // the header and its own title. The opt-in styles stay for later use.
-  assert.match(layout, /const headerless = false\r?\n\s*const tabPage = false/)
-  assert.match(css, /\[data-tab-page\] \.page-header-title \{[^}]*clip-path: inset\(50%\)/, 'hidden from sight, still read aloud')
-  assert.match(css, /\[data-headerless\] \.page-header-icon,\s*\[data-headerless\] \.page-header-description \{\s*display: none;/)
-  assert.match(fs.readFileSync('components/ui/page-header.tsx', 'utf8'), /className="page-header-title /)
+  // Every other page has its own title in the hood (tests/route-chrome draws it).
+  assert.match(fs.readFileSync('components/ui/page-header.tsx', 'utf8'), /return <PageHood \{\.\.\.props\} \/>/)
 })
 
 test('with the header hidden, the bell, location switch and Log out are in the More menu', () => {
   const sidebar = fs.readFileSync('components/layout/sidebar.tsx', 'utf8')
-  assert.match(sidebar, /\{isMobile && <MobileAccountActions userId=\{currentUser\?\.id\} onClose=\{onClose\} \/>\}/, 'phones only')
+  assert.match(sidebar, /\{isMobile\s*\? <div[^>]*><MobileAccountActions userId=\{currentUser\?\.id\} onClose=\{onClose\} \/>/, 'phones only')
   assert.match(sidebar, /onClose\?\.\(\); window\.dispatchEvent\(new Event\(OPEN_NOTIFICATIONS_EVENT\)\)/)
   assert.match(sidebar, /<MenuLocationSwitch idPrefix="more" \/>/)
   assert.match(sidebar, /await signOutOfTcnp\(userId\)/)
@@ -131,10 +134,11 @@ test('with the header hidden, the bell, location switch and Log out are in the M
   const signOut = fs.readFileSync('lib/sign-out.ts', 'utf8')
   for (const step of ['is_online: false', 'disconnectDevicePush(false)', 'stopNativeTracking()', 'await endSessionOnThisDevice()']) assert.ok(signOut.includes(step), step)
   assert.match(fs.readFileSync('components/layout/header.tsx', 'utf8'), /await signOutOfTcnp\(currentUser\?\.id\)/)
-  // The inbox stays mounted and reachable on the screens that hide the header.
+  // The inbox stays mounted and reachable on the screens that hide the title strip.
   const css = fs.readFileSync('app/globals.css', 'utf8')
-  assert.match(css, /:is\(\[data-immersive\], \[data-headerless\]\) \.app-header \{[^}]*backdrop-filter: none;[^}]*visibility: hidden;/)
-  assert.doesNotMatch(css, /\[data-(immersive|headerless)\] \.app-header \{\s*display: none/)
-  assert.match(css, /\.app-header \.notification-panel \{\s*visibility: visible;/)
+  assert.doesNotMatch(css, /\.app-header/)
+  assert.match(fs.readFileSync('app/(dashboard)/layout.tsx', 'utf8'), /controls=\{<ErrorBoundary name="Header"/)
+  assert.match(fs.readFileSync('components/route/AppShell.tsx', 'utf8'), /\{createPortal\(controls, shell\.controls\.node\)\}/, 'mounted whether or not a hood shows it')
+  assert.match(fs.readFileSync('components/notifications/NotificationCenter.tsx', 'utf8'), /document\.body,?\s*\)/, 'the panel does not hang in the hidden strip')
   assert.match(fs.readFileSync('components/notifications/NotificationCenter.tsx', 'utf8'), /window\.addEventListener\(OPEN_NOTIFICATIONS_EVENT, openInbox\)/)
 })

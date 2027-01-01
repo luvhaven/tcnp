@@ -531,8 +531,10 @@ test('Victor tabs: ?tab= picks the tab, Routine Check falls back when not allowe
   const src = fs.readFileSync('app/(dashboard)/victor/TheatresClient.tsx', 'utf8')
   assert.match(src, /<Tabs value=\{activeTab\} onValueChange=\{selectTab\}/)
   assert.doesNotMatch(src, /defaultValue="venues"/)
-  // Four tabs, or seven with Routine Check, Tasks and Programme team: rows of four on wide screens.
-  assert.match(src, /grid h-auto w-full grid-cols-2 gap-1 p-1 lg:grid-cols-4/)
+  // Four tabs, or seven with Routine Check, Tasks and Programme team: one row in the hood that scrolls sideways.
+  const hood = src.match(/<HoodTabsList aria-label="Victor sections">[\s\S]*?<\/HoodTabsList>/)[0]
+  assert.deepEqual([...hood.matchAll(/<TabsTrigger value="([a-z-]+)"/g)].map(match => match[1]).sort(), [...victor.VICTOR_TABS].sort())
+  assert.match(hood, /\{routineTabShown && <TabsTrigger value="routine-check"/)
   assert.equal(resolve('tasks', { allowed: true, loading: false }), 'tasks')
   assert.equal(resolve('team', { allowed: false, loading: true }), 'team', 'kept while membership loads')
   assert.equal(resolve('team', { allowed: false, loading: false }), 'venues')

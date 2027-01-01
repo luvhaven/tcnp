@@ -35,7 +35,7 @@ test('a message that could not be sent leaves the screen and goes to Retry', () 
 test('a message still on its way is not checked, acted on, or shown as sent', () => {
   // The once-a-minute consistency check would otherwise remove it as "unreadable".
   assert.match(hook, /const ids = messagesRef\.current\.filter\(message => !message\.pending\)\.map\(message => message\.id\)/)
-  assert.match(bubble, /msg\.pending\n\s+\? <Clock aria-label="Sending" className="h-3\.5 w-3\.5" \/>/)
+  assert.match(bubble, /msg\.pending\n\s+\? <Clock aria-label="Sending" className="h-4 w-4" \/>/)
   // No reply, edit, delete or reaction until the server has it.
   assert.match(bubble, /\{!msg\.pending && \(!msg\.deleted_at \|\| isPlatformAdministrator\(currentUserRole\)\) && \(/)
 })

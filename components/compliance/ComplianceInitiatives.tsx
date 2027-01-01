@@ -4,24 +4,7 @@ import { useMemo, useState, type FormEvent } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
-import {
-  Archive,
-  Award,
-  CalendarRange,
-  Check,
-  ChevronRight,
-  Circle,
-  ClipboardList,
-  Clock3,
-  Loader2,
-  PartyPopper,
-  Pencil,
-  Plus,
-  Sparkles,
-  Target,
-  UserRound,
-  UsersRound,
-} from "lucide-react"
+import { ChevronDown, MoreHorizontal } from "lucide-react"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { cn } from "@/lib/utils"
@@ -29,15 +12,19 @@ import { useUnitAccess } from "@/hooks/useUnitAccess"
 import { mustSave } from "@/lib/save-check"
 import { isNotProvisioned } from "@/components/compliance/inspection-logic"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
-import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
+import { EmptyState } from "@/components/ui/empty-state"
+import { Field } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
+import { ListState } from "@/components/ui/list-state"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
+import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
-import { ErrorState } from "@/components/ui/error-state"
+import { Rows, Section } from "@/components/route/PageParts"
+import { PanelNotice, PanelRow, TickBox, WarningText } from "@/components/units/panel-parts"
+import { together } from "@/components/training/combined-query"
 
 const supabase = createClient()
 
@@ -73,32 +60,19 @@ type UnitTask = {
 }
 
 const PROJECT_TYPES = {
-  year_end_party: {
-    label: "Year-end party",
-    description: "Plan the annual celebration, vendors, programme and guest experience.",
-    icon: PartyPopper,
-    accent: "text-primary",
-    surface: "bg-primary/10",
-  },
-  team_bonding: {
-    label: "Team bonding",
-    description: "Coordinate meaningful team experiences and participation.",
-    icon: UsersRound,
-    accent: "text-sky-600 dark:text-sky-300",
-    surface: "bg-sky-500/10",
-  },
-  awards: {
-    label: "Awards",
-    description: "Manage nominations, decisions, presentation and recognition.",
-    icon: Award,
-    accent: "text-amber-600 dark:text-amber-300",
-    surface: "bg-amber-500/10",
-  },
+  year_end_party: { label: "Year-end party" },
+  team_bonding: { label: "Team bonding" },
+  awards: { label: "Awards" },
 } as const
 
 const INITIATIVE_TYPES = Object.keys(PROJECT_TYPES)
-/** A type added later (or by another screen) still gets a card instead of ending the page. */
-const OTHER_TYPE = { label: "Initiative", icon: Target, accent: "text-muted-foreground", surface: "bg-muted" }
+/** A type added later (or by another screen) still gets a row instead of ending the page. */
+const OTHER_TYPE = { label: "Initiative" }
+const PROJECT_STATUSES = { idea: "Idea", planning: "Planning", approved: "Approved", in_progress: "In progress", on_hold: "On hold", completed: "Completed", cancelled: "Cancelled" }
+const EMPTY_TASK = { title: "", description: "", assigned_to: "", due_at: "" }
+
+const sentence = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replaceAll("_", " ")
+const differs = (a: object, b: object) => JSON.stringify(a) !== JSON.stringify(b)
 
 function formatDate(value: string | null) {
   if (!value) return "Not scheduled"
@@ -143,13 +117,6 @@ function toLocalInput(value: string | null) {
   return new Date(date.getTime() - offset).toISOString().slice(0, 16)
 }
 
-function statusTone(status: string) {
-  if (["completed", "done", "published"].includes(status)) return "border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-  if (["in_progress", "active"].includes(status)) return "border-sky-500/20 bg-sky-500/10 text-sky-700 dark:text-sky-300"
-  if (["cancelled", "blocked"].includes(status)) return "border-rose-500/20 bg-rose-500/10 text-rose-700 dark:text-rose-300"
-  return "border-border bg-muted/60 text-muted-foreground"
-}
-
 export default function ComplianceInitiatives() {
   const { data: currentUser } = useCurrentUser()
   const queryClient = useQueryClient()
@@ -168,7 +135,9 @@ export default function ComplianceInitiatives() {
     status: "planning",
     priority: "normal",
   })
-  const [taskForm, setTaskForm] = useState({ title: "", description: "", assigned_to: "", due_at: "" })
+  /** The initiative form as it opened, so closing it asks only when something changed. */
+  const [openedProjectForm, setOpenedProjectForm] = useState(projectForm)
+  const [taskForm, setTaskForm] = useState(EMPTY_TASK)
 
   const unitQuery = useQuery({
     queryKey: ["unit-by-slug", "compliance"],
@@ -316,7 +285,7 @@ export default function ComplianceInitiatives() {
     onSuccess: () => {
       toast.success("Task added")
       setTaskDialogOpen(false)
-      setTaskForm({ title: "", description: "", assigned_to: "", due_at: "" })
+      setTaskForm(EMPTY_TASK)
       invalidateOperations()
     },
     onError: (error: Error) => notifyError(taskWriteError(error), "Could not add task"),
@@ -351,13 +320,15 @@ export default function ComplianceInitiatives() {
 
   const openNewProject = (type: UnitProject["project_type"] = "year_end_party") => {
     setEditingProject(null)
-    setProjectForm({ project_type: type, title: "", description: "", starts_at: "", ends_at: "", status: "planning", priority: "normal" })
+    const blank = { project_type: type, title: "", description: "", starts_at: "", ends_at: "", status: "planning", priority: "normal" }
+    setProjectForm(blank)
+    setOpenedProjectForm(blank)
     setProjectDialogOpen(true)
   }
 
   const openEditProject = (project: UnitProject) => {
     setEditingProject(project)
-    setProjectForm({
+    const values = {
       project_type: project.project_type,
       title: project.title,
       description: project.description ?? "",
@@ -365,7 +336,9 @@ export default function ComplianceInitiatives() {
       ends_at: toLocalInput(project.ends_at),
       status: project.status,
       priority: project.priority,
-    })
+    }
+    setProjectForm(values)
+    setOpenedProjectForm(values)
     setProjectDialogOpen(true)
   }
 
@@ -373,7 +346,7 @@ export default function ComplianceInitiatives() {
     const approved = await confirm({
       title: "Archive initiative?",
       message: "The initiative will be cancelled while its task history stays available for review.",
-      confirmText: "Archive",
+      confirmText: "Archive initiative",
       // Archiving cancels; it deletes nothing, so it must not wear the delete styling.
       variant: "default",
     })
@@ -403,191 +376,239 @@ export default function ComplianceInitiatives() {
     createTaskMutation.mutate()
   }
 
-  if (unitQuery.isLoading || projectsQuery.isLoading) {
-    return (
-      <div className="flex min-h-44 items-center justify-center rounded-3xl border border-border/70 bg-card/60">
-        <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
-  // A genuine load failure gets a retry. "Being prepared" is only for a unit or
-  // planning tables that have not been provisioned yet.
+  // "Being set up" is only for a unit or planning tables that have not been
+  // provisioned yet; any other failure can be tried again.
   const loadError = unitQuery.isError ? unitQuery.error : projectsQuery.isError ? projectsQuery.error : null
-  if (loadError && !isNotProvisioned(loadError)) {
-    return (
-      <div className="rounded-3xl border border-border/70 bg-card/60">
-        <ErrorState
-          title="Could not load unit initiatives"
-          onRetry={() => {
-            if (unitQuery.isError) void unitQuery.refetch()
-            else void projectsQuery.refetch()
-          }}
-          retrying={unitQuery.isRefetching || projectsQuery.isRefetching}
-        />
-      </div>
-    )
+  if ((loadError && isNotProvisioned(loadError)) || (unitQuery.isSuccess && !unitQuery.data)) {
+    return <EmptyState title="Initiatives are being set up" description="The rest of Compliance works as before." />
   }
 
-  if (loadError || !unitQuery.data) {
-    return (
-      <div className="rounded-3xl border border-amber-500/25 bg-amber-500/5 p-6">
-        <p className="font-semibold text-amber-800 dark:text-amber-200">Initiatives workspace is being prepared</p>
-        <p className="mt-1 text-sm text-muted-foreground">Existing Compliance tools remain available while operational planning is provisioned.</p>
-      </div>
-    )
-  }
+  const newType = activeType === "all" ? "year_end_party" : activeType as UnitProject["project_type"]
+  const facts = [
+    `${activeProjectCount} in motion`,
+    tasksQuery.data && `${completedTaskCount} of ${tasks.length} task${tasks.length === 1 ? "" : "s"} done`,
+  ].filter(Boolean).join(", ")
 
   return (
-    <section className="space-y-5" aria-labelledby="compliance-initiatives-title">
-      <div className="relative overflow-hidden rounded-3xl border border-primary/15 bg-[linear-gradient(135deg,hsl(var(--card))_0%,hsl(var(--card))_58%,hsl(var(--primary)_/_0.10)_100%)] p-5 shadow-sm sm:p-7">
-        <div className="pointer-events-none absolute -right-16 -top-20 h-48 w-48 rounded-full bg-primary/10 blur-3xl" />
-        <div className="relative flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
-          <div className="max-w-2xl">
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/10 px-3 py-1 text-xs font-semibold uppercase tracking-[0.16em] text-primary">
-              <Sparkles className="h-3.5 w-3.5" /> Unit initiatives
-            </div>
-            <h2 id="compliance-initiatives-title" className="text-2xl font-semibold tracking-tight sm:text-3xl">Plan the moments that strengthen the team.</h2>
-            <p className="mt-2 max-w-xl text-sm leading-6 text-muted-foreground">One accountable workspace for the year-end party, team bonding and awards—from intent to the last completed task.</p>
+    <>
+      <Section
+        title="Initiatives"
+        count={projectsQuery.data ? projects.length : null}
+        actions={canManage && Boolean(unitQuery.data) && <Button variant="dark" onClick={() => openNewProject(newType)}>New initiative</Button>}
+      >
+        <ListState
+          query={together(unitQuery, projectsQuery)}
+          isEmpty={projects.length === 0}
+          empty={<EmptyState title="No initiatives yet" description="The year-end party, team bonding and awards are planned here, each with its own tasks." />}
+          errorTitle="Could not load unit initiatives"
+          skeleton={<div className="space-y-2" aria-hidden="true"><Skeleton className="h-20 w-full rounded-xl" /><Skeleton className="h-20 w-full rounded-xl" /></div>}
+        >
+          <div className="mb-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Select value={activeType} onValueChange={setActiveType}>
+              <SelectTrigger className="w-full sm:w-56" aria-label="Show initiatives"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All initiatives</SelectItem>
+                {Object.entries(PROJECT_TYPES).map(([value, config]) => <SelectItem key={value} value={value}>{config.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+            <p className="px-2 text-caption text-muted-foreground nav:px-0">{facts}</p>
           </div>
-          <div className="grid grid-cols-3 gap-2 sm:min-w-[21.25rem] large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))]">
-            {[
-              [projects.length, "Initiatives"],
-              [activeProjectCount, "In motion"],
-              [tasksQuery.data || projects.length === 0 ? completedTaskCount : "–", "Tasks done"],
-            ].map(([value, label]) => (
-              <div key={label} className="rounded-2xl border border-border/70 bg-background/70 px-3 py-3 backdrop-blur">
-                <p className="text-xl font-semibold tracking-tight">{value}</p>
-                <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</p>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {tasksQuery.isError && (
-        <ErrorState className="rounded-xl border py-6" title="Could not load the task lists" description="The task counts below are not known until this loads." onRetry={() => { void tasksQuery.refetch() }} retrying={tasksQuery.isRefetching} />
-      )}
-
-      <Tabs value={activeType} onValueChange={setActiveType} className="space-y-5">
-        <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-          <TabsList className="grid h-auto w-full grid-cols-4 large-text:grid-cols-[repeat(auto-fit,minmax(4.5rem,1fr))] rounded-xl p-1 sm:inline-flex sm:w-auto">
-            <TabsTrigger value="all">All</TabsTrigger>
-            <TabsTrigger value="year_end_party">Year-end</TabsTrigger>
-            <TabsTrigger value="team_bonding">Bonding</TabsTrigger>
-            <TabsTrigger value="awards">Awards</TabsTrigger>
-          </TabsList>
-          {canManage && (
-            <Button onClick={() => openNewProject(activeType === "all" ? "year_end_party" : activeType as UnitProject["project_type"])} className="gap-2">
-              <Plus className="h-4 w-4" /> New initiative
-            </Button>
+          {tasksQuery.isError && !tasksQuery.data && (
+            <PanelNotice role="alert" className="mb-3" onRetry={() => { void tasksQuery.refetch() }} retrying={tasksQuery.isRefetching}>The task lists did not load, so their counts are not known.</PanelNotice>
           )}
-        </div>
+          {filteredProjects.length === 0 ? (
+            <EmptyState title="No initiatives of this kind yet" action={<Button variant="outline" onClick={() => setActiveType("all")}>Show all initiatives</Button>} />
+          ) : (
+            <Rows>
+              {filteredProjects.map((project) => {
+                const config = PROJECT_TYPES[project.project_type] ?? OTHER_TYPE
+                const projectTasks = tasks.filter((task) => task.project_id === project.id)
+                const done = projectTasks.filter((task) => task.status === "done").length
+                const isSelected = selectedProjectId === project.id
+                const pressing = project.priority === "high" || project.priority === "urgent"
+                return (
+                  <PanelRow key={project.id} className="px-0">
+                    <button type="button" onClick={() => setSelectedProjectId(isSelected ? null : project.id)} aria-expanded={isSelected} className="flex min-h-[60px] w-full items-center gap-3 px-3.5 py-3 text-left hover:bg-muted/50 active:bg-muted focus-visible:outline-offset-[-3px]">
+                      <span className="min-w-0 flex-1">
+                        <span className="block break-words text-row">{project.title}</span>
+                        <span className="mt-0.5 block break-words text-caption text-muted-foreground">
+                          {[config.label, PROJECT_STATUSES[project.status as keyof typeof PROJECT_STATUSES] ?? sentence(project.status), project.starts_at ? formatDate(project.starts_at) : "no date yet"].join(", ")}
+                          {pressing && <span className="font-semibold text-foreground">, {project.priority} priority</span>}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-row tabular-nums">
+                        {tasksQuery.data ? <>{done}/{projectTasks.length}<span className="sr-only"> tasks done</span></> : null}
+                      </span>
+                      <ChevronDown className={cn("h-5 w-5 shrink-0", isSelected && "rotate-180")} aria-hidden="true" />
+                    </button>
 
-        {["all", "year_end_party", "team_bonding", "awards"].map((tab) => (
-          <TabsContent key={tab} value={tab} className="space-y-4">
-            {filteredProjects.length === 0 ? (
-              <div className="rounded-3xl border border-dashed border-border bg-muted/20 px-6 py-14 text-center">
-                <Target className="mx-auto h-9 w-9 text-muted-foreground/45" />
-                <p className="mt-4 font-semibold">No initiatives here yet</p>
-                <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">Create the first plan and turn it into a clear, assignable task list.</p>
-                {canManage && <Button variant="outline" className="mt-5 gap-2" onClick={() => openNewProject(tab === "all" ? "year_end_party" : tab as UnitProject["project_type"])}><Plus className="h-4 w-4" /> Create initiative</Button>}
-              </div>
-            ) : (
-              <div className="grid gap-4 xl:grid-cols-2">
-                {filteredProjects.map((project) => {
-                  const config = PROJECT_TYPES[project.project_type] ?? OTHER_TYPE
-                  const Icon = config.icon
-                  const projectTasks = tasks.filter((task) => task.project_id === project.id)
-                  const done = projectTasks.filter((task) => task.status === "done").length
-                  const progress = projectTasks.length ? Math.round((done / projectTasks.length) * 100) : 0
-                  const isSelected = selectedProjectId === project.id
-                  return (
-                    <article key={project.id} className={cn("group overflow-hidden rounded-3xl border bg-card transition-all", isSelected ? "border-primary/40 shadow-md" : "border-border/70 hover:border-border hover:shadow-sm")}>
-                      <button type="button" onClick={() => setSelectedProjectId(isSelected ? null : project.id)} className="w-full p-5 text-left sm:p-6" aria-expanded={isSelected}>
-                        <div className="flex items-start gap-4">
-                          <div className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl", config.surface, config.accent)}><Icon className="h-5 w-5" /></div>
-                          <div className="min-w-0 flex-1">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <Badge variant="outline" className={statusTone(project.status)}>{project.status.replaceAll("_", " ")}</Badge>
-                              <span className="text-xs font-medium text-muted-foreground">{config.label}</span>
-                              {project.priority === "high" && <Badge variant="destructive">High priority</Badge>}
-                            </div>
-                            <h3 className="mt-3 text-lg font-semibold tracking-tight">{project.title}</h3>
-                            {project.description && <p className="mt-1 line-clamp-2 text-sm leading-6 text-muted-foreground">{project.description}</p>}
-                          </div>
-                          <ChevronRight className={cn("mt-1 h-5 w-5 shrink-0 text-muted-foreground transition-transform", isSelected && "rotate-90")} />
-                        </div>
-                        <div className="mt-5 grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-                          <div>
-                            <div className="mb-1.5 flex items-center justify-between text-xs text-muted-foreground"><span>{tasksQuery.data ? `${done} of ${projectTasks.length} tasks complete` : tasksQuery.isError ? "Tasks not loaded" : "Loading tasks"}</span>{tasksQuery.data && <span>{progress}%</span>}</div>
-                            <div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-primary transition-all" style={{ width: `${progress}%` }} /></div>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-xs text-muted-foreground"><CalendarRange className="h-3.5 w-3.5" />{formatDate(project.starts_at)}</div>
-                        </div>
-                      </button>
-
-                      {isSelected && (
-                        <div className="border-t border-border/70 bg-muted/15 px-5 py-5 sm:px-6">
-                          <div className="mb-4 flex items-center justify-between gap-3">
-                            <div><p className="text-sm font-semibold">Delivery checklist</p><p className="text-xs text-muted-foreground">Clear ownership, due dates and progress.</p></div>
-                            {canManage && <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setTaskForm({ title: "", description: "", assigned_to: "", due_at: "" }); setTaskDialogOpen(true) }}><Plus className="h-3.5 w-3.5" /> Task</Button>}
-                          </div>
-                          <div className="space-y-2">
-                            {!tasksQuery.data ? <p className="text-sm text-muted-foreground">{tasksQuery.isError ? "The task list could not be loaded." : "Loading tasks"}</p> : projectTasks.length === 0 ? <p className="rounded-2xl border border-dashed p-5 text-center text-sm text-muted-foreground">No tasks have been added.</p> : projectTasks.map((task) => {
+                    {isSelected && (
+                      <div className="px-3.5 pb-4">
+                        {project.description && <p className="mb-3 max-w-prose whitespace-pre-line break-words text-body">{project.description}</p>}
+                        {!tasksQuery.data ? (
+                          <p className="rounded-lg bg-muted px-3.5 py-3 text-body">{tasksQuery.isError ? "The task list could not be loaded." : "Loading tasks"}</p>
+                        ) : projectTasks.length === 0 ? (
+                          <p className="rounded-lg bg-muted px-3.5 py-3 text-body">No tasks yet.</p>
+                        ) : (
+                          <ul role="list" aria-label={`Tasks for ${project.title}`} className="rounded-lg bg-muted [--sf:var(--muted)]">
+                            {projectTasks.map((task) => {
                               const assigneeName = ownerName(task.assigned_to)
                               const completed = task.status === "done"
                               const isMine = Boolean(currentUser?.id) && task.assigned_to === currentUser?.id
                               // Managers move any task; a member moves only their own (not a cancelled one).
                               const canToggle = canManage || (isMine && task.status !== "cancelled")
+                              const late = Boolean(task.due_at) && !completed && task.status !== "cancelled" && new Date(task.due_at!) < new Date()
                               return (
-                                <div key={task.id} className="flex items-start gap-2 rounded-2xl border border-border/70 bg-background/80 p-2">
-                                  <button type="button" disabled={!canToggle || toggleTaskMutation.isPending} onClick={() => toggleTaskMutation.mutate(task)} className={cn("flex h-11 w-11 shrink-0 items-center justify-center rounded-full", !canToggle && "cursor-default")} aria-label={`${completed ? "Mark task pending" : "Mark task complete"}: ${task.title}`}><span className={cn("flex h-6 w-6 items-center justify-center rounded-full border transition-colors", completed ? "border-emerald-500 bg-emerald-500 text-white" : "border-border hover:border-primary")} aria-hidden="true">{completed ? <Check className="h-3.5 w-3.5" /> : <Circle className="h-3.5 w-3.5" />}</span></button>
-                                  <div className="min-w-0 flex-1 py-1.5 pr-1.5"><p className={cn("text-sm font-medium", completed && "text-muted-foreground line-through")}>{task.title}{isMine && !canManage && <Badge variant="outline" className="ml-2 align-middle text-[10px]">Yours</Badge>}</p>{task.description && <p className="mt-0.5 text-xs leading-5 text-muted-foreground">{task.description}</p>}<div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">{assigneeName && <span className="inline-flex min-w-0 items-center gap-1"><UserRound className="h-3 w-3 shrink-0" aria-hidden="true" /><span className="sr-only">Owner: </span><span className="truncate">{assigneeName}</span></span>}{task.due_at && <span className="inline-flex items-center gap-1"><Clock3 className="h-3 w-3" />{formatDate(task.due_at)}</span>}</div></div>
-                                </div>
+                                <PanelRow key={task.id} className="flex items-start gap-1.5 py-1.5 pl-1">
+                                  <button
+                                    type="button"
+                                    disabled={!canToggle || toggleTaskMutation.isPending}
+                                    onClick={() => toggleTaskMutation.mutate(task)}
+                                    className={cn("grid h-11 w-11 shrink-0 place-items-center rounded-md", !canToggle && "cursor-default opacity-60")}
+                                    aria-label={`${completed ? "Mark task pending" : "Mark task complete"}: ${task.title}`}
+                                  >
+                                    <TickBox ticked={completed} />
+                                  </button>
+                                  <div className="min-w-0 flex-1 py-2.5">
+                                    <p className={cn("break-words text-row", completed && "font-normal text-muted-foreground")}>{task.title}</p>
+                                    {task.description && <p className="mt-0.5 whitespace-pre-line break-words text-caption">{task.description}</p>}
+                                    <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                                      {[
+                                        isMine ? "Yours" : task.assigned_to ? assigneeName : "No owner yet",
+                                        task.status === "cancelled" && "cancelled",
+                                        task.due_at && !late && `due ${formatDate(task.due_at)}`,
+                                      ].filter(Boolean).join(", ")}
+                                    </p>
+                                    {late && <WarningText className="mt-0.5">Was due {formatDate(task.due_at)}</WarningText>}
+                                  </div>
+                                </PanelRow>
                               )
                             })}
+                          </ul>
+                        )}
+                        {canManage && (
+                          <div className="mt-3 flex items-center gap-2">
+                            <Button variant="outline" onClick={() => { setTaskForm(EMPTY_TASK); setTaskDialogOpen(true) }}>Add task</Button>
+                            <DropdownMenu>
+                              <DropdownMenuTrigger asChild>
+                                <Button variant="ghost" size="icon" className="ml-auto" aria-label={`More for initiative ${project.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+                              </DropdownMenuTrigger>
+                              <DropdownMenuContent align="end">
+                                <DropdownMenuItem onSelect={() => openEditProject(project)}>Edit initiative</DropdownMenuItem>
+                                <DropdownMenuItem onSelect={() => { void deleteProject(project) }}>Archive initiative</DropdownMenuItem>
+                              </DropdownMenuContent>
+                            </DropdownMenu>
                           </div>
-                          {canManage && <div className="mt-4 flex justify-end gap-2"><Button size="sm" variant="ghost" className="gap-1.5" onClick={() => openEditProject(project)}><Pencil className="h-3.5 w-3.5" /> Edit</Button><Button size="sm" variant="ghost" className="gap-1.5 text-destructive hover:text-destructive" onClick={() => deleteProject(project)} aria-label={`Archive initiative: ${project.title}`}><Archive className="h-3.5 w-3.5" aria-hidden="true" /> Archive</Button></div>}
-                        </div>
-                      )}
-                    </article>
-                  )
-                })}
-              </div>
-            )}
-          </TabsContent>
-        ))}
-      </Tabs>
+                        )}
+                      </div>
+                    )}
+                  </PanelRow>
+                )
+              })}
+            </Rows>
+          )}
+        </ListState>
+      </Section>
 
-      <Dialog open={projectDialogOpen} onOpenChange={setProjectDialogOpen}>
+      <Dialog open={projectDialogOpen} dirty={differs(projectForm, openedProjectForm)} onOpenChange={(open) => { if (!saveProjectMutation.isPending) setProjectDialogOpen(open) }}>
         <DialogContent className="max-w-xl">
-          <DialogHeader><DialogTitle>{editingProject ? "Edit initiative" : "Create initiative"}</DialogTitle><DialogDescription>Define the outcome, timing and operating priority.</DialogDescription></DialogHeader>
-          <form onSubmit={submitProject} className="space-y-4">
+          <DialogHeader>
+            <DialogTitle>{editingProject ? "Edit initiative" : "New initiative"}</DialogTitle>
+            <DialogDescription>What it is, when it happens and how pressing it is.</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitProject} className="mt-4 space-y-4">
+            <Field id="initiative-title" label="Title" required>
+              {(control) => <Input {...control} required value={projectForm.title} onChange={(event) => setProjectForm((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. TCNP year-end celebration 2026" maxLength={160} />}
+            </Field>
             <div className="grid gap-4 sm:grid-cols-2">
-              <div className="space-y-2"><Label htmlFor="initiative-type">Initiative type</Label><Select value={projectForm.project_type} onValueChange={(value: UnitProject["project_type"]) => setProjectForm((current) => ({ ...current, project_type: value }))}><SelectTrigger id="initiative-type"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(PROJECT_TYPES).map(([value, config]) => <SelectItem key={value} value={value}>{config.label}</SelectItem>)}</SelectContent></Select></div>
-              <div className="space-y-2"><Label htmlFor="initiative-status">Status</Label><Select value={projectForm.status} onValueChange={(value) => setProjectForm((current) => ({ ...current, status: value }))}><SelectTrigger id="initiative-status"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="idea">Idea</SelectItem><SelectItem value="planning">Planning</SelectItem><SelectItem value="approved">Approved</SelectItem><SelectItem value="in_progress">In progress</SelectItem><SelectItem value="on_hold">On hold</SelectItem><SelectItem value="completed">Completed</SelectItem><SelectItem value="cancelled">Cancelled</SelectItem></SelectContent></Select></div>
+              <Field id="initiative-type" label="Kind">
+                {(control) => (
+                  <Select value={projectForm.project_type} onValueChange={(value: UnitProject["project_type"]) => setProjectForm((current) => ({ ...current, project_type: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(PROJECT_TYPES).map(([value, config]) => <SelectItem key={value} value={value}>{config.label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="initiative-status" label="Status">
+                {(control) => (
+                  <Select value={projectForm.status} onValueChange={(value) => setProjectForm((current) => ({ ...current, status: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>{Object.entries(PROJECT_STATUSES).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  </Select>
+                )}
+              </Field>
+              <Field id="initiative-start" label="Starts">
+                {(control) => <Input {...control} type="datetime-local" value={projectForm.starts_at} onChange={(event) => setProjectForm((current) => ({ ...current, starts_at: event.target.value }))} />}
+              </Field>
+              <Field id="initiative-end" label="Ends">
+                {(control) => <Input {...control} type="datetime-local" value={projectForm.ends_at} onChange={(event) => setProjectForm((current) => ({ ...current, ends_at: event.target.value }))} />}
+              </Field>
+              <Field id="initiative-priority" label="Priority">
+                {(control) => (
+                  <Select value={projectForm.priority} onValueChange={(value) => setProjectForm((current) => ({ ...current, priority: value }))}>
+                    <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="low">Low</SelectItem>
+                      <SelectItem value="normal">Normal</SelectItem>
+                      <SelectItem value="high">High</SelectItem>
+                      <SelectItem value="urgent">Urgent</SelectItem>
+                    </SelectContent>
+                  </Select>
+                )}
+              </Field>
             </div>
-            <div className="space-y-2"><Label htmlFor="initiative-title">Title</Label><Input id="initiative-title" value={projectForm.title} onChange={(event) => setProjectForm((current) => ({ ...current, title: event.target.value }))} placeholder="e.g. TCNP year-end celebration 2026" maxLength={160} /></div>
-            <div className="space-y-2"><Label htmlFor="initiative-description">Purpose and notes</Label><Textarea id="initiative-description" rows={3} value={projectForm.description} onChange={(event) => setProjectForm((current) => ({ ...current, description: event.target.value }))} placeholder="What does a successful outcome look like?" /></div>
-            <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="initiative-start">Starts</Label><Input id="initiative-start" type="datetime-local" value={projectForm.starts_at} onChange={(event) => setProjectForm((current) => ({ ...current, starts_at: event.target.value }))} /></div><div className="space-y-2"><Label htmlFor="initiative-end">Ends</Label><Input id="initiative-end" type="datetime-local" value={projectForm.ends_at} onChange={(event) => setProjectForm((current) => ({ ...current, ends_at: event.target.value }))} /></div></div>
-            <div className="space-y-2"><Label htmlFor="initiative-priority">Priority</Label><Select value={projectForm.priority} onValueChange={(value) => setProjectForm((current) => ({ ...current, priority: value }))}><SelectTrigger id="initiative-priority"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="low">Low</SelectItem><SelectItem value="normal">Normal</SelectItem><SelectItem value="high">High</SelectItem><SelectItem value="urgent">Urgent</SelectItem></SelectContent></Select></div>
-            <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" onClick={() => setProjectDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={saveProjectMutation.isPending}>{saveProjectMutation.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{editingProject ? "Save changes" : "Create initiative"}</Button></div>
+            <Field id="initiative-description" label="Purpose and notes">
+              {(control) => <Textarea {...control} rows={3} value={projectForm.description} onChange={(event) => setProjectForm((current) => ({ ...current, description: event.target.value }))} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={saveProjectMutation.isPending}>{editingProject ? "Save changes" : "Create initiative"}</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
 
-      <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
+      <Dialog open={taskDialogOpen} dirty={differs(taskForm, EMPTY_TASK)} onOpenChange={(open) => { if (!createTaskMutation.isPending) setTaskDialogOpen(open) }}>
         <DialogContent className="max-w-lg">
-          <DialogHeader><DialogTitle>Add delivery task</DialogTitle><DialogDescription>{selectedProject?.title}</DialogDescription></DialogHeader>
-          <form onSubmit={submitTask} className="space-y-4">
-            <div className="space-y-2"><Label htmlFor="initiative-task-title">Task</Label><Input id="initiative-task-title" value={taskForm.title} onChange={(event) => setTaskForm((current) => ({ ...current, title: event.target.value }))} placeholder="What needs to be done?" maxLength={180} /></div>
-            <div className="space-y-2"><Label htmlFor="initiative-task-notes">Notes</Label><Textarea id="initiative-task-notes" rows={3} value={taskForm.description} onChange={(event) => setTaskForm((current) => ({ ...current, description: event.target.value }))} placeholder="Acceptance notes, dependencies or context" /></div>
-            <div className="grid gap-4 sm:grid-cols-2"><div className="space-y-2"><Label htmlFor="initiative-task-owner">Owner</Label><Select value={taskForm.assigned_to || "unassigned"} onValueChange={(value) => setTaskForm((current) => ({ ...current, assigned_to: value === "unassigned" ? "" : value }))}><SelectTrigger id="initiative-task-owner" className="h-11" aria-describedby="initiative-task-owner-help"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="unassigned">Unassigned</SelectItem>{officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email || "Unnamed officer"}</SelectItem>)}</SelectContent></Select><p id="initiative-task-owner-help" className="text-xs text-muted-foreground" aria-live="polite">{officersQuery.isError ? "Could not load the Compliance team. You can still add the task unassigned." : officersQuery.isPending && canManage ? "Loading the Compliance team..." : officers.length === 0 ? "No active Compliance members yet. Add the task unassigned for now." : "Only active Compliance members can own a task."}</p></div><div className="space-y-2"><Label htmlFor="initiative-task-due">Due</Label><Input id="initiative-task-due" type="datetime-local" value={taskForm.due_at} onChange={(event) => setTaskForm((current) => ({ ...current, due_at: event.target.value }))} /></div></div>
-            <div className="flex justify-end gap-2 pt-2"><Button type="button" variant="outline" onClick={() => setTaskDialogOpen(false)}>Cancel</Button><Button type="submit" disabled={createTaskMutation.isPending}>{createTaskMutation.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <ClipboardList className="mr-2 h-4 w-4" />}Add task</Button></div>
+          <DialogHeader>
+            <DialogTitle>Add task</DialogTitle>
+            <DialogDescription>{selectedProject?.title}</DialogDescription>
+          </DialogHeader>
+          <form onSubmit={submitTask} className="mt-4 space-y-4">
+            <Field id="initiative-task-title" label="Task" required>
+              {(control) => <Input {...control} required value={taskForm.title} onChange={(event) => setTaskForm((current) => ({ ...current, title: event.target.value }))} placeholder="What needs to be done?" maxLength={180} />}
+            </Field>
+            <Field
+              id="initiative-task-owner"
+              label="Owner"
+              hint={officersQuery.isError ? "Could not load the Compliance team. You can still add the task without an owner."
+                : officersQuery.isPending && canManage ? "Loading the Compliance team"
+                  : officers.length === 0 ? "No active Compliance members yet. Add the task without an owner for now."
+                    : "Only active Compliance members can own a task."}
+            >
+              {(control) => (
+                <Select value={taskForm.assigned_to || "unassigned"} onValueChange={(value) => setTaskForm((current) => ({ ...current, assigned_to: value === "unassigned" ? "" : value }))}>
+                  <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="unassigned">No owner yet</SelectItem>
+                    {officers.map((officer) => <SelectItem key={officer.id} value={officer.id}>{officer.full_name || officer.email || "Unnamed officer"}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              )}
+            </Field>
+            <Field id="initiative-task-due" label="Due">
+              {(control) => <Input {...control} type="datetime-local" value={taskForm.due_at} onChange={(event) => setTaskForm((current) => ({ ...current, due_at: event.target.value }))} />}
+            </Field>
+            <Field id="initiative-task-notes" label="Notes">
+              {(control) => <Textarea {...control} rows={3} value={taskForm.description} onChange={(event) => setTaskForm((current) => ({ ...current, description: event.target.value }))} />}
+            </Field>
+            <DialogFooter>
+              <DialogClose size="lg">Cancel</DialogClose>
+              <Button type="submit" size="lg" pending={createTaskMutation.isPending}>Add task</Button>
+            </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
-    </section>
+    </>
   )
 }

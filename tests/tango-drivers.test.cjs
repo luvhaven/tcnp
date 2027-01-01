@@ -297,7 +297,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     '@/components/ui/badge': { Badge: passthrough('span') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label, className }) => h('button', { onClick, type, disabled, 'aria-label': label, className }, children) },
     '@/components/ui/card': { Card: passthrough('section'), CardHeader: passthrough('div'), CardContent: passthrough('div'), CardTitle: passthrough('h3'), CardDescription: passthrough('p') },
-    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: passthrough('div'), DialogHeader: passthrough('div'), DialogTitle: passthrough('h2'), DialogDescription: passthrough('p'), DialogClose: ({ children }) => h('button', { type: 'button' }, children) },
+    '@/components/ui/dialog': { Dialog: ({ open, children }) => (open ? h('div', { role: 'dialog' }, children) : null), DialogContent: passthrough('div'), DialogHeader: passthrough('div'), DialogTitle: passthrough('h2'), DialogDescription: passthrough('p'), DialogClose: ({ children }) => h('button', { type: 'button' }, children), DialogFooter: passthrough('div') },
     '@/components/ui/list-state': { ListState: ({ query, isEmpty, empty, errorTitle, children }) => query.data === undefined ? h('div', { role: 'alert' }, query.isError ? errorTitle : 'Loading') : isEmpty ? empty : children },
     '@/lib/save-check': compile('lib/save-check.ts', { '@/lib/notify': { UserFacingError, databaseRefusal: () => null } }),
     '@/components/ui/error-state': { ErrorState: ({ title, onRetry }) => h('div', { role: 'alert' }, title, onRetry ? h('button', { type: 'button', onClick: onRetry }, 'Retry') : null) },
@@ -320,6 +320,18 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
       },
     },
   }
+  // The real Field, so a label still has to reach its control.
+  imports['@/components/ui/field'] = compile('components/ui/field.tsx', { ...imports, '@/lib/utils': { cn: (...parts) => parts.filter(Boolean).join(' ') } })
+  imports['@/components/ui/empty-state'] = { EmptyState: ({ title, description, action }) => h('div', null, h('p', null, title), h('p', null, description), action) }
+  imports['@/components/units/panel-parts'] = { PanelRow: passthrough('li'), WarningText: passthrough('span'), PanelNotice: passthrough('div') }
+  imports['@/components/route/NumberPlate'] = { NumberPlate: ({ callSign }) => h('span', null, callSign) }
+  imports['@/components/route/PageParts'] = {
+    Rows: passthrough('ul'), Toolbar: passthrough('div'),
+    Section: ({ title, actions, children }) => h('section', null, h('h2', null, title), actions, children),
+    SearchField: ({ label, value, onChange }) => h('input', { 'aria-label': label, value, onChange }),
+  }
+  imports['@/lib/utils'] = { cn: (...parts) => parts.filter(Boolean).join(' ') }
+  imports['@/components/journeys/FormParts'] = { NativeSelect: props => h('select', props), FormFooter: passthrough('div') }
   const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/lib/music-ministers': {} })
   imports['@/lib/fleet-reuse'] = compile('lib/fleet-reuse.ts', { '@/lib/save-check': imports['@/lib/save-check'], '@/lib/papa-reuse': papaReuse, '@/lib/notify': imports['@/lib/notify'] })
   imports['@/components/tango/FleetPicker'] = compile('components/tango/FleetPicker.tsx', imports, { window: dom.window, document })
@@ -498,13 +510,15 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     await render({ canEdit: false, canAdd: true, hopOnly: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
     assert.ok(document.body.textContent.includes('Driver One'))
     assert.doesNotMatch(document.body.textContent, /LAG-12345|No ratings yet/)
-    for (const label of ['Profile and history', 'Edit Driver One', 'Remove Driver One']) assert.equal(button(label), undefined, label)
+    const profile = () => [...document.querySelectorAll('button')].find(node => node.textContent.includes('Profile and history'))
+    assert.equal(profile(), undefined)
+    for (const label of ['Edit Driver One', 'Remove Driver One']) assert.equal(button(label), undefined, label)
     await act(async () => button('Add drivers').click())
     await act(async () => button('Create new driver').click())
     assert.equal(document.getElementById('driver-partner'), null)
     assert.deepEqual([...document.getElementById('driver-engagement').options].map(option => option.value), ['internal', 'contract'])
     await render({ canEdit: false, canAdd: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
-    assert.ok(button('Profile and history'), 'Tango members still have it')
+    assert.ok(profile(), 'Tango members still have it')
   })
 
   await t.test('someone who may only add a driver goes straight to the form, and never writes the roster', async () => {

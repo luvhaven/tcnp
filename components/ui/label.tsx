@@ -8,8 +8,8 @@ const Label = React.forwardRef<
   <label
     ref={ref}
     className={cn(
-      // font-medium is part of text-label; stated so a caller's own text size keeps it.
-      "text-label font-medium leading-tight peer-disabled:cursor-not-allowed peer-disabled:opacity-70",
+      // font-semibold is part of text-label; stated so a caller's own text size keeps it.
+      "text-label font-semibold peer-disabled:cursor-not-allowed peer-disabled:text-muted-foreground",
       className
     )}
     {...props}

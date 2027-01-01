@@ -1,7 +1,6 @@
 "use client"
 
-import { UserCircle } from "lucide-react"
-import { PageHeader } from "@/components/ui/page-header"
+import { PageHood } from "@/components/route/PageHood"
 import { OfficerParticipation } from "@/components/officers/OfficerParticipation"
 
 /**
@@ -11,14 +10,9 @@ import { OfficerParticipation } from "@/components/officers/OfficerParticipation
  */
 export function OfficerParticipationPage() {
   return (
-    <div className="space-y-6">
-      <PageHeader
-        icon={UserCircle}
-        title="Officers"
-        badge="Participation"
-        description="Which programmes each Protocol Officer has taken part in."
-      />
+    <>
+      <PageHood title="Officers" badge="Participation" description="Who took part in which programme" />
       <OfficerParticipation />
-    </div>
+    </>
   )
 }

@@ -3,7 +3,6 @@
 import { useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link"
 import { useQueryClient } from "@tanstack/react-query"
-import { motion } from "framer-motion"
 import { toast } from "sonner"
 import { notifyError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
@@ -19,7 +18,6 @@ import {
 import { LocationSharingControl } from "@/components/tracking/LocationSharingControl"
 import { BackgroundTrackerControl } from "@/components/tracking/BackgroundTrackerControl"
 import { DeviceNotificationControl } from "@/components/notifications/DeviceNotificationControl"
-import { CompletionRing } from "@/components/profile/CompletionRing"
 import { useCelebrate } from "@/components/providers/CelebrateProvider"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { HeadshotCropDialog } from "@/components/profile/HeadshotCropDialog"
@@ -27,20 +25,20 @@ import { looksLikeImage, uploadErrorForUser } from "@/lib/headshot-image"
 import { PHOTO_CACHE_SECONDS } from "@/lib/photo-upload"
 import { uploadPhotoWithThumb } from "@/lib/photo-thumb-upload"
 import { Button } from "@/components/ui/button"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Card, CardContent } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Textarea } from "@/components/ui/textarea"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { ErrorState } from "@/components/ui/error-state"
+import { PageHeader } from "@/components/ui/page-header"
+import { Skeleton } from "@/components/ui/skeleton"
+import { Section } from "@/components/route/PageParts"
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select"
-import {
-  Camera, Loader2, CheckCircle2, Circle, ShieldCheck, KeyRound, User, Phone,
-  Mail, MapPin, Cake, Briefcase, Sparkles, Save, Hourglass, ChevronRight,
-} from "lucide-react"
+import { AlertTriangle, Camera, Check, ChevronRight, Info } from "lucide-react"
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -207,6 +205,8 @@ export default function ProfilePage() {
   const blank = new Set(stillToAdd.map(spec => spec.key))
   const labels = (specs: typeof stillToAdd) => specs.map(spec => spec.label).join(", ")
 
+  const fillIn = (key: keyof ProfileFields) => key === "photo_url" ? fileRef.current?.click() : goToField(FIELD_IDS[key])
+
   /** The date the profile was first complete, for the record about to be saved. */
   const completedAt = (next: ProfileFields) =>
     computeProfileCompletion(next).isComplete ? currentUser?.profile_completed_at ?? new Date().toISOString() : null
@@ -301,19 +301,33 @@ export default function ProfilePage() {
   }
 
   if (isLoading) {
-    return <div className="flex items-center justify-center py-24" aria-label="Loading your profile"><Loader2 className="h-6 w-6 animate-spin text-muted-foreground" aria-hidden="true" /></div>
+    return (
+      <div className="space-y-6">
+        <PageHeader title="My profile" />
+        <div role="status" className="rounded-xl bg-card p-4 sm:p-5">
+          <span className="sr-only">Loading your profile</span>
+          <div aria-hidden="true" className="space-y-6">
+            <div className="flex items-center gap-4"><Skeleton className="h-[76px] w-[76px] shrink-0 rounded-full" /><Skeleton className="h-11 w-36" /></div>
+            {["w-24", "w-20", "w-16"].map(width => <div key={width} className="space-y-2"><Skeleton className={`h-3.5 ${width}`} /><Skeleton className="h-14 w-full sm:h-11" /></div>)}
+          </div>
+        </div>
+      </div>
+    )
   }
 
   // The read failed (or came back empty): say so instead of spinning forever.
   if (!currentUser) {
     return (
-      <ErrorState
-        className="mx-auto max-w-xl rounded-xl border"
-        title="Your profile could not be loaded"
-        description="Check your connection and try again."
-        onRetry={() => void refetch()}
-        retrying={isRefetching}
-      />
+      <div className="space-y-6">
+        <PageHeader title="My profile" />
+        <ErrorState
+          className="rounded-xl bg-card"
+          title="Your profile could not be loaded"
+          description="Check your connection and try again."
+          onRetry={() => void refetch()}
+          retrying={isRefetching}
+        />
+      </div>
     )
   }
 
@@ -327,123 +341,112 @@ export default function ProfilePage() {
   }
   const roleLabel = ROLE_LABELS[currentUser.role ?? ""] ?? (currentUser.role ?? "").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase())
 
+  const unit = normalizeOscarLabel(currentUser.oscar)
+
   return (
-    <div className="space-y-6 page-enter">
-      {/* Hero */}
-      <div className="relative overflow-hidden rounded-2xl border bg-card p-6">
-        <div className="absolute -right-10 -top-16 h-56 w-56 rounded-full bg-primary/10 blur-3xl" />
-        <div className="relative z-10 flex flex-col items-center gap-6 sm:flex-row sm:items-center sm:justify-between">
-          <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center">
-            {/* Headshot with upload */}
-            <div className="relative">
-              <Avatar className="h-24 w-24 border-4 border-white/10 shadow-xl">
-                {photoUrl ? <AvatarImage src={photoUrl} full className="object-cover" /> : <AvatarFallback className="bg-primary/15 text-2xl font-semibold text-primary">{initials(currentUser.full_name, currentUser.email)}</AvatarFallback>}
-              </Avatar>
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                disabled={uploading}
-                className="absolute -bottom-2 -right-2 flex h-11 w-11 items-center justify-center rounded-full bg-primary text-primary-foreground shadow-lg ring-2 ring-background transition-all hover:brightness-110 disabled:opacity-60"
-                aria-label="Change headshot"
-              >
-                {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Camera className="h-4 w-4" aria-hidden="true" />}
-              </button>
-              <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileSelected} />
-            </div>
-            <div className="text-center sm:text-left">
-              <h1 className="text-2xl font-bold tracking-tight">{currentUser.full_name || "Your Name"}</h1>
-              <p className="text-sm text-muted-foreground">{currentUser.email}</p>
-              <div className="mt-2 flex flex-wrap items-center justify-center gap-1.5 sm:justify-start">
-                {currentUser.role && <Badge className="border-0 bg-primary/8 text-primary uppercase text-xs tracking-wide">{roleLabel}</Badge>}
-                {normalizeOscarLabel(currentUser.oscar) && <Badge variant="outline" className="text-xs">{normalizeOscarLabel(currentUser.oscar)}</Badge>}
-                {otherOscars.map((slug) => <Badge key={slug} variant="outline" className="text-xs">{oscarLabel(slug)}</Badge>)}
-                {currentUser.team && <Badge variant="outline" className="text-xs uppercase">{currentUser.is_team_head ? '★ ' : ''}{currentUser.team}</Badge>}
+    <div className="space-y-6">
+      <PageHeader
+        title={currentUser.full_name || "My profile"}
+        description={[currentUser.role && roleLabel, completion.officerDone ? null : `${requiredLeft.length} required left`].filter(Boolean).join(", ")}
+      />
+
+      <div className="grid gap-6 nav:grid-cols-[18rem_minmax(0,1fr)] nav:items-start">
+        {/* It scrolls by itself where the window is too low to hold it. */}
+        <div className="min-w-0 space-y-4 nav:sticky nav:top-[calc(var(--strip-h)+1.25rem)] nav:max-h-[calc(var(--app-h)-var(--strip-h)-2.5rem)] nav:overflow-y-auto">
+          <Card>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap items-center gap-4 nav:flex-col nav:items-start">
+                <Avatar className="h-[76px] w-[76px] nav:h-32 nav:w-32">
+                  {photoUrl ? <AvatarImage src={photoUrl} full className="object-cover" /> : <AvatarFallback className="text-title-lg">{initials(currentUser.full_name, currentUser.email)}</AvatarFallback>}
+                </Avatar>
+                <div className="min-w-0">
+                  <Button type="button" variant={photoUrl ? "outline" : "dark"} onClick={() => fileRef.current?.click()} pending={uploading} className="h-auto min-h-11 whitespace-normal py-2">
+                    {!uploading && <Camera aria-hidden="true" />}
+                    {uploading ? "Uploading" : photoUrl ? "Change photo" : "Add your photo"}
+                  </Button>
+                  <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleFileSelected} />
+                </div>
               </div>
-            </div>
-          </div>
-
-          {/* Completion ring */}
-          <div className="flex flex-col items-center gap-1">
-            <CompletionRing percent={completion.percent} />
-            {completion.officerDone ? (
-              <span className="flex items-center gap-1 text-xs text-success"><CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" /> {completion.percent === 100 ? "Profile complete" : "Required details done"}</span>
-            ) : (
-              <span className="text-xs text-muted-foreground">{requiredLeft.length} required left</span>
-            )}
-          </div>
-        </div>
-        {!photoUrl && (
-          <Button type="button" className="relative z-10 mt-5 w-full gap-2 sm:w-auto" onClick={() => fileRef.current?.click()} disabled={uploading}>
-            {uploading ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Camera className="h-4 w-4" aria-hidden="true" />}
-            {uploading ? "Uploading…" : "Add your photo"}
-          </Button>
-        )}
-      </div>
-
-      {/* Completion checklist (only while incomplete) */}
-      {!completion.officerDone && (
-        <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }}>
-          <Card className="border-warning/50 bg-warning/5">
-            <CardHeader className="pb-3">
-              <CardTitle className="flex items-center gap-2 text-base">
-                <Sparkles className="h-4 w-4 text-warning" aria-hidden="true" /> Complete your profile
-              </CardTitle>
-              <CardDescription>Command uses these details to assign you and to reach you. Tap one to fill it in.</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <ul className="grid gap-1 sm:grid-cols-2 lg:grid-cols-3">
-                {stillToAdd.map(spec => (
-                  <li key={spec.key}>
-                    <button
-                      type="button"
-                      onClick={() => spec.key === "photo_url" ? fileRef.current?.click() : goToField(FIELD_IDS[spec.key])}
-                      className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
-                    >
-                      <Circle className={cn("h-3.5 w-3.5 shrink-0", spec.required ? "text-warning" : "text-muted-foreground")} aria-hidden="true" />
-                      <span className={spec.required ? "font-medium" : "text-muted-foreground"}>{spec.label}</span>
-                      {spec.required && <Badge variant="outline" className="border-warning/50 text-[11px] uppercase text-warning">required</Badge>}
-                      <ChevronRight className="ml-auto h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    </button>
-                  </li>
-                ))}
-              </ul>
+              {(unit || otherOscars.length > 0 || currentUser.team) && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {unit && <Badge variant="secondary" className="whitespace-normal">{unit}</Badge>}
+                  {otherOscars.map((slug) => <Badge key={slug} variant="secondary" className="whitespace-normal">{oscarLabel(slug)}</Badge>)}
+                  {currentUser.team && <Badge variant="secondary" className="whitespace-normal">{teamLabel(currentUser.team)}{currentUser.is_team_head ? ", head" : ""}</Badge>}
+                </div>
+              )}
+              <div>
+                <FilledBar percent={completion.percent} />
+                <p className="mt-2 flex items-center justify-between gap-3 text-body">
+                  {completion.officerDone
+                    ? <span className="flex min-w-0 items-center gap-1.5"><Check className="h-[1.125rem] w-[1.125rem] shrink-0 text-success-text" aria-hidden="true" />{completion.percent === 100 ? "Profile complete" : "Required details done"}</span>
+                    : <span className="min-w-0">{requiredLeft.length} required left</span>}
+                  <span className="shrink-0 font-bold tabular-nums">{completion.percent}%</span>
+                </p>
+              </div>
             </CardContent>
           </Card>
-        </motion.div>
-      )}
 
-      {completion.waitingFor.length > 0 && (
-        <p className="flex items-start gap-2 rounded-lg border bg-muted/40 px-3 py-2.5 text-sm">
-          <Hourglass className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span><span className="font-medium">Waiting for an administrator to assign: </span>{labels(completion.waitingFor)}. There is nothing for you to do.</span>
-        </p>
-      )}
+          {/* Only while something required is missing. */}
+          {!completion.officerDone && (
+            <Card>
+              <CardContent>
+                <h2 className="text-title-sm">Complete your profile</h2>
+                <p className="mt-1 text-body text-muted-foreground">Command uses these details to assign you and to reach you. Tap one to fill it in.</p>
+                <ul className="mt-2 divide-y divide-border">
+                  {requiredLeft.map(spec => (
+                    <li key={spec.key}>
+                      <button type="button" onClick={() => fillIn(spec.key)} className="flex min-h-[52px] w-full items-center gap-2 py-2 text-left">
+                        <span className="min-w-0 flex-1">
+                          <span className="block text-row">{spec.label}</span>
+                          <span className="block text-caption font-semibold text-warning-text">Required</span>
+                        </span>
+                        <ChevronRight className="h-5 w-5 shrink-0" aria-hidden="true" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {/* On a phone the form starts right below and says it beside each empty field. */}
+                {stillToAdd.length > requiredLeft.length && (
+                  <div className="mt-2 hidden flex-wrap gap-2 border-t pt-3 nav:flex">
+                    {stillToAdd.filter(spec => !spec.required).map(spec => (
+                      <Button key={spec.key} type="button" variant="outline" onClick={() => fillIn(spec.key)} className="h-auto min-h-11 whitespace-normal px-3 py-1.5 text-body">{spec.label}</Button>
+                    ))}
+                  </div>
+                )}
+              </CardContent>
+            </Card>
+          )}
 
-      {/* Edit form */}
-      <form onSubmit={handleSave} className="space-y-6">
+          {completion.waitingFor.length > 0 && (
+            <p className="flex items-start gap-2 rounded-lg bg-card px-3.5 py-3 text-body">
+              <Info className="mt-px h-[1.125rem] w-[1.125rem] shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span className="min-w-0"><span className="font-semibold">Waiting for an administrator to assign: </span>{labels(completion.waitingFor)}. There is nothing for you to do.</span>
+            </p>
+          )}
+        </div>
+
+        <form onSubmit={handleSave} className="min-w-0 space-y-6">
+        <Section title="Identity">
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base"><User className="h-4 w-4 text-primary" /> Identity</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <Field label="Full name" icon={User} htmlFor="profile-full-name" required blank={blank.has("full_name")} error={nameError}>
+          <CardContent className="grid gap-5 sm:grid-cols-2">
+            <Field label="Full name" htmlFor="profile-full-name" required blank={blank.has("full_name")} error={nameError}>
               <Input id="profile-full-name" autoComplete="name" value={form.full_name ?? ""} onChange={e => { set("full_name", e.target.value); setNameError("") }} placeholder="John Doe" aria-invalid={nameError ? true : undefined} aria-describedby={nameError ? "profile-full-name-error" : undefined} />
             </Field>
-            <Field label="Oscar unit" icon={Briefcase} htmlFor="profile-oscar" required>
-              <Input id="profile-oscar" value={form.oscar ?? "Not assigned"} disabled className="opacity-75" aria-describedby="profile-oscar-hint" />
-              <p id="profile-oscar-hint" className="mt-1 text-[11px] text-muted-foreground">
+            <Field label="Oscar unit" htmlFor="profile-oscar" required>
+              <Input id="profile-oscar" value={form.oscar ?? "Not assigned"} disabled aria-describedby="profile-oscar-hint" />
+              <p id="profile-oscar-hint" className="text-caption text-muted-foreground">
                 Unit assignments are managed by your Head of Unit or an administrator.
               </p>
             </Field>
-            <Field label="Phone" icon={Phone} htmlFor="profile-phone" required blank={blank.has("phone")}>
+            <Field label="Phone" htmlFor="profile-phone" required blank={blank.has("phone")}>
               <Input id="profile-phone" type="tel" inputMode="tel" autoComplete="tel" value={form.phone ?? ""} onChange={e => set("phone", e.target.value)} placeholder="+234 800 000 0000" />
             </Field>
-            <Field label="Email" icon={Mail} htmlFor="profile-email">
-              <Input id="profile-email" value={currentUser.email ?? ""} disabled className="opacity-70" />
+            <Field label="Email" htmlFor="profile-email">
+              <Input id="profile-email" value={currentUser.email ?? ""} disabled />
             </Field>
-            <Field label="Protocol team" icon={ShieldCheck} htmlFor="profile-team" required={requiresProtocolTeam(currentUser.role)}>
-              <Input id="profile-team" value={teamLabel(form.team)} disabled className="opacity-75" aria-describedby="profile-team-hint" />
-              <p id="profile-team-hint" className="mt-1 text-[11px] text-muted-foreground">
+            <Field label="Protocol team" htmlFor="profile-team" required={requiresProtocolTeam(currentUser.role)}>
+              <Input id="profile-team" value={teamLabel(form.team)} disabled aria-describedby="profile-team-hint" />
+              <p id="profile-team-hint" className="text-caption text-muted-foreground">
                 {requiresProtocolTeam(currentUser.role)
                   ? "Prayer and protocol teams are assigned by Welfare or an administrator."
                   : "A protocol team is not required for your role."}
@@ -451,16 +454,15 @@ export default function ProfilePage() {
             </Field>
           </CardContent>
         </Card>
+        </Section>
 
+        <Section title="Personal">
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base"><Cake className="h-4 w-4 text-primary" /> Personal</CardTitle>
-          </CardHeader>
-          <CardContent className="grid gap-4 sm:grid-cols-2">
-            <Field label="Birthday" icon={Cake} htmlFor="profile-birth-month" blank={blank.has("date_of_birth")}>
+          <CardContent className="grid gap-5 sm:grid-cols-2">
+            <Field label="Birthday" htmlFor="profile-birth-month" blank={blank.has("date_of_birth")}>
               {/* The select reports a blank by itself when its value or its list of days
                   changes underneath it. That is not a choice, so it is ignored. */}
-              <div className="grid grid-cols-2 gap-2">
+              <div className="grid grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-2">
                 <Select value={monthVal} onValueChange={v => { if (v) handleBirthdayChange(v, dayVal) }}>
                   <SelectTrigger id="profile-birth-month" aria-label="Birthday month"><SelectValue placeholder="Month" /></SelectTrigger>
                   <SelectContent>
@@ -478,12 +480,12 @@ export default function ProfilePage() {
                 </Select>
               </div>
               {unfinishedBirthday && (
-                <p id="profile-birthday-note" role="status" className="text-sm text-warning">
+                <p id="profile-birthday-note" role="status" className="text-caption font-semibold text-warning-text">
                   {unfinishedBirthday.month ? "Choose the day too." : "Choose the month too."}
                 </p>
               )}
             </Field>
-            <Field label="Gender" icon={User} htmlFor="profile-gender" blank={blank.has("gender")}>
+            <Field label="Gender" htmlFor="profile-gender" blank={blank.has("gender")}>
               <Select value={form.gender ?? ""} onValueChange={v => { if (v) set("gender", v) }}>
                 <SelectTrigger id="profile-gender"><SelectValue placeholder="Select" /></SelectTrigger>
                 <SelectContent>
@@ -491,65 +493,59 @@ export default function ProfilePage() {
                 </SelectContent>
               </Select>
             </Field>
-            <Field label="City" icon={MapPin} htmlFor="profile-city" blank={blank.has("city")}>
+            <Field label="City" htmlFor="profile-city" blank={blank.has("city")}>
               <Input id="profile-city" autoComplete="address-level2" value={form.city ?? ""} onChange={e => set("city", e.target.value)} placeholder="Lagos" />
             </Field>
-            <Field label="Local government area" icon={MapPin} htmlFor="profile-lga" blank={blank.has("local_government_area")}>
+            <Field label="Local government area" htmlFor="profile-lga" blank={blank.has("local_government_area")}>
               <Input id="profile-lga" autoComplete="address-level2" value={form.local_government_area ?? ""} onChange={e => set("local_government_area", e.target.value)} placeholder="e.g. Ikeja" />
             </Field>
-            <Field label="State" icon={MapPin} htmlFor="profile-state" blank={blank.has("state")}>
+            <Field label="State" htmlFor="profile-state" blank={blank.has("state")}>
               <Input id="profile-state" autoComplete="address-level1" value={form.state ?? ""} onChange={e => set("state", e.target.value)} placeholder="e.g. Lagos" />
             </Field>
-            <Field label="Nearest bus stop / landmark" icon={MapPin} htmlFor="profile-landmark" blank={blank.has("nearest_bus_stop_landmark")}>
+            <Field label="Nearest bus stop / landmark" htmlFor="profile-landmark" blank={blank.has("nearest_bus_stop_landmark")}>
               <Input id="profile-landmark" value={form.nearest_bus_stop_landmark ?? ""} onChange={e => set("nearest_bus_stop_landmark", e.target.value)} placeholder="e.g. Allen Junction" />
             </Field>
             <div className="sm:col-span-2">
-              <Field label="Short bio" icon={Sparkles} htmlFor="profile-bio" blank={blank.has("bio")}>
-                <Textarea id="profile-bio" rows={3} value={form.bio ?? ""} onChange={e => set("bio", e.target.value)} placeholder="A sentence or two about your protocol experience…" />
+              <Field label="Short bio" htmlFor="profile-bio" blank={blank.has("bio")}>
+                <Textarea id="profile-bio" rows={3} value={form.bio ?? ""} onChange={e => set("bio", e.target.value)} placeholder="A sentence or two about your protocol experience" />
               </Field>
             </div>
           </CardContent>
         </Card>
+        </Section>
 
+        <Section title="Location and notifications">
         <Card>
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base"><MapPin className="h-4 w-4 text-primary" aria-hidden="true" /> Location & notifications</CardTitle>
-          </CardHeader>
           <CardContent>
             <LocationSharingControl />
             <BackgroundTrackerControl className="my-4" />
             <DeviceNotificationControl />
           </CardContent>
         </Card>
+        </Section>
 
         {stillToAdd.length > 0 && (
-          <div className="flex items-start gap-2 rounded-lg border border-warning/50 bg-warning/5 px-3 py-2.5 text-sm">
-            <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-warning" aria-hidden="true" />
-            <p>
-              <span className="font-medium">Still to add: </span>
-              {labels(stillToAdd)}.
-              <span className="text-muted-foreground"> You can save now and add {stillToAdd.length === 1 ? "it" : "these"} later.</span>
-            </p>
-          </div>
+          <p className="px-2 text-body nav:px-0">
+            <span className="font-semibold">Still to add: </span>
+            {labels(stillToAdd)}.
+            <span className="text-muted-foreground"> You can save now and add {stillToAdd.length === 1 ? "it" : "these"} later.</span>
+          </p>
         )}
 
         {/* On a phone the save bar stays in reach, just above the bottom tab
             bar (--bottom-nav-h, globals.css), while the form scrolls. It is there
             only while there is something to save. */}
         {(dirty || saving) && (
-        <div className="sticky bottom-[calc(var(--bottom-nav-h)+var(--safe-bottom)+0.75rem)] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-background/95 p-2 pl-3 shadow-elevation-md backdrop-blur-md sm:static sm:z-auto sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none">
-          <p role="status" className="text-sm font-medium">Unsaved changes</p>
-          <Button type="submit" className="gap-2" disabled={saving}>
-            {saving ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Save className="h-4 w-4" aria-hidden="true" />}
-            {saving ? "Saving…" : "Save Profile"}
+        <div className="sticky bottom-[calc(var(--bottom-nav-h)+var(--safe-bottom)+0.75rem)] z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-2 pl-3.5 shadow-elevation-md nav:bottom-4">
+          <p role="status" className="text-body font-semibold">Unsaved changes</p>
+          <Button type="submit" pending={saving}>
+            {saving ? "Saving" : "Save profile"}
           </Button>
         </div>
         )}
-      </form>
-
-      <Link href="/change-password" className="inline-flex min-h-11 items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground">
-        <KeyRound className="h-4 w-4" aria-hidden="true" /> Change password
-      </Link>
+        <Button asChild variant="outline"><Link href="/change-password">Change password</Link></Button>
+        </form>
+      </div>
 
       <HeadshotCropDialog
         file={pendingFile}
@@ -562,28 +558,41 @@ export default function ProfilePage() {
   )
 }
 
+/** How much of the profile is filled in: a plain bar, so that it is not taken for a route. The words under it say the same. */
+function FilledBar({ percent }: { percent: number }) {
+  return (
+    <div className="h-2 overflow-hidden rounded-full bg-muted ring-1 ring-inset ring-input" aria-hidden="true">
+      <div className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
+    </div>
+  )
+}
+
 function Field({
-  label, icon: Icon, required, blank, error, htmlFor, children,
+  label, required, blank, error, htmlFor, children,
 }: {
   label: string
-  icon: React.ComponentType<{ className?: string }>
   required?: boolean
-  /** Nothing entered yet: draws a soft gold outline as a reminder, never an error. */
+  /** Nothing entered yet: said beside the label as a reminder, never drawn as an error. */
   blank?: boolean
   error?: string
   htmlFor?: string
   children: React.ReactNode
 }) {
   return (
-    <div className={cn("space-y-1.5", blank && "[&_input]:border-warning/70 [&_textarea]:border-warning/70 [&_button]:border-warning/70")}>
-      <Label htmlFor={htmlFor} className="flex items-center gap-1.5 text-xs">
-        <Icon className="h-3.5 w-3.5 text-muted-foreground" />
+    <div className="min-w-0 space-y-1.5">
+      <Label htmlFor={htmlFor} className="flex flex-wrap items-baseline gap-x-1.5">
         {label}
-        {required && <span className="text-warning" aria-hidden="true">*</span>}
-        {blank && <span className="font-normal text-warning">· not added yet</span>}
+        {blank
+          ? <span className={cn("text-caption", required ? "font-semibold text-warning-text" : "font-normal text-muted-foreground")}>{required ? "Required, not added yet" : "Not added yet"}</span>
+          : required && <span className="text-caption font-normal text-muted-foreground">(required)</span>}
       </Label>
       {children}
-      {error && <p id={`${htmlFor}-error`} role="alert" className="text-sm text-destructive">{error}</p>}
+      {error && (
+        <p id={`${htmlFor}-error`} role="alert" className="flex items-start gap-1.5 text-caption font-semibold text-warning-text">
+          <AlertTriangle className="h-[1.125rem] w-[1.125rem] shrink-0" aria-hidden="true" />
+          <span className="min-w-0">{error}</span>
+        </p>
+      )}
     </div>
   )
 }

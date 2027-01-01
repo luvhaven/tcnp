@@ -2,10 +2,10 @@
 
 import { useMemo, useRef } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
-import { Camera, Car, Loader2, Star } from "lucide-react"
+import { Camera, Star } from "lucide-react"
 import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
-import { Badge } from "@/components/ui/badge"
+import { CallSignLabel } from "@/components/route/CallSignGlyph"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { ErrorState } from "@/components/ui/error-state"
@@ -52,7 +52,7 @@ export function useDriverProfileSummaries(enabled: boolean) {
   })
 }
 
-const day = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" }) : "—"
+const day = (value: string | null | undefined) => value ? new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" }) : "not set"
 const time = (value: string | null | undefined) => value ? new Date(value).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Lagos" }) : null
 
 /** The trip went ahead with this driver: started, and neither the trip nor the booking was cancelled. */
@@ -61,12 +61,12 @@ export function wasDriven(row: { status?: string | null; journeys?: { status?: s
 }
 
 export function Stars({ value, label }: { value: number | null; label?: string }) {
-  if (value == null) return <span className="text-xs text-muted-foreground">No ratings yet</span>
+  if (value == null) return <span className="text-caption text-muted-foreground">No ratings yet</span>
   return (
-    <span className="inline-flex items-center gap-1 text-sm" aria-label={`${label ?? "Rating"} ${value.toFixed(1)} out of 5`}>
-      <Star className="h-4 w-4 fill-amber-400 text-amber-400" aria-hidden="true" />
-      <span className="font-semibold tabular-nums">{value.toFixed(1)}</span>
-      <span className="text-xs text-muted-foreground">/ 5</span>
+    <span className="inline-flex items-center gap-1 whitespace-nowrap text-caption" role="img" aria-label={`${label ?? "Rating"} ${value.toFixed(1)} out of 5`}>
+      <Star className="h-4 w-4 fill-marker text-marker" aria-hidden="true" />
+      <span className="font-bold tabular-nums">{value.toFixed(1)}</span>
+      <span className="text-muted-foreground">of 5</span>
     </span>
   )
 }
@@ -142,30 +142,33 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
 
   return (
     <Dialog open={Boolean(driver)} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+      <DialogContent className="sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{driver?.full_name ?? "Driver"}</DialogTitle>
-          <DialogDescription>Driving history with TCNP, the programmes served and what Duty Officers rated.</DialogDescription>
+          <DialogDescription>What this driver has driven for TCNP, and what Duty Officers said.</DialogDescription>
         </DialogHeader>
 
         {profile.isPending ? (
-          <div className="space-y-3"><Skeleton className="h-24 w-full" /><Skeleton className="h-40 w-full" /></div>
+          <div className="mt-4 space-y-3" role="status" aria-label="Loading the driver"><Skeleton className="h-24 w-full" /><Skeleton className="h-40 w-full" /></div>
         ) : profile.data === undefined ? (
-          <ErrorState title="The driver profile could not be loaded" onRetry={() => void profile.refetch()} retrying={profile.isFetching} className="py-8" />
+          <ErrorState title="The driver profile could not be loaded" onRetry={() => void profile.refetch()} retrying={profile.isFetching} />
         ) : (
-          <div className="space-y-6">
-            <section className="flex flex-col gap-4 sm:flex-row sm:items-center">
-              <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-2xl border bg-muted">
-                {profile.data.photoUrl
-                  ? <img src={profile.data.photoUrl} alt={`${driver?.full_name}`} className="h-full w-full object-cover" />
-                  : <div className="flex h-full w-full items-center justify-center text-2xl font-semibold text-muted-foreground">{(driver?.full_name ?? "?").slice(0, 1)}</div>}
-              </div>
-              <div className="min-w-0 space-y-1.5">
+          <div className="mt-4 space-y-6">
+            <section className="flex items-start gap-4">
+              {profile.data.photoUrl
+                ? <img src={profile.data.photoUrl} alt={`${driver?.full_name}`} className="h-[76px] w-[76px] shrink-0 rounded-full object-cover" />
+                : <div className="grid h-[76px] w-[76px] shrink-0 place-items-center rounded-full bg-muted text-title" aria-hidden="true">{(driver?.full_name ?? "?").slice(0, 1)}</div>}
+              <div className="min-w-0 flex-1 space-y-1.5">
                 <Stars value={averages.overall} label="Overall rating" />
-                <p className="text-sm text-muted-foreground">
-                  {averages.count} rating{averages.count === 1 ? "" : "s"} · {drivenCount} journey{drivenCount === 1 ? "" : "s"} driven · {programmesServed.length} programme{programmesServed.length === 1 ? "" : "s"}
-                  {profile.data.since ? ` · with us since ${day(profile.data.since)}` : ""}
+                <p className="text-body">
+                  {drivenCount} journey{drivenCount === 1 ? "" : "s"} driven, {programmesServed.length} programme{programmesServed.length === 1 ? "" : "s"}, {averages.count} rating{averages.count === 1 ? "" : "s"}
                 </p>
+                {profile.data.since && <p className="text-caption text-muted-foreground">With us since {day(profile.data.since)}</p>}
+                {averages.count > 0 && (
+                  <p className="text-caption text-muted-foreground">
+                    {([["Safety", averages.safety], ["Punctuality", averages.punctuality], ["Cleanliness", averages.cleanliness]] as const).map(([label, value]) => `${label} ${value == null ? "not rated" : value.toFixed(1)}`).join(", ")}
+                  </p>
+                )}
                 {canEdit && (
                   <>
                     <input ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" className="hidden" onChange={(event) => {
@@ -173,8 +176,8 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
                       if (file) uploadPhoto.mutate(file)
                       event.target.value = ""
                     }} />
-                    <Button type="button" size="sm" variant="outline" className="gap-2" disabled={uploadPhoto.isPending} onClick={() => fileInput.current?.click()}>
-                      {uploadPhoto.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Camera className="h-4 w-4" aria-hidden="true" />}
+                    <Button type="button" size="sm" variant="outline" pending={uploadPhoto.isPending} onClick={() => fileInput.current?.click()}>
+                      {!uploadPhoto.isPending && <Camera aria-hidden="true" />}
                       {profile.data.photoUrl ? "Change photo" : "Add photo"}
                     </Button>
                   </>
@@ -182,57 +185,48 @@ export default function DriverProfileDialog({ driver, onOpenChange, canEdit, pro
               </div>
             </section>
 
-            {averages.count > 0 && (
-              <section className="grid grid-cols-3 large-text:grid-cols-[repeat(auto-fit,minmax(5.5rem,1fr))] gap-2 text-center">
-                {([["Safety", averages.safety], ["Punctuality", averages.punctuality], ["Cleanliness", averages.cleanliness]] as const).map(([label, value]) => (
-                  <div key={label} className="rounded-xl border p-3">
-                    <p className="text-xs text-muted-foreground">{label}</p>
-                    <p className="mt-1 text-lg font-semibold tabular-nums">{value == null ? "—" : value.toFixed(1)}</p>
-                  </div>
-                ))}
-              </section>
-            )}
-
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Programmes</h3>
-              {profile.data.roster.length === 0 ? <p className="text-sm text-muted-foreground">Not booked for a programme yet.</p> : (
-                <ul className="divide-y rounded-xl border text-sm">
+            <section>
+              <h3 className="text-title-sm">Programmes</h3>
+              {profile.data.roster.length === 0 ? <p className="mt-1 text-body text-muted-foreground">Not booked for a programme yet.</p> : (
+                <ul role="list" className="divide-y divide-border">
                   {profile.data.roster.map((row: any) => (
-                    <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                      <span className="font-medium">{row.programs?.name ?? programName.get(row.program_id) ?? "Programme"}</span>
-                      <span className="text-xs text-muted-foreground">{day(row.starts_at)} – {day(row.ends_at)}{row.cheetah_id ? ` · ${vehicleName.get(row.cheetah_id) ?? "Cheetah"}` : ""} · {row.role}</span>
+                    <li key={row.id} className="py-2.5">
+                      <p className="break-words text-row">{row.programs?.name ?? programName.get(row.program_id) ?? "Programme"}</p>
+                      <p className="mt-0.5 text-caption text-muted-foreground">{row.starts_at || row.ends_at ? `${day(row.starts_at)} to ${day(row.ends_at)}, ` : ""}{row.cheetah_id ? `${vehicleName.get(row.cheetah_id) ?? "Cheetah"}, ` : ""}{row.role}</p>
                     </li>
                   ))}
                 </ul>
               )}
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold">Journeys</h3>
-              {profile.data.driven.length === 0 ? <p className="text-sm text-muted-foreground">No journeys yet.</p> : (
-                <ul className="divide-y rounded-xl border text-sm">
+            <section>
+              <h3 className="text-title-sm">Journeys</h3>
+              {profile.data.driven.length === 0 ? <p className="mt-1 text-body text-muted-foreground">No journeys yet.</p> : (
+                <ul role="list" className="divide-y divide-border">
                   {profile.data.driven.map((row: any) => (
-                    <li key={row.id} className="flex flex-wrap items-center justify-between gap-2 p-3">
-                      <span className="flex items-center gap-2"><Car className="h-4 w-4 text-muted-foreground" aria-hidden="true" />{row.journeys.origin} → {row.journeys.destination}</span>
-                      <span className="flex items-center gap-2 text-xs text-muted-foreground">
-                        {time(row.journeys.etd || row.journeys.scheduled_departure) ?? day(row.created_at)}
-                        {row.journeys.program_id ? ` · ${row.journeys.programs?.name ?? programName.get(row.journeys.program_id) ?? "Programme"}` : ""}
-                        <Badge variant={row.journeys.status === "completed" ? "outline" : "secondary"}>{String(row.journeys.status).replace(/_/g, " ")}</Badge>
-                      </span>
+                    <li key={row.id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+                      <div className="min-w-0 flex-[1_1_14rem]">
+                        <p className="break-words text-row">{row.journeys.origin} to {row.journeys.destination}</p>
+                        <p className="mt-0.5 text-caption text-muted-foreground">
+                          {time(row.journeys.etd || row.journeys.scheduled_departure) ?? day(row.created_at)}
+                          {row.journeys.program_id ? `, ${row.journeys.programs?.name ?? programName.get(row.journeys.program_id) ?? "Programme"}` : ""}
+                        </p>
+                      </div>
+                      <CallSignLabel sign={row.journeys.status} />
                     </li>
                   ))}
                 </ul>
               )}
             </section>
 
-            <section className="space-y-2">
-              <h3 className="text-sm font-semibold">What Duty Officers said</h3>
-              {profile.data.feedback.length === 0 ? <p className="text-sm text-muted-foreground">No feedback yet.</p> : (
-                <ul className="space-y-2 text-sm">
+            <section>
+              <h3 className="text-title-sm">What Duty Officers said</h3>
+              {profile.data.feedback.length === 0 ? <p className="mt-1 text-body text-muted-foreground">No feedback yet.</p> : (
+                <ul role="list" className="divide-y divide-border">
                   {profile.data.feedback.map((row: any) => (
-                    <li key={row.id} className="rounded-xl border p-3">
-                      <div className="flex items-center justify-between gap-2"><Stars value={row.rating} /><span className="text-xs text-muted-foreground">{day(row.created_at)}</span></div>
-                      {row.notes && <p className="mt-1.5 text-muted-foreground">{row.notes}</p>}
+                    <li key={row.id} className="py-2.5">
+                      <div className="flex items-center justify-between gap-2"><Stars value={row.rating} /><span className="text-caption text-muted-foreground">{day(row.created_at)}</span></div>
+                      {row.notes && <p className="mt-1 break-words text-body">{row.notes}</p>}
                     </li>
                   ))}
                 </ul>

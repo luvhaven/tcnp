@@ -25,6 +25,14 @@ const SHORT_LABELS: Record<string, string> = {
   "/incidents": "Incidents",
 }
 
+// Equal shares, except on the narrowest phones: there a fifth of the screen is
+// less than "Dashboard" needs, so each tab takes what its word asks for.
+const CELL = "flex min-w-0 flex-1 [@media(max-width:359px)]:flex-auto"
+// Five words share the width of a phone: with large text they grow only as far as they fit whole.
+const TAB = "relative flex min-w-0 flex-1 flex-col items-center justify-end gap-1 pb-1.5 text-caption large-text:text-[length:min(0.875rem,max(14px,3.9vw))] font-semibold tracking-[-0.02em] text-muted-foreground active:bg-muted focus-visible:outline-offset-[-3px]"
+/** A piece of the route along the top edge, with the marker over this tab. */
+const CHOSEN = "font-extrabold text-foreground before:absolute before:inset-x-0 before:top-0 before:h-0.5 before:bg-foreground after:absolute after:left-1/2 after:top-[-5px] after:ml-[-6px] after:h-3 after:w-3 after:rounded-full after:bg-marker after:shadow-[0_0_0_3px_hsl(var(--card))]"
+
 type BottomNavProps = {
   /** Opens the existing sidebar drawer. */
   onOpenMore: () => void
@@ -73,58 +81,52 @@ export function BottomNav({ onOpenMore, moreOpen }: BottomNavProps) {
     return null
   }
 
+  // A page that is not one of the tabs was reached through More.
+  const elsewhere = tabs.length > 0 && !tabs.some(({ href }) => isActive(pathname, href))
+
   return (
     <nav
       aria-label="Primary"
-      className="bottom-nav fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 backdrop-blur-md nav:hidden"
+      className="bottom-nav fixed inset-x-0 bottom-0 z-30 bg-card shadow-[inset_0_2px_0_hsl(var(--border))] [--sf:var(--card)] nav:hidden"
     >
-      <ul className="mx-auto flex h-16 max-w-lg items-stretch justify-around px-1">
+      <ul className="mx-auto flex h-16 max-w-lg items-stretch px-1">
         {tabs.map(({ href, name, icon: Icon }) => {
-          const active = isActive(pathname, href)
+          const active = !moreOpen && isActive(pathname, href)
           const badge = badgeFor(href)
           return (
-            <li key={href} className="flex flex-1">
+            <li key={href} className={CELL}>
               <Link
                 href={href}
-                aria-current={active ? "page" : undefined}
+                aria-current={isActive(pathname, href) ? "page" : undefined}
                 aria-label={badge ? `${name}, ${badge.replace("@", "")} unread${badge.startsWith("@") ? ", you were mentioned" : ""}` : undefined}
-                className={cn(
-                  "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition-[color,background-color,transform] duration-150 active:scale-95 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                  active ? "text-primary" : "text-muted-foreground hover:text-foreground"
-                )}
+                className={cn(TAB, active && CHOSEN)}
               >
-                <span className="relative">
-                  <Icon className="h-5 w-5" aria-hidden="true" />
-                  {badge && (
-                    <span
-                      aria-hidden="true"
-                      // Starts at the icon's edge and grows outwards on one line,
-                      // so "@15" never wraps onto the label below.
-                      className="absolute -top-1.5 left-3 min-w-[1.125rem] whitespace-nowrap rounded-full bg-destructive px-1 text-center text-[11px] font-semibold leading-[1.125rem] text-destructive-foreground"
-                    >
-                      {badge}
-                    </span>
-                  )}
-                </span>
-                <span>{SHORT_LABELS[href] ?? name}</span>
+                <Icon className="h-5 w-5 shrink-0" aria-hidden="true" />
+                {badge && (
+                  <span
+                    aria-hidden="true"
+                    // Starts right of the icon's middle and grows outwards on one
+                    // line, above the word, so "@15" never covers either. On the
+                    // chosen tab it also stands clear of the marker.
+                    className={cn("absolute left-1/2 top-1 h-5 whitespace-nowrap rounded-full bg-foreground px-1.5 text-caption font-extrabold leading-5 text-card shadow-[0_0_0_2px_hsl(var(--card))]", active ? "ml-[9px]" : "ml-[3px]")}
+                  >
+                    {badge}
+                  </span>
+                )}
+                <span className="max-w-full truncate">{SHORT_LABELS[href] ?? name}</span>
               </Link>
             </li>
           )
         })}
-        <li className="flex flex-1">
+        <li className={CELL}>
           <button
             type="button"
             onClick={onOpenMore}
             aria-expanded={moreOpen}
             aria-controls="app-sidebar-drawer"
-            // `relative` keeps globals.css's `nav button::after` hit-area
-            // pseudo-element on this button instead of spanning the whole bar.
-            className={cn(
-              "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-lg text-[11px] font-medium transition-[color,background-color,transform] duration-150 active:scale-95 active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              moreOpen ? "text-primary" : "text-muted-foreground hover:text-foreground"
-            )}
+            className={cn(TAB, (moreOpen || elsewhere) && CHOSEN)}
           >
-            <Menu className="h-5 w-5" aria-hidden="true" />
+            <Menu className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span>More</span>
           </button>
         </li>
