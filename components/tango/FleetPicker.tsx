@@ -15,6 +15,7 @@ import {
   knownDrivers, matchesFleetSearch, putCheetahsOnProgramme, rosterKnownDrivers, usualCheetah,
   type FleetCheetah, type FleetDriver, type KnownDriver, type RosterRow,
 } from "@/lib/fleet-reuse"
+import { cheetahName } from "@/lib/cheetah-name"
 
 /** Rows drawn at once. Typing narrows the list, so a long list stays quick on a phone. */
 const SHOWN = 40
@@ -158,7 +159,7 @@ function FleetPicker({ one, many, placeholder, note, icon: Icon, programmes, sta
 
 const callSignOf = (cheetah: FleetCheetah) => cheetah.call_sign || cheetah.registration_number || cheetah.reg_no || "Cheetah"
 
-type CheetahRecord = FleetCheetah & { make?: string | null; model?: string | null; color?: string | null; driver_name?: string | null }
+type CheetahRecord = FleetCheetah & { papa_name?: string | null; make?: string | null; model?: string | null; color?: string | null; driver_name?: string | null }
 
 /** Puts Cheetahs already in the fleet on a programme. */
 export function KnownCheetahPicker({ cheetahs, programmes, asMember, onAdded, onCreateNew }: {
@@ -192,7 +193,7 @@ export function KnownCheetahPicker({ cheetahs, programmes, asMember, onAdded, on
       one="Cheetah"
       many="Cheetahs"
       placeholder="Call sign, plate, make or driver"
-      note="Each car keeps its call sign, mileage, checks and driver. A Cheetah is on one programme at a time, and its past journeys stay as they were."
+      note="Each car keeps its call sign, mileage, checks and driver. A Cheetah is on one programme at a time, and its past journeys stay as they were. Moving it clears its Papa."
       icon={Car}
       programmes={programmes}
       saving={add.isPending}
@@ -204,13 +205,13 @@ export function KnownCheetahPicker({ cheetahs, programmes, asMember, onAdded, on
         const car = [cheetah.make, cheetah.model].filter(Boolean).join(" ")
         return {
           key: cheetah.id,
-          title: callSignOf(cheetah),
+          title: cheetahName(cheetah),
           detail: [
             car, plate, cheetah.driver_name,
             programme && `${open.has(cheetah.program_id!) ? "Now on" : "Last on"} ${programme}`,
             cheetah.status === "maintenance" && "In maintenance",
           ].filter(Boolean).join(" · "),
-          text: [cheetah.call_sign, plate, car, cheetah.color, cheetah.driver_name, programme].filter(Boolean).join(" "),
+          text: [cheetah.call_sign, plate, car, cheetah.color, cheetah.driver_name, cheetah.papa_name, programme].filter(Boolean).join(" "),
           added: Boolean(programmeId) && cheetah.program_id === programmeId,
           blocked: cheetah.status === "retired" ? "Retired" : null,
         }

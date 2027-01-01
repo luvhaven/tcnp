@@ -52,6 +52,7 @@ import { notifyError } from '@/lib/notify'
 import { mustSave } from '@/lib/save-check'
 import { formatLagosDate, formatLagosDateTime } from '@/lib/lagos-date'
 import { papaChoices } from '@/lib/papa-reuse'
+import { cheetahName, withPapaNames } from '@/lib/cheetah-name'
 import { EmptyState } from '@/components/ui/empty-state'
 import { ErrorState } from '@/components/ui/error-state'
 import { getCallSignLabel, resolveCallSignKey, TNCP_CALL_SIGN_COLORS } from "@/lib/constants/tncpCallSigns"
@@ -192,7 +193,7 @@ const SELECT_CLASS = "flex h-11 w-full rounded-md border border-input bg-backgro
 const REALTIME_RELOAD_DELAY_MS = 1000
 
 type PlannerPapa = { id: string; title: string | null; full_name: string; program_id: string | null }
-type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string }
+type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string; papa_id?: string | null; music_ministers_program_id?: string | null }
 type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null; hop_user_id?: string | null }
 
 export default function JourneysClient({
@@ -985,6 +986,12 @@ export default function JourneysClient({
       {others.length > 0 && <optgroup label="Other Papas">{others.map(option)}</optgroup>}
     </>
   }
+  // "CHEETAH-005 (Lawal) - AAA 700 RE": which car, and which Papa it is for.
+  const cheetahOptions = withPapaNames(cheetahs, papas).map(cheetah => (
+    <option key={cheetah.id} value={cheetah.id}>
+      {[...new Set([cheetahName(cheetah), cheetah.registration_number])].filter(Boolean).join(' - ')}
+    </option>
+  ))
   const plannerListNote = plannerLists === 'loading'
     ? <p className="text-xs text-muted-foreground" role="status">Loading Papas and Cheetahs…</p>
     : plannerLists === 'failed'
@@ -1638,11 +1645,7 @@ export default function JourneysClient({
                   onChange={(e) => changeForm({ assigned_cheetah_id: e.target.value })}
                 >
                   <option value="">{selfDriven ? 'No Cheetah' : 'Select Cheetah'}</option>
-                  {cheetahs.map((cheetah) => (
-                    <option key={cheetah.id} value={cheetah.id}>
-                      {[cheetah.call_sign, cheetah.registration_number].filter(Boolean).join(' - ')}
-                    </option>
-                  ))}
+                  {cheetahOptions}
                 </select>
                 {clashNote('cheetah', formData.assigned_cheetah_id)}
               </div>
@@ -1822,11 +1825,7 @@ export default function JourneysClient({
                       {[selectedJourney.cheetahs?.call_sign, selectedJourney.cheetahs?.registration_number].filter(Boolean).join(' - ') || 'Assigned Cheetah'}
                     </option>
                   )}
-                  {cheetahs.map((cheetah) => (
-                    <option key={cheetah.id} value={cheetah.id}>
-                      {[cheetah.call_sign, cheetah.registration_number].filter(Boolean).join(' - ')}
-                    </option>
-                  ))}
+                  {cheetahOptions}
                 </select>
                 {formData.assigned_cheetah_id !== formBefore.assigned_cheetah_id && clashNote('cheetah', formData.assigned_cheetah_id)}
               </div>

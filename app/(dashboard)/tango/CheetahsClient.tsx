@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import FlowerChecklist, { useTodaysFlowerLogs } from "@/components/cheetahs/FlowerChecklist"
 import CheetahPrerequisites from "@/components/cheetahs/CheetahPrerequisites"
 import { nextCheetahCallSign } from "@/components/cheetahs/next-call-sign"
@@ -30,6 +30,7 @@ import { formatLagosTime } from '@/lib/lagos-date'
 import { motion, AnimatePresence } from "framer-motion"
 import { KnownCheetahPicker } from "@/components/tango/FleetPicker"
 import { cheetahWithPlate } from "@/lib/fleet-reuse"
+import { cheetahName, withPapaNames } from "@/lib/cheetah-name"
 import TangoOperations from "@/components/tango/TangoOperations"
 import { driverOptionLabel, driverShortBlocker, lagosDate, rethrowDriverError, useTangoDriverRoster } from "@/components/tango/DriversPanel"
 
@@ -47,6 +48,11 @@ type Cheetah = {
   capacity: number | null
   fuel_status: string | null
   program_id: string | null
+  /** The Papa it carries on that programme (20270101210000_cheetah_papa.sql). */
+  papa_id?: string | null
+  papa_name?: string | null
+  /** Its own programme while it carries all the music ministers there, instead of one Papa. */
+  music_ministers_program_id?: string | null
   features: string | null
   last_maintenance: string | null
   next_maintenance: string | null
@@ -74,6 +80,8 @@ type CheetahFormState = {
   capacity: string
   fuel_status: string
   program_id: string
+  /** Optional: a Papa on program_id, or MUSIC_MINISTERS for all of them. */
+  papa_id: string
   features: string
   last_maintenance: string
   next_maintenance: string
@@ -86,7 +94,12 @@ type CheetahUpdatePayload = Omit<Database['public']['Tables']['cheetahs']['Updat
   driver_name?: string | null
   driver_phone?: string | null
   default_driver_id?: string | null
+  papa_id?: string | null
+  music_ministers_program_id?: string | null
 }
+
+/** The choice beside the Papas for a car shared by the programme's music ministers. */
+const MUSIC_MINISTERS = 'music-ministers'
 
 const VEHICLE_STATUS_LABELS: Record<string, string> = {
   available: 'Available',
@@ -127,6 +140,7 @@ const blankCheetahForm = (): CheetahFormState => ({
   capacity: '',
   fuel_status: 'full',
   program_id: '',
+  papa_id: '',
   features: '',
   last_maintenance: '',
   next_maintenance: '',
@@ -162,7 +176,18 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     initialData: initialCheetahsError ? undefined : initialCheetahs,
   })
 
-  const cheetahs = cheetahsQuery.data ?? []
+  // Papas' names come from papas_basic: most officers cannot read papas itself.
+  const papaIds = [...new Set((cheetahsQuery.data ?? []).map(cheetah => cheetah.papa_id).filter(Boolean))].sort() as string[]
+  const papaNamesQuery = useQuery({
+    queryKey: ['cheetah-papa-names', papaIds],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('papas_basic').select('id, full_name').in('id', papaIds)
+      if (error) throw error
+      return (data ?? []) as { id: string; full_name: string }[]
+    },
+    enabled: papaIds.length > 0,
+  })
+  const cheetahs = useMemo(() => withPapaNames<any>(cheetahsQuery.data ?? [], papaNamesQuery.data ?? []), [cheetahsQuery.data, papaNamesQuery.data])
   const fleetKnown = cheetahsQuery.data !== undefined
   // A retired vehicle stays on the list but is not part of the working fleet.
   const inFleet = cheetahs.filter(cheetah => cheetah.status !== 'retired')
@@ -187,6 +212,16 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   const rosterQuery = useTangoDriverRoster(canAdd && dialogOpen)
   const flowerToday = useTodaysFlowerLogs(canRunFlower)
   const drivers = rosterQuery.data ?? []
+  const formPapasQuery = useQuery({
+    queryKey: ['cheetah-form-papas', formData.program_id],
+    queryFn: async () => {
+      const { data, error } = await (supabase as any).from('papas_basic').select('id, title, full_name').eq('program_id', formData.program_id).order('full_name')
+      if (error) throw error
+      return (data ?? []) as { id: string; title: string | null; full_name: string }[]
+    },
+    enabled: dialogOpen && Boolean(formData.program_id),
+  })
+  const formPapas = formPapasQuery.data ?? []
   const today = lagosDate(new Date()) as string
 
   const saveMutation = useMutation({
@@ -280,6 +315,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       capacity: wholeNumber(formData.capacity),
       fuel_status: formData.fuel_status.trim() || null,
       program_id: formData.program_id ? formData.program_id : null,
+      papa_id: formData.program_id && formData.papa_id && formData.papa_id !== MUSIC_MINISTERS ? formData.papa_id : null,
+      music_ministers_program_id: formData.program_id && formData.papa_id === MUSIC_MINISTERS ? formData.program_id : null,
       features: trimmedFeatures ? trimmedFeatures : null,
       last_maintenance: trimmedLastMaintenance ? trimmedLastMaintenance : null,
       next_maintenance: trimmedNextMaintenance ? trimmedNextMaintenance : null,
@@ -310,6 +347,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       capacity: cheetah.capacity != null ? String(cheetah.capacity) : '',
       fuel_status: cheetah.fuel_status || 'full',
       program_id: cheetah.program_id || '',
+      papa_id: cheetah.music_ministers_program_id ? MUSIC_MINISTERS : cheetah.papa_id || '',
       features: cheetah.features || '',
       last_maintenance: cheetah.last_maintenance || '',
       next_maintenance: cheetah.next_maintenance || '',
@@ -437,7 +475,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                     >
                       <div className="min-w-0 flex-1">
                         <p className="truncate font-medium text-lg">
-                          {cheetah.call_sign || 'N/A'}
+                          {cheetahName(cheetah)}
                         </p>
                         <p className="truncate text-sm text-muted-foreground">
                           {cheetahLine(cheetah)}
@@ -616,7 +654,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                 id="program_id"
                 className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                 value={formData.program_id}
-                onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
+                // A Papa belongs to one programme, so a new programme starts without one.
+                onChange={(e) => setFormData({ ...formData, program_id: e.target.value, papa_id: '' })}
               >
                 <option value="">Select programme (optional)</option>
                 {(tangoAccess.isProgrammeHop ? reuseProgrammes : formProgrammes).map((program) => (
@@ -625,6 +664,34 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                   </option>
                 ))}
               </select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="papa_id">Papa</Label>
+              <select
+                id="papa_id"
+                className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60"
+                value={formData.papa_id}
+                disabled={!formData.program_id}
+                onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
+              >
+                <option value="">{formData.program_id ? 'Select Papa (optional)' : 'Choose a programme first'}</option>
+                {formData.program_id && <option value={MUSIC_MINISTERS}>All Music Ministers</option>}
+                {/* Keeps the saved Papa chosen while the list loads, or if it fails. */}
+                {formData.papa_id && formData.papa_id !== MUSIC_MINISTERS && !formPapas.some(papa => papa.id === formData.papa_id) && (
+                  <option value={formData.papa_id}>{editingCheetah?.papa_name || 'Current Papa'}</option>
+                )}
+                {formPapas.map(papa => (
+                  <option key={papa.id} value={papa.id}>{[papa.title?.trim(), papa.full_name.trim()].filter(Boolean).join(' ')}</option>
+                ))}
+              </select>
+              <p className="text-xs text-muted-foreground">
+                {formPapasQuery.isError
+                  ? 'Papas could not be loaded. You can save the Cheetah and choose its Papa later.'
+                  : formData.program_id && formPapasQuery.data?.length === 0
+                    ? 'No Papas are on this programme yet.'
+                    : "The Papa's last name shows beside the call sign when a Cheetah is chosen for a journey."}
+              </p>
             </div>
 
             <div className="grid gap-4 md:grid-cols-3">

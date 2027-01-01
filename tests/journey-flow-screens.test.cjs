@@ -88,7 +88,7 @@ async function openJourneys(t, { papas, journeys = [], programmes = PROGRAMMES, 
   return { page, writes, errors, journeyWrites: () => writes.filter(([table]) => table === 'journeys') }
 }
 const PROGRAMMES = [{ id: 'p1', name: 'Retreat', status: 'active', theatre_id: null }, { id: 'p2', name: 'Crusade', status: 'planning', theatre_id: null }]
-const CHEETAHS = [{ id: 'car', call_sign: 'C1', registration_number: 'ABC' }]
+const CHEETAHS = [{ id: 'car', call_sign: 'C1', registration_number: 'ABC', papa_id: 'grace' }, { id: 'spare', call_sign: 'C2', registration_number: 'DEF', papa_id: null }, { id: 'band', call_sign: 'C3', registration_number: 'GHI', papa_id: null, music_ministers_program_id: 'p1' }]
 const PAPAS = [{ id: 'grace', full_name: 'Grace Adeyemi', title: 'Pastor', program_id: 'p1' }, { id: 'tolu', full_name: 'Tolu Bello', title: '', program_id: 'p1' }]
 const fill = async (page, programme, papa) => {
   await page.click('Create Journey')
@@ -104,6 +104,17 @@ test('a Papa, music minister or not, is chosen by name and can have journey afte
   for (const papa of ['tolu', 'tolu', 'grace']) { await fill(page, 'p1', papa); await page.submit() }
   assert.deepEqual(journeyWrites().map(([, action, rows]) => [action, rows[0].papa_id, rows[0].status]), [['insert', 'tolu', 'planned'], ['insert', 'tolu', 'planned'], ['insert', 'grace', 'planned']])
   assert.deepEqual(errors, [])
+})
+
+test('a Cheetah is chosen by call sign, its Papa and plate, in Create and in Edit', { skip: !JSDOM }, async t => {
+  const { page } = await openJourneys(t, { papas: PAPAS, journeys: [{ id: 'trip', status: 'planned', created_at: '2026-12-01T10:00:00Z', program_id: 'p1', papa_id: 'grace', assigned_cheetah_id: 'car', origin: 'Nest', destination: 'Theatre', cheetahs: { call_sign: 'C1', registration_number: 'ABC' } }] })
+  const names = id => [...page.doc.getElementById(id).options].map(option => option.textContent)
+  await page.click('Create Journey')
+  assert.deepEqual(names('assigned_cheetah_id'), ['Select Cheetah', 'C1 (Adeyemi) - ABC', 'C2 - DEF', 'C3 (Music Ministers) - GHI'])
+  await page.click('Cancel')
+  await page.click('Edit')
+  assert.deepEqual(names('edit_assigned_cheetah_id'), ['No Cheetah', 'C1 (Adeyemi) - ABC', 'C2 - DEF', 'C3 (Music Ministers) - GHI'])
+  assert.equal(page.doc.getElementById('edit_assigned_cheetah_id').value, 'car')
 })
 
 test('a completed programme takes no new journeys, but a journey already on it keeps it', { skip: !JSDOM }, async t => {

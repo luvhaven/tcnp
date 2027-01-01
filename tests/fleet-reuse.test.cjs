@@ -21,6 +21,8 @@ const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/li
 const saveCheck = compile('lib/save-check.ts', { '@/lib/notify': { UserFacingError, databaseRefusal: () => null } })
 const fleet = compile('lib/fleet-reuse.ts', { '@/lib/papa-reuse': papaReuse, '@/lib/save-check': saveCheck, '@/lib/notify': { UserFacingError } })
 
+const cheetahNames = compile('lib/cheetah-name.ts')
+
 const driver = (id, full_name, phone, rest = {}) => ({ id, full_name, phone, ...rest })
 const car = (id, rest = {}) => ({ id, call_sign: `CHEETAH-${id}`, registration_number: `ABC-${id}-XY`, status: 'available', program_id: null, default_driver_id: null, ...rest })
 const row = (driver_id, rest = {}) => ({ program_id: 'p2', driver_id, cheetah_id: null, role: 'primary', status: 'assigned', ...rest })
@@ -174,6 +176,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     { ...car('004'), make: 'Ford', model: 'Transit' },
   ]
   const programmes = [{ id: 'p2', name: 'New Year', status: 'active' }, { id: 'p3', name: 'Retreat', status: 'planning' }, { id: 'old', name: 'Easter', status: 'completed' }]
+  const papas = [{ id: 'ada', title: 'Pastor ', full_name: 'Ada Obi', program_id: 'p2' }, { id: 'ben', title: null, full_name: 'Ben Eze Jnr', program_id: 'p3' }]
   let access = { canManage: true, addToProgrammeIds: [] }, said = []
   let db = database({ cheetahs })
   const box = tag => ({ children, className }) => h(tag, { className }, children)
@@ -185,7 +188,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/hooks/useUnitAccess': { useUnitAccess: () => access },
     '@/lib/use-programmes': { isOpenProgramme: p => p.status !== 'completed', useProgrammes: ({ openOnly } = {}) => ({ programmes: programmes.filter(p => !openOnly || p.status !== 'completed') }) },
-    '@/lib/save-check': saveCheck, '@/lib/fleet-reuse': fleet,
+    '@/lib/save-check': saveCheck, '@/lib/fleet-reuse': fleet, '@/lib/cheetah-name': cheetahNames,
     '@/lib/lagos-date': { formatLagosTime: () => '' },
     '@/components/cheetahs/FlowerChecklist': { __esModule: true, default: () => null, useTodaysFlowerLogs: () => ({}) },
     '@/components/cheetahs/CheetahPrerequisites': { __esModule: true, default: () => null },
@@ -208,7 +211,13 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     'lucide-react': new Proxy({}, { get: () => () => null }),
     '@tanstack/react-query': {
       useQueryClient: () => ({ invalidateQueries: () => {} }),
-      useQuery: options => ({ data: options.initialData }),
+      useQuery: options => {
+        const [, which] = options.queryKey
+        if (options.enabled === false) return { data: options.initialData }
+        if (options.queryKey[0] === 'cheetah-papa-names') return { data: papas.filter(papa => which.includes(papa.id)) }
+        if (options.queryKey[0] === 'cheetah-form-papas') return { data: papas.filter(papa => papa.program_id === which) }
+        return { data: options.initialData }
+      },
       useMutation: options => {
         const ref = React.useRef(options); ref.current = options
         return { isPending: false, mutate: async value => { try { const result = await ref.current.mutationFn(value); ref.current.onSuccess?.(result, value) } catch (error) { ref.current.onError?.(error) } } }
@@ -327,6 +336,51 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     assert.deepEqual(plain({ registration_number, reg_no, make, model, year, color, capacity, mileage, status }), {
       registration_number: 'KJA 901 BB', reg_no: 'KJA 901 BB', make: null, model: null, year: null, color: null, capacity: null, mileage: null, status: 'available',
     })
+  })
+
+  await t.test('the Papa comes after the programme, is one of its Papas, and is saved with the car', async () => {
+    await open({ canManage: false, canAddRecords: true })
+    const fields = [...dialog().querySelectorAll('select')].map(field => field.id)
+    assert.equal(fields.indexOf('papa_id'), fields.indexOf('program_id') + 1)
+    const papa = () => document.getElementById('papa_id'), choices = () => [...papa().options].map(option => option.textContent)
+    assert.deepEqual([papa().disabled, choices()], [true, ['Choose a programme first']])
+    await set(document.getElementById('registration_number'), 'KJA 902 BB')
+    await set(document.getElementById('program_id'), 'p2')
+    assert.deepEqual([papa().disabled, choices()], [false, ['Select Papa (optional)', 'All Music Ministers', 'Pastor Ada Obi']])
+    await set(papa(), 'ada')
+    await set(document.getElementById('program_id'), 'p3')
+    assert.equal(papa().value, '', 'another programme, so nobody is chosen yet')
+    await set(papa(), 'ben')
+    await act(async () => button('Add Cheetah').click())
+    const saved = db.writes[0].insert[0]
+    assert.deepEqual(plain([saved.program_id, saved.papa_id, saved.call_sign]), ['p3', 'ben', 'CHEETAH-005'])
+  })
+
+  await t.test('the list and the picker show whose car it is, and an edit keeps the Papa', async () => {
+    const his = { ...car('011', { program_id: 'p2', papa_id: 'ada' }), make: 'Lexus' }
+    await open({ canManage: true }, [his])
+    assert.match(document.getElementById('root').textContent, /CHEETAH-011 \(Obi\)/)
+    assert.ok(line('CHEETAH-011 (Obi)'))
+    await act(async () => document.querySelector('[aria-label="Edit CHEETAH-011"]').click())
+    assert.equal(document.getElementById('papa_id').value, 'ada')
+    await act(async () => button('Update Cheetah').click())
+    assert.deepEqual(plain([db.writes[0].update.papa_id, 'call_sign' in db.writes[0].update, 'papa_name' in db.writes[0].update]), ['ada', false, false])
+  })
+
+  await t.test('a car for all the music ministers is saved as that, not as a Papa, and can be changed', async () => {
+    await open({ canManage: false, canAddRecords: true })
+    await set(document.getElementById('registration_number'), 'KJA 903 BB')
+    await set(document.getElementById('program_id'), 'p2')
+    await set(document.getElementById('papa_id'), 'music-ministers')
+    await act(async () => button('Add Cheetah').click())
+    assert.deepEqual(plain([db.writes[0].insert[0].papa_id, db.writes[0].insert[0].music_ministers_program_id]), [null, 'p2'])
+    await open({ canManage: true }, [car('012', { program_id: 'p2', papa_id: null, music_ministers_program_id: 'p2' })])
+    assert.ok(line('CHEETAH-012 (Music Ministers)'))
+    await act(async () => document.querySelector('[aria-label="Edit CHEETAH-012"]').click())
+    assert.equal(document.getElementById('papa_id').value, 'music-ministers')
+    await set(document.getElementById('papa_id'), 'ada')
+    await act(async () => button('Update Cheetah').click())
+    assert.deepEqual(plain([db.writes[0].update.papa_id, db.writes[0].update.music_ministers_program_id]), ['ada', null])
   })
 
   await t.test('a car with only a plate reads cleanly in the list and can be edited', async () => {

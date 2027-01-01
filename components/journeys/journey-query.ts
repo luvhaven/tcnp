@@ -30,5 +30,5 @@ export const LIVE_JOURNEY_LIMIT = 300
 export const FINISHED_PAGE_SIZE = 50
 
 export const PLANNER_PAPA_COLUMNS = 'id, title, full_name, program_id'
-export const PLANNER_CHEETAH_COLUMNS = 'id, call_sign, registration_number'
+export const PLANNER_CHEETAH_COLUMNS = 'id, call_sign, registration_number, papa_id, music_ministers_program_id'
 export const PLANNER_PROGRAMME_COLUMNS = 'id, name, status, theatre_id, hop_user_id'
