@@ -72,6 +72,7 @@ async function setup(t) {
     '@/lib/notify': { notifyError: error => { throw error }, UserFacingError: Error },
     '@/lib/utils': { cn: (...names) => names.filter(Boolean).join(' ') },
     '@/lib/supabase/client': { createClient: () => ({ from, rpc: async () => ({ error: null, data: [] }) }) },
+    '@/lib/den-guests': load('lib/den-guests.ts', { '@/lib/notify': { UserFacingError: Error } }),
     '@/lib/constants/papaBriefingFields': { ROLE_BRIEFING_CONFIG: { head_noscar_den: {} } },
     '@/components/papas/PapaBriefingCard': { __esModule: true, default: ({ papa, canEdit, onEditingChange }) =>
       React.createElement('button', { id: 'edit-needs', disabled: !canEdit, onClick: () => onEditingChange(true) }, `needs of ${papa.full_name}, entourage ${papa.entourage_count}`) },
