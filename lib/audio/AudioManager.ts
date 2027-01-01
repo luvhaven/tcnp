@@ -24,6 +24,8 @@ class AudioManager {
   private static _instance: AudioManager | null = null
 
   private _ctx: AudioContext | null = null
+  /** The engine has run at least once, so the browser lets it start again. */
+  private _hasRun = false
   private _muted: boolean = false
   private _listeners = new Set<() => void>()
   subscribe = (listener: () => void) => {
@@ -50,21 +52,18 @@ class AudioManager {
         // iOS private mode
       }
 
-      // iOS/Safari: the AudioContext can only start from a user gesture.
-      // Unlock once on the first interaction so later realtime chimes
-      // (which arrive with no gesture) are audible.
-      const unlock = () => {
-        try {
-          const c = this.ctx
-          if (c.state === 'suspended') void c.resume()
-        } catch { /* audio unavailable */ }
-        window.removeEventListener('pointerdown', unlock)
-        window.removeEventListener('touchend', unlock)
-        window.removeEventListener('keydown', unlock)
-      }
-      window.addEventListener('pointerdown', unlock, { passive: true })
+      // iOS/Safari: the AudioContext can only start from a user gesture, and
+      // a phone call or time in the background stops it again. So every touch
+      // sees to it that the realtime sounds (which arrive with no gesture) can
+      // be heard; with the engine running this costs nothing. The end of a
+      // touch, not its start: only the end counts as a gesture on a phone.
+      const unlock = () => this._unlock()
+      window.addEventListener('pointerup', unlock, { passive: true })
       window.addEventListener('touchend', unlock, { passive: true })
       window.addEventListener('keydown', unlock)
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') this._unlock() })
+      }
       window.addEventListener('storage', event => {
         if (event.key === STORAGE_KEY || event.key === null) {
           this.setMuted(event.newValue === 'true', false)
@@ -97,13 +96,38 @@ class AudioManager {
 
   private get ctx(): AudioContext {
     if (!this._ctx || this._ctx.state === 'closed') {
-      this._ctx = new (window.AudioContext || (window as any).webkitAudioContext)()
+      const created: AudioContext = new (window.AudioContext || (window as any).webkitAudioContext)()
+      created.onstatechange = () => this._onEngineState()
+      this._ctx = created
     }
-    // Resume if suspended (browser autoplay policy)
-    if (this._ctx.state === 'suspended') {
-      this._ctx.resume().catch(() => {})
-    }
+    if (this._ctx.state === 'running') this._hasRun = true
+    else this._resume(this._ctx)
     return this._ctx
+  }
+
+  /**
+   * Starts a stopped engine: 'suspended' (the browser's autoplay rule) or, on an
+   * iPhone after a call or the background, 'interrupted'. It may be refused
+   * until the next touch; then nothing happens and the next touch asks again.
+   */
+  private _resume(context: AudioContext): void {
+    if (context.state === 'running' || context.state === 'closed') return
+    try { void context.resume().then(() => this._onEngineState(), () => {}) } catch { /* audio unavailable */ }
+  }
+
+  private _onEngineState(): void {
+    if (this._ctx?.state !== 'running') return
+    this._hasRun = true
+    // An emergency is waiting for the engine: sound it now, not at the next round.
+    if (this.isAlarmActive && this._alarmNodes.length === 0) this._soundAlarm()
+  }
+
+  private _unlock(): void {
+    // App sounds off stops the engine (setMuted), and a touch must not undo
+    // that. The very first start is let through: a Broken Arrow sounds whatever
+    // the setting says, and an engine never started by a touch could not.
+    if (this._muted && this._hasRun && !this.isAlarmActive) return
+    try { void this.ctx } catch { /* audio unavailable */ }
   }
 
   // ------------------------------------------------------------------ mute
@@ -127,9 +151,7 @@ class AudioManager {
       }
     } else {
       // Resume so future sounds can play again
-      if (this._ctx && this._ctx.state === 'suspended') {
-        this._ctx.resume().catch(() => {})
-      }
+      if (this._ctx) this._resume(this._ctx)
     }
     this._listeners.forEach(listener => listener())
   }
@@ -172,7 +194,21 @@ class AudioManager {
 
   playChime(type: ChimeType = 'info'): void {
     if (this._muted) return
+    let context: AudioContext
+    try { context = this.ctx } catch { return } // audio unavailable
+    if (context.state === 'running') { this._playTones(type); return }
+    // A stopped engine's clock stands still: every chime of the last hour would
+    // be set for the same instant and sound together at the next touch. Play it
+    // if the engine starts now; a chime that is late is no use to anyone.
+    const asked = Date.now()
+    try {
+      void context.resume().then(() => {
+        if (!this._muted && Date.now() - asked < 3000) this._playTones(type)
+      }, () => {})
+    } catch { /* audio unavailable */ }
+  }
 
+  private _playTones(type: ChimeType): void {
     switch (type) {
       case 'notification_signature':
         // A short, warm major-sixth motif with a quiet bell overtone.
@@ -288,6 +324,9 @@ class AudioManager {
   }
 
   private _playAlarmBurst(): void {
+    // Skipped while the engine is stopped, for the same reason as a chime.
+    // Asking for it has also asked it to start; _onEngineState then sounds.
+    try { if (this.ctx.state !== 'running') return } catch { return }
     // Sawtooth pattern identical to the previous BrokenArrowAlert.tsx
     this.scheduleAlarmTone(880, 0.00, 0.28)
     this.scheduleAlarmTone(660, 0.35, 0.28)
@@ -304,8 +343,26 @@ class AudioManager {
     if (this._alarmIntervalId !== null) return // already running
 
     this._alarmGeneration++
-    this._playAlarmBurst()
+    this._setSpeaker('playback')
+    this._soundAlarm()
+  }
+
+  /** One burst now and one every five seconds from now. */
+  private _soundAlarm(): void {
+    if (this._alarmIntervalId !== null) clearInterval(this._alarmIntervalId)
     this._alarmIntervalId = setInterval(() => this._playAlarmBurst(), 5000)
+    this._playAlarmBurst()
+  }
+
+  /**
+   * iPhone only: 'playback' makes the emergency siren heard with the side switch
+   * on silent. 'auto' gives every other sound back to that switch.
+   */
+  private _setSpeaker(type: 'playback' | 'auto'): void {
+    try {
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+      if (session && session.type !== type) session.type = type
+    } catch { /* The siren still sounds, unless the phone is on silent. */ }
   }
 
   stopAlarm(): void {
@@ -313,6 +370,7 @@ class AudioManager {
       clearInterval(this._alarmIntervalId)
       this._alarmIntervalId = null
     }
+    this._setSpeaker('auto')
     this._alarmGeneration++
 
     // Immediately sever the master alarm bus to guarantee 100% immediate silence
