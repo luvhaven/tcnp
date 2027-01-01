@@ -1,6 +1,7 @@
 /**
  * The name a Cheetah goes by where one is being chosen: its call sign, and the
- * last name of the Papa it carries on its programme: "CHEETAH-005 (Lawal)".
+ * last name of the Papa it carries on its programme: "CHEETAH-005 (Lawal)". One
+ * that carries all the music ministers says so: "CHEETAH-007 (Music Ministers)".
  *
  * The call sign itself is not changed. Past journeys, alerts and the radio keep
  * it, so a car used again later never puts the wrong Papa on an old trip.
@@ -12,6 +13,8 @@ export type NamedCheetah = {
   reg_no?: string | null
   /** Full name of the Papa in cheetahs.papa_id, looked up in papas_basic. */
   papa_name?: string | null
+  /** Set (to its own programme) while it carries that programme's music ministers. */
+  music_ministers_program_id?: string | null
 }
 
 const SUFFIX = /^(jnr|jr|snr|sr|ii|iii|iv)\.?$/i
@@ -25,7 +28,7 @@ export function papaLastName(fullName: string | null | undefined): string {
 
 export function cheetahName(cheetah: NamedCheetah | null | undefined): string {
   const name = cheetah?.call_sign || cheetah?.registration_number || cheetah?.reg_no || 'Cheetah'
-  const papa = papaLastName(cheetah?.papa_name)
+  const papa = cheetah?.music_ministers_program_id ? 'Music Ministers' : papaLastName(cheetah?.papa_name)
   return papa ? `${name} (${papa})` : name
 }
 

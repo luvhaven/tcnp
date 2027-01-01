@@ -51,6 +51,8 @@ type Cheetah = {
   /** The Papa it carries on that programme (20270101210000_cheetah_papa.sql). */
   papa_id?: string | null
   papa_name?: string | null
+  /** Its own programme while it carries all the music ministers there, instead of one Papa. */
+  music_ministers_program_id?: string | null
   features: string | null
   last_maintenance: string | null
   next_maintenance: string | null
@@ -78,7 +80,7 @@ type CheetahFormState = {
   capacity: string
   fuel_status: string
   program_id: string
-  /** Optional; always a Papa on program_id. */
+  /** Optional: a Papa on program_id, or MUSIC_MINISTERS for all of them. */
   papa_id: string
   features: string
   last_maintenance: string
@@ -93,7 +95,11 @@ type CheetahUpdatePayload = Omit<Database['public']['Tables']['cheetahs']['Updat
   driver_phone?: string | null
   default_driver_id?: string | null
   papa_id?: string | null
+  music_ministers_program_id?: string | null
 }
+
+/** The choice beside the Papas for a car shared by the programme's music ministers. */
+const MUSIC_MINISTERS = 'music-ministers'
 
 const VEHICLE_STATUS_LABELS: Record<string, string> = {
   available: 'Available',
@@ -309,7 +315,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       capacity: wholeNumber(formData.capacity),
       fuel_status: formData.fuel_status.trim() || null,
       program_id: formData.program_id ? formData.program_id : null,
-      papa_id: formData.program_id && formData.papa_id ? formData.papa_id : null,
+      papa_id: formData.program_id && formData.papa_id && formData.papa_id !== MUSIC_MINISTERS ? formData.papa_id : null,
+      music_ministers_program_id: formData.program_id && formData.papa_id === MUSIC_MINISTERS ? formData.program_id : null,
       features: trimmedFeatures ? trimmedFeatures : null,
       last_maintenance: trimmedLastMaintenance ? trimmedLastMaintenance : null,
       next_maintenance: trimmedNextMaintenance ? trimmedNextMaintenance : null,
@@ -340,7 +347,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       capacity: cheetah.capacity != null ? String(cheetah.capacity) : '',
       fuel_status: cheetah.fuel_status || 'full',
       program_id: cheetah.program_id || '',
-      papa_id: cheetah.papa_id || '',
+      papa_id: cheetah.music_ministers_program_id ? MUSIC_MINISTERS : cheetah.papa_id || '',
       features: cheetah.features || '',
       last_maintenance: cheetah.last_maintenance || '',
       next_maintenance: cheetah.next_maintenance || '',
@@ -669,8 +676,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                 onChange={(e) => setFormData({ ...formData, papa_id: e.target.value })}
               >
                 <option value="">{formData.program_id ? 'Select Papa (optional)' : 'Choose a programme first'}</option>
+                {formData.program_id && <option value={MUSIC_MINISTERS}>All Music Ministers</option>}
                 {/* Keeps the saved Papa chosen while the list loads, or if it fails. */}
-                {formData.papa_id && !formPapas.some(papa => papa.id === formData.papa_id) && (
+                {formData.papa_id && formData.papa_id !== MUSIC_MINISTERS && !formPapas.some(papa => papa.id === formData.papa_id) && (
                   <option value={formData.papa_id}>{editingCheetah?.papa_name || 'Current Papa'}</option>
                 )}
                 {formPapas.map(papa => (

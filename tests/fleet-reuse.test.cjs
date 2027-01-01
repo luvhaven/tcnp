@@ -346,7 +346,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     assert.deepEqual([papa().disabled, choices()], [true, ['Choose a programme first']])
     await set(document.getElementById('registration_number'), 'KJA 902 BB')
     await set(document.getElementById('program_id'), 'p2')
-    assert.deepEqual([papa().disabled, choices()], [false, ['Select Papa (optional)', 'Pastor Ada Obi']])
+    assert.deepEqual([papa().disabled, choices()], [false, ['Select Papa (optional)', 'All Music Ministers', 'Pastor Ada Obi']])
     await set(papa(), 'ada')
     await set(document.getElementById('program_id'), 'p3')
     assert.equal(papa().value, '', 'another programme, so nobody is chosen yet')
@@ -365,6 +365,22 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     assert.equal(document.getElementById('papa_id').value, 'ada')
     await act(async () => button('Update Cheetah').click())
     assert.deepEqual(plain([db.writes[0].update.papa_id, 'call_sign' in db.writes[0].update, 'papa_name' in db.writes[0].update]), ['ada', false, false])
+  })
+
+  await t.test('a car for all the music ministers is saved as that, not as a Papa, and can be changed', async () => {
+    await open({ canManage: false, canAddRecords: true })
+    await set(document.getElementById('registration_number'), 'KJA 903 BB')
+    await set(document.getElementById('program_id'), 'p2')
+    await set(document.getElementById('papa_id'), 'music-ministers')
+    await act(async () => button('Add Cheetah').click())
+    assert.deepEqual(plain([db.writes[0].insert[0].papa_id, db.writes[0].insert[0].music_ministers_program_id]), [null, 'p2'])
+    await open({ canManage: true }, [car('012', { program_id: 'p2', papa_id: null, music_ministers_program_id: 'p2' })])
+    assert.ok(line('CHEETAH-012 (Music Ministers)'))
+    await act(async () => document.querySelector('[aria-label="Edit CHEETAH-012"]').click())
+    assert.equal(document.getElementById('papa_id').value, 'music-ministers')
+    await set(document.getElementById('papa_id'), 'ada')
+    await act(async () => button('Update Cheetah').click())
+    assert.deepEqual(plain([db.writes[0].update.papa_id, db.writes[0].update.music_ministers_program_id]), ['ada', null])
   })
 
   await t.test('a car with only a plate reads cleanly in the list and can be edited', async () => {

@@ -193,7 +193,7 @@ const SELECT_CLASS = "flex h-11 w-full rounded-md border border-input bg-backgro
 const REALTIME_RELOAD_DELAY_MS = 1000
 
 type PlannerPapa = { id: string; title: string | null; full_name: string; program_id: string | null }
-type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string; papa_id?: string | null }
+type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string; papa_id?: string | null; music_ministers_program_id?: string | null }
 type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null; hop_user_id?: string | null }
 
 export default function JourneysClient({
