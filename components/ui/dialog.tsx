@@ -3,6 +3,7 @@
 import * as React from "react"
 import { createPortal } from "react-dom"
 import { X } from "lucide-react"
+import { isNativeShell } from "@/lib/native-shell"
 import { cn } from "@/lib/utils"
 import { Button } from "@/components/ui/button"
 
@@ -163,6 +164,29 @@ const Dialog = ({ open, onOpenChange, dirty = false, children }: DialogProps) =>
     }
   }, [open, close, mounted])
 
+  // On a phone the keyboard lies over the bottom of the sheet, and the sheet's
+  // own scroll ends down there: the last fields and Save of a long form could
+  // not be brought out from behind it. While the keyboard is up such a form can
+  // scroll that much further. Only room below the content is added, so nothing
+  // the officer is looking at moves. A form short enough not to scroll is left
+  // alone (the page itself can be dragged), and so is the phone app, whose
+  // window shrinks for the keyboard.
+  React.useEffect(() => {
+    const view = window.visualViewport
+    if (!open || !mounted || !view || isNativeShell()) return
+    const makeRoom = () => {
+      const panel = containerRef.current?.querySelector<HTMLElement>('[role="dialog"], [role="alertdialog"]')
+      if (!panel) return
+      const room = parseFloat(panel.style.getPropertyValue("--kb")) || 0
+      // Less than this is a browser toolbar, and pinch-zoom is not a keyboard.
+      const covered = view.scale === 1 ? Math.round(window.innerHeight - view.height) : 0
+      const scrolls = panel.scrollHeight - room > panel.clientHeight
+      panel.style.setProperty("--kb", `${covered >= 120 && scrolls ? covered : 0}px`)
+    }
+    view.addEventListener("resize", makeRoom)
+    return () => view.removeEventListener("resize", makeRoom)
+  }, [open, mounted])
+
   if (!open || !mounted) return null
 
   return createPortal(
@@ -243,7 +267,7 @@ const DialogContent = React.forwardRef<
         // Phone sheet: edge to edge, square at the bottom, clear of the
         // phone's gesture bar. Written as max-sm so a caller's own max-w-* or
         // rounded-* (meant for desktop) cannot shrink the sheet.
-        "max-sm:max-w-none max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[calc(1rem+var(--safe-bottom))]",
+        "max-sm:max-w-none max-sm:rounded-b-none max-sm:rounded-t-2xl max-sm:border-x-0 max-sm:border-b-0 max-sm:pb-[calc(1rem+var(--safe-bottom)+var(--kb,0px))]",
         className
       )}
       {...props}

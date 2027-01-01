@@ -94,7 +94,7 @@ test('inside the app Back closes what is open first, and exports reach the share
 test('phone dialogs are bottom sheets and small controls get a thumb-sized floor', () => {
   const dialog = fs.readFileSync('components/ui/dialog.tsx', 'utf8')
   assert.match(dialog, /flex items-end justify-center[^"]*sm:items-center/)
-  assert.match(dialog, /max-sm:rounded-t-2xl[^"]*max-sm:pb-\[calc\(1rem\+var\(--safe-bottom\)\)\]/)
+  assert.match(dialog, /max-sm:rounded-t-2xl[^"]*max-sm:pb-\[calc\(1rem\+var\(--safe-bottom\)\+var\(--kb,0px\)\)\]/)
   const css = fs.readFileSync('app/globals.css', 'utf8')
   assert.match(css, /@media \(pointer: coarse\) and \(max-width: 639px\) \{[\s\S]*?min-height: 44px;/)
   assert.match(css, /@media \(hover: hover\) \{\s*\.card-hover:hover/)

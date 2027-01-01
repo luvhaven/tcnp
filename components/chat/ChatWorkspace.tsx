@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MessagesSquare, RefreshCw } from 'lucide-react'
 import type { ChatRoomSummary } from '@/lib/chat-access'
 import { NO_UNREAD_ROOMS, type UnreadRooms } from '@/lib/chat-unread-rooms'
+import { isNativeShell } from '@/lib/native-shell'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,11 +45,15 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
   }, [fullScreen])
 
   const tallest = useRef(0)
+  const width = useRef(0)
   useEffect(() => {
     const update = () => {
       const frame = frameRef.current
       if (!frame) return
       const height = window.visualViewport?.height ?? window.innerHeight
+      // Turned on its side a phone is half as tall, which is not a keyboard:
+      // measured against upright, the tab bar stayed hidden until it was turned back.
+      if (window.innerWidth !== width.current) { width.current = window.innerWidth; tallest.current = 0 }
       // Compare with the tallest the window has been. In a browser only the
       // visual viewport shrinks for the keyboard; in the phone app the whole
       // window does, so comparing the two against each other never fired and
@@ -57,14 +62,32 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
       document.documentElement.classList.toggle('chat-keyboard-open', height < tallest.current * 0.78)
       frame.style.setProperty('--chat-available-height', `${Math.max(220, height - frame.getBoundingClientRect().top)}px`)
     }
+    // To show the message box an iPhone moves the whole page up behind the
+    // keyboard. The chat has just been made to fit above it, so that move only
+    // pushes the newest messages off the top: put the page back. Done after the
+    // keyboard has settled, never while the page is being dragged, and not in
+    // the phone app, whose window shrinks instead.
+    const putBack = () => {
+      const view = window.visualViewport
+      if (!view || view.scale !== 1 || view.offsetTop <= 0 || isNativeShell()) return
+      if (!frameRef.current?.contains(document.activeElement)) return
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    }
+    const onKeyboard = () => { update(); putBack() }
+    let settled: ReturnType<typeof setTimeout> | undefined
+    const onFocus = () => { clearTimeout(settled); settled = setTimeout(putBack, 400) }
+    const frame = frameRef.current
     update()
     window.addEventListener('resize', update)
-    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('resize', onKeyboard)
+    frame?.addEventListener('focusin', onFocus)
     const observer = new ResizeObserver(update)
     if (frameRef.current?.parentElement) observer.observe(frameRef.current.parentElement)
     return () => {
       window.removeEventListener('resize', update)
-      window.visualViewport?.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('resize', onKeyboard)
+      frame?.removeEventListener('focusin', onFocus)
+      clearTimeout(settled)
       observer.disconnect()
       document.documentElement.classList.remove('chat-keyboard-open')
     }

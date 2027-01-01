@@ -421,9 +421,12 @@
     min-height: 44px;
     transform: translate(-50%, -50%);
   }
+}
 
-  /* 16px form controls stop iOS Safari from auto-zooming on focus,
-     which lets us keep pinch-zoom enabled (WCAG 1.4.4) */
+/* 16px form controls stop iOS Safari from auto-zooming on focus,
+   which lets us keep pinch-zoom enabled (WCAG 1.4.4). The second half is a
+   phone held sideways, which is wider than 768px but never this tall. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
   input,
   select,
   textarea {
