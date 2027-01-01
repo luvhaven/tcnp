@@ -317,7 +317,17 @@ export default function NotificationCenter() {
   const unreadCount = Math.max(0, storedUnread - hidden.filter(h => !(newest.find(n => n.id === h.id) ?? h).is_read).length)
   const panelRef = useRef<HTMLDivElement>(null)
   // Keep the app-icon badge equal to the true unread total, like a messaging app.
-  useEffect(() => { if (!loading) void syncAppBadge(unreadCount) }, [unreadCount, loading])
+  // Written again on coming back: while TCNP was in the background the push
+  // worker counted on the same number, and it may have counted one twice. A
+  // desktop window behind another one is never hidden, hence focus as well.
+  useEffect(() => {
+    if (loading) return
+    const sync = () => { if (!document.hidden) void syncAppBadge(unreadCount) }
+    void syncAppBadge(unreadCount)
+    document.addEventListener('visibilitychange', sync)
+    window.addEventListener('focus', sync)
+    return () => { document.removeEventListener('visibilitychange', sync); window.removeEventListener('focus', sync) }
+  }, [unreadCount, loading])
   // On phone screens that hide the header, the bell lives in the "More" menu:
   // it shows this count and opens this same inbox.
   useEffect(() => {

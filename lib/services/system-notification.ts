@@ -1,3 +1,6 @@
+import { pushDisabled } from '@/lib/device-push'
+import { isDesktopShell } from '@/lib/native-shell'
+
 /**
  * Shows an OS-level notification when the user has already granted permission.
  *
@@ -5,15 +8,26 @@
  * there must go through the service worker registration. Permission is never requested
  * here: these calls come from realtime callbacks, not user gestures, so browsers block
  * or silently downgrade the prompt. NotificationPermissionBanner asks instead.
+ *
+ * The Windows and Mac program is the other way round: it accepts an alert
+ * through the service worker and shows nothing, so the page raises it itself.
+ *
+ * Nothing is shown on a device whose officer chose "Turn off on this device":
+ * the browser's own permission stays on after that.
  */
 export async function showSystemNotification(
   title: string,
-  options: NotificationOptions & { onClickUrl?: string; vibrate?: number[] } = {}
+  options: NotificationOptions & {
+    onClickUrl?: string
+    /** Used instead of loading onClickUrl afresh when this page raised the alert itself. */
+    onClick?: () => void
+    vibrate?: number[]
+  } = {}
 ): Promise<boolean> {
   if (typeof window === 'undefined' || !('Notification' in window)) return false
-  if (Notification.permission !== 'granted') return false
+  if (Notification.permission !== 'granted' || pushDisabled()) return false
 
-  const { onClickUrl, ...notificationOptions } = options
+  const { onClickUrl, onClick, ...notificationOptions } = options
   const payload: NotificationOptions = {
     icon: '/icon-192.png',
     badge: '/notification-badge.png',
@@ -24,7 +38,8 @@ export async function showSystemNotification(
   if (payload.silent) delete (payload as NotificationOptions & { vibrate?: number[] }).vibrate
 
   try {
-    const registration = await navigator.serviceWorker?.getRegistration('/notifications/') || await navigator.serviceWorker?.getRegistration()
+    const registration = isDesktopShell() ? undefined
+      : await navigator.serviceWorker?.getRegistration('/notifications/') || await navigator.serviceWorker?.getRegistration()
     if (registration) {
       await registration.showNotification(title, payload)
       return true
@@ -35,10 +50,11 @@ export async function showSystemNotification(
 
   try {
     const notification = new Notification(title, payload)
-    if (onClickUrl) {
+    if (onClick || onClickUrl) {
       notification.onclick = () => {
         window.focus()
-        window.location.assign(onClickUrl)
+        if (onClick) onClick()
+        else window.location.assign(onClickUrl!)
         notification.close()
       }
     }

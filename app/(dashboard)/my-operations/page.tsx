@@ -125,12 +125,12 @@ export default function MyOperationsPage() {
           fired.add(key)
           rememberReminders(fired)
           toast.warning(title, { description: `${papa}: ${route}`, duration: 15000 })
-          void notificationService.showNotification({ title, body: `${papa}: ${route}`, tag: key, requireInteraction: true })
-          void fetch('/api/notifications/journey-reminder', {
+          const alsoInInbox = fetch('/api/notifications/journey-reminder', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ journey_id: j.id, type: key }),
-          }).catch(() => { /* non-critical */ })
+          }).then(response => response.ok, () => false)
+          void notificationService.showNotification({ title, body: `${papa}: ${route}`, tag: key, requireInteraction: true, alsoInInbox })
         }
         const check = (iso: string | null, kind: 'dep' | 'arr', verb: string) => {
           if (!iso) return

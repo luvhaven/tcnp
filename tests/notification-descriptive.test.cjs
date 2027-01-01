@@ -92,6 +92,77 @@ test('the real audio manager does not tie vibration to the mute switch', () => {
   assert.equal(/_muted/.test(vibrate), false)
 })
 
+test('replies, room joins, programme requests and appointments say what they are, and name nobody\'s Papa or programme', () => {
+  const kinds = [
+    [{ type: 'chat', metadata: { kind: 'reply' } }, /reply in chat/, /answered your message/],
+    [{ type: 'chat', metadata: { kind: 'chat_room_join', url: '/chat?team=a' } }, /Added to a chat room/, /read and post/],
+    [{ type: 'info', metadata: { kind: 'program_addition_request' } }, /Approval needed/, /Open Approvals/],
+    [{ type: 'info', metadata: { kind: 'program_addition_decided', decision: 'rejected' } }, /declined/, /declined/],
+    [{ type: 'info', metadata: { kind: 'program_addition_decided', decision: 'approved' } }, /Programme team update/, /now on a programme/],
+    [{ type: 'info', metadata: { kind: 'oscar_sub_lead' } }, /Sub-Team Lead/, /your team/],
+    [{ type: 'info', metadata: { kind: 'programme_hop' } }, /Head of Operations/, /manage it/],
+  ]
+  for (const [notice, title, body] of kinds) {
+    const text = describe({ title: 'WOFBEC Sensitive', message: 'Papa Sensitive', ...notice })
+    assert.match(text.title, title); assert.match(text.body, body)
+    assert.ok(text.title.length <= 80 && text.body.length <= 200)
+    assert.equal(JSON.stringify(text).includes('Sensitive'), false)
+  }
+  for (const kind of ['mention', 'reply']) {
+    const inPapaChat = describe({ type: 'chat', title: '', message: '', metadata: { kind, papa_id: 'papa-sensitive', papa_name: 'Sensitive' } })
+    assert.match(inPapaChat.body, /in a Papa chat\. Open it to/)
+    assert.equal(JSON.stringify(inPapaChat).toLowerCase().includes('sensitive'), false)
+  }
+  const { resolveNotificationRoute: route } = compile('lib/notification-route.ts')
+  assert.equal(route({ type: 'chat', metadata: { kind: 'reply' } }), '/chat')
+  assert.equal(route({ type: 'info', metadata: { kind: 'programme_hop' } }), '/programs')
+})
+
+test('a system alert is not shown where the officer turned alerts off, and the desktop program raises its own', async () => {
+  const run = async ({ off = false, desktop = false }) => {
+    const byWorker = [], byPage = []
+    function Notification(title, options) { Object.assign(this, { title, options }); byPage.push(this) }
+    Notification.permission = 'granted'
+    Notification.prototype.close = () => {}
+    const moved = []
+    const window = { Notification, focus() {}, location: { assign: url => moved.push(url) } }
+    const navigator = { serviceWorker: { getRegistration: async () => ({ showNotification: async (title, options) => byWorker.push({ title, options }) }) } }
+    const { showSystemNotification } = compile('lib/services/system-notification.ts', { '@/lib/device-push': { pushDisabled: () => off }, '@/lib/native-shell': { isDesktopShell: () => desktop } }, { window, navigator, Notification, console })
+    let clicked = 0
+    const shown = await showSystemNotification('Title', { body: 'Body', onClickUrl: '/chat', onClick: () => clicked++ })
+    byPage[0]?.onclick?.()
+    return { shown, byWorker, byPage, moved, clicked }
+  }
+  const off = await run({ off: true })
+  assert.equal(off.shown, false); assert.equal(off.byWorker.length + off.byPage.length, 0)
+  const browser = await run({})
+  assert.equal(browser.shown, true); assert.equal(browser.byWorker.length, 1)
+  assert.equal('onClick' in browser.byWorker[0].options, false, 'a function cannot be handed to the worker')
+  const desktop = await run({ desktop: true })
+  assert.equal(desktop.byWorker.length, 0); assert.equal(desktop.byPage.length, 1)
+  assert.equal(desktop.clicked, 1); assert.deepEqual(desktop.moved, [])
+})
+
+test('news that is also in the inbox is alerted once: by push, or by this page when there is no push', async () => {
+  const run = async ({ connected = false, desktop = false, alsoInInbox }) => {
+    const order = []
+    const globals = { window: {}, document: { hidden: true, hasFocus: () => false }, Notification: { permission: 'granted' }, console }
+    globals.window.Notification = globals.Notification
+    const { notificationService } = compile('lib/services/notificationService.ts', {
+      '@/lib/notification-feedback': { playNotificationFeedback: () => {} }, '@/lib/device-push': { devicePushConnected: async () => connected }, '@/lib/native-shell': { isDesktopShell: () => desktop },
+      '@/lib/services/system-notification': { showSystemNotification: async title => { order.push(title); return true } },
+    }, globals)
+    await notificationService.showNotification({ title: 'New assignment', body: 'Open it.', alsoInInbox })
+    return order.length
+  }
+  assert.equal(await run({ connected: true, alsoInInbox: true }), 0)
+  assert.equal(await run({ desktop: true, alsoInInbox: true }), 0)
+  assert.equal(await run({ alsoInInbox: true }), 1)
+  assert.equal(await run({ connected: true }), 1, 'nothing else would tell them')
+  assert.equal(await run({ connected: true, alsoInInbox: Promise.resolve(true) }), 0)
+  assert.equal(await run({ connected: true, alsoInInbox: Promise.resolve(false) }), 1, 'the saving failed, so this is the only alert')
+})
+
 test('a foreground reminder gives feedback even where system notifications are not allowed', async () => {
   let feedback = 0, system = 0
   const globals = { window: {}, document: { hidden: false, hasFocus: () => true }, Notification: { permission: 'denied' }, console }
@@ -99,6 +170,7 @@ test('a foreground reminder gives feedback even where system notifications are n
   const service = compile('lib/services/notificationService.ts', {
     '@/lib/notification-feedback': { playNotificationFeedback: () => feedback++ },
     '@/lib/services/system-notification': { showSystemNotification: async () => { system++; return true } },
+    '@/lib/device-push': {}, '@/lib/native-shell': {},
   }, globals)
   const instance = service.notificationService
   await instance.showNotification({ title: 'Departure in 30 minutes', body: 'Review your journey.' })

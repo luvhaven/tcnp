@@ -2,6 +2,8 @@
 
 import { playNotificationFeedback } from '@/lib/notification-feedback'
 import { showSystemNotification } from '@/lib/services/system-notification'
+import { devicePushConnected } from '@/lib/device-push'
+import { isDesktopShell } from '@/lib/native-shell'
 
 /**
  * Notification Service
@@ -67,6 +69,13 @@ export class NotificationService {
         data?: any
         requireInteraction?: boolean
         silent?: boolean
+        /**
+         * The same news is also saved to the officer's inbox, which alerts a
+         * connected phone (by push) and the desktop program by itself. There
+         * this one is left out, or the officer is told twice. A promise says
+         * whether the saving worked: when it did not, this one is shown.
+         */
+        alsoInInbox?: boolean | Promise<boolean>
     }) {
         // Never prompt from here: these calls come from realtime events, not user
         // gestures. NotificationPermissionBanner asks for permission instead.
@@ -81,6 +90,8 @@ export class NotificationService {
         if (!('Notification' in window) || Notification.permission !== 'granted') {
             return
         }
+
+        if (options.alsoInInbox && (isDesktopShell() || await devicePushConnected()) && await options.alsoInInbox) return
 
         // Goes through the service worker where available; `new Notification()`
         // throws on Android Chrome.
