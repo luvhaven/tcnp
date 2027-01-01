@@ -40,6 +40,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { formatLagosTime } from "@/lib/lagos-date"
+import { didNotTakePlace } from "@/lib/journey-not-held"
 import { getCallSignLabel } from "@/lib/constants/call-signs"
 import { CallSignChip } from "@/components/ui/call-sign-chip"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -123,6 +124,14 @@ const NOT_STARTED_STATUSES = ["planned", "scheduled", "planning"]
 
 export function isClosedJourney(journey: { status?: string | null } | null | undefined): boolean {
   return CLOSED_JOURNEY_STATUSES.includes(journey?.status ?? "")
+}
+
+/**
+ * Trips still to run or on the road. One that never ran ("Did not take place"
+ * on Journeys) leaves Tango too, by the same rule.
+ */
+export function stillToRun<T extends { status?: string | null; programs?: { status?: string | null; end_date?: string | null } | null }>(journeys: T[], now: number): T[] {
+  return journeys.filter((journey) => !didNotTakePlace(journey, journey.programs, now))
 }
 
 /** On the road now: started and not over. */
@@ -304,7 +313,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
   // Tasks and Programme team: Tango members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(tango)
   const shownTab = pickedTab && pickedTab.param === tabParam ? pickedTab.tab : resolveTangoTab(tabParam)
-  const activeTab: TangoTab = (shownTab === "tasks" || shownTab === "team") && !canSeeWork ? "board" : shownTab
+  // A programme's HOP who is not in Tango comes here to add Cheetahs and
+  // drivers. The other tabs read Tango's own records, which the database keeps
+  // from them, so those would look empty when they are not.
+  const hopOnly = tango.isProgrammeHop
+  const activeTab: TangoTab = hopOnly ? "drivers" : (shownTab === "tasks" || shownTab === "team") && !canSeeWork ? "board" : shownTab
   const changeTab = (value: string) => {
     const tab = resolveTangoTab(value)
     setPickedTab({ tab, param: tabParam })
@@ -360,13 +373,13 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journeys")
-        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,is_deleted,assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
+        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,created_at,is_deleted,programs:programs!program_id(status,end_date),assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
         .or("is_deleted.is.null,is_deleted.eq.false")
         .or("status.is.null,status.not.in.(completed,cancelled)")
         .order("scheduled_departure", { ascending: false, nullsFirst: false })
         .limit(250)
       if (error) throw error
-      return data || []
+      return stillToRun<any>(data || [], Date.now())
     },
   })
 
@@ -380,13 +393,13 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journey_cheetahs")
-        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted)")
+        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted,etd,scheduled_departure,created_at,programs:programs!program_id(status,end_date))")
         .eq("journeys.is_deleted", false)
         .or("status.is.null,status.not.in.(completed,cancelled)", { referencedTable: "journeys" })
         .order("created_at", { ascending: false })
         .limit(500)
       if (error) throw error
-      return data || []
+      return ((data || []) as any[]).filter((allocation) => stillToRun([allocation.journeys], Date.now()).length > 0)
     },
   })
 
@@ -475,7 +488,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
   // fleet_partners writes: Tango head (can_manage_unit). cheetahs writes: head or Command.
   const canManagePartners = tango.canManage
   const canManageFleet = tango.canManage || tango.isCommand
-  const canViewDrivers = tango.isMember || tango.isCommand
+  const canViewDrivers = tango.isMember || tango.isCommand || hopOnly
   const rosterQuery = useTangoDriverRoster(canViewDrivers && (activeTab === "allocations" || activeTab === "drivers" || feedbackOpen))
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data])
   const driverById = useMemo(() => new Map(roster.map((driver) => [driver.id, driver] as [string, any])), [roster])
@@ -782,20 +795,22 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
             <Radio className="h-4 w-4 text-success" aria-hidden="true" />
             <p className="text-xs font-semibold tracking-[0.16em] text-success">TRANSPORT DESK</p>
           </div>
-          <h2 id="tango-operations-title" className="mt-2 text-xl font-semibold tracking-tight">Journeys, drivers and partner fleet</h2>
+          <h2 id="tango-operations-title" className="mt-2 text-xl font-semibold tracking-tight">{hopOnly ? "Drivers" : "Journeys, drivers and partner fleet"}</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            Allocate more than one Cheetah, monitor operational call signs, review driver service and read Papa flight movements.
+            {hopOnly
+              ? "Add Cheetahs and drivers to the programme you head. Tango looks after the rest of their records."
+              : "Allocate more than one Cheetah, monitor operational call signs, review driver service and read Papa flight movements."}
           </p>
         </div>
         <p className="text-xs text-muted-foreground">
-          {tango.canCoordinate ? "Coordinator controls enabled" : tango.isCommand ? "Command controls enabled" : "Operational view"}
+          {hopOnly ? null : tango.canCoordinate ? "Coordinator controls enabled" : tango.isCommand ? "Command controls enabled" : "Operational view"}
         </p>
       </div>
 
       {/* A failed membership read is reported once, by CheetahsClient above. */}
 
       <Tabs value={activeTab} onValueChange={changeTab} className="w-full">
-        <TabsList ref={tabStrip} className="relative h-auto w-full justify-start overflow-x-auto p-1">
+        <TabsList ref={tabStrip} className={`relative h-auto w-full justify-start overflow-x-auto p-1 ${hopOnly ? "hidden" : ""}`}>
           <TabsTrigger value="board" className="gap-2"><Route className="h-3.5 w-3.5" />Call-sign board</TabsTrigger>
           <TabsTrigger value="allocations" className="gap-2"><Car className="h-3.5 w-3.5" />Allocations</TabsTrigger>
           <TabsTrigger value="drivers" className="gap-2"><IdCard className="h-3.5 w-3.5" />Drivers</TabsTrigger>
@@ -1020,13 +1035,15 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
         <TabsContent value="drivers" className="space-y-4">
           <DriversPanel
-            programs={programs}
+            programs={hopOnly ? programs.filter((program: any) => tango.addToProgrammeIds.includes(program.id)) : programs}
+            hopOnly={hopOnly}
             cheetahs={cheetahs}
             partners={partnersQuery.data || []}
             userId={userId}
             canView={canViewDrivers}
             canEdit={tango.canCoordinate || tango.isCommand}
             canAdd={tango.canCoordinate || tango.isCommand || tango.canAddRecords}
+            addToProgrammeIds={tango.addToProgrammeIds}
             canSeeLicences={tango.canCoordinate}
             accessLoading={tango.isLoading}
             accessFailed={tango.loadFailed && !tango.isCommand}

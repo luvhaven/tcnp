@@ -1,9 +1,9 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
-import { AlertTriangle, History, NotebookPen, Trash2, Users, UtensilsCrossed } from "lucide-react"
+import { AlertTriangle, Droplets, History, NotebookPen, Shirt, Trash2, Users, UtensilsCrossed, type LucideIcon } from "lucide-react"
 import { toast } from "sonner"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Badge } from "@/components/ui/badge"
@@ -19,15 +19,20 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { initialsOf } from "@/components/den/DenTeam"
+import PapaBriefingCard from "@/components/papas/PapaBriefingCard"
+import { ROLE_BRIEFING_CONFIG } from "@/lib/constants/papaBriefingFields"
+import { fetchDenGuests } from "@/lib/den-guests"
 import {
   DEN_GUESTS_KEY,
   DEN_GUEST_NOTE_CATEGORIES,
   DEN_GUEST_NOTE_LABEL,
   DEN_PLAN_KEY,
-  hasHospitalityProfile,
+  hasRecordedNeeds,
+  hostingTotals,
   isReturningGuest,
   type DenGuest,
   type DenGuestNoteCategory,
+  type DenHostingTotals,
 } from "@/lib/den-plan"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
@@ -38,6 +43,8 @@ type Props = {
   currentUserId: string | null
   /** Head or platform admin: may remove anyone's note. */
   canManage: boolean
+  /** Den leads and members with floor access: may correct a Papa's needs (the role-update route checks again). */
+  canEditNeeds?: boolean
 }
 
 type GuestNote = {
@@ -75,29 +82,30 @@ const guestName = (guest: Pick<DenGuest, "title" | "full_name">) => [guest.title
 const day = (value: string | null) => (value ? format(new Date(`${value.slice(0, 10)}T00:00:00`), "d MMM yyyy") : null)
 
 /**
- * The guests the Den is hosting on a programme, and what the Den knows about
- * hosting each one. The profile fields are leadership's (the Papa record) and
- * are read-only here; the Den's own knowledge is kept as notes that stay with
+ * Every Papa on a programme, what the Den must prepare for each, and how many
+ * people to cater for. The needs are the Papa record's own fields, corrected
+ * here by those allowed to; what the Den learns is kept as notes that stay with
  * the guest for every future visit.
  */
-export default function DenGuests({ selectedProgram, programName, currentUserId, canManage }: Props) {
-  const supabase = createClient()
-  const db = supabase as any
+export default function DenGuests({ selectedProgram, programName, currentUserId, canManage, canEditNeeds = false }: Props) {
   const scoped = selectedProgram !== "all"
-  const [openGuest, setOpenGuest] = useState<DenGuest | null>(null)
+  const [openGuestId, setOpenGuestId] = useState<string | null>(null)
 
   const guests = useQuery({
     queryKey: [...DEN_GUESTS_KEY, selectedProgram],
     enabled: scoped,
     queryFn: async () => {
-      const { data, error } = await db.rpc("den_guest_profiles", { target_program: selectedProgram })
-      if (error) throw error
-      return (data ?? []) as DenGuest[]
+      const rows = await fetchDenGuests(selectedProgram)
+      return { allowed: rows !== null, guests: rows ?? [] }
     },
   })
 
-  const list = guests.data ?? []
-  const profiled = list.filter(hasHospitalityProfile).length
+  const allowed = guests.data?.allowed !== false
+  const list = guests.data?.guests ?? []
+  const totals = hostingTotals(list)
+  const recorded = list.filter(hasRecordedNeeds).length
+  // Read from the list, so a saved change shows in the open window too.
+  const openGuest = list.find(guest => guest.id === openGuestId) ?? null
 
   return (
     <>
@@ -105,23 +113,23 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2 text-base">
             <Users className="h-5 w-5" aria-hidden="true" />
-            Guests
+            Papas and their needs
             {programName && <Badge variant="outline">{programName}</Badge>}
           </CardTitle>
           <CardDescription>
             {scoped && list.length > 0
-              ? `${profiled} of ${list.length} have dietary or preference details. Select a guest for their history and the Den's notes.`
-              : "Ministers and special guests the Den is hosting, with what the Den knows about hosting them."}
+              ? `${recorded} of ${list.length} have needs recorded. Select a Papa for his full record, his history and the Den's notes.`
+              : "Every Papa the Den is hosting on a programme, with his food, water, face towel and special needs."}
           </CardDescription>
         </CardHeader>
         <CardContent>
           {!scoped ? (
-            <ChooseProgramme icon={Users} description="Guests are shown one programme at a time." className="py-8" />
+            <ChooseProgramme icon={Users} description="Papas and their needs are shown one programme at a time." className="py-8" />
           ) : (
             <ListState
               query={guests}
               isEmpty={list.length === 0}
-              errorTitle="Could not load guests"
+              errorTitle="Could not load the Papas"
               skeleton={
                 <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3" aria-hidden="true">
                   {Array.from({ length: 3 }, (_, index) => <Skeleton key={index} className="h-36 rounded-xl" />)}
@@ -130,18 +138,21 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
               empty={
                 <EmptyState
                   icon={Users}
-                  title="No guests to show"
-                  description="Guests appear here once leadership adds them to this programme, and once you have been added to it yourself."
+                  title={allowed ? "No Papas on this programme yet" : "You are not on this programme"}
+                  description={allowed
+                    ? "They appear here as soon as they are added to the programme."
+                    : "Only the Den's Team Lead, its Sub-Team Leads and the Den members on this programme can see its Papas and their needs. Ask the Den's Team Lead to add you."}
                   className="py-8"
                 />
               }
             >
+            <HostingTotals totals={totals} />
             <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
               {list.map(guest => (
                 <li key={guest.id}>
                   <button
                     type="button"
-                    onClick={() => setOpenGuest(guest)}
+                    onClick={() => setOpenGuestId(guest.id)}
                     className="flex h-full w-full flex-col gap-3 rounded-xl border bg-card p-4 text-left transition-[border-color,box-shadow] hover:border-primary/40 hover:shadow-elevation-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
                     <span className="flex items-center gap-3">
@@ -160,24 +171,10 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
                       <Badge variant={isReturningGuest(guest) ? "secondary" : "outline"}>
                         {isReturningGuest(guest) ? "Returning guest" : "First visit"}
                       </Badge>
-                      {guest.entourage > 0 && <Badge variant="outline">Entourage of {guest.entourage}</Badge>}
+                      <Badge variant="outline">{guest.entourage > 0 ? `Entourage of ${guest.entourage}` : "Entourage not given"}</Badge>
                       {guest.note_count > 0 && <Badge variant="outline">{guest.note_count} Den {guest.note_count === 1 ? "note" : "notes"}</Badge>}
                     </span>
-                    {guest.dietary_restrictions ? (
-                      <span className="flex items-start gap-1.5 text-sm text-warning">
-                        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-                        {/* In full: the end of a shortened list can be the allergy. */}
-                        <span className="min-w-0 break-words">{guest.dietary_restrictions}</span>
-                      </span>
-                    ) : !hasHospitalityProfile(guest) ? (
-                      <span className="text-sm text-muted-foreground">
-                        {guest.water_temperature || guest.special_requirements
-                          ? [guest.water_temperature && `Water: ${guest.water_temperature}`, guest.special_requirements].filter(Boolean).join(" · ")
-                          : "Nothing recorded about hosting this guest yet."}
-                      </span>
-                    ) : (
-                      <span className="line-clamp-2 text-sm text-muted-foreground">{guest.food_preferences ?? "See the Den's notes."}</span>
-                    )}
+                    <GuestNeeds guest={guest} />
                   </button>
                 </li>
               ))}
@@ -192,18 +189,70 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
         programId={scoped ? selectedProgram : null}
         currentUserId={currentUserId}
         canManage={canManage}
-        onClose={() => setOpenGuest(null)}
+        canEditNeeds={canEditNeeds}
+        onClose={() => setOpenGuestId(null)}
       />
     </>
   )
 }
 
-function Field({ label, value }: { label: string; value: string | null }) {
+/** How many people are coming, and how much of each thing to prepare. */
+function HostingTotals({ totals }: { totals: DenHostingTotals }) {
+  const tiles = [
+    { label: "People to cater for", value: totals.people, hint: `${totals.papas} ${totals.papas === 1 ? "Papa" : "Papas"} and ${totals.entourage} with them` },
+    { label: "Need face towels", value: totals.faceTowels, hint: totals.faceTowels === 1 ? "Papa" : "Papas" },
+    { label: "Want water on stage", value: totals.waterOnStage, hint: totals.waterOnStage === 1 ? "Papa" : "Papas" },
+    { label: "Have dietary needs", value: totals.dietary, hint: totals.dietary === 1 ? "Papa" : "Papas" },
+  ]
   return (
-    <div>
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 whitespace-pre-line text-sm">{value ?? <span className="text-muted-foreground">Not recorded</span>}</dd>
+    <div className="mb-4 space-y-2">
+      <dl className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        {tiles.map(tile => (
+          <div key={tile.label} className="rounded-xl border bg-muted/30 p-3">
+            <dt className="text-xs font-medium text-muted-foreground">{tile.label}</dt>
+            <dd className="mt-1">
+              <span className="text-2xl font-semibold tabular-nums">{tile.value}</span>{" "}
+              <span className="text-xs text-muted-foreground">{tile.hint}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {totals.entourageNotGiven > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {totals.entourageNotGiven === 1 ? "1 Papa has" : `${totals.entourageNotGiven} Papas have`} no entourage number yet, so more people may come.
+        </p>
+      )}
     </div>
+  )
+}
+
+/** One Papa's needs, in full: the end of a shortened line can be the allergy. */
+function GuestNeeds({ guest }: { guest: DenGuest }) {
+  if (!hasRecordedNeeds(guest)) return <span className="text-sm text-muted-foreground">No needs recorded yet.</span>
+  const water = [guest.needs_water_on_stage && "On stage", guest.water_temperature].filter(Boolean).join(", ")
+    || (guest.needs_water_on_stage === false ? "Not on stage" : null)
+  return (
+    <span className="flex flex-col gap-1.5 text-sm">
+      {guest.dietary_restrictions && (
+        <span className="flex items-start gap-1.5 text-warning">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words"><span className="font-medium">Dietary:</span> {guest.dietary_restrictions}</span>
+        </span>
+      )}
+      {guest.food_preferences && <NeedLine icon={UtensilsCrossed} label="Food" value={guest.food_preferences} />}
+      {water && <NeedLine icon={Droplets} label="Water" value={water} />}
+      {guest.needs_face_towels != null && <NeedLine icon={Shirt} label="Face towels" value={guest.needs_face_towels ? "Yes" : "No"} />}
+      {guest.special_requirements && <NeedLine icon={NotebookPen} label="Special" value={guest.special_requirements} />}
+    </span>
+  )
+}
+
+function NeedLine({ icon: Icon, label, value }: { icon: LucideIcon; label: string; value: string }) {
+  return (
+    <span className="flex items-start gap-1.5">
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+      <span className="min-w-0 whitespace-pre-line break-words"><span className="font-medium">{label}:</span> {value}</span>
+    </span>
   )
 }
 
@@ -211,6 +260,7 @@ type GuestRecordProps = {
   programId: string | null
   currentUserId: string | null
   canManage: boolean
+  canEditNeeds: boolean
 }
 
 function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: DenGuest | null; onClose: () => void }) {
@@ -225,7 +275,7 @@ function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: D
   )
 }
 
-function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange }: GuestRecordProps & {
+function GuestRecord({ guest, programId, currentUserId, canManage, canEditNeeds, onDirtyChange }: GuestRecordProps & {
   guest: DenGuest
   onDirtyChange: (dirty: boolean) => void
 }) {
@@ -236,7 +286,10 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
   const [category, setCategory] = useState<DenGuestNoteCategory>("preference")
   const [text, setText] = useState("")
   const guestId = guest.id
-  const dirty = Boolean(text.trim())
+  const [editingNeeds, setEditingNeeds] = useState(false)
+  const dirty = Boolean(text.trim()) || editingNeeds
+  // One object per row from the server: the card keeps what was just saved until a newer row arrives.
+  const papa = useMemo(() => ({ ...guest, entourage_count: guest.entourage }), [guest])
   useEffect(() => {
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
@@ -264,9 +317,14 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
     },
   })
 
-  const refresh = () => {
+  const refresh = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: DEN_GUESTS_KEY })
     queryClient.invalidateQueries({ queryKey: DEN_PLAN_KEY })
+  }, [queryClient])
+  const needsSaved = () => {
+    refresh()
+    // The meal orders show the same dietary needs.
+    queryClient.invalidateQueries({ queryKey: ["papa-meal-order-papas"] })
   }
 
   const addNote = useMutation({
@@ -331,17 +389,15 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
             </DialogHeader>
 
             <section className="mt-2 space-y-3">
-              <h3 className="flex items-center gap-2 text-sm font-semibold">
-                <UtensilsCrossed className="h-4 w-4" aria-hidden="true" />
-                Hospitality profile
-              </h3>
-              <dl className="grid gap-3 rounded-xl border p-3 sm:grid-cols-2">
-                <Field label="Dietary needs" value={guest.dietary_restrictions} />
-                <Field label="Food preferences" value={guest.food_preferences} />
-                <Field label="Water" value={guest.water_temperature} />
-                <Field label="Special requirements" value={guest.special_requirements} />
-              </dl>
-              <p className="text-xs text-muted-foreground">These details come from the guest&apos;s profile, which leadership maintains. Add what the Den learns as a note below.</p>
+              <PapaBriefingCard
+                heading="What the Den prepares"
+                papa={papa}
+                config={ROLE_BRIEFING_CONFIG.head_noscar_den}
+                canEdit={canEditNeeds}
+                onSaved={needsSaved}
+                onEditingChange={setEditingNeeds}
+              />
+              <p className="text-xs text-muted-foreground">These details are the Papa&apos;s own record. Add what the Den learns as a note below.</p>
             </section>
 
             {earlier.isError && earlier.data === undefined && (

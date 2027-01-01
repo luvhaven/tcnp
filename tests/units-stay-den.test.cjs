@@ -49,7 +49,7 @@ test('missing Den notes are never passed off as "no allergies"', () => {
   assert.equal(caveat({ readable: false, shown: 1 }), null)
   const source = read('components/den/PapaMealOrders.tsx')
   assert.match(source, /activeOnProgramme === true/, 'a Den member off the programme cannot read its notes')
-  assert.match(source, /queryKey: \[\.\.\.DEN_GUESTS_KEY, "food-notes"/, 'a note added on the Guests tab must reach the orders')
+  assert.match(source, /queryKey: \[\.\.\.DEN_GUESTS_KEY, "food-notes"/, 'a note added on the Papas & needs tab must reach the orders')
 })
 
 test('the list for the vendor counts confirmed and served plates, not drafts or cancelled ones', () => {

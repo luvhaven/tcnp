@@ -127,7 +127,7 @@ const BASE_HREFS = [
 ]
 
 /** What the HOP of an open programme needs to run it (lib/programme-head.ts). */
-const PROGRAMME_HEAD_HREFS = ["/journeys", "/incidents"]
+const PROGRAMME_HEAD_HREFS = ["/journeys", "/incidents", "/tango"]
 
 /**
  * Who may open the Audit Log: platform admins and Command (SQL is_admin()),
