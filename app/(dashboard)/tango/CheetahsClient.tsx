@@ -28,6 +28,8 @@ import { NOTHING_SAVED, mustSave } from '@/lib/save-check'
 import { useProgrammes } from '@/lib/use-programmes'
 import { formatLagosTime } from '@/lib/lagos-date'
 import { motion, AnimatePresence } from "framer-motion"
+import { KnownCheetahPicker } from "@/components/tango/FleetPicker"
+import { cheetahWithPlate } from "@/lib/fleet-reuse"
 import TangoOperations from "@/components/tango/TangoOperations"
 import { driverOptionLabel, driverShortBlocker, lagosDate, rethrowDriverError, useTangoDriverRoster } from "@/components/tango/DriversPanel"
 
@@ -124,6 +126,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   const queryClient = useQueryClient()
 
   const [dialogOpen, setDialogOpen] = useState(false)
+  // Adding starts from the Cheetahs already in the fleet; the empty form is for a new car.
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [editingCheetah, setEditingCheetah] = useState<Cheetah | null>(null)
   const [expandedFlower, setExpandedFlower] = useState<string | null>(null)
 
@@ -177,8 +181,17 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       } else {
         // Read just before saving, and stop if it fails: guessing here would
         // put two cars on the radio under one call sign.
-        const { data: existing, error: readError } = await supabase.from('cheetahs').select('call_sign').limit(1000)
+        const { data: existing, error: readError } = await supabase.from('cheetahs').select('id, call_sign, registration_number, reg_no, status').limit(1000)
         if (readError) throw readError
+        // One car is one record. A second would split its mileage and checks.
+        const same = cheetahWithPlate(payload.data.registration_number, existing ?? [])
+        if (same) {
+          const name = same.call_sign || 'A Cheetah'
+          throw new UserFacingError(`${name} already has the plate ${same.registration_number || same.reg_no}. ${
+            !canManage ? 'Ask the Tango head to put it on your programme.'
+              : same.status === 'retired' ? 'It is retired: edit it and set its status to Available to use it again.'
+                : 'Close this form, press Add Cheetahs and tick it to use it again.'}`)
+        }
         const callSign = nextCheetahCallSign((existing ?? []).map(row => row.call_sign))
         // driver_name / driver_phone are optional now and copied from the default driver.
         const { error } = await (supabase as any).from('cheetahs').insert([{ ...payload.data, call_sign: callSign }])
@@ -297,12 +310,20 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     deleteMutation.mutate(cheetah.id)
   }
 
-  const openCreateDialog = () => {
+  const openCreateDialog = (start?: Pick<CheetahFormState, 'registration_number' | 'program_id'>) => {
+    setPickerOpen(false)
     setEditingCheetah(null)
-    const blank = blankCheetahForm()
+    const blank = { ...blankCheetahForm(), ...start }
     setFormData(blank)
     setOpenedForm(blank)
     setDialogOpen(true)
+  }
+
+  // Putting an existing car on a programme changes its record, so someone who
+  // may only add new ones goes straight to the form.
+  const openAdd = () => {
+    if (canManage && cheetahs.length > 0) setPickerOpen(true)
+    else openCreateDialog()
   }
 
   return (
@@ -313,9 +334,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         badge="Cheetah Fleet & Transport"
         description="Cheetahs, their drivers and FLOWER safety checks."
         actions={canAdd && (
-          <Button onClick={openCreateDialog}>
+          <Button onClick={openAdd}>
             <Plus aria-hidden="true" />
-            Add New Cheetah
+            Add Cheetahs
           </Button>
         )}
       />
@@ -369,7 +390,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                 {canAdd ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
               </p>
               {canAdd && (
-                <Button className="mt-4" onClick={openCreateDialog}>
+                <Button className="mt-4" onClick={openAdd}>
                   <Plus className="mr-2 h-4 w-4" />
                   Add Vehicle
                 </Button>
@@ -404,6 +425,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                         <p className="mt-1 truncate text-xs text-muted-foreground">
                           {cheetah.color} • Capacity: {cheetah.capacity} passengers
                         </p>
+                        {cheetah.programs?.name && (
+                          <p className="mt-1 truncate text-xs text-muted-foreground">Programme: {cheetah.programs.name}</p>
+                        )}
                         {cheetah.driver_name && (
                           <p className="mt-1 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             <UserRound className="h-3 w-3 shrink-0" aria-hidden="true" />
@@ -484,6 +508,25 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
           </ListState>
         </CardContent>
       </Card>
+
+      {/* Add: the Cheetahs already in the fleet first */}
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Add Cheetahs</DialogTitle>
+            <DialogDescription>Tick the cars to use again on a programme, or create a new one.</DialogDescription>
+          </DialogHeader>
+          <KnownCheetahPicker
+            cheetahs={cheetahs}
+            programmes={programs}
+            onAdded={() => {
+              setPickerOpen(false)
+              void queryClient.invalidateQueries({ queryKey: ['cheetahs'] })
+            }}
+            onCreateNew={openCreateDialog}
+          />
+        </DialogContent>
+      </Dialog>
 
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
