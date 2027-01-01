@@ -38,12 +38,13 @@ type Cheetah = {
   call_sign: string
   registration_number: string
   reg_no: string | null
-  make: string
-  model: string
-  year: number
-  color: string
+  /** Only the plate is required, so any of these may be missing. */
+  make: string | null
+  model: string | null
+  year: number | null
+  color: string | null
   status: string
-  capacity: number
+  capacity: number | null
   fuel_status: string | null
   program_id: string | null
   features: string | null
@@ -66,16 +67,16 @@ type CheetahFormState = {
   default_driver_id: string
   make: string
   model: string
-  year: number
+  /** Year, capacity and mileage are text so one left empty saves as empty, not as a guess. */
+  year: string
   color: string
   status: string
-  capacity: number
+  capacity: string
   fuel_status: string
   program_id: string
   features: string
   last_maintenance: string
   next_maintenance: string
-  /** Kept as text so an unrecorded mileage stays empty instead of saving as 0. */
   mileage: string
 }
 
@@ -103,15 +104,27 @@ function vehicleStatusLabel(status: string | null | undefined): string {
   return spaced.charAt(0).toUpperCase() + spaced.slice(1)
 }
 
+/** A whole number typed into the form, or null when it was left empty. */
+function wholeNumber(text: string): number | null {
+  const value = Number.parseInt(text.trim(), 10)
+  return Number.isFinite(value) && value >= 0 ? value : null
+}
+
+/** "Toyota Prado (2023) • EKY 21 JE", with whatever is on record. */
+function cheetahLine(cheetah: Pick<Cheetah, 'make' | 'model' | 'year' | 'registration_number' | 'reg_no'>): string {
+  const car = [cheetah.make, cheetah.model, cheetah.year ? `(${cheetah.year})` : null].filter(Boolean).join(' ')
+  return [car, cheetah.registration_number || cheetah.reg_no].filter(Boolean).join(' • ')
+}
+
 const blankCheetahForm = (): CheetahFormState => ({
   registration_number: '',
   default_driver_id: '',
   make: '',
   model: '',
-  year: new Date().getFullYear(),
+  year: '',
   color: '',
   status: 'available',
-  capacity: 4,
+  capacity: '',
   fuel_status: 'full',
   program_id: '',
   features: '',
@@ -243,30 +256,34 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     e.preventDefault()
 
     const trimmedRegNo = formData.registration_number.trim()
+    // The one required field; the browser lets a plate of only spaces through.
+    if (!trimmedRegNo) {
+      toast.error('Enter the registration number')
+      return
+    }
     const trimmedMake = formData.make.trim()
     const trimmedModel = formData.model.trim()
     const trimmedColor = formData.color.trim()
     const trimmedFeatures = formData.features.trim()
     const trimmedLastMaintenance = formData.last_maintenance.trim()
     const trimmedNextMaintenance = formData.next_maintenance.trim()
-    const parsedMileage = Number.parseInt(formData.mileage.trim(), 10)
 
     const basePayload: CheetahUpdatePayload = {
       reg_no: trimmedRegNo,
       registration_number: trimmedRegNo,
       default_driver_id: formData.default_driver_id || null,
-      make: trimmedMake,
-      model: trimmedModel,
-      year: formData.year,
-      color: trimmedColor,
+      make: trimmedMake || null,
+      model: trimmedModel || null,
+      year: wholeNumber(formData.year),
+      color: trimmedColor || null,
       status: formData.status,
-      capacity: formData.capacity,
+      capacity: wholeNumber(formData.capacity),
       fuel_status: formData.fuel_status.trim() || null,
       program_id: formData.program_id ? formData.program_id : null,
       features: trimmedFeatures ? trimmedFeatures : null,
       last_maintenance: trimmedLastMaintenance ? trimmedLastMaintenance : null,
       next_maintenance: trimmedNextMaintenance ? trimmedNextMaintenance : null,
-      mileage: Number.isFinite(parsedMileage) && parsedMileage >= 0 ? parsedMileage : null
+      mileage: wholeNumber(formData.mileage)
     }
 
     // Removing a default driver also clears the details copied from them.
@@ -285,12 +302,12 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     const opened: CheetahFormState = {
       registration_number: cheetah.registration_number || cheetah.reg_no || '',
       default_driver_id: cheetah.default_driver_id || '',
-      make: cheetah.make,
-      model: cheetah.model,
-      year: cheetah.year,
-      color: cheetah.color,
-      status: cheetah.status,
-      capacity: cheetah.capacity,
+      make: cheetah.make || '',
+      model: cheetah.model || '',
+      year: cheetah.year != null ? String(cheetah.year) : '',
+      color: cheetah.color || '',
+      status: cheetah.status || 'available',
+      capacity: cheetah.capacity != null ? String(cheetah.capacity) : '',
       fuel_status: cheetah.fuel_status || 'full',
       program_id: cheetah.program_id || '',
       features: cheetah.features || '',
@@ -423,11 +440,13 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                           {cheetah.call_sign || 'N/A'}
                         </p>
                         <p className="truncate text-sm text-muted-foreground">
-                          {cheetah.make} {cheetah.model} ({cheetah.year}) • {cheetah.registration_number}
+                          {cheetahLine(cheetah)}
                         </p>
-                        <p className="mt-1 truncate text-xs text-muted-foreground">
-                          {cheetah.color} • Capacity: {cheetah.capacity} passengers
-                        </p>
+                        {(cheetah.color || cheetah.capacity) && (
+                          <p className="mt-1 truncate text-xs text-muted-foreground">
+                            {[cheetah.color, cheetah.capacity ? `Capacity: ${cheetah.capacity} passengers` : null].filter(Boolean).join(' • ')}
+                          </p>
+                        )}
                         {cheetah.programs?.name && (
                           <p className="mt-1 truncate text-xs text-muted-foreground">Programme: {cheetah.programs.name}</p>
                         )}
@@ -610,10 +629,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
 
             <div className="grid gap-4 md:grid-cols-3">
               <div className="space-y-2">
-                <Label htmlFor="make">Make *</Label>
+                <Label htmlFor="make">Make</Label>
                 <Input
                   id="make"
-                  required
                   placeholder="e.g., Toyota"
                   value={formData.make}
                   onChange={(e) => setFormData({ ...formData, make: e.target.value })}
@@ -621,10 +639,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="model">Model *</Label>
+                <Label htmlFor="model">Model</Label>
                 <Input
                   id="model"
-                  required
                   placeholder="e.g., Land Cruiser"
                   value={formData.model}
                   onChange={(e) => setFormData({ ...formData, model: e.target.value })}
@@ -632,15 +649,16 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="year">Year *</Label>
+                <Label htmlFor="year">Year</Label>
                 <Input
                   id="year"
                   type="number"
-                  required
+                  inputMode="numeric"
+                  placeholder="e.g., 2023"
                   min="1990"
                   max={new Date().getFullYear() + 1}
                   value={formData.year}
-                  onChange={(e) => setFormData({ ...formData, year: parseInt(e.target.value) })}
+                  onChange={(e) => setFormData({ ...formData, year: e.target.value })}
                 />
               </div>
 
@@ -660,10 +678,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
 
             <div className="grid grid-cols-2 gap-3 nav:grid-cols-4">
               <div className="space-y-2">
-                <Label htmlFor="color">Color *</Label>
+                <Label htmlFor="color">Color</Label>
                 <Input
                   id="color"
-                  required
                   placeholder="e.g., Black"
                   value={formData.color}
                   onChange={(e) => setFormData({ ...formData, color: e.target.value })}
@@ -671,23 +688,23 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="capacity">Capacity *</Label>
+                <Label htmlFor="capacity">Capacity</Label>
                 <Input
                   id="capacity"
                   type="number"
-                  required
+                  inputMode="numeric"
+                  placeholder="e.g., 4"
                   min="1"
                   max="20"
                   value={formData.capacity}
-                  onChange={(e) => setFormData({ ...formData, capacity: parseInt(e.target.value) })}
+                  onChange={(e) => setFormData({ ...formData, capacity: e.target.value })}
                 />
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="fuel_status">Fuel Status *</Label>
+                <Label htmlFor="fuel_status">Fuel Status</Label>
                 <select
                   id="fuel_status"
-                  required
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                   value={formData.fuel_status}
                   onChange={(e) => setFormData({ ...formData, fuel_status: e.target.value })}
@@ -701,10 +718,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               </div>
 
               <div className="space-y-2">
-                <Label htmlFor="status">Status *</Label>
+                <Label htmlFor="status">Status</Label>
                 <select
                   id="status"
-                  required
                   className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-base sm:text-sm ring-offset-background focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2"
                   value={formData.status}
                   onChange={(e) => setFormData({ ...formData, status: e.target.value })}
