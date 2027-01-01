@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createClient } from "@/lib/supabase/client"
 import { notifyError } from "@/lib/notify"
-import { useProgrammes } from "@/lib/use-programmes"
+import { isOpenProgramme, useProgrammes } from "@/lib/use-programmes"
 import {
   knownDrivers, matchesFleetSearch, putCheetahsOnProgramme, rosterKnownDrivers, usualCheetah,
   type FleetCheetah, type FleetDriver, type KnownDriver, type RosterRow,
@@ -161,21 +161,23 @@ const callSignOf = (cheetah: FleetCheetah) => cheetah.call_sign || cheetah.regis
 type CheetahRecord = FleetCheetah & { make?: string | null; model?: string | null; color?: string | null; driver_name?: string | null }
 
 /** Puts Cheetahs already in the fleet on a programme. */
-export function KnownCheetahPicker({ cheetahs, programmes, onAdded, onCreateNew }: {
+export function KnownCheetahPicker({ cheetahs, programmes, asMember, onAdded, onCreateNew }: {
   cheetahs: readonly CheetahRecord[]
-  /** Open programmes only. */
+  /** The open programmes this officer may add to. */
   programmes: readonly Programme[]
+  /** A plain Tango member, saving through the database function for members. */
+  asMember?: boolean
   onAdded: () => void
   onCreateNew: (start: { registration_number: string; program_id: string }) => void
 }) {
   const supabase = createClient()
   const { programmes: everyProgramme } = useProgrammes()
   const names = useMemo(() => new Map(everyProgramme.map((programme) => [programme.id, programme.name])), [everyProgramme])
-  const open = new Set(programmes.map((programme) => programme.id))
+  const open = new Set(everyProgramme.filter(isOpenProgramme).map((programme) => programme.id))
 
   const add = useMutation({
     mutationFn: async ({ keys, programmeId }: { keys: string[]; programmeId: string }) =>
-      ({ asked: keys, changed: await putCheetahsOnProgramme(supabase as any, keys, programmeId), programmeId }),
+      ({ asked: keys, changed: await putCheetahsOnProgramme(supabase as any, keys, programmeId, asMember), programmeId }),
     onSuccess: ({ asked, changed, programmeId }) => {
       const one = asked.length === 1 ? cheetahs.find((cheetah) => cheetah.id === asked[0]) : undefined
       toast.success(`${one ? callSignOf(one) : `${changed} Cheetah${changed === 1 ? "" : "s"}`} added to ${names.get(programmeId) ?? "the programme"}.`)
@@ -218,14 +220,16 @@ export function KnownCheetahPicker({ cheetahs, programmes, onAdded, onCreateNew 
 }
 
 /** Puts drivers already on record on a programme's roster. */
-export function KnownDriverPicker<T extends FleetDriver>({ drivers, cheetahs, assignments, programmes, startProgrammeId, userId, photoById, blockerFor, describeError, onAdded, onCreateNew }: {
+export function KnownDriverPicker<T extends FleetDriver>({ drivers, cheetahs, assignments, programmes, startProgrammeId, userId, asMember, photoById, blockerFor, describeError, onAdded, onCreateNew }: {
   drivers: readonly T[]
   cheetahs: readonly FleetCheetah[]
   assignments: readonly RosterRow[]
-  /** Open programmes only. */
+  /** The open programmes this officer may add to. */
   programmes: readonly Programme[]
   startProgrammeId?: string
   userId: string
+  /** A plain Tango member, saving through the database function for members. */
+  asMember?: boolean
   photoById?: ReadonlyMap<string, string>
   /** Why the driver cannot work on that programme ('' = none chosen yet), or null. */
   blockerFor: (driver: T, programmeId: string) => string | null
@@ -237,12 +241,12 @@ export function KnownDriverPicker<T extends FleetDriver>({ drivers, cheetahs, as
   const supabase = createClient()
   const { programmes: everyProgramme } = useProgrammes()
   const names = useMemo(() => new Map(everyProgramme.map((programme) => [programme.id, programme.name])), [everyProgramme])
-  const openProgrammeIds = programmes.map((programme) => programme.id)
+  const openProgrammeIds = everyProgramme.filter(isOpenProgramme).map((programme) => programme.id)
   const people = knownDrivers(drivers, (driver) => !blockerFor(driver, ""))
 
   const add = useMutation({
     mutationFn: async ({ chosen, programmeId }: { chosen: KnownDriver<T>[]; programmeId: string }) =>
-      ({ ...await rosterKnownDrivers(supabase as any, chosen, programmeId, { userId, cheetahs, openProgrammeIds }), programmeId }),
+      ({ ...await rosterKnownDrivers(supabase as any, chosen, programmeId, { userId, cheetahs, openProgrammeIds, asMember }), programmeId }),
     onSuccess: ({ added, skipped, programmeId }) => {
       const programme = names.get(programmeId) ?? "the programme"
       if (added.length > 0) toast.success(`${added.length === 1 ? added[0].driver.full_name : `${added.length} drivers`} added to ${programme}.`)

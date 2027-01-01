@@ -166,6 +166,10 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // Adding only: also a Tango member who is active on an open programme
   // (cheetahs_tango_programme_member_add). Editing and deleting stay with canManage.
   const canAdd = canManage || tangoAccess.canAddRecords
+  // Using an existing car again: everywhere for those who manage the fleet, and
+  // on their own open programmes for a Tango member.
+  const reuseProgrammes = canManage ? programs : programs.filter(programme => tangoAccess.addToProgrammeIds.includes(programme.id))
+  const canReuse = canManage || reuseProgrammes.length > 0
   // Only the vehicle form reads the drivers here, so ask when it opens.
   const rosterQuery = useTangoDriverRoster(canAdd && dialogOpen)
   const flowerToday = useTodaysFlowerLogs(canRunFlower)
@@ -188,8 +192,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         if (same) {
           const name = same.call_sign || 'A Cheetah'
           throw new UserFacingError(`${name} already has the plate ${same.registration_number || same.reg_no}. ${
-            !canManage ? 'Ask the Tango head to put it on your programme.'
-              : same.status === 'retired' ? 'It is retired: edit it and set its status to Available to use it again.'
+            !canReuse ? 'Ask the Tango head to put it on your programme.'
+              : same.status === 'retired' ? `It is retired: ${canManage ? 'edit it and set' : 'ask the Tango head to set'} its status to Available to use it again.`
                 : 'Close this form, press Add Cheetahs and tick it to use it again.'}`)
         }
         const callSign = nextCheetahCallSign((existing ?? []).map(row => row.call_sign))
@@ -319,10 +323,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     setDialogOpen(true)
   }
 
-  // Putting an existing car on a programme changes its record, so someone who
-  // may only add new ones goes straight to the form.
+  // Someone who may only add new cars goes straight to the form.
   const openAdd = () => {
-    if (canManage && cheetahs.length > 0) setPickerOpen(true)
+    if (canReuse && cheetahs.length > 0) setPickerOpen(true)
     else openCreateDialog()
   }
 
@@ -518,7 +521,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
           </DialogHeader>
           <KnownCheetahPicker
             cheetahs={cheetahs}
-            programmes={programs}
+            programmes={reuseProgrammes}
+            asMember={!canManage}
             onAdded={() => {
               setPickerOpen(false)
               void queryClient.invalidateQueries({ queryKey: ['cheetahs'] })

@@ -7,6 +7,7 @@ export type { UnitSlug, UnitMembership } from '@/lib/unit-access'
 
 const supabase = createClient()
 const NO_MEMBERSHIPS: UnitMembership[] = []
+const NO_PROGRAMMES: string[] = []
 
 /**
  * One cached query for all of the signed-in officer's active memberships, so
@@ -103,6 +104,21 @@ export function useUnitAccess(unit: UnitSlug) {
   })
   const canAddRecords = unit === 'tango' && access.isMember && addQuery.data === true
 
+  // The open programmes they are on, and so may put existing Cheetahs and
+  // drivers on (tango_programmes_to_add_to). Before the database has the
+  // function the answer is none, and they keep the plain "add new" form.
+  const programmesQuery = useQuery({
+    queryKey: ['unit-access', 'tango-programmes-to-add-to', currentUser?.id ?? null] as const,
+    queryFn: async (): Promise<string[]> => {
+      const { data, error } = await (supabase as any).rpc('tango_programmes_to_add_to')
+      if (error) return []
+      return (data ?? []) as string[]
+    },
+    enabled: canAddRecords && Boolean(currentUser?.id),
+    staleTime: 60 * 1000,
+    retry: false,
+  })
+
   return {
     currentUser,
     ...access,
@@ -111,6 +127,8 @@ export function useUnitAccess(unit: UnitSlug) {
     isProgrammeLead: programmeLead,
     /** Tango only: may add (not edit or delete) drivers and Cheetahs while on an open programme. */
     canAddRecords,
+    /** Tango only: programmes a plain member may put existing Cheetahs and drivers on. Empty for everyone else. */
+    addToProgrammeIds: canAddRecords ? programmesQuery.data ?? NO_PROGRAMMES : NO_PROGRAMMES,
     loadFailed,
     isLoading: isLoading || (leadQuery.isLoading && leadQuery.fetchStatus !== 'idle'),
   }

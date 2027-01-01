@@ -20,7 +20,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { KnownDriverPicker } from "@/components/tango/FleetPicker"
-import { driverWithPhone } from "@/lib/fleet-reuse"
+import { driverWithPhone, memberRoster } from "@/lib/fleet-reuse"
 import DriverProfileDialog, { Stars, useDriverProfileSummaries } from "@/components/tango/DriverProfileDialog"
 
 // ─── Pure helpers (mirrored by supabase/migrations/20261116193000_tango_drivers.sql) ───
@@ -334,6 +334,8 @@ type DriversPanelProps = {
   canEdit: boolean
   /** Add a driver only: also true for a Tango member active on an open programme. Defaults to canEdit. */
   canAdd?: boolean
+  /** Programmes a plain member may put existing drivers on, when they cannot edit the roster. */
+  addToProgrammeIds?: readonly string[]
   /** Licence numbers: tango.canCoordinate only (Command does not see them). */
   canSeeLicences: boolean
   /** Unit access is still loading: show a skeleton rather than "no access". */
@@ -348,7 +350,7 @@ const emptyAssignment: AssignmentForm = { driver_id: "", cheetah_id: "", role: "
 
 const vehicleLabel = (cheetah: any) => cheetah?.call_sign || cheetah?.registration_number || cheetah?.reg_no || "Cheetah"
 
-export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
+export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, addToProgrammeIds = [], canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -435,9 +437,11 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       if (!userId) throw new UserFacingError("Sign in again before saving a driver")
       const joinRoster = async (driver: { id: string; full_name: string }) => {
         if (!joinProgramId) return
-        const { error } = await (supabase as any).from("tango_driver_assignments").insert({
-          program_id: joinProgramId, driver_id: driver.id, cheetah_id: null, role: "primary", status: "assigned", assigned_by: userId,
-        })
+        const { error } = canEdit
+          ? await (supabase as any).from("tango_driver_assignments").insert({
+            program_id: joinProgramId, driver_id: driver.id, cheetah_id: null, role: "primary", status: "assigned", assigned_by: userId,
+          })
+          : await (supabase as any).rpc("tango_roster_drivers", memberRoster(joinProgramId, [{ driver_id: driver.id, cheetah_id: null }]))
         // The driver is saved by now, so a refusal here must not look like a failed save.
         if (error) notifyError(new UserFacingError(`${driver.full_name} was saved, but is not on the roster. ${guardErrorMessage(error) ?? duplicateErrorMessage(error) ?? "Add them from Programme driver roster."}`), "The driver was saved, but is not on the roster")
       }
@@ -573,10 +577,11 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
     setDialogOpen(true)
   }
 
-  // The roster belongs to the coordinators, so someone who may only add a
-  // driver goes straight to the form.
+  // Coordinators add to any open programme, a Tango member to their own.
+  // Someone who may only add a new driver goes straight to the form.
+  const reuseProgrammes = canEdit ? programs : programs.filter((program: any) => addToProgrammeIds.includes(program.id))
   const openAdd = () => {
-    if (canEdit && roster.length > 0 && programs.length > 0) setPickerOpen(true)
+    if (roster.length > 0 && reuseProgrammes.length > 0) setPickerOpen(true)
     else openCreate()
   }
 
@@ -624,7 +629,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
     if (known) {
       const sure = await confirm({
         title: "Already on record?",
-        message: `${known.full_name} has this phone number. ${canEdit ? "To use them on another programme, go back, press Add drivers and tick their name." : "Ask the Tango head to put them on your programme's roster."} Add a new driver only if this is someone else.`,
+        message: `${known.full_name} has this phone number. ${reuseProgrammes.length > 0 ? "To use them on another programme, go back, press Add drivers and tick their name." : "Ask the Tango head to put them on your programme's roster."} Add a new driver only if this is someone else.`,
         confirmText: "Add a new driver",
       })
       if (!sure) return
@@ -896,9 +901,10 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
             drivers={roster}
             cheetahs={cheetahs}
             assignments={assignments}
-            programmes={programs}
+            programmes={reuseProgrammes}
             startProgrammeId={selectedProgramId}
             userId={userId ?? ""}
+            asMember={!canEdit}
             photoById={summaries.data?.photoById}
             blockerFor={(driver, id) => driverShortBlocker(driver, programmeNeededUntil(programs.find((program: any) => program.id === id)), today)}
             describeError={(error) => {

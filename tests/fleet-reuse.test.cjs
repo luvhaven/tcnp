@@ -19,7 +19,7 @@ const plain = value => JSON.parse(JSON.stringify(value))
 class UserFacingError extends Error {}
 const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/lib/music-ministers': {} })
 const saveCheck = compile('lib/save-check.ts', { '@/lib/notify': { UserFacingError, databaseRefusal: () => null } })
-const fleet = compile('lib/fleet-reuse.ts', { '@/lib/papa-reuse': papaReuse, '@/lib/save-check': saveCheck })
+const fleet = compile('lib/fleet-reuse.ts', { '@/lib/papa-reuse': papaReuse, '@/lib/save-check': saveCheck, '@/lib/notify': { UserFacingError } })
 
 const driver = (id, full_name, phone, rest = {}) => ({ id, full_name, phone, ...rest })
 const car = (id, rest = {}) => ({ id, call_sign: `CHEETAH-${id}`, registration_number: `ABC-${id}-XY`, status: 'available', program_id: null, default_driver_id: null, ...rest })
@@ -47,7 +47,9 @@ function database(tables, { failInsert = null } = {}) {
     }
     return q
   }
-  return { client: { from }, writes }
+  const calls = []
+  const rpc = async (name, args) => { calls.push([name, args]); return { data: (args.target_cheetahs ?? []).length, error: null } }
+  return { client: { from, rpc }, writes, calls }
 }
 
 test('one number plate is one car, however it is typed, and a placeholder is not a plate', () => {
@@ -109,6 +111,18 @@ test('drivers join the roster in one insert; whoever a colleague just added is s
   await assert.rejects(fleet.rosterKnownDrivers(refused.client, people, 'p2', { userId: 'me', cheetahs: [], openProgrammeIds: [] }), error => error.hint === 'tango_driver_guard')
 })
 
+test('a Tango member saves through the functions made for members', async () => {
+  const db = database({ tango_driver_assignments: [row('b')] })
+  assert.equal(await fleet.putCheetahsOnProgramme(db.client, ['1', '2'], 'p2', true), 2)
+  const people = fleet.knownDrivers([driver('a', 'Ade', '08031234567'), driver('b', 'Bisi', '08031234568'), driver('c', 'Chidi', '08031234569')], () => true)
+  const result = await fleet.rosterKnownDrivers(db.client, people, 'p2', { userId: 'me', cheetahs: [car('1', { default_driver_id: 'a' })], openProgrammeIds: ['p2'], asMember: true })
+  assert.deepEqual(plain([result.added.map(p => p.key), result.skipped.map(p => p.key)]), [['a', 'c'], ['b']])
+  assert.deepEqual(plain(db.calls[1]), ['tango_roster_drivers', { target_program: 'p2', target_drivers: ['a', 'c'], target_cheetahs: ['1', null] }])
+  assert.equal(db.writes.length, 0)
+  const none = { rpc: async () => ({ data: 0, error: null }) }
+  await assert.rejects(fleet.putCheetahsOnProgramme(none, ['gone'], 'p2', true), UserFacingError)
+})
+
 // ─── The Cheetahs page in jsdom ──────────────────────────────────────────────
 
 let JSDOM
@@ -130,17 +144,17 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     { ...car('004'), make: 'Ford', model: 'Transit' },
   ]
   const programmes = [{ id: 'p2', name: 'New Year', status: 'active' }, { id: 'p3', name: 'Retreat', status: 'planning' }, { id: 'old', name: 'Easter', status: 'completed' }]
-  let access = { canManage: true }, said = []
+  let access = { canManage: true, addToProgrammeIds: [] }, said = []
   let db = database({ cheetahs })
   const box = tag => ({ children, className }) => h(tag, { className }, children)
   const imports = {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
-    '@/lib/supabase/client': { createClient: () => ({ from: table => db.client.from(table) }) },
+    '@/lib/supabase/client': { createClient: () => ({ from: table => db.client.from(table), rpc: (...args) => db.client.rpc(...args) }) },
     '@/lib/notify': { notifyError: error => said.push(error.message), UserFacingError },
     sonner: { toast: { success: message => said.push(message), info: message => said.push(message) } },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/hooks/useUnitAccess': { useUnitAccess: () => access },
-    '@/lib/use-programmes': { useProgrammes: ({ openOnly } = {}) => ({ programmes: programmes.filter(p => !openOnly || p.status !== 'completed') }) },
+    '@/lib/use-programmes': { isOpenProgramme: p => p.status !== 'completed', useProgrammes: ({ openOnly } = {}) => ({ programmes: programmes.filter(p => !openOnly || p.status !== 'completed') }) },
     '@/lib/save-check': saveCheck, '@/lib/fleet-reuse': fleet,
     '@/lib/lagos-date': { formatLagosTime: () => '' },
     '@/components/cheetahs/FlowerChecklist': { __esModule: true, default: () => null, useTodaysFlowerLogs: () => ({}) },
@@ -181,7 +195,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
   })
   let opened = 0
   const open = async (given = { canManage: true }) => {
-    access = given; said = []; db = database({ cheetahs })
+    access = { addToProgrammeIds: [], ...given }; said = []; db = database({ cheetahs })
     await act(async () => root.render(h(Page, { key: opened += 1, initialCheetahs: cheetahs })))
     await act(async () => button('Add Cheetahs').click())
   }
@@ -239,6 +253,23 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     await fillNew('KJA 900 BB')
     assert.equal(db.writes.length, 1)
     assert.deepEqual(plain([db.writes[0].insert[0].call_sign, db.writes[0].insert[0].program_id]), ['CHEETAH-005', 'p3'])
+  })
+
+  await t.test('a Tango member uses cars again, on their own programme only, without writing the record', async () => {
+    await open({ canManage: false, canAddRecords: true, addToProgrammeIds: ['p3', 'old'] })
+    const choices = [...document.getElementById('fleet-picker-programme').options].map(option => option.value)
+    assert.deepEqual(choices, ['', 'p3'], 'not the other open programme, nor one that is over')
+    assert.equal(document.getElementById('fleet-picker-programme').value, 'p3')
+    assert.match(line('CHEETAH-001').textContent, /Now on New Year/, 'still running, though they are not on it')
+    await act(async () => line('CHEETAH-004').querySelector('input').click())
+    await act(async () => button('Add 1 Cheetah').click())
+    assert.deepEqual(plain(db.calls), [['tango_put_cheetahs_on_programme', { target_program: 'p3', target_cheetahs: ['004'] }]])
+    assert.equal(db.writes.length, 0)
+    assert.deepEqual(said, ['CHEETAH-004 added to Retreat.'])
+    await open({ canManage: false, canAddRecords: true, addToProgrammeIds: ['p3'] })
+    await act(async () => button('Create new Cheetah').click())
+    await fillNew('ABC-003-XY')
+    assert.match(said[0], /retired: ask the Tango head to set/)
   })
 
   await t.test('a member who may only add goes straight to the form', async () => {
