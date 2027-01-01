@@ -82,20 +82,8 @@ export function useChatNotifications(currentUserId: string | null) {
         presentNotification({ id: `chat:${msg.id}`, title: toastTitle, message: preview,
           kind: isMentioned ? 'mention' : 'chat', category: 'chat', persisted: false, onOpen: () => router.push(roomUrl) })
 
-        // An answer to this officer's own message is pushed by the server too,
-        // like a mention. Whose message it answers is asked only when that
-        // decides whether this device would be alerted twice.
-        const answersMe = async () => {
-          if (!msg.reply_to_id || msg.is_private) return false
-          try {
-            const { data } = await supabase.from('chat_messages').select('sender_id').eq('id', msg.reply_to_id).maybeSingle()
-            return data?.sender_id === currentUserId
-          } catch { return false }
-        }
-        const pushedToo = async () => (isMentioned || Boolean(msg.reply_to_id)) && await devicePushConnected() && (isMentioned || await answersMe())
-
         // System notification while the tab is in the background
-        if ((document.hidden || !document.hasFocus()) && !await pushedToo()) {
+        if ((document.hidden || !document.hasFocus()) && !(isMentioned && await devicePushConnected())) {
           void showSystemNotification(`TCNP — ${toastTitle}`, {
             body: preview,
             tag: `chat-${msg.id}`,

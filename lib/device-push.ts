@@ -374,7 +374,7 @@ export async function sendDeviceNotificationTest() {
     try { await request('POST', { action: 'test', endpoint: readState()?.endpoint }, { attempts: 1, timeout: 20000 }) }
     catch (error) {
       if ((error as PushError).status) throw error
-      throw new PushError('Could not reach TCNP, so no test was sent. Check your internet connection, then try again.', { retryable: true })
+      throw new PushError('Could not reach TCNP, so no test was sent. Please try again in a moment.', { retryable: true })
     }
   }
   try { await send() }

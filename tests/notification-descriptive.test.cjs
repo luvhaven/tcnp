@@ -144,9 +144,10 @@ test('a system alert is not shown where the officer turned alerts off, and the d
 })
 
 test('news that is also in the inbox is alerted once: by push, or by this page when there is no push', async () => {
-  const run = async ({ connected = false, desktop = false, alsoInInbox }) => {
+  const waits = []
+  const run = async ({ connected = false, desktop = false, alsoInInbox, late = false }) => {
     const order = []
-    const globals = { window: {}, document: { hidden: true, hasFocus: () => false }, Notification: { permission: 'granted' }, console }
+    const globals = { clearTimeout: () => {}, setTimeout: (done, ms) => { waits.push(ms); if (late) done(); return 1 }, window: {}, document: { hidden: true, hasFocus: () => false }, Notification: { permission: 'granted' }, console }
     globals.window.Notification = globals.Notification
     const { notificationService } = compile('lib/services/notificationService.ts', {
       '@/lib/notification-feedback': { playNotificationFeedback: () => {} }, '@/lib/device-push': { devicePushConnected: async () => connected }, '@/lib/native-shell': { isDesktopShell: () => desktop },
@@ -161,6 +162,9 @@ test('news that is also in the inbox is alerted once: by push, or by this page w
   assert.equal(await run({ connected: true }), 1, 'nothing else would tell them')
   assert.equal(await run({ connected: true, alsoInInbox: Promise.resolve(true) }), 0)
   assert.equal(await run({ connected: true, alsoInInbox: Promise.resolve(false) }), 1, 'the saving failed, so this is the only alert')
+  assert.equal(await run({ connected: true, alsoInInbox: Promise.reject(new Error('lost')) }), 1)
+  assert.equal(await run({ connected: true, alsoInInbox: new Promise(() => {}), late: true }), 1, 'no answer in time counts as not saved')
+  assert.ok(waits.every(ms => ms === 5_000))
 })
 
 test('a foreground reminder gives feedback even where system notifications are not allowed', async () => {

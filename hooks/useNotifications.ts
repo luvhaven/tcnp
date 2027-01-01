@@ -18,6 +18,8 @@ export { resolveNotificationRoute } from '@/lib/notification-route'
 
 // The bell shows the last 10 notifications
 const NOTIFICATION_PAGE_SIZE = 10
+// After a gap the desktop program raises this many of the alerts it missed, and every emergency
+const MISSED_ALERTS_SHOWN = 3
 
 /**
  * Sound identity comes from the event kind first (food_ready, mission_request,
@@ -78,6 +80,16 @@ export function useNotifications() {
   // What the list holds now, for events that arrive between renders.
   const held = useRef<AppNotification[]>([])
   useEffect(() => { held.current = notifications }, [notifications])
+  // Alerts that came over realtime. The chat listens on the same connection, so
+  // only for these can an open chat be trusted to show the message as well.
+  const cameLive = useRef(new Set<string>())
+  // Every alert this page has had, and the time of the newest one a load
+  // brought (null before the first): what is neither was missed.
+  const known = useRef<{ uid: string | null; ids: Set<string>; newest: number | null }>({ uid: null, ids: new Set(), newest: null })
+  const knownTo = useCallback((uid: string) => {
+    if (known.current.uid !== uid) known.current = { uid, ids: new Set(), newest: null }
+    return known.current
+  }, [])
 
   /** Saves these alerts as read, and takes them out of the phone's tray. */
   const saveRead = useCallback(async (ids: string[], uid: string | null) => {
@@ -103,40 +115,48 @@ export function useNotifications() {
     try { await saveRead(due, uid) } catch { /* Still unread in the bell. */ } finally { for (const id of due) settling.current.delete(id) }
   }, [saveRead])
 
+  const openAlert = useCallback((n: AppNotification, uid: string) => {
+    void settle([n.id], uid)
+    const url = resolveNotificationRoute(n)
+    if (url) router.push(url)
+    else document.getElementById('notification-bell')?.click()
+  }, [router, settle])
+
+  // The computer's own alert, for the desktop program, which has no push. In
+  // the words a phone gets: a locked computer shows its alerts too.
+  const raiseOnDesktop = useCallback((n: AppNotification, uid: string) => {
+    const { title, body } = describeNotificationForDevice(n)
+    // A chat alert takes the name useChatNotifications uses, so the two replace each other.
+    void showSystemNotification(title, {
+      body, tag: trayTags(n).at(-1), requireInteraction: n.type === 'broken_arrow', onClick: () => openAlert(n, uid),
+    })
+  }, [openAlert])
+
   const receiveNotification = useCallback((incoming: AppNotification, uid: string) => {
     if (incoming.user_id !== uid) return
+    const { ids } = knownTo(uid)
+    const isNew = !ids.has(incoming.id)
+    ids.add(incoming.id)
     setNotifications(prev => prev.some(n => n.id === incoming.id) ? prev : [incoming, ...prev.slice(0, NOTIFICATION_PAGE_SIZE - 1)])
     if (incoming.is_read) { void closeDeviceNotifications(trayTags(incoming)); return }
-    // The chat is open at its newest message: this one is being read there.
-    if (isBeingRead(incoming)) {
+    // The chat is open at its newest message: this one is being read there. Not
+    // when realtime missed the alert: the chat has probably missed it too.
+    if (cameLive.current.has(incoming.id) && isBeingRead(incoming)) {
       void settle([incoming.id], uid)
       // An answer in a chat the officer is looking at needs no banner over it.
       if (incoming.metadata?.kind === 'reply') return
     }
     const messageId = incoming.metadata?.message_id
-    const open = () => {
-      void settle([incoming.id], uid)
-      const url = resolveNotificationRoute(incoming)
-      if (url) router.push(url)
-      else document.getElementById('notification-bell')?.click()
-    }
     presentNotification({
       id: typeof messageId === 'string' ? `chat:${messageId}` : incoming.id,
       title: incoming.title, message: incoming.message, kind: resolveChimeKey(incoming),
       category: incoming.type === 'broken_arrow' ? 'emergency' : incoming.type === 'chat' ? 'chat' : 'update',
-      onOpen: open,
+      onOpen: () => openAlert(incoming, uid),
     })
-    // The desktop program has no push, so while its window is minimised or
-    // behind another one the computer's own alert is raised here. A mention or
-    // a reply is left to useChatNotifications, which already raises it. In the
-    // words a phone gets: a locked computer shows its alerts too.
-    if (isDesktopShell() && (document.hidden || !document.hasFocus()) && typeof messageId !== 'string') {
-      const { title, body } = describeNotificationForDevice(incoming)
-      void showSystemNotification(title, {
-        body, tag: `tcnp-${incoming.id}`, requireInteraction: incoming.type === 'broken_arrow', onClick: open,
-      })
-    }
-  }, [router, settle])
+    // The desktop window is minimised or behind another one. A mention or a
+    // reply is left to useChatNotifications, which already raises it.
+    if (isNew && isDesktopShell() && (document.hidden || !document.hasFocus()) && typeof messageId !== 'string') raiseOnDesktop(incoming, uid)
+  }, [knownTo, openAlert, raiseOnDesktop, settle])
 
   const loadNotifications = useCallback(async (uid: string) => {
     try {
@@ -154,15 +174,27 @@ export function useNotifications() {
       setLoadError(false)
       // Read here or on another device since: nothing left to alert about.
       void closeDeviceNotifications(notifs.filter((n) => n.is_read).flatMap(trayTags))
-      void settle(notifs.filter((n) => !n.is_read && isBeingRead(n)).map((n) => n.id), uid)
       void refreshUnreadTotal(uid)
+
+      // What came while the connection was down or the computer asleep. Older
+      // ones moving up after a dismissal are not news, nor is the first load.
+      const seen = knownTo(uid)
+      const since = seen.newest
+      const missed = since === null ? [] : notifs.filter((n) => !n.is_read && !seen.ids.has(n.id) && new Date(n.created_at).getTime() > since)
+      for (const n of notifs) seen.ids.add(n.id)
+      seen.newest = Math.max(since ?? 0, ...notifs.map((n) => new Date(n.created_at).getTime()))
+      if (isDesktopShell()) {
+        const emergencies = missed.filter((n) => n.type === 'broken_arrow')
+        const others = missed.filter((n) => n.type !== 'broken_arrow').slice(0, Math.max(0, MISSED_ALERTS_SHOWN - emergencies.length))
+        for (const n of [...emergencies, ...others]) raiseOnDesktop(n, uid)
+      }
     } catch (err) {
       console.warn('[useNotifications] load failed:', err)
       setLoadError(true)
     } finally {
       setLoading(false)
     }
-  }, [supabase, refreshUnreadTotal, settle])
+  }, [supabase, refreshUnreadTotal, knownTo, raiseOnDesktop])
 
   // Bootstrap
   useEffect(() => {
@@ -190,6 +222,7 @@ export function useNotifications() {
             (payload) => {
               if (cancelled) return
               const incoming = payload.new as AppNotification
+              cameLive.current.add(incoming.id)
               receiveNotification(incoming, userId)
               void refreshUnreadTotal(userId)
             }
@@ -267,13 +300,25 @@ export function useNotifications() {
     void takeOpenedNotification().then((id) => { if (live && id) void settle([id], userId) })
     // A chat was read: its mentions and replies are dealt with too. Looks only
     // at the alerts already held, so reading a chat normally costs nothing.
+    // The first event is the reading itself and says which alerts it covers.
+    // The second comes when that is saved, perhaps long after the officer left
+    // the room, so one that arrived in between has not been seen.
+    const reading = new Map<string, Set<string>>()
     const onChatRead = (event: Event) => {
       const detail = (event as CustomEvent<{ settled?: boolean; roomId?: string } | null>).detail
-      if (!detail?.roomId || !detail.settled || !document.hasFocus()) return
-      void settle(held.current.filter((n) => !n.is_read && isChatMessageAlert(n) && roomIdOfMessage(n.metadata ?? {}) === detail.roomId).map((n) => n.id), userId)
+      if (!detail?.roomId) return
+      const covered = reading.get(detail.roomId) ?? new Set<string>()
+      if (detail.settled) {
+        reading.delete(detail.roomId)
+        void settle(held.current.filter((n) => !n.is_read && covered.has(n.id)).map((n) => n.id), userId)
+      } else if (document.hasFocus()) {
+        for (const n of held.current) if (!n.is_read && isChatMessageAlert(n) && roomIdOfMessage(n.metadata ?? {}) === detail.roomId) covered.add(n.id)
+        reading.set(detail.roomId, covered)
+      }
     }
     window.addEventListener('tcnp:chat-read', onChatRead)
-    const onFocus = () => { void settle(held.current.filter((n) => !n.is_read && isBeingRead(n)).map((n) => n.id), userId) }
+    // Back in front of a chat that kept receiving behind another window.
+    const onFocus = () => { void settle(held.current.filter((n) => !n.is_read && cameLive.current.has(n.id) && isBeingRead(n)).map((n) => n.id), userId) }
     window.addEventListener('focus', onFocus)
     return () => {
       live = false
@@ -294,22 +339,32 @@ export function useNotifications() {
     }
   }, [userId, saveRead])
 
+  /**
+   * Every alert up to the newest one on screen. One that arrives while this is
+   * being saved stays unread and in the tray: nobody has seen it yet.
+   */
   const markAllAsRead = useCallback(async () => {
-    if (!userId) return
+    const listed = held.current
+    if (!userId || listed.length === 0) return
+    const unread = listed.filter((n) => !n.is_read)
+    const newest = listed.reduce((latest, n) =>
+      new Date(n.created_at).getTime() > new Date(latest.created_at).getTime() ? n : latest).created_at
     try {
       const { error } = await (supabase.from('notifications') as any)
         .update({ is_read: true })
         .eq('user_id', userId)
         .eq('is_read', false)
+        .lte('created_at', newest)
       if (error) throw error
-      void closeDeviceNotifications(held.current.flatMap(trayTags))
-      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })))
-      setUnreadTotal(0)
+      void closeDeviceNotifications(unread.flatMap(trayTags))
+      const ids = new Set(unread.map((n) => n.id))
+      setNotifications((prev) => prev.map((n) => (ids.has(n.id) ? { ...n, is_read: true } : n)))
+      void refreshUnreadTotal(userId)
     } catch (err) {
       console.error('[useNotifications] markAllAsRead failed:', err)
       toast.error('Failed to mark notifications as read')
     }
-  }, [supabase, userId])
+  }, [supabase, userId, refreshUnreadTotal])
 
   const deleteNotifications = useCallback(async (ids: string[]): Promise<boolean> => {
     if (!userId || ids.length === 0) return false
@@ -354,7 +409,7 @@ export function useNotifications() {
       void closeDeviceNotifications(notifications.flatMap(trayTags))
       const cutOff = new Date(newest).getTime()
       setNotifications((prev) => prev.filter((n) => new Date(n.created_at).getTime() > cutOff))
-      setUnreadTotal(0)
+      // Counts the unread total again too; it is not zero if one has just arrived.
       void loadNotifications(userId)
       window.dispatchEvent(new Event('tcnp:notifications-changed'))
       return true

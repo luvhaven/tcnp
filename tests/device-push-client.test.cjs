@@ -188,7 +188,7 @@ test('a failed test is reported, never shown as sent', async () => {
   const offline = device()
   await offline.api.enableDevicePush()
   offline.failNext(1)
-  await assert.rejects(offline.api.sendDeviceNotificationTest(), /no test was sent/)
+  await assert.rejects(offline.api.sendDeviceNotificationTest(), /no test was sent\. Please try again in a moment\.$/)
   assert.equal(posts(offline).filter(body => body.action === 'test').length, 1)
   assert.equal(offline.notifications.length + d.notifications.length, 0)
 })
