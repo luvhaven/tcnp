@@ -21,6 +21,7 @@ import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { initialsOf } from "@/components/den/DenTeam"
 import PapaBriefingCard from "@/components/papas/PapaBriefingCard"
 import { ROLE_BRIEFING_CONFIG } from "@/lib/constants/papaBriefingFields"
+import { fetchDenGuests } from "@/lib/den-guests"
 import {
   DEN_GUESTS_KEY,
   DEN_GUEST_NOTE_CATEGORIES,
@@ -94,12 +95,8 @@ export default function DenGuests({ selectedProgram, programName, currentUserId,
     queryKey: [...DEN_GUESTS_KEY, selectedProgram],
     enabled: scoped,
     queryFn: async () => {
-      const response = await fetch(`/api/den/guests?programme=${encodeURIComponent(selectedProgram)}`, { cache: "no-store" })
-      // Not on this programme is an answer, not a failure to retry.
-      if (response.status === 403) return { allowed: false, guests: [] as DenGuest[] }
-      if (!response.ok) throw new UserFacingError("We could not load the Papas. Try again.")
-      const { guests: rows } = await response.json() as { guests: DenGuest[] }
-      return { allowed: true, guests: rows }
+      const rows = await fetchDenGuests(selectedProgram)
+      return { allowed: rows !== null, guests: rows ?? [] }
     },
   })
 

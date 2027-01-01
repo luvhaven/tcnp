@@ -68,6 +68,10 @@ test('the Den page no longer reads its Papas through the rule that waits for a N
   assert.doesNotMatch(page, /PapaBriefingsSection/)
   assert.match(page, /canEditNeeds=\{denUnit\.canCoordinate \|\| work\.den\}/)
   const guests = fs.readFileSync('components/den/DenGuests.tsx', 'utf8')
-  assert.match(guests, /\/api\/den\/guests\?programme=/)
+  assert.match(guests, /fetchDenGuests\(selectedProgram\)/)
   assert.doesNotMatch(guests, /from\("papas"\)/)
+  // Meal orders use the same full list for the Den's team, one programme at a time.
+  const orders = fs.readFileSync('components/den/PapaMealOrders.tsx', 'utf8')
+  assert.match(orders, /const chooseFirst = denTeam && selectedProgram === "all"/)
+  assert.ok(orders.indexOf('fetchDenGuests(selectedProgram)') < orders.indexOf('.from("papas")'))
 })

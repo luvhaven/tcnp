@@ -16,6 +16,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
 import { useUnitAccess } from "@/hooks/useUnitAccess"
+import ChooseProgramme from "@/components/den/ChooseProgramme"
+import { fetchDenGuests } from "@/lib/den-guests"
 import { DEN_GUESTS_KEY } from "@/lib/den-plan"
 import {
   MEAL_TYPES, NO_DIETARY_NOTE, ORDER_STATUS_LABEL, buildOrderPayload, confirmedOrders, denDietaryNotes, denNotesCaveat, dietaryNotes,
@@ -66,9 +68,21 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
   const [draftItems, setDraftItems] = useState<string[]>([])
   const [draftNote, setDraftNote] = useState("")
 
+  // The papas table shows November a Papa only once he has a Nest. The Den
+  // orders for every Papa on the programme, so its team reads the Den's own
+  // list, which is one programme at a time. Command reads the table in full.
+  const denTeam = denAccess.isMember && !denAccess.isCommand
+  const chooseFirst = denTeam && selectedProgram === "all"
+
   const papasQuery = useQuery({
-    queryKey: ["papa-meal-order-papas", selectedProgram],
+    queryKey: ["papa-meal-order-papas", selectedProgram, denTeam],
+    enabled: !denAccess.isLoading && !chooseFirst,
     queryFn: async () => {
+      if (denTeam) {
+        const guests = await fetchDenGuests(selectedProgram)
+        // Null: not on this programme. They may also be a Nest officer, so the table answers below.
+        if (guests) return guests.map(guest => ({ ...guest, program_id: selectedProgram })) as OrderablePapa[]
+      }
       // Straight at `papas` so the stage-scoped RLS decides who is listed, and
       // because the dietary columns are not on the papas_basic view.
       let query = db
@@ -262,6 +276,10 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
   }
 
   const toggleDraftItem = (label: string) => setDraftItems(current => toggleItem(current, label))
+
+  if (chooseFirst) {
+    return <ChooseProgramme icon={ClipboardList} description="Meal orders are taken one programme at a time, for every Papa on it." className="py-8" />
+  }
 
   return (
     <div className="space-y-4">
