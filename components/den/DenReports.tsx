@@ -34,7 +34,11 @@ import {
   type DenReportType,
 } from "@/lib/den-repository"
 import { notifyError, UserFacingError } from "@/lib/notify"
+import { looksLikeImage } from "@/lib/headshot-image"
+import { LIGHT_PHOTO, preparePhotoForUpload } from "@/lib/photo-upload"
 import { mustSave } from "@/lib/save-check"
+import { openStoredFile } from "@/lib/save-file"
+import { PHOTO_INPUT_ACCEPT } from "@/lib/security/upload-validation"
 import { createClient } from "@/lib/supabase/client"
 
 type Props = {
@@ -54,6 +58,24 @@ type ReportRow = DenReport & { author: { full_name: string | null } | null }
 type Media = { id: string; report_id: string; storage_path: string; file_name: string; mime_type: string | null; size_bytes: number | null; caption: string | null; uploaded_by: string | null; url?: string | null }
 type Outstanding = { program_id: string; program_name: string; end_date: string | null; has_draft: boolean }
 type Draft = { title: string } & Record<DenReportSectionKey, string>
+
+/** A report's photo, or a way to the file itself: older iPhone photos are saved in a form this device may not show. */
+function ReportPhoto({ url, fileName, alt }: { url: string; fileName: string; alt: string }) {
+  const [failed, setFailed] = useState(false)
+  if (failed) return (
+    <div className="flex h-40 flex-col items-center justify-center gap-2 rounded-md bg-muted p-3 text-center">
+      <p className="text-sm text-muted-foreground">This photo cannot be shown here.</p>
+      <Button type="button" size="sm" variant="outline" onClick={() => { openStoredFile(url, fileName, { inTap: true }).catch(error => notifyError(error, "Could not open this photo")) }}>
+        <Download className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+        Download photo
+      </Button>
+    </div>
+  )
+  return (
+    // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket; the image optimiser cannot fetch it
+    <img src={url} alt={alt} className="h-40 w-full rounded-md object-cover" onError={() => setFailed(true)} />
+  )
+}
 
 const COLUMNS = "id, program_id, report_type, title, status, summary, what_went_well, what_did_not_go_well, guest_feedback, recommendations, lessons_learned, created_by, submitted_at, created_at, updated_at, author:users!den_reports_created_by_fkey(full_name)"
 const blankDraft = (title = ""): Draft => ({ title, summary: "", what_went_well: "", what_did_not_go_well: "", guest_feedback: "", recommendations: "", lessons_learned: "" })
@@ -196,11 +218,18 @@ export default function DenReports({ selectedProgram, programName, programs, can
   const upload = useMutation({
     mutationFn: async (files: File[]) => {
       if (!reportId) throw new UserFacingError("Save the draft first.")
-      for (const file of files) {
+      // An iPhone photo (HEIC) opens only on Apple devices, so photos are saved
+      // in a form every officer's device can show. Done before the check, which
+      // turns away the HEIC files some phones hand over without a type, and one
+      // at a time, to spare the phone's memory.
+      const ready: File[] = []
+      for (const picked of files) {
+        const file = looksLikeImage(picked) ? await preparePhotoForUpload(picked, LIGHT_PHOTO) : picked
         const rejection = fileRejection(file, { mediaOnly: true })
         if (rejection) throw new UserFacingError(rejection)
+        ready.push(file)
       }
-      for (const file of files) {
+      for (const file of ready) {
         const path = storagePathFor({ reportId }, file.name, crypto.randomUUID())
         const { error: uploadError } = await supabase.storage.from(DEN_BUCKET).upload(path, file, { contentType: file.type })
         if (uploadError) throw uploadError
@@ -441,7 +470,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                         <input
                           type="file"
                           multiple
-                          accept="image/jpeg,image/png,image/webp,image/heic,video/mp4,video/quicktime,video/webm"
+                          accept={`${PHOTO_INPUT_ACCEPT},video/mp4,video/quicktime,video/webm`}
                           className="sr-only"
                           disabled={upload.isPending}
                           onChange={(event) => {
@@ -469,8 +498,7 @@ export default function DenReports({ selectedProgram, programName, programs, can
                         return (
                           <li key={item.id} className="space-y-2 rounded-lg border p-2">
                             {item.url && kind === "image" ? (
-                              // eslint-disable-next-line @next/next/no-img-element -- short-lived signed URL from a private bucket; the image optimiser cannot fetch it
-                              <img src={item.url} alt={item.caption ?? item.file_name} className="h-40 w-full rounded-md object-cover" />
+                              <ReportPhoto key={item.url} url={item.url} fileName={item.file_name} alt={item.caption ?? item.file_name} />
                             ) : item.url && kind === "video" ? (
                               <video src={item.url} controls preload="metadata" className="h-40 w-full rounded-md bg-black object-contain" />
                             ) : (

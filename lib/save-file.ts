@@ -33,19 +33,55 @@ export async function saveFile(blob: Blob, filename: string): Promise<void> {
 export const saveFileError = (error: unknown) =>
   error instanceof Error && error.message ? error.message : 'The export could not be saved. Please retry.'
 
+/** The phone app takes about 21 MB of file from a page and refuses the rest (mobile/src/files.ts). */
+const NATIVE_FILE_LIMIT_BYTES = 20_000_000
+
+/**
+ * Safari opens a new tab only while the tap itself is being handled. Asking the
+ * server for the link first ends that moment, and the tab is then blocked
+ * without a word. Every browser on an iPhone or iPad is Safari underneath, and
+ * an iPad calls itself a Mac.
+ */
+function opensTabsOnlyInTheTap(): boolean {
+  const ua = navigator.userAgent || ''
+  if (/iPad|iPhone|iPod/.test(ua)) return true
+  if (!/Macintosh/.test(ua)) return false
+  return (navigator.maxTouchPoints || 0) > 1 || (/Safari\//.test(ua) && !/Chrome\//.test(ua))
+}
+
 /**
  * Opens a stored document (a signed storage link).
  *
- * In a browser it opens in a new tab as before. Inside the phone app a new tab
- * means being thrown out to the phone's browser, so the file is fetched here
- * and handed to the app's share sheet, where it can be opened or saved.
+ * In most browsers it opens in a new tab. Two places cannot do that, so the
+ * file is fetched here and saved instead:
+ *  - inside the phone app a new tab means being thrown out to the phone's
+ *    browser; the app's share sheet lets the officer open or save it. A file
+ *    too large for the app does go to the phone's browser, which can take it.
+ *  - Safari blocks the tab once the page has waited for the link.
+ *
+ * `inTap`: the link was already there and this is called straight from the tap,
+ * so Safari allows the tab too (a large video is then not loaded into memory).
  */
-export async function openStoredFile(url: string, filename: string): Promise<void> {
-  if (!isNativeShell()) {
+export async function openStoredFile(url: string, filename: string, { inTap = false }: { inTap?: boolean } = {}): Promise<void> {
+  const native = isNativeShell()
+  if (!native && (inTap || !opensTabsOnlyInTheTap())) {
     window.open(url, '_blank', 'noopener,noreferrer')
     return
   }
   const response = await fetch(url)
   if (!response.ok) throw new Error('The file could not be downloaded. Please retry.')
-  await saveFile(await response.blob(), filename)
+  // Asked before the file is read: the link lasts five minutes, and a large
+  // download that the app then refuses would use most of it. The app hands any
+  // address that is not TCNP's own to the phone's browser.
+  if (native && Number(response.headers.get('content-length')) > NATIVE_FILE_LIMIT_BYTES) {
+    void response.body?.cancel().catch(() => undefined)
+    window.location.assign(url)
+    return
+  }
+  const blob = await response.blob()
+  if (native && blob.size > NATIVE_FILE_LIMIT_BYTES) {
+    window.location.assign(url)
+    return
+  }
+  await saveFile(blob, filename)
 }

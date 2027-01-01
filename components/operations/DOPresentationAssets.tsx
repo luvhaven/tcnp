@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { createClient } from "@/lib/supabase/client"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { UserFacingError, notifyError } from "@/lib/notify"
+import { openStoredFile } from "@/lib/save-file"
 import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { ErrorState } from "@/components/ui/error-state"
@@ -45,6 +46,7 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [openingId, setOpeningId] = useState<string | null>(null)
   const { data: currentUser } = useCurrentUser()
 
   const load = useCallback(async () => {
@@ -120,14 +122,22 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
   }
 
   const download = async (asset: PresentationAsset) => {
-    const { data, error } = await supabase.storage
-      .from(BUCKET)
-      .createSignedUrl(asset.storage_path, 300, { download: asset.original_name })
-    if (error || !data?.signedUrl) {
-      notifyError(error, "A secure download link could not be created.")
-      return
+    if (openingId) return
+    setOpeningId(asset.id)
+    try {
+      const { data, error } = await supabase.storage
+        .from(BUCKET)
+        .createSignedUrl(asset.storage_path, 300, { download: asset.original_name })
+      if (error || !data?.signedUrl) {
+        notifyError(error, "A secure download link could not be created.")
+        return
+      }
+      await openStoredFile(data.signedUrl, asset.original_name || asset.storage_path.split("/").pop() || "presentation")
+    } catch (error) {
+      notifyError(error, "The presentation could not be opened.")
+    } finally {
+      setOpeningId(null)
     }
-    window.open(data.signedUrl, "_blank", "noopener,noreferrer")
   }
 
   return (
@@ -159,13 +169,16 @@ export default function DOPresentationAssets({ papaId, programId, papaName, canU
                 key={asset.id}
                 type="button"
                 onClick={() => void download(asset)}
+                aria-busy={openingId === asset.id}
                 className="flex min-h-11 w-full items-center justify-between gap-3 rounded-xl border bg-muted/15 px-3 py-2 text-left transition-colors hover:bg-muted/40"
               >
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-medium">{asset.title}</span>
                   <span className="text-xs text-muted-foreground">{fileSize(asset.file_size) || "Secure file"}</span>
                 </span>
-                <Download className="h-4 w-4 shrink-0 text-primary" />
+                {openingId === asset.id
+                  ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-primary" />
+                  : <Download className="h-4 w-4 shrink-0 text-primary" />}
               </button>
             ))}
           </div>
