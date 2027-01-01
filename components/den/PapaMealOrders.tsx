@@ -117,7 +117,7 @@ export default function PapaMealOrders({ canOrder, selectedProgram, currentUserI
   // colleague noted is as binding as one on the Papa's own profile.
   const papaIds = useMemo(() => (papasQuery.data ?? []).map(papa => papa.id), [papasQuery.data])
   const denNotesQuery = useQuery({
-    // Under the guests key, so an allergy just written on the Guests tab is read again here.
+    // Under the guests key, so an allergy just written on the Papas & needs tab is read again here.
     queryKey: [...DEN_GUESTS_KEY, "food-notes", selectedProgram, papaIds],
     enabled: (leadsDen || denAccess.isMember) && papaIds.length > 0,
     queryFn: async () => {

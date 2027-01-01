@@ -257,6 +257,10 @@ const sections = [
         body: 'Open **November (Den)** and pick the programme in the **Programme** box beside the title. The plan, tasks, roster and reports then show that programme.',
       },
       {
+        heading: 'Papas & needs',
+        body: 'The **Papas & needs** tab lists every Papa on the programme with his food, water, face towel and special needs, and adds up how many people to cater for. The Team Lead, the Sub-Team Leads and the Den members on that programme can see it. Open a Papa to read his record or add a note; leads and members with floor access can also correct his needs.',
+      },
+      {
         heading: 'Tasks & Checklists',
         body: 'Your Den tasks and shifts also appear under **My Den work** on the Dashboard. Mark a task done there or on the **Tasks & Checklists** tab.',
       },
