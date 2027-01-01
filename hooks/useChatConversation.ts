@@ -615,12 +615,16 @@ export function useChatConversation(scope: ConversationScope) {
     const readsTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refreshOwnReads(messagesRef.current.slice(-100))
     }, READS_REFRESH_MS)
-    const stopConnection = subscribeConnection(() => { if (isConnected()) onOnline(); else onOffline() })
+    // Back is heard from the event, also after a drop too short to be called
+    // offline: messages sent during it were missed all the same.
+    const stopConnection = subscribeConnection(() => { if (!isConnected()) onOffline() })
+    window.addEventListener('online', onOnline)
     document.addEventListener('visibilitychange', onVisible)
     if (!isConnected()) setConnection('offline')
     return () => {
       cancelled = true
       stopConnection()
+      window.removeEventListener('online', onOnline)
       document.removeEventListener('visibilitychange', onVisible)
       window.clearInterval(consistencyTimer)
       window.clearInterval(readsTimer)

@@ -2,7 +2,6 @@
 // Automatically syncs queued submissions when online
 
 import { createClient } from '@/lib/supabase/client'
-import { isConnected } from '@/lib/connection'
 import { offlineQueue, type QueuedSubmission } from './offline-queue'
 import { stripPapaPrivateFields } from '@/lib/papa-privacy'
 import { databaseRefusal } from '@/lib/notify'
@@ -52,7 +51,8 @@ class SyncService {
     /** `refused`: also send again what the server has already refused (the officer asked). */
     async syncAll(options: { quiet?: boolean; refused?: boolean } = {}): Promise<void> {
         if (this.isSyncing) return
-        if (!isConnected()) return
+        // Not held back by what the phone says about its connection: with nothing
+        // saved this costs no request, and a try that gets through is the proof.
 
         this.isSyncing = true
         let processed = 0

@@ -73,6 +73,7 @@ async function ask() {
   asking = true
   stopTimer()
   const mine = ++round
+  let overtaken = false
   try {
     let yes = await someoneAnswers()
     if (!yes && connected) {
@@ -80,12 +81,18 @@ async function ask() {
       if (mine === round) yes = await someoneAnswers()
     }
     // Overtaken by an answer, or cut off because the app went to the background.
-    if (mine !== round || (!yes && hidden())) return
+    overtaken = mine !== round
+    if (overtaken || (!yes && hidden())) return
     if (yes) { noteAnswer(); return }
     set(false)
     timer = setTimeout(() => { timer = null; void ask() }, ASK_AGAIN_MS[Math.min(tries, ASK_AGAIN_MS.length - 1)])
     tries += 1
-  } finally { asking = false }
+  } finally {
+    asking = false
+    // 'online' and then 'offline' again came while it was asking, and that
+    // second 'offline' found it busy: its question is asked now.
+    if (overtaken && connected && phoneSaysNo()) void ask()
+  }
 }
 
 /** A server answered: the phone is connected, whatever its flag says. */

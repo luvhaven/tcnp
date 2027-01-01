@@ -90,7 +90,7 @@ function surface() {
       subscribeConnection(fn) { heard.add(fn); return () => heard.delete(fn) },
     },
     emit(kind, event) {
-      if (kind === 'window' && (event === 'online' || event === 'offline')) { online = event === 'online'; for (const fn of [...heard]) fn(); return }
+      if (kind === 'window' && (event === 'online' || event === 'offline')) { online = event === 'online'; for (const fn of [...heard]) fn() }
       for (const fn of listeners[kind].get(event) ?? []) fn()
     },
     runTimers() { const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn()) },

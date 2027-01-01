@@ -59,6 +59,8 @@ test('an iPhone that wrongly says it is offline stays connected, because a serve
   it.fire('offline'); await it.settle(); await it.pass(5_000)
   assert.equal(it.isConnected(), true)
   assert.equal(changes, 0, 'no message flashes on screen')
+  await it.pass(600_000)
+  assert.ok(it.state.asked.length <= 4, `one question per event, never a stream of them: ${it.state.asked.length}`)
 })
 
 test('either host is enough: a network that cannot reach one still counts as connected', async () => {
@@ -91,6 +93,19 @@ test('a phone that says it is connected is believed at once and costs no request
   it.fire('online')
   assert.equal(it.isConnected(), true)
   assert.deepEqual(it.state.heard, [], 'the phone announced it itself')
+})
+
+test('offline, back and offline again while it is still asking: the last word is checked', async () => {
+  const it = phone()
+  it.state.flag = false; it.state.answers = false
+  it.fire('offline'); await it.settle()
+  it.state.flag = true; it.fire('online')
+  it.state.flag = false; it.fire('offline'); await it.settle()
+  await it.pass(10_000)
+  assert.equal(it.isConnected(), false)
+  it.state.answers = true
+  await it.pass(60_000)
+  assert.equal(it.isConnected(), true)
 })
 
 test('it asks less and less often, and not at all while nobody is looking', async () => {
@@ -146,6 +161,8 @@ test('a drop too short to be called offline still has its failed reads read agai
   const provider = fs.readFileSync('components/providers/QueryProvider.tsx', 'utf8')
   assert.match(provider, /const readAgain = \(\) => \{ if \(isConnected\(\)\) queryClient\.getQueryCache\(\)\.onOnline\(\) \}/)
   assert.match(provider, /addEventListener\('online', readAgain\)/)
+  // So does an open chat: what was sent during the drop is read.
+  assert.match(fs.readFileSync('hooks/useChatConversation.ts', 'utf8'), /window\.addEventListener\('online', onOnline\)/)
   // Saved reports go out on every return, announced by the phone or not.
   assert.match(fs.readFileSync('lib/sync-service.ts', 'utf8'), /addEventListener\('online', \(\) => \{\s+setTimeout\(\(\) => syncService\.syncAll\(\), 1000\)/)
 })
