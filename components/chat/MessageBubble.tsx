@@ -11,6 +11,7 @@ import { ChatPhoto } from './ChatPhoto'
 import { chatDocumentCaption, chatDocumentsOf } from '@/lib/chat-documents'
 import { ChatDocuments } from './ChatDocuments'
 import { ChatPersonAvatar } from './ChatPersonAvatar'
+import { useMessageTouch } from '@/hooks/useMessageTouch'
 
 // Types (mirrored from ChatSystem to prevent circular dependencies while keeping it simple)
 export type MessageUserMeta = {
@@ -61,6 +62,8 @@ export interface MessageBubbleProps {
     canModerate?: boolean
     // Actions
     setShowReactionPicker: (id: string | null) => void
+    /** Opens the sheet of actions; for a finger, which has no hover to show the bar. */
+    openActions?: (id: string) => void
     /** Room members' names by id, for showing who chose each emoji. */
     memberNames?: ReadonlyMap<string, string>
     /** Opens the list of who has seen this post; absent when this officer may not see it. */
@@ -77,7 +80,7 @@ export interface MessageBubbleProps {
     confirm: (opts: any) => Promise<boolean>
 }
 
-const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
+export const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🔥'] as const
 
 function renderContent(content: string, searchQuery: string, isOwnBubble: boolean, mentioned: readonly string[]): React.ReactNode {
     // Links first, so an address is one tappable piece and an "@" inside it is
@@ -167,6 +170,7 @@ export const MessageBubble = memo(({
     currentUserId,
     canModerate = isPlatformAdministrator(currentUserRole),
     setShowReactionPicker,
+    openActions,
     showSeenBy,
     memberNames = NO_NAMES,
     togglePin,
@@ -178,9 +182,12 @@ export const MessageBubble = memo(({
     toggleReaction,
     confirm
 }: MessageBubbleProps) => {
-    // Touch screens have no hover, so a tap on the bubble reveals its actions instead.
-    const [actionsOpen, setActionsOpen] = useState(false)
-    const popupArea = useRef<HTMLDivElement>(null)
+    // Nothing can be done to a message until the server has it.
+    const canAct = !msg.pending && (!msg.deleted_at || isPlatformAdministrator(currentUserRole))
+    const touch = useMessageTouch({
+        onOpen: canAct && openActions ? () => openActions(msg.id) : undefined,
+        onReply: canAct && !msg.deleted_at ? () => handleReply(msg) : undefined,
+    })
     // Who chose an emoji shows on hover or keyboard focus. Touch screens have
     // neither, so pressing and holding the emoji shows it there.
     const [heldEmoji, setHeldEmoji] = useState<string | null>(null)
@@ -190,6 +197,8 @@ export const MessageBubble = memo(({
     const startHold = (emoji: string) => (event: React.PointerEvent) => {
         if (event.pointerType !== 'touch') return
         cancelHold()
+        // A hold that ended off the emoji never had its click: the next tap is a real one.
+        heldJustNow.current = false
         holdTimer.current = setTimeout(() => { heldJustNow.current = true; setHeldEmoji(emoji) }, 450)
     }
     useEffect(() => () => { if (holdTimer.current) clearTimeout(holdTimer.current) }, [])
@@ -200,22 +209,17 @@ export const MessageBubble = memo(({
         return () => document.removeEventListener('pointerdown', close)
     }, [heldEmoji])
 
-    // The emoji box and the action bar close on a click or tap anywhere else,
-    // and on Escape. Before this the emoji box could only be closed by picking
-    // an emoji.
+    // The emoji box closes on a click or tap anywhere else, and on Escape.
+    // Before this it could only be closed by picking an emoji.
     useEffect(() => {
-        if (!isPickerOpen && !actionsOpen) return
+        if (!isPickerOpen) return
         const onPointerDown = (event: PointerEvent) => {
             const target = event.target instanceof Element ? event.target : null
             if (target?.closest('[data-chat-popup]')) return
-            if (isPickerOpen) setShowReactionPicker(null)
-            // A tap on the bubble itself is left to the bubble, which toggles the bar.
-            if (!target || !popupArea.current?.contains(target)) setActionsOpen(false)
+            setShowReactionPicker(null)
         }
         const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key !== 'Escape') return
-            if (isPickerOpen) setShowReactionPicker(null)
-            setActionsOpen(false)
+            if (event.key === 'Escape') setShowReactionPicker(null)
         }
         document.addEventListener('pointerdown', onPointerDown)
         document.addEventListener('keydown', onKeyDown)
@@ -223,7 +227,7 @@ export const MessageBubble = memo(({
             document.removeEventListener('pointerdown', onPointerDown)
             document.removeEventListener('keydown', onKeyDown)
         }
-    }, [isPickerOpen, actionsOpen, setShowReactionPicker])
+    }, [isPickerOpen, setShowReactionPicker])
     const mentionsMe = !isOwn && !!currentUserId && msg.mentions.includes(currentUserId)
     const canDelete = isOwn || canModerate
     const time = safeFormatTime(msg.created_at)
@@ -236,17 +240,6 @@ export const MessageBubble = memo(({
     const bubbleClasses = isOwn
         ? cn('bg-primary text-primary-foreground', isFirst && 'rounded-tr-md')
         : cn('bg-card text-foreground border border-border/70', isFirst && 'rounded-tl-md', mentionsMe && 'border-primary/30 bg-primary/5')
-
-    const toggleActionsOnTouch = () => {
-        if (typeof window !== 'undefined' && window.matchMedia?.('(hover: none)').matches) {
-            setActionsOpen(open => !open)
-        }
-    }
-
-    const closeAfter = (action: () => void) => () => {
-        setActionsOpen(false)
-        action()
-    }
 
     const metaItems = (
         <>
@@ -317,10 +310,16 @@ export const MessageBubble = memo(({
             {!isOwn && (isFirst ? <ChatPersonAvatar name={displayName} photo={photoUrl} /> : <div aria-hidden="true" className="w-8 shrink-0" />)}
 
             <div className={cn('flex flex-col relative min-w-0 max-w-[min(85%,36rem)] sm:max-w-[min(75%,36rem)]', isOwn ? 'items-end' : 'items-start')}>
-                <div ref={popupArea} className="group/msg relative flex max-w-full flex-col">
+                <div className="group/msg relative flex max-w-full flex-col">
+                    {/* Comes into view from behind the message while it is slid to the right. */}
+                    <span ref={touch.arrow} aria-hidden="true" className="pointer-events-none absolute left-1 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-primary/10 text-primary opacity-0"><CornerUpLeft className="h-4 w-4" /></span>
                     <div
-                        onClick={toggleActionsOnTouch}
+                        ref={touch.bubble}
+                        {...touch.handlers}
                         className={cn(
+                            // A finger that holds means "the actions", so the phone's own text
+                            // selection stays out of the way there; the sheet has Copy.
+                            'touch-pan-y touch-pinch-zoom [@media(pointer:coarse)]:select-none [@media(pointer:coarse)]:[-webkit-touch-callout:none] [&_a]:[-webkit-touch-callout:default]',
                             'relative rounded-2xl text-[15px] sm:text-sm leading-relaxed whitespace-pre-wrap break-words [overflow-wrap:anywhere]',
                             photo ? 'p-1' : documents.length ? 'p-1.5' : 'px-3 py-2',
                             bubbleClasses,
@@ -355,29 +354,29 @@ export const MessageBubble = memo(({
                         {!photo && !documents.length && meta}
                     </div>
 
-                    {/* Nothing can be done to a message until the server has it. */}
-                    {!msg.pending && (!msg.deleted_at || isPlatformAdministrator(currentUserRole)) && (
+                    {/* For a mouse and the keyboard. A finger gets the sheet (MessageActionsSheet). */}
+                    {canAct && (
                         <div
                             data-chat-popup
                             className={cn(
                                 // Sits on the bubble's top edge whatever its own height, so it never covers the words.
                                 'absolute bottom-full -mb-0.5 z-20 flex gap-0.5 large-text:w-max large-text:max-w-[calc(100vw-4.5rem)] large-text:flex-wrap rounded-xl border bg-popover p-1 shadow-lg transition-opacity',
                                 isOwn ? 'right-0' : 'left-0',
-                                actionsOpen ? 'opacity-100' : 'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
+                                'pointer-events-none opacity-0 group-hover/msg:pointer-events-auto group-hover/msg:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100'
                             )}
                         >
                             {!msg.deleted_at ? (
                                 <>
                                     <button type="button" aria-label="React" aria-expanded={isPickerOpen} onClick={() => setShowReactionPicker(isPickerOpen ? null : msg.id)} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Smile aria-hidden="true" className="h-4 w-4" /></button>
-                                    <button type="button" aria-label="Reply" onClick={closeAfter(() => handleReply(msg))} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><CornerUpLeft aria-hidden="true" className="h-4 w-4" /></button>
-                                    {showSeenBy && <button type="button" aria-label="Seen by" title="Seen by" onClick={closeAfter(() => { setShowReactionPicker(null); showSeenBy(msg.id) })} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Eye aria-hidden="true" className="h-4 w-4" /></button>}
-                                    {isEditable && <button type="button" aria-label="Edit" onClick={closeAfter(() => handleEdit(msg))} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Pencil aria-hidden="true" className="h-4 w-4" /></button>}
+                                    <button type="button" aria-label="Reply" onClick={() => handleReply(msg)} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><CornerUpLeft aria-hidden="true" className="h-4 w-4" /></button>
+                                    {showSeenBy && <button type="button" aria-label="Seen by" title="Seen by" onClick={() => { setShowReactionPicker(null); showSeenBy(msg.id) }} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Eye aria-hidden="true" className="h-4 w-4" /></button>}
+                                    {isEditable && <button type="button" aria-label="Edit" onClick={() => handleEdit(msg)} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}><Pencil aria-hidden="true" className="h-4 w-4" /></button>}
                                     {/* A tap leaves the focus on the button, which would keep this bar open. */}
-                                    {togglePin && <button type="button" aria-label={isPinned ? 'Unpin' : 'Pin'} title={isPinned ? 'Unpin' : 'Pin for everyone'} onClick={event => { if (event.detail) event.currentTarget.blur(); setActionsOpen(false); setShowReactionPicker(null); togglePin(msg, !isPinned) }} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}>{isPinned ? <PinOff aria-hidden="true" className="h-4 w-4" /> : <Pin aria-hidden="true" className="h-4 w-4" />}</button>}
-                                    {canDelete && <button type="button" aria-label="Delete" onClick={async (e) => { e.stopPropagation(); setActionsOpen(false); if (await confirm({ title: 'Delete message?', message: 'It is removed for everyone in this chat.', confirmText: 'Delete', variant: 'destructive' })) { void handleDeleteMessage(msg.id) } }} className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>}
+                                    {togglePin && <button type="button" aria-label={isPinned ? 'Unpin' : 'Pin'} title={isPinned ? 'Unpin' : 'Pin for everyone'} onClick={event => { if (event.detail) event.currentTarget.blur(); setShowReactionPicker(null); togglePin(msg, !isPinned) }} className={cn(actionButton, 'hover:bg-muted hover:text-foreground')}>{isPinned ? <PinOff aria-hidden="true" className="h-4 w-4" /> : <Pin aria-hidden="true" className="h-4 w-4" />}</button>}
+                                    {canDelete && <button type="button" aria-label="Delete" onClick={async (e) => { e.stopPropagation(); if (await confirm({ title: 'Delete message?', message: 'It is removed for everyone in this chat.', confirmText: 'Delete', variant: 'destructive' })) { void handleDeleteMessage(msg.id) } }} className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>}
                                 </>
                             ) : (
-                                <button type="button" aria-label="Remove permanently" onClick={async (e) => { e.stopPropagation(); setActionsOpen(false); if (await confirm({ title: 'Remove message permanently?', message: 'It is erased for everyone and cannot be brought back.', confirmText: 'Remove', variant: 'destructive' })) { void handleDeleteMessage(msg.id, true) } }} className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
+                                <button type="button" aria-label="Remove permanently" onClick={async (e) => { e.stopPropagation(); if (await confirm({ title: 'Remove message permanently?', message: 'It is erased for everyone and cannot be brought back.', confirmText: 'Remove', variant: 'destructive' })) { void handleDeleteMessage(msg.id, true) } }} className={cn(actionButton, 'hover:bg-destructive/10 hover:text-destructive')}><Trash2 aria-hidden="true" className="h-4 w-4" /></button>
                             )}
                         </div>
                     )}
@@ -385,7 +384,7 @@ export const MessageBubble = memo(({
                     {isPickerOpen && (
                         <div data-chat-popup role="group" aria-label="Reactions" className={cn('absolute bottom-full z-30 mb-1.5 flex gap-1 large-text:w-max large-text:max-w-[calc(100vw-4.5rem)] large-text:flex-wrap rounded-2xl border bg-popover p-1.5 shadow-2xl animate-in slide-in-from-bottom-2 duration-150', isOwn ? 'right-0' : 'left-0')}>
                             {QUICK_REACTIONS.map(emoji => (
-                                <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { void toggleReaction(msg.id, emoji); setShowReactionPicker(null); setActionsOpen(false) }}
+                                <button type="button" key={emoji} aria-label={`React ${emoji}`} onClick={() => { void toggleReaction(msg.id, emoji); setShowReactionPicker(null) }}
                                     className="h-9 w-9 rounded-xl hover:bg-muted flex items-center justify-center text-lg transition-transform hover:scale-110 active:scale-95">
                                     {emoji}
                                 </button>
