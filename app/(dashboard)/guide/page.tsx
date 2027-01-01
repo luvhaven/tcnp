@@ -188,7 +188,7 @@ const sections = [
       },
       {
         heading: 'Message Actions',
-        body: '• On a phone, **tap a message** to show its actions; on a computer, hover over it\n• **Reply** — answer a specific message; tap the quoted words to go back to it\n• **Edit** — you can edit your own messages within 3 minutes of sending\n• **Delete** — removes the message from view\n• **React** — add an emoji reaction\n• **Read receipts** — a double tick shows the message has been seen',
+        body: '• On a phone, **tap a message** or hold your finger on it to show its actions; on a computer, hover over it\n• **Reply** — answer a specific message; on a phone you can also slide the message to the right. Tap the quoted words to go back to it\n• **Copy** — on a phone, copies the words of the message\n• **Edit** — you can edit your own messages within 3 minutes of sending\n• **Delete** — removes the message from view\n• **React** — add an emoji reaction\n• **Read receipts** — a double tick shows the message has been seen',
       },
       {
         heading: 'Presence & Typing',

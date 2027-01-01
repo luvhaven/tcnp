@@ -8,7 +8,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { uniqueTopic } from '@/lib/realtime/topic'
 import { listenForChatFeed } from '@/lib/realtime/chat-feed'
 import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
-import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, refreshedHistory, roomSearchParams, type ConversationScope } from '@/lib/chat-conversation'
+import { chatCursorFilter, chatIds, compareChatMessages, conversationKey, matchesConversation, refreshedHistory, roomSearchParams, withReaction, type ConversationScope } from '@/lib/chat-conversation'
 import { getChatRoomId, type ChatRoomMember, type ChatRoomMembersResponse } from '@/lib/chat-access'
 import { announceChatRoomRead, chatUnreadRoomsSettled, restoreChatUnread } from '@/hooks/useChatUnreadRooms'
 import { CHAT_PAGE_SIZE as PAGE_SIZE, SELECT_MESSAGE, chatHistoryKey, holdChatHistory, inChatRoom, normalizeMessage, readNewestMessages, type WireMessage } from '@/lib/chat-history'
@@ -29,11 +29,19 @@ export class ChatRoomError extends Error {
   constructor(message: string, public status: number) { super(message); this.name = 'ChatRoomError' }
 }
 
+/** A message that got no answer by now is checked for, and offered for another try. */
+const SEND_WITHIN_MS = 20_000
+const MEMBERS_WITHIN_MS = 15_000
+
 export async function getChatRoomMembers(scope: ConversationScope, signal?: AbortSignal): Promise<ChatRoomMembersResponse> {
-  const response = await fetch(`/api/chat/room-members?${roomSearchParams(scope)}`, { signal, cache: 'no-store' })
-  const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new ChatRoomError(body.error || 'This conversation is unavailable.', response.status)
-  return body
+  const limit = AbortSignal.timeout(MEMBERS_WITHIN_MS)
+  const response = await fetch(`/api/chat/room-members?${roomSearchParams(scope)}`, { signal: signal ? AbortSignal.any([signal, limit]) : limit, cache: 'no-store' })
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}))
+    throw new ChatRoomError(body.error || 'This conversation is unavailable.', response.status)
+  }
+  // An answer cut off half-way is a failure, never an empty member list.
+  return response.json()
 }
 
 /**
@@ -102,7 +110,8 @@ export function useChatConversation(scope: ConversationScope) {
   const pageLock = useRef(false)
   const lastPage = useRef<{ page: Promise<EarlierPage | null>; generation: number } | null>(null)
   const actionLock = useRef(false)
-  const reactionLocks = useRef(new Set<string>())
+  /** Reactions on their way to the server, and whether each is being put on or taken off. */
+  const reactionsOnTheWay = useRef(new Map<string, { id: string; emoji: string; on: boolean }>())
   const cursorRef = useRef<{ created_at: string; id: string } | null>(null)
   const historyGeneration = useRef(0)
   const meId = me?.id
@@ -128,7 +137,12 @@ export function useChatConversation(scope: ConversationScope) {
     queryFn: ({ signal }) => getChatRoomMembers({ programId, papaId, team }, signal),
     enabled: Boolean(me && (programId || team)),
     // Membership rarely changes; 60s keeps it fresh without a server call every 15s.
-    staleTime: 30_000, refetchInterval: 60_000, retry: false,
+    staleTime: 30_000, refetchInterval: 60_000,
+    // One dropped request must not leave Send switched off for a minute. An
+    // answer, a refusal above all, is never asked for again.
+    // With a list already held nothing is switched off, so nothing is hurried.
+    retry: (failures, error) => failures < 2 && !queryClient.getQueryData(memberKey) && !(error instanceof ChatRoomError && error.status < 500),
+    retryDelay: failures => (failures + 1) * 1_500 + Math.random() * 1_500,
   })
   const denied = membersQuery.error instanceof ChatRoomError && [401, 403, 404, 409].includes(membersQuery.error.status)
   const allowed = Boolean(membersQuery.data) && !denied
@@ -426,6 +440,10 @@ export function useChatConversation(scope: ConversationScope) {
       for (const [id, list] of Object.entries(queryClient.getQueryData<RoomReactions>(reactionKey) ?? {})) {
         if (!asked.has(id) && shown.has(id)) result[id] = list
       }
+      // Read before the server had them, so it would take them off the screen.
+      for (const { id, emoji, on } of reactionsOnTheWay.current.values()) {
+        if (meId) result[id] = withReaction(result[id] ?? [], emoji, meId, on)
+      }
       return result
     },
     enabled: readable && !fromMemory && messages.length > 0, staleTime: 10_000, refetchInterval: 30_000,
@@ -652,7 +670,7 @@ export function useChatConversation(scope: ConversationScope) {
   }, [])
 
   const insertMessage = useCallback(
-    async (payload: Record<string, unknown>) => await supabase.from('chat_messages').insert(payload as any).select(SELECT_MESSAGE).single(),
+    async (payload: Record<string, unknown>) => await supabase.from('chat_messages').insert(payload as any).select(SELECT_MESSAGE).abortSignal(AbortSignal.timeout(SEND_WITHIN_MS)).single(),
     [supabase],
   )
 
@@ -689,7 +707,8 @@ export function useChatConversation(scope: ConversationScope) {
       const { data, error: sendError } = sent
       if (sendError) {
         // Retrying an uncertain network response uses the same id, never a second message.
-        if (sendError.code !== '23505') { dropShown(); throw sendError }
+        // Out of time is uncertain as well: it may have arrived, so it is looked for first.
+        if (sendError.code !== '23505' && !/abort|timeout|timed out/i.test(sendError.message ?? '')) { dropShown(); throw sendError }
         const { data: existing, error: existingError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE)).eq('id', draft.id).eq('sender_id', me.id).single()
         if (existingError || !existing) { dropShown(); throw sendError }
         if (mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== existing.id), normalizeMessage(existing)].sort(compareChatMessages))
@@ -703,7 +722,7 @@ export function useChatConversation(scope: ConversationScope) {
 
   const editMessage = useCallback(async (id: string, content: string) => {
     if (!readableRef.current) throw new ChatRoomError('This conversation is unavailable.', 403)
-    const { error: editError } = await (supabase as any).rpc('edit_room_chat_message', { message_id: id, new_content: content.trim() })
+    const { error: editError } = await (supabase as any).rpc('edit_room_chat_message', { message_id: id, new_content: content.trim() }).abortSignal(AbortSignal.timeout(SEND_WITHIN_MS))
     if (editError) throw editError
     await reconcileMessage(id)
   }, [supabase, reconcileMessage])
@@ -723,14 +742,19 @@ export function useChatConversation(scope: ConversationScope) {
   const toggleReaction = useCallback(async (id: string, emoji: string) => {
     if (!me || !readableRef.current) return
     const key = `${id}:${emoji}`
-    if (reactionLocks.current.has(key)) return
-    reactionLocks.current.add(key)
+    if (reactionsOnTheWay.current.has(key)) return
     try {
-      const mine = reactionsQuery.data?.[id]?.find(reaction => reaction.emoji === emoji)?.userIds.includes(me.id)
+      const mine = Boolean(queryClient.getQueryData<RoomReactions>(reactionKey)?.[id]?.find(reaction => reaction.emoji === emoji)?.userIds.includes(me.id))
+      // On screen at once: on a slow line nothing happened after the tap, and
+      // officers tapped again, which took the emoji back.
+      const show = (on: boolean) => queryClient.setQueryData<RoomReactions>(reactionKey, held => ({ ...held, [id]: withReaction(held?.[id] ?? [], emoji, me.id, on) }))
+      reactionsOnTheWay.current.set(key, { id, emoji, on: !mine })
+      show(!mine)
+      const limit = AbortSignal.timeout(SEND_WITHIN_MS)
       const { error: reactionError } = mine
-        ? await (supabase as any).from('message_reactions').delete().eq('message_id', id).eq('user_id', me.id).eq('emoji', emoji)
-        : await (supabase as any).from('message_reactions').insert({ message_id: id, user_id: me.id, emoji })
-      if (reactionError && reactionError.code !== '23505') throw reactionError
+        ? await (supabase as any).from('message_reactions').delete().eq('message_id', id).eq('user_id', me.id).eq('emoji', emoji).abortSignal(limit)
+        : await (supabase as any).from('message_reactions').insert({ message_id: id, user_id: me.id, emoji }).abortSignal(limit)
+      if (reactionError && reactionError.code !== '23505') { show(mine); throw reactionError }
       // Whoever reacts has seen it, also when its receipt was missed earlier.
       const message = mine ? undefined : messagesRef.current.find(held => held.id === id)
       if (message && message.sender_id !== me.id && !message.read_by.includes(me.id)) {
@@ -741,9 +765,11 @@ export function useChatConversation(scope: ConversationScope) {
           } catch { /* The reaction itself shows that it was seen. */ }
         })()
       }
-      await queryClient.invalidateQueries({ queryKey: reactionKey })
-    } finally { reactionLocks.current.delete(key) }
-  }, [me, reactionsQuery.data, supabase, queryClient, reactionKey, markReadLocally])
+    } finally {
+      reactionsOnTheWay.current.delete(key)
+      void queryClient.invalidateQueries({ queryKey: reactionKey })
+    }
+  }, [me, supabase, queryClient, reactionKey, markReadLocally])
 
   /** Who has read one message, asked now. False when it could not be checked. */
   const readSeen = useCallback((id: string) => refreshReads([id]), [refreshReads])
@@ -826,6 +852,9 @@ export function useChatConversation(scope: ConversationScope) {
     }
   }, [readable, meId, roomKey, roomId, programId, papaId, team, supabase, markReadLocally, markedWithRoom])
 
+  /** The room is readable, but whether this officer may still write in it got no answer. */
+  const unchecked = Boolean(membersQuery.error && !denied && !membersQuery.data && messages.length)
+
   return {
     /** Unread messages in this room when it was opened; null until that is known. */
     unreadAtOpen: opened?.room === roomKey ? opened.unread : null,
@@ -836,7 +865,7 @@ export function useChatConversation(scope: ConversationScope) {
     error: membersQuery.error && !denied && !membersQuery.data && !messages.length ? 'Conversation access could not be checked. Please retry.' : error,
     denied, allowed, hasMore, loadingEarlier, connection, updating, refreshes, fromMemory,
     // Readable messages stay when the members check got no answer; Retry asks again.
-    behind: behind || Boolean(membersQuery.error && !denied && !membersQuery.data && messages.length),
+    behind: behind || unchecked, unchecked,
     reactions: reactionsQuery.data ?? NO_REACTIONS,
     retry: () => { void membersQuery.refetch(); if (readable) void loadMessages() },
     loadEarlier, loadBackTo, sendMessage, editMessage, deleteMessage, toggleReaction, markRead, readSeen,

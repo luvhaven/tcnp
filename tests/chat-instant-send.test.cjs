@@ -24,7 +24,7 @@ test('a message that could not be sent leaves the screen and goes to Retry', () 
   const send = hook.slice(hook.indexOf('const sendMessage = useCallback'), hook.indexOf('const editMessage = useCallback'))
   // Lost connection, a refusal, and an unconfirmed duplicate all take the bubble away before failing.
   assert.match(send, /try \{ sent = await insertMessage\(payload\) \} catch \(failure\) \{ dropShown\(\); throw failure \}/)
-  assert.match(send, /if \(sendError\.code !== '23505'\) \{ dropShown\(\); throw sendError \}/)
+  assert.match(send, /if \(sendError\.code !== '23505' && .*\) \{ dropShown\(\); throw sendError \}/)
   assert.match(send, /if \(existingError \|\| !existing\) \{ dropShown\(\); throw sendError \}/)
   // Only the unsaved bubble is removed, never a saved message with the same id.
   assert.match(send, /message\.id === shown\.id && message\.pending\) \? previous\.filter\(message => message\.id !== shown\.id\) : previous/)
@@ -37,7 +37,9 @@ test('a message still on its way is not checked, acted on, or shown as sent', ()
   assert.match(hook, /const ids = messagesRef\.current\.filter\(message => !message\.pending\)\.map\(message => message\.id\)/)
   assert.match(bubble, /msg\.pending\n\s+\? <Clock aria-label="Sending" className="h-3\.5 w-3\.5" \/>/)
   // No reply, edit, delete or reaction until the server has it.
-  assert.match(bubble, /\{!msg\.pending && \(!msg\.deleted_at \|\| isPlatformAdministrator\(currentUserRole\)\) && \(/)
+  assert.match(bubble, /const canAct = !msg\.pending && \(!msg\.deleted_at \|\| isPlatformAdministrator\(currentUserRole\)\)/)
+  assert.match(bubble, /\{canAct && \(/)
+  assert.match(bubble, /onOpen: canAct && openActions/)
 })
 
 test('Enter or Send while a message is going sends the next one as soon as it has gone', () => {
