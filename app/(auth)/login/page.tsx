@@ -369,7 +369,7 @@ export default function LoginPage() {
     try {
       await postAuth("/api/auth/login", { email: address, password }, {
         timeoutMs: LOGIN_REQUEST_TIMEOUT_MS,
-        tooLong: "Sign-in is taking longer than expected. Check your connection and try again.",
+        tooLong: "Sign-in is taking longer than expected. Please try again.",
       });
 
       loginSuccess = true;
@@ -451,7 +451,7 @@ export default function LoginPage() {
     try {
       await postAuth("/api/auth/reset-password/request", { email: targetEmail }, {
         timeoutMs: CHANGE_REQUEST_TIMEOUT_MS,
-        tooLong: "There was no answer in time. Check your connection and try again.",
+        tooLong: "There was no answer in time. Please try again.",
       });
       setResetEmail(targetEmail);
       // The way back to this request; its token stays in an httpOnly cookie.

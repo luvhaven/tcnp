@@ -317,7 +317,7 @@ function SerialContent() {
   }
 
   const openOriginal = (asset: MediaAsset, url: string) => {
-    openStoredFile(url, originalFileName(asset)).catch((error) => notifyError(error, "The file could not be opened"))
+    openStoredFile(url, originalFileName(asset), { inTap: true }).catch((error) => notifyError(error, "The file could not be opened"))
   }
 
   const confirmDelete = async (asset: MediaAsset) => {

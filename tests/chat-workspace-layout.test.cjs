@@ -62,7 +62,7 @@ function frame(props) {
   const classes = new Set()
   const ui = component('components/chat/ChatWorkspace.tsx', 'ChatWorkspace',
     { rooms: ROOMS, selectedRoomId: program.id, wide: true, showConversation: false, children: 'CONVERSATION', onSelectRoom: room => selected.push(room.id), onRetry() {}, ...props },
-    { './ChatRoomList': { ChatRoomList: 'ChatRoomList' }, '@/components/ui/button': { Button: 'Button' }, '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])) },
+    { './ChatRoomList': { ChatRoomList: 'ChatRoomList' }, '@/lib/native-shell': { isNativeShell: () => false }, '@/components/ui/button': { Button: 'Button' }, '@/components/ui/dialog': Object.fromEntries(['Dialog', 'DialogContent', 'DialogDescription', 'DialogHeader', 'DialogTitle'].map(name => [name, name])) },
     { document: { documentElement: { classList: { toggle(name, on) { if (on) classes.add(name); else classes.delete(name) }, remove: name => classes.delete(name) } } } })
   const tree = ui.render()
   return {

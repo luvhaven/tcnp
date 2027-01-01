@@ -1,7 +1,7 @@
 {
   "name": "tcnp-central-desktop",
   "productName": "TCNP Central",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "TCNP Central for Windows and Mac",
   "author": "The Covenant Nation Protocol",
   "private": true,

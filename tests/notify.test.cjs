@@ -109,7 +109,7 @@ test('strings, null and undefined are tolerated', () => {
   assert.doesNotThrow(() => notifyError(null, 'x'))
   assert.doesNotThrow(() => notifyError(undefined, 'y'))
   assert.doesNotThrow(() => notifyError('Failed to fetch', 'z'))
-  assert.deepEqual(toasts.map(t => t.message), ['x', 'y', 'TCNP could not be reached just now. Check your connection and try again.'])
+  assert.deepEqual(toasts.map(t => t.message), ['x', 'y', 'TCNP could not be reached just now. Please try again.'])
 })
 
 test('report: false suppresses Sentry for errors the caller already captured', () => {

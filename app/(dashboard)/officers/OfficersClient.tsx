@@ -675,7 +675,7 @@ export default function OfficersClient({ viewer: currentUser, initialOfficers }:
       setFormData(prev => ({ ...prev, photo_url: publicUrl }))
       toast.success('Photo ready. Save the officer to keep it.')
     } catch (error: any) {
-      notifyError(error, "The photo couldn't be uploaded. Check your connection and try again.", { tags: { area: 'officers-photo' } })
+      notifyError(error, "The photo couldn't be uploaded. Please try again.", { tags: { area: 'officers-photo' } })
     } finally {
       setPhotoUploading(false)
     }

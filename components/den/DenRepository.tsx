@@ -69,6 +69,7 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
   const [addOpen, setAddOpen] = useState(false)
   const [form, setForm] = useState(EMPTY_FORM)
   const [reading, setReading] = useState<DenRepositoryItem | null>(null)
+  const [openingId, setOpeningId] = useState<string | null>(null)
 
   const prefixQuery = toPrefixQuery(search)
 
@@ -144,10 +145,15 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
 
   const open = async (item: DenRepositoryItem) => {
     if (item.storage_path) {
-      const { data, error } = await supabase.storage.from(DEN_BUCKET).createSignedUrl(item.storage_path, 300)
-      if (error || !data?.signedUrl) { notifyError(error ?? new Error("no link"), "Could not open this file"); return }
-      try { await openStoredFile(data.signedUrl, item.storage_path.split("/").pop() || "document") }
-      catch (openError) { notifyError(openError, "Could not open this file") }
+      // On a phone the file is fetched first, which can take a while.
+      if (openingId) return
+      setOpeningId(item.id)
+      try {
+        const { data, error } = await supabase.storage.from(DEN_BUCKET).createSignedUrl(item.storage_path, 300)
+        if (error || !data?.signedUrl) { notifyError(error ?? new Error("no link"), "Could not open this file"); return }
+        await openStoredFile(data.signedUrl, item.file_name || item.storage_path.split("/").pop() || "document")
+      } catch (openError) { notifyError(openError, "Could not open this file") }
+      finally { setOpeningId(null) }
     } else if (item.external_url) {
       window.open(item.external_url, "_blank", "noopener,noreferrer")
     } else {
@@ -238,9 +244,9 @@ export default function DenRepository({ canManage, currentUserId, selectedProgra
                       </div>
                     )}
                     <div className="mt-auto flex items-center justify-between gap-2 pt-3">
-                      <Button size="sm" variant="outline" onClick={() => open(item)}>
+                      <Button size="sm" variant="outline" onClick={() => open(item)} aria-busy={openingId === item.id}>
                         {item.storage_path || item.external_url ? <ExternalLink className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" /> : null}
-                        {item.storage_path ? "Open file" : item.external_url ? "Open link" : "Read"}
+                        {item.storage_path ? (openingId === item.id ? "Opening…" : "Open file") : item.external_url ? "Open link" : "Read"}
                       </Button>
                       {/* A filed report is managed from the Reports tab, where deleting it also removes its media. */}
                       {canManage && !item.source_report_id && (

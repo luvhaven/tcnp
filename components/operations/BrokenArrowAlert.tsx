@@ -119,7 +119,7 @@ export function BrokenArrowAlert() {
       }
       handleDismiss(current.journeyId)
     } catch (error: any) {
-      toast.error('Not acknowledged', { description: error?.message ? String(error.message).slice(0, 160) : 'Check your connection and try again.' })
+      toast.error('Not acknowledged', { description: error?.message ? String(error.message).slice(0, 160) : 'Please try again.' })
     } finally {
       setAcknowledging(false)
     }

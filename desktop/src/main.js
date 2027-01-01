@@ -22,6 +22,8 @@ const APP_ORIGIN = new URL(APP_URL).origin
 const APP_ID = 'com.tcnp.central'
 /** `--smoke` loads the app once and exits: used to check a build starts. */
 const SMOKE = process.argv.includes('--smoke')
+/** How long the "Can’t reach TCNP" page waits before it tries again by itself. */
+const RETRY_MS = 15_000
 const OFFLINE_PAGE = path.join(__dirname, 'offline.html')
 /** What a page from TCNP may ask this computer for. Everything else is refused. */
 const ALLOWED_PERMISSIONS = new Set(['notifications', 'media', 'fullscreen', 'clipboard-sanitized-write'])
@@ -88,18 +90,25 @@ function createWindow() {
     return { action: 'deny' }
   })
 
-  // No connection (or TCNP unreachable): a branded page with a retry button.
+  // No connection (or TCNP unreachable): a branded page with a retry button,
+  // which also tries again by itself.
+  let retryTimer = null
   contents.on('did-fail-load', (_event, errorCode, _description, validatedUrl, isMainFrame) => {
     if (!isMainFrame || errorCode === -3 /* navigation replaced */ || isOfflinePage(validatedUrl)) return
     if (SMOKE) { finishSmoke(false, `load failed (${errorCode})`); return }
     void contents.loadFile(OFFLINE_PAGE)
+    clearTimeout(retryTimer)
+    // Only from that page: never pulls an officer off a screen that works.
+    retryTimer = setTimeout(() => {
+      if (!contents.isDestroyed() && isOfflinePage(contents.getURL())) void contents.loadURL(APP_URL).catch(() => undefined)
+    }, RETRY_MS)
   })
   // The system can end the page's process to free memory: bring it back.
   contents.on('render-process-gone', () => { if (!mainWindow.isDestroyed()) contents.reload() })
   // Keep the window title as the app's name rather than each page's title.
   mainWindow.on('page-title-updated', event => event.preventDefault())
   mainWindow.on('close', saveWindowState)
-  mainWindow.on('closed', () => { mainWindow = null })
+  mainWindow.on('closed', () => { clearTimeout(retryTimer); mainWindow = null })
 
   if (SMOKE) contents.once('did-finish-load', () => finishSmoke(true, contents.getURL()))
   void contents.loadURL(APP_URL)
