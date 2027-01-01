@@ -1,10 +1,11 @@
 "use client"
 
-import { QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { usePathname } from 'next/navigation'
 import { useEffect, useState } from 'react'
 import { useIsClient } from '@/hooks/useIsClient'
 import { BOOT_RETRY_KEY } from '@/lib/boot-watchdog'
+import { isConnected, subscribeConnection } from '@/lib/connection'
 import { forgetRememberedUser, rememberedUserId } from '@/lib/remembered-user'
 import { reportError } from '@/lib/monitoring/report-error'
 import { createClient } from '@/lib/supabase/client'
@@ -16,6 +17,16 @@ import { isTransientNetworkError } from '@/lib/supabase/error-utils'
  * same reason the first one did.
  */
 const TRANSIENT_RETRY_LIMIT = 3
+
+// The library pauses every read after an 'offline' event until an 'online' one.
+// An iPhone can send the first by mistake and never the second, which left
+// pages loading for ever. It follows the checked answer instead.
+if (typeof window !== 'undefined') {
+  onlineManager.setEventListener(setOnline => {
+    setOnline(isConnected())
+    return subscribeConnection(() => setOnline(isConnected()))
+  })
+}
 
 /** What a query must set in `meta` to have its final failure reported. */
 type SentryQueryMeta = {
@@ -102,6 +113,13 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
       previousUser = userId
     })
     return () => subscription.unsubscribe()
+  }, [queryClient])
+  // A short drop that never became "offline" leaves the reads that failed in it
+  // on their error. They are read again when the phone says it is back.
+  useEffect(() => {
+    const readAgain = () => { if (isConnected()) queryClient.getQueryCache().onOnline() }
+    window.addEventListener('online', readAgain)
+    return () => window.removeEventListener('online', readAgain)
   }, [queryClient])
   return <QueryClientProvider client={queryClient}>{ready || publicPage ? children : (
     <div role="status" data-boot-splash="" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">

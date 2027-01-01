@@ -165,7 +165,7 @@ export default function AfterOpReportPage() {
             await saveReports(all)
             toast.success(`${all.length} report${all.length === 1 ? '' : 's'} exported${filtersActive ? ' (those matching your filters)' : ''}.`)
         } catch (err) {
-            notifyError(err, 'The reports could not be exported. Check your connection and try again.')
+            notifyError(err, 'The reports could not be exported. Please try again.')
         } finally {
             setExporting(null)
         }
@@ -216,7 +216,7 @@ export default function AfterOpReportPage() {
 
             {!currentUser && !userPending ? (
                 // Signed in but no profile: it did not load, which is not "no reports".
-                <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+                <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Please try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
             ) : loading ? (
                 <div className="space-y-3" role="status" aria-label="Loading reports">
                     {Array.from({ length: 4 }, (_, i) => <Skeleton key={i} className="h-20 rounded-xl" />)}

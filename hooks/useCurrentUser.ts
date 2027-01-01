@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { createClient } from '@/lib/supabase/client'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
-import { isTransientNetworkError, isMissingSessionError } from '@/lib/supabase/error-utils'
+import { isServerFault, isTransientNetworkError, isMissingSessionError } from '@/lib/supabase/error-utils'
 import { isSupabaseRequestTimeout } from '@/lib/supabase/request-timeout'
 import { reportError } from '@/lib/monitoring/report-error'
 import { supabaseErrorCodeTag } from '@/lib/monitoring/sentry-shared'
@@ -90,6 +90,10 @@ export function useCurrentUser() {
                 // report nothing and let consumers render the logged-out view.
                 if (isMissingSessionError(authError)) return null
 
+                // A busy or failing sign-in server is a non-answer as well: it
+                // must not sign the officer out of every screen for five minutes.
+                if (isServerFault(authError)) throw authError
+
                 reportError(authError, {
                     tags: { feature: 'current-user', profile_stage: 'auth_user' },
                 })
@@ -122,6 +126,8 @@ export function useCurrentUser() {
                 if (isSupabaseRequestTimeout(error)) throw error
 
                 const isPermanentOwner = isPermanentOwnerEmail(user.email)
+                // The same goes for a database too busy to answer.
+                if (!isPermanentOwner && isServerFault(error)) throw error
                 reportError(error, {
                     level: isPermanentOwner ? 'warning' : 'error',
                     tags: {

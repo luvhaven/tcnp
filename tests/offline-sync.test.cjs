@@ -5,7 +5,7 @@ const vm = require('node:vm')
 const ts = require('typescript')
 
 function setup({ entries, databaseError = null, userId = 'officer-a' }) {
-  const removed = [], retried = [], writes = []
+  const removed = [], retried = [], writes = [], said = []
   const queue = {
     getQueueCount: async () => entries.length,
     getAllPending: async () => entries,
@@ -27,9 +27,9 @@ function setup({ entries, databaseError = null, userId = 'officer-a' }) {
     module: testModule, exports: testModule.exports, navigator: { onLine: true }, console,
     require: name => name === '@/lib/supabase/client' ? { createClient: () => client }
       : name === './offline-queue' ? { offlineQueue: queue }
-      : { toast: { success() {}, error() {} } },
+      : { toast: { success() {}, error(message) { said.push(message) } } },
   })
-  return { service: testModule.exports.syncService, removed, retried, writes }
+  return { service: testModule.exports.syncService, removed, retried, writes, said }
 }
 const entry = { id: 'queue-1', ownerId: 'officer-a', type: 'incident', data: { id: 'stable-id' }, retries: 12 }
 test('database rejection retains the queued submission even after many retries', async () => {
@@ -44,6 +44,14 @@ test('successful replay uses the stable ID and removes only the acknowledged sub
   assert.deepEqual(ctx.removed, ['queue-1'])
   assert.equal(ctx.writes[0].data[0].id, 'stable-id')
   assert.equal(ctx.writes[0].options.ignoreDuplicates, true)
+})
+test('Send now says so when TCNP cannot be reached; the background try stays quiet', async () => {
+  const ctx = setup({ entries: [entry], userId: null })
+  await ctx.service.syncAll({ quiet: true })
+  assert.deepEqual(ctx.said, [])
+  await ctx.service.syncAll({ refused: true })
+  assert.deepEqual(ctx.said, ['Not sent yet'])
+  assert.deepEqual([ctx.removed, ctx.retried, ctx.writes], [[], [], []], 'the report stays as it was')
 })
 test('another account and unowned legacy submissions are never replayed', async () => {
   const ctx = setup({ entries: [{ ...entry, ownerId: 'officer-b' }, { ...entry, ownerId: undefined }] })

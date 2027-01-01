@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { isConnected, subscribeConnection } from '@/lib/connection'
 import { createClient } from '@/lib/supabase/client'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { uniqueTopic } from '@/lib/realtime/topic'
@@ -321,7 +322,7 @@ export function useChatConversation(scope: ConversationScope) {
     } catch {
       if (!mountedRef.current || generation !== historyGeneration.current) return
       if (again || memoryFor.current === owner) setBehind(true)
-      else setError('Messages could not load. Check your connection and retry.')
+      else setError('Messages could not load just now. Please retry.')
     } finally {
       if (mountedRef.current && generation === historyGeneration.current) { setLoading(false); setUpdating(false) }
     }
@@ -614,14 +615,16 @@ export function useChatConversation(scope: ConversationScope) {
     const readsTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') refreshOwnReads(messagesRef.current.slice(-100))
     }, READS_REFRESH_MS)
+    // Back is heard from the event, also after a drop too short to be called
+    // offline: messages sent during it were missed all the same.
+    const stopConnection = subscribeConnection(() => { if (!isConnected()) onOffline() })
     window.addEventListener('online', onOnline)
-    window.addEventListener('offline', onOffline)
     document.addEventListener('visibilitychange', onVisible)
-    if (!navigator.onLine) setConnection('offline')
+    if (!isConnected()) setConnection('offline')
     return () => {
       cancelled = true
+      stopConnection()
       window.removeEventListener('online', onOnline)
-      window.removeEventListener('offline', onOffline)
       document.removeEventListener('visibilitychange', onVisible)
       window.clearInterval(consistencyTimer)
       window.clearInterval(readsTimer)

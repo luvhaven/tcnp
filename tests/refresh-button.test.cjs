@@ -18,13 +18,13 @@ function mount({ online = true } = {}) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, jsx: ts.JsxEmit.ReactJSX },
   }).outputText, {
     exports: mod.exports, module: mod,
-    navigator: { onLine: online },
     window: { location: { reload: () => { state.reloads += 1 } } },
     require: name => {
       if (name === 'react') return React
       if (name === 'react/jsx-runtime') return { jsx: element, jsxs: element }
       if (name === 'lucide-react') return { RefreshCw: 'RefreshCw' }
       if (name === 'sonner') return { toast: { error: (title, options) => state.toasts.push({ title, ...options }) } }
+      if (name === '@/lib/connection') return { isConnected: () => online }
       if (name === '@/lib/utils') return { cn: (...parts) => parts.filter(Boolean).join(' ') }
       throw new Error(`unexpected import ${name}`)
     },

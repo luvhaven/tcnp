@@ -284,7 +284,7 @@ export default function TheatresClient({
         <ErrorState
           className="rounded-xl border border-destructive/30 bg-destructive/5 py-6"
           title="We couldn't confirm your Victor membership"
-          description="Unit tools stay hidden until it loads. Check your connection and try again."
+          description="Unit tools stay hidden until it loads. Please try again."
           onRetry={() => void queryClient.invalidateQueries({ queryKey: ['unit-access'] })}
         />
       )}
@@ -305,7 +305,7 @@ export default function TheatresClient({
 
       {theatresError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
-          <span>{theatres.length > 0 ? 'The venues could not be refreshed and may be out of date.' : 'The venues could not be loaded. Check your connection and try again.'}</span>
+          <span>{theatres.length > 0 ? 'The venues could not be refreshed and may be out of date.' : 'The venues could not be loaded. Please try again.'}</span>
           <Button variant="outline" size="sm" onClick={() => void refetchTheatres()}>
             <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" /> Retry
           </Button>

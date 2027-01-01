@@ -282,6 +282,7 @@ test('the dashboard tracker clears its actual GPS watch and rejects late uploads
       if (name === 'react') return react
       if (name === 'react/jsx-runtime') return { jsx: () => null, jsxs: () => null }
       if (name === '@/hooks/useIsClient') return { useIsClient: () => true }
+      if (name === '@/lib/connection') return { isConnected: () => true, subscribeConnection: () => () => {} }
       if (name === '@/lib/location-sharing') return p.store
       if (name === '@/lib/supabase/client') return { createClient: () => ({ auth: { getUser: async () => ({ data: { user: { id: 'officer' } } }) }, rpc: async (...args) => { writes.push(args); return {} } }) }
       if (name === '@/lib/location-upload') return { publishLocation: (userId, fix) => writes.push(['upsert_user_location', { p_user_id: userId, ...fix }]) }

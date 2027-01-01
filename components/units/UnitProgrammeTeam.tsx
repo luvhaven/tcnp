@@ -239,7 +239,7 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
   if (access.isLoading) {
     body = <Skeleton className="h-32 rounded-xl" />
   } else if (access.loadFailed) {
-    body = <ErrorState title="Could not check your unit access" description="Check your connection and try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
+    body = <ErrorState title="Could not check your unit access" description="Please try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
   } else if (!canView) {
     body = <EmptyState icon={Users} title="Members only" description="Only members of this unit can see who works its programmes." className="py-8" />
   } else if (!programId) {

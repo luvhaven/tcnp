@@ -539,7 +539,7 @@ export default function NotificationCenter() {
                   </div>
                 ) : filtered.length === 0 && (list.status === "failed" || (error && filter === "all")) ? (
                   <div role="alert" className="flex flex-col items-center gap-3 px-6 py-10 text-center">
-                    <p className="text-sm text-muted-foreground">Notifications couldn&apos;t load. Check your connection.</p>
+                    <p className="text-sm text-muted-foreground">Notifications couldn&apos;t load just now.</p>
                     <button type="button" onClick={() => { void reload(); void list.reload() }} className="min-h-11 rounded-md border px-4 text-xs font-medium hover:bg-muted sm:min-h-8">
                       Retry
                     </button>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { CheckCircle, CloudOff, Pause, Plane, Timer } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { isConnected } from '@/lib/connection'
 import { hapticSuccess, hapticWarning } from '@/lib/haptics'
 import { fetchReportHealth, onJourneyReceipt, onSitrepReceipt, receiptTime, sendSitrep } from '@/lib/journey-report'
 import { getCallSignLabel } from '@/lib/constants/call-signs'
@@ -146,7 +147,7 @@ export function SitrepTimer({ journeyId, status, underWay, returning, lastStatus
     if (missed <= alerted.current.missed) return
     alerted.current = { base: lastAt, missed }
     let cancelled = false
-    const online = typeof navigator === 'undefined' || navigator.onLine
+    const online = isConnected()
     void (online ? transport.fetchHealth([journeyId]) : Promise.resolve(null)).then(rows => {
       if (cancelled) return
       const row = rows?.[0]

@@ -14,7 +14,7 @@ export function AccessUnconfirmed() {
   return (
     <ErrorState
       title="We couldn't confirm your access"
-      description="This page needs your profile, and it did not load. Check your connection and try again."
+      description="This page needs your profile, and TCNP could not read it just now. Please try again."
       onRetry={() => startRetry(() => router.refresh())}
       retrying={retrying}
     />

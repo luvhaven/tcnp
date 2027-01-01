@@ -92,6 +92,12 @@ const TRANSPORT_FAILURE_MESSAGES = [
   'network request failed',
   'err_network',
   'err_internet_disconnected',
+  // Safari's wording for the same thing when the request went through the
+  // app's service worker, as every request on an installed iPhone app does.
+  'fetchevent.respondwith received an error',
+  'no-response',
+  'connection appears to be offline',
+  'network connection was lost',
 ]
 
 /**
@@ -114,6 +120,19 @@ export const isTransientNetworkError = (error: unknown): boolean => {
   if (text.includes('tcnp_supabase_request_timeout')) return false
 
   return TRANSPORT_FAILURE_MESSAGES.some((marker) => text.includes(marker))
+}
+
+/**
+ * True when the server answered without answering the question: it was too
+ * busy, restarting or behind a failing gateway. That says nothing about the
+ * person or the record asked about. A refusal or a missing row is not this.
+ */
+export const isServerFault = (error: unknown): boolean => {
+  const { name, code, status } = (error ?? {}) as { name?: unknown; code?: unknown; status?: unknown }
+  if (name === 'AuthRetryableFetchError') return true
+  if (typeof status === 'number' && status > 0) return status >= 500 || status === 429
+  // PostgREST passes on the database's own code, and none when a gateway answered.
+  return typeof code !== 'string' || code === '' || /^(08|53|57)...$|^55P03$|^40P01$|^PGRST00[0-3]$/.test(code)
 }
 
 /** How many times a read whose connection dropped is worth attempting. */

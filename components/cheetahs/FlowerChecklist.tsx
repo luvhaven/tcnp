@@ -105,7 +105,7 @@ export default function FlowerChecklist({ cheetahId, cheetahCallSign }: { cheeta
         setSaving(true)
         try {
             const user = tango.currentUser
-            if (!user) throw new UserFacingError('Your profile has not loaded yet. Check your connection and try again.')
+            if (!user) throw new UserFacingError('Your profile has not loaded yet. Please try again.')
 
             const { error: insertError } = await (supabase as any).from('cheetah_flower_logs').insert([{
                 cheetah_id: cheetahId,

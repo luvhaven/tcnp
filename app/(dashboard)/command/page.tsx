@@ -93,7 +93,7 @@ export default function CommandPage() {
       <ErrorState
         className="h-[60vh]"
         title="We couldn't confirm your clearance"
-        description="The Command Centre needs your profile, and it did not load. Check your connection and try again."
+        description="The Command Centre needs your profile, and it did not load. Please try again."
         onRetry={() => { void refetchCurrentUser() }}
         retrying={refetchingUser}
       />

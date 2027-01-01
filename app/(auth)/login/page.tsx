@@ -386,7 +386,7 @@ export default function LoginPage() {
     } catch (err) {
       if (!loginSuccess) {
         // The phone has a connection but the request failed: the network may not carry TCNP.
-        const message = err instanceof TypeError && navigator.onLine !== false
+        const message = err instanceof TypeError && online
           ? "TCNP could not be reached on this network. Try again, or switch between Wi-Fi and mobile data."
           : friendlyErrorMessage(err, "Sign-in did not work. Please try again.");
         setFormError(message);

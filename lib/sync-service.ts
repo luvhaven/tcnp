@@ -51,7 +51,8 @@ class SyncService {
     /** `refused`: also send again what the server has already refused (the officer asked). */
     async syncAll(options: { quiet?: boolean; refused?: boolean } = {}): Promise<void> {
         if (this.isSyncing) return
-        if (!navigator.onLine) return
+        // Not held back by what the phone says about its connection: with nothing
+        // saved this costs no request, and a try that gets through is the proof.
 
         this.isSyncing = true
         let processed = 0
@@ -82,7 +83,11 @@ class SyncService {
 
             const supabase = createClient()
             const { data: { user }, error: authError } = await supabase.auth.getUser()
-            if (authError || !user) return
+            if (authError || !user) {
+                // The officer tapped "Send now": silence would look like nothing happened.
+                if (options.refused) toast.error('Not sent yet', { description: 'TCNP could not be reached just now. Your reports are still saved on this phone.' })
+                return
+            }
 
             // Replay distress first (a queued Broken Arrow must reach Ops before a
             // routine Cocktail queued earlier), then everything else in the order
@@ -251,6 +256,7 @@ export const syncService = new SyncService()
 
 // Auto-sync when coming online
 if (typeof window !== 'undefined') {
+    // Heard for every return, also one the phone never announced (lib/connection).
     window.addEventListener('online', () => {
         setTimeout(() => syncService.syncAll(), 1000)
     })

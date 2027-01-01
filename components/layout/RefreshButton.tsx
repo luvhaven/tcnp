@@ -3,6 +3,7 @@
 import { useState } from "react"
 import { RefreshCw } from "lucide-react"
 import { toast } from "sonner"
+import { isConnected } from "@/lib/connection"
 import { cn } from "@/lib/utils"
 
 /**
@@ -17,7 +18,7 @@ export default function RefreshButton() {
   const refresh = () => {
     if (refreshing) return
     // Reloading without a connection would replace the app with an error page.
-    if (typeof navigator !== "undefined" && navigator.onLine === false) {
+    if (!isConnected()) {
       toast.error("You are offline", { description: "Refresh when you are connected again. What is on screen stays." })
       return
     }

@@ -159,7 +159,7 @@ export default function AuditLogsPage() {
           <div className="space-y-3" role="status"><span className="sr-only">Loading</span>{[0, 1, 2, 3].map(i => <Skeleton key={i} className="h-16 w-full rounded-lg" />)}</div>
         ) : (
           // The officer is signed in to be here, so no profile means it did not load, not "no permission".
-          <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+          <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Please try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
         )}
       </div>
     )
