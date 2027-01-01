@@ -29,7 +29,7 @@ import { useProgrammes } from '@/lib/use-programmes'
 import { formatLagosTime } from '@/lib/lagos-date'
 import { motion, AnimatePresence } from "framer-motion"
 import { KnownCheetahPicker } from "@/components/tango/FleetPicker"
-import { cheetahWithPlate } from "@/lib/fleet-reuse"
+import { cheetahWithPlate, onFinishedProgramme } from "@/lib/fleet-reuse"
 import { cheetahName, withPapaNames } from "@/lib/cheetah-name"
 import TangoOperations from "@/components/tango/TangoOperations"
 import { driverOptionLabel, driverShortBlocker, lagosDate, rethrowDriverError, useTangoDriverRoster } from "@/components/tango/DriversPanel"
@@ -61,7 +61,7 @@ type Cheetah = {
   driver_phone: string | null
   default_driver_id?: string | null
   created_at: string
-  programs: { name: string } | null
+  programs: { name: string; status?: string | null } | null
   mileage: number | null
   last_service_mileage: number | null
   last_service_date: string | null
@@ -156,6 +156,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // Adding starts from the Cheetahs already in the fleet; the empty form is for a new car.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [editingCheetah, setEditingCheetah] = useState<Cheetah | null>(null)
+  const [showFinished, setShowFinished] = useState(false)
   const [expandedFlower, setExpandedFlower] = useState<string | null>(null)
 
   const [formData, setFormData] = useState<CheetahFormState>(blankCheetahForm)
@@ -169,7 +170,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   const cheetahsQuery = useQuery({
     queryKey: ['cheetahs'],
     queryFn: async () => {
-      const { data, error } = await supabase.from('cheetahs').select(`*, programs(name)`).order('call_sign').limit(100)
+      const { data, error } = await supabase.from('cheetahs').select(`*, programs(name, status)`).order('call_sign').limit(100)
       if (error) throw error
       return data as any[]
     },
@@ -189,9 +190,13 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   })
   const cheetahs = useMemo(() => withPapaNames<any>(cheetahsQuery.data ?? [], papaNamesQuery.data ?? []), [cheetahsQuery.data, papaNamesQuery.data])
   const fleetKnown = cheetahsQuery.data !== undefined
+  // Cars from a finished programme are out of the way until asked for. Adding
+  // Cheetahs still offers them, and putting one on a programme brings it back.
+  const finished = cheetahs.filter(onFinishedProgramme)
+  const listed = showFinished ? cheetahs : cheetahs.filter(cheetah => !onFinishedProgramme(cheetah))
   // A retired vehicle stays on the list but is not part of the working fleet.
-  const inFleet = cheetahs.filter(cheetah => cheetah.status !== 'retired')
-  const countWith = (status: string) => (fleetKnown ? cheetahs.filter(cheetah => cheetah.status === status).length : '—')
+  const inFleet = listed.filter(cheetah => cheetah.status !== 'retired')
+  const countWith = (status: string) => (fleetKnown ? listed.filter(cheetah => cheetah.status === status).length : '—')
 
   const { programmes: programs } = useProgrammes({ openOnly: true })
   // The vehicle form also lists the finished programme a vehicle is still on.
@@ -428,6 +433,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
 
       <TangoOperations
         cheetahs={cheetahs}
+        listed={listed}
         programs={programs}
       />
 
@@ -437,15 +443,27 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             <Car className="h-5 w-5" />
             <span>Fleet</span>
           </CardTitle>
-          <CardDescription>Every protocol Cheetah, retired ones included.</CardDescription>
+          <CardDescription>
+            {finished.length > 0 && !showFinished
+              ? 'Cheetahs on current programmes or on none, retired ones included.'
+              : 'Every protocol Cheetah, retired ones included.'}
+          </CardDescription>
+          {finished.length > 0 && (
+            <div>
+              <Button type="button" variant="outline" size="sm" aria-pressed={showFinished} onClick={() => setShowFinished(!showFinished)}>
+                {showFinished ? 'Hide Cheetahs from finished programmes' : `Show ${finished.length} from finished programmes`}
+              </Button>
+            </div>
+          )}
         </CardHeader>
         <CardContent>
-          <ListState query={cheetahsQuery} isEmpty={cheetahs.length === 0} errorTitle="The fleet could not be loaded" empty={(
+          <ListState query={cheetahsQuery} isEmpty={listed.length === 0} errorTitle="The fleet could not be loaded" empty={(
             <div className="flex flex-col items-center justify-center py-12 text-center">
               <Car className="h-12 w-12 text-muted-foreground/50" />
-              <p className="mt-4 text-sm font-medium">No vehicles yet</p>
+              <p className="mt-4 text-sm font-medium">{finished.length > 0 ? 'No Cheetahs on a current programme' : 'No vehicles yet'}</p>
               <p className="text-xs text-muted-foreground">
-                {canAdd ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
+                {finished.length > 0 ? (canReuse ? 'Add Cheetahs lets you use earlier ones again' : 'Earlier ones are under the button above')
+                  : canAdd ? 'Add your first vehicle to get started' : 'Vehicles added by the Tango team will appear here'}
               </p>
               {canAdd && (
                 <Button className="mt-4" onClick={openAdd}>
@@ -463,7 +481,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             )}
             <motion.div layout className="space-y-3">
               <AnimatePresence>
-                {cheetahs.map((cheetah) => (
+                {listed.map((cheetah) => (
                   <div key={cheetah.id}>
                     <motion.div
                       layout
