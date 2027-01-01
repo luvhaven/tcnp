@@ -23,7 +23,6 @@ import DenWork from "@/components/den/DenWork"
 import PapaMealOrders from "@/components/den/PapaMealOrders"
 import VendorDirectory from "@/components/den/VendorDirectory"
 import { OfficerProfileDialog, type OfficerProfileData } from "@/components/officers/OfficerProfileDialog"
-import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import { Label } from "@/components/ui/label"
 import { PageHeader } from "@/components/ui/page-header"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -36,7 +35,7 @@ import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
 import { ErrorState } from "@/components/ui/error-state"
 import { DEN_TABS, resolveDenProgramme, resolveDenTab, type DenTab } from "@/lib/den"
 import {
-  briefingConfigKey, canDeleteMenus, canDeleteVendors, canEditMenus, canEditVendors, canManageDenLocations,
+  canDeleteMenus, canDeleteVendors, canEditMenus, canEditVendors, canManageDenLocations,
   canManagePostings, canTakeMealOrders, programmeWorkNotice,
 } from "@/lib/site-unit-permissions"
 import { createClient } from "@/lib/supabase/client"
@@ -56,7 +55,7 @@ const TAB_LABEL: Record<DenTab, string> = {
   plan: "Programme plan",
   work: "Tasks & Checklists",
   roster: "Roster",
-  guests: "Guests",
+  guests: "Papas & needs",
   service: "Menus & Orders",
   vendors: "Vendors",
   inventory: "Inventory",
@@ -157,7 +156,6 @@ export default function DenClient({ initialDens, initialDensError = false, initi
   const canPostOfficersFor = (programId: string | null) =>
     canManagePostings(role, denUnit, Boolean(programId) && programId === programmeId && work.den)
   const canManageTeam = denUnit.canManage
-  const briefingKey = briefingConfigKey("november_den", denUnit)
   const floorNotice = programmeWorkNotice({
     access: denUnit,
     programmeSelected: Boolean(programmeId),
@@ -411,19 +409,13 @@ export default function DenClient({ initialDens, initialDensError = false, initi
         </TabsContent>
 
         <TabsContent value="guests">
-          <div className="space-y-6">
-            <DenGuests
-              selectedProgram={selectedProgram}
-              programName={programName}
-              currentUserId={currentUser?.id ?? null}
-              canManage={denUnit.canManage}
-            />
-            {briefingKey && (
-              <div className="rounded-xl border bg-muted/30 p-4">
-                <PapaBriefingsSection role={briefingKey} />
-              </div>
-            )}
-          </div>
+          <DenGuests
+            selectedProgram={selectedProgram}
+            programName={programName}
+            currentUserId={currentUser?.id ?? null}
+            canManage={denUnit.canManage}
+            canEditNeeds={denUnit.canCoordinate || work.den}
+          />
         </TabsContent>
       </Tabs>
 
