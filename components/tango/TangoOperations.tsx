@@ -40,6 +40,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { formatLagosTime } from "@/lib/lagos-date"
+import { didNotTakePlace } from "@/lib/journey-not-held"
 import { getCallSignLabel } from "@/lib/constants/call-signs"
 import { CallSignChip } from "@/components/ui/call-sign-chip"
 import { EmptyState } from "@/components/ui/empty-state"
@@ -123,6 +124,14 @@ const NOT_STARTED_STATUSES = ["planned", "scheduled", "planning"]
 
 export function isClosedJourney(journey: { status?: string | null } | null | undefined): boolean {
   return CLOSED_JOURNEY_STATUSES.includes(journey?.status ?? "")
+}
+
+/**
+ * Trips still to run or on the road. One that never ran ("Did not take place"
+ * on Journeys) leaves Tango too, by the same rule.
+ */
+export function stillToRun<T extends { status?: string | null; programs?: { status?: string | null; end_date?: string | null } | null }>(journeys: T[], now: number): T[] {
+  return journeys.filter((journey) => !didNotTakePlace(journey, journey.programs, now))
 }
 
 /** On the road now: started and not over. */
@@ -360,13 +369,13 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journeys")
-        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,is_deleted,assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
+        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,created_at,is_deleted,programs:programs!program_id(status,end_date),assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
         .or("is_deleted.is.null,is_deleted.eq.false")
         .or("status.is.null,status.not.in.(completed,cancelled)")
         .order("scheduled_departure", { ascending: false, nullsFirst: false })
         .limit(250)
       if (error) throw error
-      return data || []
+      return stillToRun<any>(data || [], Date.now())
     },
   })
 
@@ -380,13 +389,13 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
     queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journey_cheetahs")
-        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted)")
+        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted,etd,scheduled_departure,created_at,programs:programs!program_id(status,end_date))")
         .eq("journeys.is_deleted", false)
         .or("status.is.null,status.not.in.(completed,cancelled)", { referencedTable: "journeys" })
         .order("created_at", { ascending: false })
         .limit(500)
       if (error) throw error
-      return data || []
+      return ((data || []) as any[]).filter((allocation) => stillToRun([allocation.journeys], Date.now()).length > 0)
     },
   })
 
