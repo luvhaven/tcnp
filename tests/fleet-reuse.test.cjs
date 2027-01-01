@@ -19,7 +19,7 @@ const plain = value => JSON.parse(JSON.stringify(value))
 class UserFacingError extends Error {}
 const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/lib/music-ministers': {} })
 const saveCheck = compile('lib/save-check.ts', { '@/lib/notify': { UserFacingError, databaseRefusal: () => null } })
-const fleet = compile('lib/fleet-reuse.ts', { '@/lib/papa-reuse': papaReuse, '@/lib/save-check': saveCheck, '@/lib/notify': { UserFacingError } })
+const fleet = compile('lib/fleet-reuse.ts', { '@/lib/use-programmes': { isOpenProgramme: p => ['planning', 'active'].includes(p.status) }, '@/lib/papa-reuse': papaReuse, '@/lib/save-check': saveCheck, '@/lib/notify': { UserFacingError } })
 
 const cheetahNames = compile('lib/cheetah-name.ts')
 
@@ -178,7 +178,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
   const programmes = [{ id: 'p2', name: 'New Year', status: 'active' }, { id: 'p3', name: 'Retreat', status: 'planning' }, { id: 'old', name: 'Easter', status: 'completed' }]
   const papas = [{ id: 'ada', title: 'Pastor ', full_name: 'Ada Obi', program_id: 'p2' }, { id: 'ben', title: null, full_name: 'Ben Eze Jnr', program_id: 'p3' }]
   let access = { canManage: true, addToProgrammeIds: [] }, said = []
-  let db = database({ cheetahs })
+  let db = database({ cheetahs }), operations = null
   const box = tag => ({ children, className }) => h(tag, { className }, children)
   const imports = {
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
@@ -193,7 +193,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     '@/components/cheetahs/FlowerChecklist': { __esModule: true, default: () => null, useTodaysFlowerLogs: () => ({}) },
     '@/components/cheetahs/CheetahPrerequisites': { __esModule: true, default: () => null },
     '@/components/cheetahs/next-call-sign': compile('components/cheetahs/next-call-sign.ts'),
-    '@/components/tango/TangoOperations': { __esModule: true, default: () => null },
+    '@/components/tango/TangoOperations': { __esModule: true, default: props => { operations = props; return null } },
     '@/components/tango/DriversPanel': { useTangoDriverRoster: () => ({ data: [] }), lagosDate: () => '2027-01-01', driverShortBlocker: () => null, driverOptionLabel: () => '', rethrowDriverError: error => { throw error } },
     '@/components/ui/card': { Card: box('section'), CardHeader: box('div'), CardContent: box('div'), CardTitle: box('h3'), CardDescription: box('p') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label }) => h('button', { onClick, type, disabled, 'aria-label': label }, children) },
@@ -381,6 +381,25 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     await set(document.getElementById('papa_id'), 'ada')
     await act(async () => button('Update Cheetah').click())
     assert.deepEqual(plain([db.writes[0].update.papa_id, db.writes[0].update.music_ministers_program_id]), ['ada', null])
+  })
+
+  await t.test('cars from a finished programme are out of the list until asked for, and can still be used again', async () => {
+    const at = (id, name, status, rest) => car(id, { program_id: name, programs: { name, status }, ...rest })
+    const all = [at('021', 'Easter', 'archived'), at('022', 'Lent', 'completed', { status: 'maintenance' }), at('023', 'New Year', 'active'), at('024', 'Retreat', 'planning'), car('025'), car('026', { program_id: 'p9', programs: null })]
+    const onPage = () => all.map(one => one.call_sign).filter(name => document.querySelector(`[aria-label="Edit ${name}"]`))
+    await open({ canManage: true }, all)
+    assert.deepEqual(onPage(), ['CHEETAH-023', 'CHEETAH-024', 'CHEETAH-025', 'CHEETAH-026'])
+    assert.deepEqual(operations.listed.map(one => one.id), ['023', '024', '025', '026'])
+    assert.equal(operations.cheetahs.length, 6, 'past allocations still find their car')
+    assert.ok(line('CHEETAH-021') && line('CHEETAH-022'), 'Add Cheetahs offers them')
+    await act(async () => button('Show 2 from finished programmes').click())
+    assert.equal(onPage().length, 6)
+    await act(async () => button('Hide Cheetahs from finished programmes').click())
+    assert.equal(onPage().length, 4)
+    await open({ canManage: true }, all.slice(0, 2))
+    assert.match(document.getElementById('root').textContent, /No Cheetahs on a current programme/)
+    await open({ canManage: true }, all.slice(2))
+    assert.doesNotMatch(document.getElementById('root').textContent, /finished programmes/, 'nothing hidden, nothing to say')
   })
 
   await t.test('a car with only a plate reads cleanly in the list and can be edited', async () => {
