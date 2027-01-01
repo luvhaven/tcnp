@@ -13,9 +13,11 @@ export const JOURNEY_COLUMNS = 'nav:grid-cols-[minmax(0,1.5fr)_minmax(0,1.3fr)_m
 export const JOURNEY_WIDE_ONLY = 'hidden min-[1320px]:block'
 
 /** Drawn again only when its own journey, mark or minute changes: there can be 300 of them. */
-export const JourneyListRow = memo(function JourneyListRow({ journey, finished = false, selected, now, onOpen }: {
+export const JourneyListRow = memo(function JourneyListRow({ journey, finished = false, outcome, selected, now, onOpen }: {
   journey: PanelJourney
   finished?: boolean
+  /** Said instead of the last call sign: the journey never ran. */
+  outcome?: string
   selected: boolean
   /** The present minute, in milliseconds. */
   now: number
@@ -26,7 +28,7 @@ export const JourneyListRow = memo(function JourneyListRow({ journey, finished =
   const officer = journey.assigned_do?.full_name
   const missing = !officer && !finished ? 'No duty officer' : undefined
   const sign = routeSign(journey.status)
-  const planned = plannedTimeOf(journey, new Date(now))
+  const planned = finished ? null : plannedTimeOf(journey, new Date(now))
   const date = finished ? formatLagosDate(journey.etd ?? journey.created_at) : null
   const quiet = selected ? 'text-foreground' : 'text-muted-foreground'
   const car = journey.cheetahs
@@ -45,7 +47,7 @@ export const JourneyListRow = memo(function JourneyListRow({ journey, finished =
         </span>
         <span className="mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
           <CallSignGlyph sign={journey.status} />
-          <span className={cn('min-w-0 flex-1 text-row', signToneClass(sign))}>{sign.word}</span>
+          <span className={cn('min-w-0 flex-1 text-row', !outcome && signToneClass(sign))}>{outcome ?? sign.word}</span>
           <NumberPlate callSign={car?.call_sign} />
         </span>
       </span>
@@ -54,7 +56,7 @@ export const JourneyListRow = memo(function JourneyListRow({ journey, finished =
       <span className="hidden min-w-0 items-center gap-2.5 nav:flex">
         <CallSignGlyph sign={journey.status} />
         <span className="min-w-0">
-          <span className={cn('block break-words text-row', signToneClass(sign))}>{sign.word}</span>
+          <span className={cn('block break-words text-row', !outcome && signToneClass(sign))}>{outcome ?? sign.word}</span>
           <Cell className="block" selected={selected} detail={officer} missing={missing} />
         </span>
       </span>

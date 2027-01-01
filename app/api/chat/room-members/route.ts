@@ -36,7 +36,9 @@ export async function GET(request: Request) {
     })
     if (accessError) return chatError('Chat access is being updated. Please retry shortly.', 503)
     if (!allowed) return chatError('You have not been added to this chat room.', 403)
-    const scopeError = await assertOpenChatScope(db, scope)
+    // Asked together, once the caller is known to have access. Every Oscar's
+    // Team Lead and Sub-Team Leads are in every room.
+    const [scopeError, leadIds] = await Promise.all([assertOpenChatScope(db, scope), getOscarLeadIds(db)])
     if (scopeError) return scopeError
 
     let memberIds: string[] = []
@@ -45,8 +47,6 @@ export async function GET(request: Request) {
     let availableIds = new Set<string>()
     let removedIds = new Set<string>()
     let removalsSupported = false
-    // Every Oscar's Team Lead and Sub-Team Leads are in every room.
-    const leadIds = await getOscarLeadIds(db)
     // Oscar rooms list the Oscar's active members, every executive and the other
     // Oscars' leads. Admins can open every Oscar room but are listed only in the
     // Oscar they belong to.

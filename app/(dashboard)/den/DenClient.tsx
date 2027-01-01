@@ -23,7 +23,6 @@ import DenWork from "@/components/den/DenWork"
 import PapaMealOrders from "@/components/den/PapaMealOrders"
 import VendorDirectory from "@/components/den/VendorDirectory"
 import { OfficerProfileDialog, type OfficerProfileData } from "@/components/officers/OfficerProfileDialog"
-import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import { Notice } from "@/components/nests/parts"
 import { HoodTabs } from "@/components/route/HoodTabs"
 import { PageHood } from "@/components/route/PageHood"
@@ -38,7 +37,7 @@ import { useCanWorkUnitProgramme, useUnitAccess } from "@/hooks/useUnitAccess"
 import { useProgrammeStanding } from "@/hooks/useProgrammeStanding"
 import { DEN_GROUPS, DEN_TABS, denGroupOf, resolveDenProgramme, resolveDenTab } from "@/lib/den"
 import {
-  briefingConfigKey, canDeleteMenus, canDeleteVendors, canEditMenus, canEditVendors, canManageDenLocations,
+  canDeleteMenus, canDeleteVendors, canEditMenus, canEditVendors, canManageDenLocations,
   canManagePostings, canTakeMealOrders, programmeWorkNotice,
 } from "@/lib/site-unit-permissions"
 import { createClient } from "@/lib/supabase/client"
@@ -130,7 +129,6 @@ export default function DenClient({ initialDens, initialDensError = false, initi
   const canPostOfficersFor = (programId: string | null) =>
     canManagePostings(role, denUnit, Boolean(programId) && programId === programmeId && work.den)
   const canManageTeam = denUnit.canManage
-  const briefingKey = briefingConfigKey("november_den", denUnit)
   const floorNotice = programmeWorkNotice({
     access: denUnit,
     programmeSelected: Boolean(programmeId),
@@ -220,10 +218,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
         </div>
       )
       case "guests": return (
-        <div className="space-y-6">
-          <DenGuests selectedProgram={selectedProgram} currentUserId={userId} canManage={denUnit.canManage} />
-          {briefingKey && <PapaBriefingsSection role={briefingKey} />}
-        </div>
+        <DenGuests selectedProgram={selectedProgram} programName={programName} currentUserId={userId} canManage={denUnit.canManage} canEditNeeds={denUnit.canCoordinate || work.den} />
       )
       default: return (
         <DenOverview dens={densQuery.data} densFailed={densQuery.isError} selectedProgram={selectedProgram} onNavigate={selectTab} currentUserId={userId} />

@@ -2,6 +2,8 @@
 
 import { useEffect } from 'react'
 import { reportError } from '@/lib/monitoring/report-error'
+import { useMissingFileReload } from '@/hooks/useMissingFileReload'
+import { reloadPage } from '@/lib/missing-file'
 
 const DARK = '--background: #101419; --foreground: #F3F5F7; --muted: #AEB8C2; --line: #84909C; --press: #FF8040; color-scheme: dark;'
 
@@ -28,6 +30,9 @@ const STYLES = `
 `
 
 export default function GlobalError({ error }: { error: (Error & { digest?: string }) | null }) {
+    const { missingFile, reloading } = useMissingFileReload(error)
+    const title = reloading ? 'Loading the latest TCNP' : missingFile ? 'TCNP needs a reload' : 'TCNP stopped working'
+
     useEffect(() => {
         console.error('Global Error:', error)
         // The root layout itself failed. This is the most severe class of
@@ -46,7 +51,7 @@ export default function GlobalError({ error }: { error: (Error & { digest?: stri
     return (
         <html lang="en">
             <head>
-                <title>TCNP stopped working</title>
+                <title>{title}</title>
                 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
                 <meta name="theme-color" content="#06080B" />
                 <style dangerouslySetInnerHTML={{ __html: STYLES }} />
@@ -62,9 +67,12 @@ export default function GlobalError({ error }: { error: (Error & { digest?: stri
                         <path d="M102 12H160" stroke="var(--line)" strokeWidth="4" strokeDasharray="10 6" />
                         <circle cx="172" cy="12" r="6" stroke="var(--line)" strokeWidth="2.6" />
                     </svg>
-                    <h1>TCNP stopped working</h1>
-                    <p>Reload to carry on. Reports saved on this phone are kept.</p>
-                    <button type="button" onClick={() => window.location.reload()}>Reload</button>
+                    <h1>{title}</h1>
+                    <p>
+                        {missingFile && 'Part of the app couldn’t be downloaded. It was probably just updated, or the connection dropped. '}
+                        {reloading ? 'Reloading now…' : 'Reload to carry on.'} Reports saved on this phone are kept.
+                    </p>
+                    <button type="button" onClick={reloadPage}>Reload</button>
                     {error?.digest && <small>Reference: {error.digest}</small>}
                 </main>
             </body>

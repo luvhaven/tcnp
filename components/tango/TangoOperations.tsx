@@ -19,6 +19,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { formatLagosTime } from "@/lib/lagos-date"
+import { didNotTakePlace } from "@/lib/journey-not-held"
 import { getCallSignLabel } from "@/lib/constants/call-signs"
 import { roadFor, STOP_NAMES } from "@/lib/route/road"
 import { routeSign, standingSign } from "@/lib/route/signs"
@@ -123,6 +124,14 @@ const NOT_STARTED_STATUSES = ["planned", "scheduled", "planning"]
 
 export function isClosedJourney(journey: { status?: string | null } | null | undefined): boolean {
   return CLOSED_JOURNEY_STATUSES.includes(journey?.status ?? "")
+}
+
+/**
+ * Trips still to run or on the road. One that never ran ("Did not take place"
+ * on Journeys) leaves Tango too, by the same rule.
+ */
+export function stillToRun<T extends { status?: string | null; programs?: { status?: string | null; end_date?: string | null } | null }>(journeys: T[], now: number): T[] {
+  return journeys.filter((journey) => !didNotTakePlace(journey, journey.programs, now))
 }
 
 /** On the road now: started and not over. */
@@ -327,7 +336,11 @@ export default function TangoOperations({ cheetahs, programs, description, notic
   // Tasks and Programme team: Tango members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(tango)
   const shownTab = pickedTab && pickedTab.param === tabParam ? pickedTab.tab : resolveTangoTab(tabParam)
-  const activeTab: TangoTab = (shownTab === "tasks" || shownTab === "team") && !canSeeWork ? "board" : shownTab
+  // A programme's HOP who is not in Tango comes here to add Cheetahs and
+  // drivers. The other tabs read Tango's own records, which the database keeps
+  // from them, so those would look empty when they are not: only these two show.
+  const hopOnly = tango.isProgrammeHop
+  const activeTab: TangoTab = hopOnly ? (shownTab === "cheetahs" ? "cheetahs" : "drivers") : (shownTab === "tasks" || shownTab === "team") && !canSeeWork ? "board" : shownTab
   const changeTab = (value: string) => {
     const tab = resolveTangoTab(value)
     setPickedTab({ tab, param: tabParam })
@@ -370,13 +383,13 @@ export default function TangoOperations({ cheetahs, programs, description, notic
     queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journeys")
-        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,is_deleted,assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
+        .select("id,name,origin,destination,status,current_status,current_call_sign,program_id,papa_id,assigned_cheetah_id,assigned_do_id,assigned_duty_officer_id,scheduled_departure,scheduled_arrival,etd,eta,created_at,is_deleted,programs:programs!program_id(status,end_date),assigned_do:users!journeys_assigned_do_id_fkey(full_name),assigned_duty_officer:users!journeys_assigned_duty_officer_id_fkey(full_name)")
         .or("is_deleted.is.null,is_deleted.eq.false")
         .or("status.is.null,status.not.in.(completed,cancelled)")
         .order("scheduled_departure", { ascending: false, nullsFirst: false })
         .limit(250)
       if (error) throw error
-      return data || []
+      return stillToRun<any>(data || [], Date.now())
     },
   })
 
@@ -390,13 +403,13 @@ export default function TangoOperations({ cheetahs, programs, description, notic
     queryFn: async (): Promise<any[]> => {
       const { data, error } = await (supabase as any)
         .from("journey_cheetahs")
-        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted)")
+        .select("*,journeys!inner(id,name,origin,destination,status,program_id,is_deleted,etd,scheduled_departure,created_at,programs:programs!program_id(status,end_date))")
         .eq("journeys.is_deleted", false)
         .or("status.is.null,status.not.in.(completed,cancelled)", { referencedTable: "journeys" })
         .order("created_at", { ascending: false })
         .limit(500)
       if (error) throw error
-      return data || []
+      return ((data || []) as any[]).filter((allocation) => stillToRun([allocation.journeys], Date.now()).length > 0)
     },
   })
 
@@ -485,7 +498,7 @@ export default function TangoOperations({ cheetahs, programs, description, notic
   // fleet_partners writes: Tango head (can_manage_unit). cheetahs writes: head or Command.
   const canManagePartners = tango.canManage
   const canManageFleet = tango.canManage || tango.isCommand
-  const canViewDrivers = tango.isMember || tango.isCommand
+  const canViewDrivers = tango.isMember || tango.isCommand || hopOnly
   const rosterQuery = useTangoDriverRoster(canViewDrivers && (activeTab === "allocations" || activeTab === "drivers" || feedbackOpen))
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data])
   const driverById = useMemo(() => new Map(roster.map((driver) => [driver.id, driver] as [string, any])), [roster])
@@ -895,14 +908,18 @@ export default function TangoOperations({ cheetahs, programs, description, notic
         quick={hoodButton.quick}
         tabs={(
           <HoodTabsList aria-label="Tango sections">
-            <HoodTab value="board">Board</HoodTab>
-            <HoodTab value="allocations">Allocations</HoodTab>
+            {!hopOnly && <HoodTab value="board">Board</HoodTab>}
+            {!hopOnly && <HoodTab value="allocations">Allocations</HoodTab>}
             <HoodTab value="cheetahs" count={fleetCount}>Cheetahs</HoodTab>
             <HoodTab value="drivers" count={rosterQuery.data?.length}>Drivers</HoodTab>
-            <HoodTab value="partners">Partners</HoodTab>
-            <HoodTab value="feedback">Driver feedback</HoodTab>
-            <HoodTab value="flights">Papa flights</HoodTab>
-            {canSeeWork && (
+            {!hopOnly && (
+              <>
+                <HoodTab value="partners">Partners</HoodTab>
+                <HoodTab value="feedback">Driver feedback</HoodTab>
+                <HoodTab value="flights">Papa flights</HoodTab>
+              </>
+            )}
+            {canSeeWork && !hopOnly && (
               <>
                 <TabsTrigger value="tasks">Tasks</TabsTrigger>
                 <TabsTrigger value="team">Programme team</TabsTrigger>
@@ -914,6 +931,7 @@ export default function TangoOperations({ cheetahs, programs, description, notic
 
       {/* A failed membership read is reported once, by CheetahsClient. */}
       {notices}
+      {hopOnly && <p className="mb-4 px-2 text-body text-muted-foreground nav:px-0">Add Cheetahs and drivers to the programme you head. Tango looks after the rest of their records.</p>}
 
       <TabsContent value="board" className="space-y-4">
         {boardGapFailed && <PanelNotice onRetry={refreshBoard}>Some Cheetahs and Duty Officers could not be loaded. The rest of Tango still works.</PanelNotice>}
@@ -1028,7 +1046,9 @@ export default function TangoOperations({ cheetahs, programs, description, notic
 
       <TabsContent value="drivers">
         <DriversPanel
-          programs={programs}
+          programs={hopOnly ? programs.filter((program: any) => tango.addToProgrammeIds.includes(program.id)) : programs}
+          hopOnly={hopOnly}
+          addToProgrammeIds={tango.addToProgrammeIds}
           cheetahs={cheetahs}
           partners={partnersQuery.data || []}
           userId={userId}
@@ -1075,7 +1095,7 @@ export default function TangoOperations({ cheetahs, programs, description, notic
             <Rows>
               {cheetahs.map((cheetah: any) => (
                 <PanelRow key={cheetah.id} className="grid gap-2 py-3 sm:grid-cols-[1fr_12rem_14rem] sm:items-center sm:gap-3">
-                  <p className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"><NumberPlate callSign={vehicleName(cheetah)} /><span className="min-w-0 break-words text-caption text-muted-foreground">{cheetah.make} {cheetah.model}</span></p>
+                  <p className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1"><NumberPlate callSign={vehicleName(cheetah)} /><span className="min-w-0 break-words text-caption text-muted-foreground">{[cheetah.make, cheetah.model].filter(Boolean).join(" ") || cheetah.registration_number}</span></p>
                   <Select value={cheetah.ownership_type || "internal"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: cheetah.partner_id || null, ownershipType: value })}><SelectTrigger aria-label={`Ownership of ${vehicleName(cheetah)}`} className="h-11"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem>{/* The database needs a partner before a Cheetah can be partner-owned. */}<SelectItem value="partner" disabled={!cheetah.partner_id}>{cheetah.partner_id ? "Partner" : "Partner (choose which first)"}</SelectItem></SelectContent></Select>
                   <Select value={cheetah.partner_id || "none"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: value === "none" ? null : value, ownershipType: value === "none" ? "internal" : "partner" })}><SelectTrigger aria-label={`Partner for ${vehicleName(cheetah)}`} className="h-11"><SelectValue placeholder="Partner" /></SelectTrigger><SelectContent><SelectItem value="none">No partner</SelectItem>{(partnersQuery.data || []).filter((partner: any) => partner.is_active !== false || partner.id === cheetah.partner_id).map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent></Select>
                 </PanelRow>

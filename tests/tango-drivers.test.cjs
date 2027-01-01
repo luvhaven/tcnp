@@ -265,14 +265,14 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
         update(payload) { op = 'update'; calls.push({ table, op: 'update', payload }); return q },
         upsert(payload, options) { op = 'upsert'; calls.push({ table, op: 'upsert', payload, options }); return q },
         delete() { op = 'delete'; calls.push({ table, op: 'delete' }); return q },
-        select() { return q }, eq() { return q }, order() { return q }, limit() { return q },
+        select() { return q }, eq() { return q }, in() { return q }, order() { return q }, limit() { return q },
         single: async () => ({ data: { id: 'new-driver' }, error: null }),
         // One row back: an update or delete that changed nothing is now a failed save.
         then(resolve) { resolve({ data: op === 'select' ? [] : [{ id: 'row' }], error: table === 'tango_driver_licences' && op === 'upsert' ? licenceError : null }) },
       }
       return q
     },
-    rpc: async () => ({ data: roster, error: null }),
+    rpc: async (name, args) => { if (args) calls.push({ op: 'rpc', name, args }); return { data: roster, error: null } },
   }
   const passthrough = tag => ({ children, className, id, role, 'aria-label': label }) => h(tag, { className, id, role, 'aria-label': label }, children)
   const selectAPI = {
@@ -292,6 +292,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     sonner: { toast: { success: message => calls.push({ op: 'toast', message }) } },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async options => { calls.push({ op: 'confirm', options }); return answer } },
     '@/components/tango/DriverProfileDialog': { __esModule: true, default: () => null, Stars: () => null, useDriverProfileSummaries: () => ({ data: undefined }) },
+    '@/lib/use-programmes': { isOpenProgramme: () => true, useProgrammes: () => ({ programmes: programs }) },
     '@/components/ui/select': selectAPI,
     '@/components/ui/badge': { Badge: passthrough('span') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label, className }) => h('button', { onClick, type, disabled, 'aria-label': label, className }, children) },
@@ -329,6 +330,11 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     Section: ({ title, actions, children }) => h('section', null, h('h2', null, title), actions, children),
     SearchField: ({ label, value, onChange }) => h('input', { 'aria-label': label, value, onChange }),
   }
+  imports['@/lib/utils'] = { cn: (...parts) => parts.filter(Boolean).join(' ') }
+  imports['@/components/journeys/FormParts'] = { NativeSelect: props => h('select', props), FormFooter: passthrough('div') }
+  const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/lib/music-ministers': {} })
+  imports['@/lib/fleet-reuse'] = compile('lib/fleet-reuse.ts', { '@/lib/save-check': imports['@/lib/save-check'], '@/lib/papa-reuse': papaReuse, '@/lib/notify': imports['@/lib/notify'] })
+  imports['@/components/tango/FleetPicker'] = compile('components/tango/FleetPicker.tsx', imports, { window: dom.window, document })
   const Panel = compile('components/tango/DriversPanel.tsx', imports, { window: dom.window, document }).default
   const root = createRoot(document.getElementById('root'))
   t.after(async () => {
@@ -354,7 +360,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     assert.match(text(), /Suspended/)
     assert.match(text(), /1 licence issue(?!s)/, 'the expired licence; a suspended driver with a valid licence is not a licence issue')
     assert.doesNotMatch(text(), /LAG-12345/)
-    assert.equal(button('Add driver'), undefined)
+    assert.equal(button('Add drivers'), undefined)
     assert.equal(button('Edit Driver One'), undefined)
     assert.match(text(), /Default for CHEETAH-001/)
     assert.match(text(), /Driver One · Primary/, 'programme roster row')
@@ -383,7 +389,10 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     assert.match(options.find(option => option.value === 'd3').textContent, /suspended/)
     assert.equal(options.find(option => option.value === 'd2').disabled, true)
     assert.equal(options.some(option => option.value === 'd1'), false, 'already on the roster')
-    await act(async () => button('Add driver').click())
+    await act(async () => button('Add drivers').click())
+    assert.match(dialog().textContent, /Tick the drivers to use again/, 'the drivers on record come first')
+    await act(async () => button('Create new driver').click())
+    assert.match(dialog().textContent, /also joins the roster for Conference/)
     await type(document.getElementById('driver-name'), 'New Driver')
     await type(document.getElementById('driver-phone'), '0809')
     await type(document.getElementById('licence-number'), 'LAG-999')
@@ -392,7 +401,8 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     const submit = [...document.querySelectorAll('[role="dialog"] button')].find(node => node.textContent.trim() === 'Add driver')
     await act(async () => submit.click())
     const writes = calls.filter(call => call.table)
-    assert.deepEqual(writes.map(call => `${call.table}:${call.op}`), ['tango_drivers:insert', 'tango_driver_licences:upsert'])
+    assert.deepEqual(writes.map(call => `${call.table}:${call.op}`), ['tango_drivers:insert', 'tango_driver_licences:upsert', 'tango_driver_assignments:insert'])
+    assert.deepEqual([writes[2].payload.program_id, writes[2].payload.driver_id], ['p1', 'new-driver'], 'on the roster of the programme that was chosen')
     assert.equal(writes[0].payload.full_name, 'New Driver')
     assert.equal(writes[1].payload.driver_id, 'new-driver')
     assert.equal(writes[1].payload.licence_number, 'LAG-999')
@@ -403,7 +413,8 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
 
   await t.test('a failed licence write never leads to a second driver on retry', async () => {
     await render({ canEdit: true, canSeeLicences: true })
-    await act(async () => button('Add driver').click())
+    await act(async () => button('Add drivers').click())
+    await act(async () => button('Create new driver').click())
     await type(document.getElementById('driver-name'), 'Retry Driver')
     await type(document.getElementById('driver-phone'), '0812')
     await type(document.getElementById('licence-number'), 'LAG-12345')
@@ -421,8 +432,103 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     calls.length = 0
     await act(async () => dialogButton('Save driver').click())
     const writes = calls.filter(call => call.table)
-    assert.deepEqual(writes.map(call => `${call.table}:${call.op}`), ['tango_drivers:update', 'tango_driver_licences:upsert'], 'the retry updates the driver it already added')
+    assert.deepEqual(writes.map(call => `${call.table}:${call.op}`), ['tango_drivers:update', 'tango_driver_licences:upsert', 'tango_driver_assignments:insert'], 'the retry updates the driver it already added, then puts them on the roster')
     assert.equal(writes[1].payload.driver_id, 'new-driver')
+  })
+
+  await t.test('drivers on record are ticked onto the roster, and those who cannot work are not', async () => {
+    const extra = { ...roster[0], id: 'd4', full_name: 'Driver Four', phone: '0805 555 1234' }
+    roster.push(extra)
+    try {
+      await render({ canEdit: true, canSeeLicences: true, cheetahs: [...cheetahs, { id: 'c4', call_sign: 'CHEETAH-004', status: 'available', default_driver_id: 'd4' }] })
+      await act(async () => button('Add drivers').click())
+      const row = name => [...dialog().querySelectorAll('li')].find(node => node.textContent.includes(name))
+      assert.match(row('Driver One').textContent, /Already added/)
+      assert.match(row('Driver Suspended').textContent, /0803Suspended/)
+      assert.match(row('Driver Expired').textContent, /Licence expired/)
+      for (const name of ['Driver One', 'Driver Suspended', 'Driver Expired']) assert.equal(row(name).querySelector('input').disabled, true, name)
+      assert.match(row('Driver Four').textContent, /With CHEETAH-004/)
+      await act(async () => row('Driver Four').querySelector('input').click())
+      calls.length = 0
+      await act(async () => button('Add 1 driver').click())
+      const [insert] = calls.filter(call => call.table)
+      assert.equal(insert.table, 'tango_driver_assignments')
+      assert.deepEqual(JSON.parse(JSON.stringify(insert.payload)), [{ program_id: 'p1', driver_id: 'd4', cheetah_id: 'c4', role: 'primary', status: 'assigned', assigned_by: 'head' }])
+      assert.equal(calls.find(call => call.op === 'toast').message, 'Driver Four added to Conference.')
+      assert.equal(dialog(), null)
+    } finally { roster.pop() }
+  })
+
+  await t.test('a phone number already on record asks before making a second driver', async () => {
+    const extra = { ...roster[0], id: 'd4', full_name: 'Driver Four', phone: '0805 555 1234' }
+    roster.push(extra)
+    try {
+      await render({ canEdit: true })
+      await act(async () => button('Add drivers').click())
+      await type(document.getElementById('fleet-picker-search'), 'Somebody New')
+      await act(async () => button('Create new driver').click())
+      assert.equal(document.getElementById('driver-name').value, 'Somebody New', 'what was typed is kept')
+      await type(document.getElementById('driver-phone'), '+234 805 555 1234')
+      const save = () => act(async () => [...dialog().querySelectorAll('button')].find(node => node.textContent.trim() === 'Add driver').click())
+      calls.length = 0; answer = false
+      await save()
+      assert.match(calls.find(call => call.op === 'confirm').options.message, /Driver Four has this phone number/)
+      assert.ok(!calls.some(call => call.table), 'nothing saved')
+      answer = true
+      await save()
+      assert.ok(calls.some(call => call.table === 'tango_drivers' && call.op === 'insert'))
+    } finally { roster.pop(); answer = true }
+  })
+
+  await t.test('a Tango member puts drivers on their own programme, through the function for members', async () => {
+    const extra = { ...roster[0], id: 'd4', full_name: 'Driver Four', phone: '0805 555 1234' }
+    roster.push(extra)
+    try {
+      const access = { canEdit: false, canAdd: true, addToProgrammeIds: ['p1'], programs: [...programs, { id: 'p2', name: 'Not Theirs' }] }
+      await render(access)
+      assert.equal(button('Edit Driver One'), undefined, 'nothing else opens up')
+      await act(async () => button('Add drivers').click())
+      assert.deepEqual([...document.getElementById('fleet-picker-programme').options].map(option => option.value), ['', 'p1'])
+      await act(async () => [...dialog().querySelectorAll('li')].find(node => node.textContent.includes('Driver Four')).querySelector('input').click())
+      calls.length = 0
+      await act(async () => button('Add 1 driver').click())
+      const plain = value => JSON.parse(JSON.stringify(value))
+      assert.deepEqual(plain(calls.filter(call => call.op === 'rpc')), [{ op: 'rpc', name: 'tango_roster_drivers', args: { target_program: 'p1', target_drivers: ['d4'], target_cheetahs: [null] } }])
+      assert.ok(!calls.some(call => call.op === 'insert'))
+      // A new driver made from the list joins the same way.
+      await act(async () => button('Add drivers').click())
+      await act(async () => button('Create new driver').click())
+      await type(document.getElementById('driver-name'), 'Brand New')
+      await type(document.getElementById('driver-phone'), '0806 666 6666')
+      calls.length = 0
+      await act(async () => [...dialog().querySelectorAll('button')].find(node => node.textContent.trim() === 'Add driver').click())
+      assert.deepEqual(calls.filter(call => call.table || call.op === 'rpc').map(call => call.name ?? `${call.table}:${call.op}`), ['tango_drivers:insert', 'tango_roster_drivers'])
+    } finally { roster.pop() }
+  })
+
+  await t.test('a programme\'s HOP adds drivers, and is not told that ratings or partners are empty', async () => {
+    await render({ canEdit: false, canAdd: true, hopOnly: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
+    assert.ok(document.body.textContent.includes('Driver One'))
+    assert.doesNotMatch(document.body.textContent, /LAG-12345|No ratings yet/)
+    const profile = () => [...document.querySelectorAll('button')].find(node => node.textContent.includes('Profile and history'))
+    assert.equal(profile(), undefined)
+    for (const label of ['Edit Driver One', 'Remove Driver One']) assert.equal(button(label), undefined, label)
+    await act(async () => button('Add drivers').click())
+    await act(async () => button('Create new driver').click())
+    assert.equal(document.getElementById('driver-partner'), null)
+    assert.deepEqual([...document.getElementById('driver-engagement').options].map(option => option.value), ['internal', 'contract'])
+    await render({ canEdit: false, canAdd: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
+    assert.ok(profile(), 'Tango members still have it')
+  })
+
+  await t.test('someone who may only add a driver goes straight to the form, and never writes the roster', async () => {
+    await render({ canEdit: false, canAdd: true })
+    await act(async () => button('Add drivers').click())
+    await type(document.getElementById('driver-name'), 'Member Driver')
+    await type(document.getElementById('driver-phone'), '0807 777 7777')
+    calls.length = 0
+    await act(async () => [...dialog().querySelectorAll('button')].find(node => node.textContent.trim() === 'Add driver').click())
+    assert.deepEqual(calls.filter(call => call.table).map(call => `${call.table}:${call.op}`), ['tango_drivers:insert'])
   })
 
   await t.test('editing a verified licence number clears the tick', async () => {

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -47,6 +47,10 @@ interface PapaBriefingCardProps {
   onPassportSaved?: (details: PapaPrivateDetails) => void
   /** A briefing was saved, so the list it came from is out of date. */
   onSaved?: () => void
+  /** Shown instead of the Papa's photo and name, where the page already shows them. */
+  heading?: string
+  /** An edit was opened or closed, so a window can ask before it throws one away. */
+  onEditingChange?: (editing: boolean) => void
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -185,7 +189,7 @@ function EditableField({
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
-export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, canEdit, passport, canEditPassport = false, onPassportSaved, onSaved }: PapaBriefingCardProps) {
+export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, canEdit, passport, canEditPassport = false, onPassportSaved, onSaved, heading, onEditingChange }: PapaBriefingCardProps) {
   // Saved edits overlay the row they were made on (props are never mutated).
   // A newer row from the server replaces them: it may hold somebody else's change.
   const [saved, setSaved] = useState<{ row: PapaBriefingPapa; values: Record<string, any> } | null>(null)
@@ -197,6 +201,11 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
   const [draft, setDraft] = useState<Record<string, any>>({})
   // What the edit started from, so only what the officer changed is sent.
   const [started, setStarted] = useState<Record<string, any>>({})
+
+  useEffect(() => {
+    onEditingChange?.(editing)
+    return () => onEditingChange?.(false)
+  }, [editing, onEditingChange])
 
   const editableSet = new Set(config.editableFields)
 
@@ -268,6 +277,7 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
   return (
     <Card className="p-4">
       <div className="flex items-start justify-between gap-3">
+        {heading ? <h3 className="min-w-0 text-row">{heading}</h3> : (
         <div className="flex min-w-0 items-center gap-3">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-muted text-caption font-bold">
             {papa.profile_photo_url ? (
@@ -283,6 +293,7 @@ export default function PapaBriefingCard({ papa: papaProp, config: unitConfig, c
             )}
           </div>
         </div>
+        )}
         {canEdit && !editing && (
           <Button type="button" variant="outline" onClick={startEdit} className="shrink-0" aria-label={`Edit briefing for ${papa.full_name}`}>
             Edit

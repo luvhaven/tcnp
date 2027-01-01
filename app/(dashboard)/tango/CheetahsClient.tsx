@@ -28,6 +28,8 @@ import { NOTHING_SAVED, mustSave } from '@/lib/save-check'
 import { useProgrammes } from '@/lib/use-programmes'
 import { formatLagosTime } from '@/lib/lagos-date'
 import TangoOperations from "@/components/tango/TangoOperations"
+import { KnownCheetahPicker } from "@/components/tango/FleetPicker"
+import { cheetahWithPlate } from "@/lib/fleet-reuse"
 import { driverOptionLabel, driverShortBlocker, lagosDate, rethrowDriverError, useTangoDriverRoster } from "@/components/tango/DriversPanel"
 
 type Cheetah = {
@@ -35,12 +37,13 @@ type Cheetah = {
   call_sign: string
   registration_number: string
   reg_no: string | null
-  make: string
-  model: string
-  year: number
-  color: string
+  /** Only the plate is required, so any of these may be missing. */
+  make: string | null
+  model: string | null
+  year: number | null
+  color: string | null
   status: string
-  capacity: number
+  capacity: number | null
   fuel_status: string | null
   program_id: string | null
   features: string | null
@@ -63,16 +66,16 @@ type CheetahFormState = {
   default_driver_id: string
   make: string
   model: string
-  year: number
+  /** Year, capacity and mileage are text so one left empty saves as empty, not as a guess. */
+  year: string
   color: string
   status: string
-  capacity: number
+  capacity: string
   fuel_status: string
   program_id: string
   features: string
   last_maintenance: string
   next_maintenance: string
-  /** Kept as text so an unrecorded mileage stays empty instead of saving as 0. */
   mileage: string
 }
 
@@ -103,15 +106,21 @@ function vehicleStatusLabel(status: string | null | undefined): string {
 /** The phone's own list, in the shape of the other fields: 56px on a phone, 44 with a mouse. */
 const SELECT = 'h-14 w-full min-w-0 rounded-md border-[1.5px] border-input bg-card px-3 text-body-lg text-foreground sm:h-11'
 
+/** A whole number typed into the form, or null when it was left empty. */
+function wholeNumber(text: string): number | null {
+  const value = Number.parseInt(text.trim(), 10)
+  return Number.isFinite(value) && value >= 0 ? value : null
+}
+
 const blankCheetahForm = (): CheetahFormState => ({
   registration_number: '',
   default_driver_id: '',
   make: '',
   model: '',
-  year: new Date().getFullYear(),
+  year: '',
   color: '',
   status: 'available',
-  capacity: 4,
+  capacity: '',
   fuel_status: 'full',
   program_id: '',
   features: '',
@@ -126,6 +135,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   const queryClient = useQueryClient()
 
   const [dialogOpen, setDialogOpen] = useState(false)
+  // Adding starts from the Cheetahs already in the fleet; the empty form is for a new car.
+  const [pickerOpen, setPickerOpen] = useState(false)
   const [editingCheetah, setEditingCheetah] = useState<Cheetah | null>(null)
   /** The Cheetah whose FLOWER check is open, and how much of it is ticked and not logged. */
   const [checkingId, setCheckingId] = useState<string | null>(null)
@@ -165,6 +176,10 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // Adding only: also a Tango member who is active on an open programme
   // (cheetahs_tango_programme_member_add). Editing and deleting stay with canManage.
   const canAdd = canManage || tangoAccess.canAddRecords
+  // Using an existing car again: everywhere for those who manage the fleet, and
+  // on their own open programmes for a Tango member or a programme's HOP.
+  const reuseProgrammes = canManage ? programs : programs.filter(programme => tangoAccess.addToProgrammeIds.includes(programme.id))
+  const canReuse = canManage || reuseProgrammes.length > 0
   // Only the vehicle form reads the drivers here, so ask when it opens.
   const rosterQuery = useTangoDriverRoster(canAdd && dialogOpen)
   const flowerToday = useTodaysFlowerLogs(canRunFlower)
@@ -180,8 +195,17 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
       } else {
         // Read just before saving, and stop if it fails: guessing here would
         // put two cars on the radio under one call sign.
-        const { data: existing, error: readError } = await supabase.from('cheetahs').select('call_sign').limit(1000)
+        const { data: existing, error: readError } = await supabase.from('cheetahs').select('id, call_sign, registration_number, reg_no, status').limit(1000)
         if (readError) throw readError
+        // One car is one record. A second would split its mileage and checks.
+        const same = cheetahWithPlate(payload.data.registration_number, existing ?? [])
+        if (same) {
+          const name = same.call_sign || 'A Cheetah'
+          throw new UserFacingError(`${name} already has the plate ${same.registration_number || same.reg_no}. ${
+            !canReuse ? 'Ask the Tango head to put it on your programme.'
+              : same.status === 'retired' ? `It is retired: ${canManage ? 'edit it and set' : 'ask the Tango head to set'} its status to Available to use it again.`
+                : 'Close this form, press Add Cheetahs and tick it to use it again.'}`)
+        }
         const callSign = nextCheetahCallSign((existing ?? []).map(row => row.call_sign))
         // driver_name / driver_phone are optional now and copied from the default driver.
         const { error } = await (supabase as any).from('cheetahs').insert([{ ...payload.data, call_sign: callSign }])
@@ -229,30 +253,34 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     e.preventDefault()
 
     const trimmedRegNo = formData.registration_number.trim()
+    // The one required field; the browser lets a plate of only spaces through.
+    if (!trimmedRegNo) {
+      toast.error('Enter the registration number')
+      return
+    }
     const trimmedMake = formData.make.trim()
     const trimmedModel = formData.model.trim()
     const trimmedColor = formData.color.trim()
     const trimmedFeatures = formData.features.trim()
     const trimmedLastMaintenance = formData.last_maintenance.trim()
     const trimmedNextMaintenance = formData.next_maintenance.trim()
-    const parsedMileage = Number.parseInt(formData.mileage.trim(), 10)
 
     const basePayload: CheetahUpdatePayload = {
       reg_no: trimmedRegNo,
       registration_number: trimmedRegNo,
       default_driver_id: formData.default_driver_id || null,
-      make: trimmedMake,
-      model: trimmedModel,
-      year: formData.year,
-      color: trimmedColor,
+      make: trimmedMake || null,
+      model: trimmedModel || null,
+      year: wholeNumber(formData.year),
+      color: trimmedColor || null,
       status: formData.status,
-      capacity: formData.capacity,
+      capacity: wholeNumber(formData.capacity),
       fuel_status: formData.fuel_status.trim() || null,
       program_id: formData.program_id ? formData.program_id : null,
       features: trimmedFeatures ? trimmedFeatures : null,
       last_maintenance: trimmedLastMaintenance ? trimmedLastMaintenance : null,
       next_maintenance: trimmedNextMaintenance ? trimmedNextMaintenance : null,
-      mileage: Number.isFinite(parsedMileage) && parsedMileage >= 0 ? parsedMileage : null
+      mileage: wholeNumber(formData.mileage)
     }
 
     // Removing a default driver also clears the details copied from them.
@@ -271,12 +299,12 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     const opened: CheetahFormState = {
       registration_number: cheetah.registration_number || cheetah.reg_no || '',
       default_driver_id: cheetah.default_driver_id || '',
-      make: cheetah.make,
-      model: cheetah.model,
-      year: cheetah.year,
-      color: cheetah.color,
-      status: cheetah.status,
-      capacity: cheetah.capacity,
+      make: cheetah.make || '',
+      model: cheetah.model || '',
+      year: cheetah.year != null ? String(cheetah.year) : '',
+      color: cheetah.color || '',
+      status: cheetah.status || 'available',
+      capacity: cheetah.capacity != null ? String(cheetah.capacity) : '',
       fuel_status: cheetah.fuel_status || 'full',
       program_id: cheetah.program_id || '',
       features: cheetah.features || '',
@@ -300,12 +328,19 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
     deleteMutation.mutate(cheetah.id)
   }
 
-  const openCreateDialog = () => {
+  const openCreateDialog = (start?: Pick<CheetahFormState, 'registration_number' | 'program_id'>) => {
+    setPickerOpen(false)
     setEditingCheetah(null)
-    const blank = blankCheetahForm()
+    const blank = { ...blankCheetahForm(), ...start }
     setFormData(blank)
     setOpenedForm(blank)
     setDialogOpen(true)
+  }
+
+  // Someone who may only add new cars goes straight to the form.
+  const openAdd = () => {
+    if (canReuse && cheetahs.length > 0) setPickerOpen(true)
+    else openCreateDialog()
   }
 
   const vehicleOf = (cheetah: Cheetah) => cheetah.call_sign || cheetah.registration_number
@@ -336,15 +371,19 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                   <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                     <NumberPlate callSign={cheetah.call_sign || 'No call sign'} />
                     {/* Beside the plate, not in it: the plate never wraps, and a long registration was cut off on a small phone. */}
-                    {cheetah.registration_number && <span className="min-w-0 break-words text-caption font-semibold tabular-nums">{cheetah.registration_number}</span>}
+                    {(cheetah.registration_number || cheetah.reg_no) && <span className="min-w-0 break-words text-caption font-semibold tabular-nums">{cheetah.registration_number || cheetah.reg_no}</span>}
                     <Badge variant={cheetah.status === 'available' ? 'success' : cheetah.status === 'maintenance' ? 'warning' : cheetah.status === 'in_use' ? 'secondary' : 'outline'}>
                       {vehicleStatusLabel(cheetah.status)}
                     </Badge>
                   </div>
-                  <p className="mt-1.5 break-words text-row">{cheetah.make} {cheetah.model} {cheetah.year}</p>
-                  <p className="mt-0.5 break-words text-caption text-muted-foreground">
-                    {[cheetah.color, `${cheetah.capacity} passengers`, cheetah.mileage != null ? `${cheetah.mileage.toLocaleString()} mi` : null].filter(Boolean).join(', ')}
-                  </p>
+                  {/* Only the plate is required, so each line says what is on record. */}
+                  {(cheetah.make || cheetah.model || cheetah.year) && <p className="mt-1.5 break-words text-row">{[cheetah.make, cheetah.model, cheetah.year].filter(Boolean).join(' ')}</p>}
+                  {(cheetah.color || cheetah.capacity || cheetah.mileage != null) && (
+                    <p className="mt-0.5 break-words text-caption text-muted-foreground">
+                      {[cheetah.color, cheetah.capacity ? `${cheetah.capacity} passengers` : null, cheetah.mileage != null ? `${cheetah.mileage.toLocaleString()} mi` : null].filter(Boolean).join(', ')}
+                    </p>
+                  )}
+                  {cheetah.programs?.name && <p className="mt-0.5 break-words text-caption text-muted-foreground">Programme: {cheetah.programs.name}</p>}
                   {cheetah.driver_name && (
                     <p className="flex flex-wrap items-center gap-x-3 text-caption text-muted-foreground">
                       <span className="min-w-0 break-words">{cheetah.default_driver_id ? 'Default driver' : 'Driver'}: {cheetah.driver_name}</span>
@@ -399,10 +438,10 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         checks={flowerToday.data}
         onStartCheck={canRunFlower ? startCheck : undefined}
         actions={canAdd && (
-          <Button onClick={openCreateDialog}><Plus aria-hidden="true" />Add Cheetah</Button>
+          <Button onClick={openAdd}><Plus aria-hidden="true" />Add Cheetahs</Button>
         )}
         quick={canAdd && (
-          <Button size="icon" aria-label="Add Cheetah" onClick={openCreateDialog}><Plus aria-hidden="true" /></Button>
+          <Button size="icon" aria-label="Add Cheetahs" onClick={openAdd}><Plus aria-hidden="true" /></Button>
         )}
         notices={(
           <>
@@ -431,6 +470,26 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
         </DialogContent>
       </Dialog>
 
+      {/* Add: the Cheetahs already in the fleet first */}
+      <Dialog open={pickerOpen} onOpenChange={setPickerOpen}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>Add Cheetahs</DialogTitle>
+            <DialogDescription>Tick the cars to use again on a programme, or create a new one.</DialogDescription>
+          </DialogHeader>
+          <KnownCheetahPicker
+            cheetahs={cheetahs}
+            programmes={reuseProgrammes}
+            asMember={!canManage}
+            onAdded={() => {
+              setPickerOpen(false)
+              void queryClient.invalidateQueries({ queryKey: ['cheetahs'] })
+            }}
+            onCreateNew={openCreateDialog}
+          />
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen} dirty={JSON.stringify(formData) !== JSON.stringify(openedForm)}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
@@ -445,23 +504,23 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             </Field>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field id="make" label="Make" required>
-                {control => <Input {...control} required placeholder="Toyota" value={formData.make} onChange={(e) => setFormData({ ...formData, make: e.target.value })} />}
+              <Field id="make" label="Make">
+                {control => <Input {...control} placeholder="Toyota" value={formData.make} onChange={(e) => setFormData({ ...formData, make: e.target.value })} />}
               </Field>
-              <Field id="model" label="Model" required>
-                {control => <Input {...control} required placeholder="Land Cruiser" value={formData.model} onChange={(e) => setFormData({ ...formData, model: e.target.value })} />}
+              <Field id="model" label="Model">
+                {control => <Input {...control} placeholder="Land Cruiser" value={formData.model} onChange={(e) => setFormData({ ...formData, model: e.target.value })} />}
               </Field>
-              <Field id="year" label="Year" required>
-                {control => <Input {...control} type="number" inputMode="numeric" required min="1990" max={new Date().getFullYear() + 1} value={formData.year} onChange={(e) => setFormData({ ...formData, year: parseInt(e.target.value) })} />}
+              <Field id="year" label="Year">
+                {control => <Input {...control} type="number" inputMode="numeric" placeholder="2023" min="1990" max={new Date().getFullYear() + 1} value={formData.year} onChange={(e) => setFormData({ ...formData, year: e.target.value })} />}
               </Field>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field id="color" label="Colour" required>
-                {control => <Input {...control} required placeholder="Black" value={formData.color} onChange={(e) => setFormData({ ...formData, color: e.target.value })} />}
+              <Field id="color" label="Colour">
+                {control => <Input {...control} placeholder="Black" value={formData.color} onChange={(e) => setFormData({ ...formData, color: e.target.value })} />}
               </Field>
-              <Field id="capacity" label="Passengers" required>
-                {control => <Input {...control} type="number" inputMode="numeric" required min="1" max="20" value={formData.capacity} onChange={(e) => setFormData({ ...formData, capacity: parseInt(e.target.value) })} />}
+              <Field id="capacity" label="Passengers">
+                {control => <Input {...control} type="number" inputMode="numeric" placeholder="4" min="1" max="20" value={formData.capacity} onChange={(e) => setFormData({ ...formData, capacity: e.target.value })} />}
               </Field>
               <Field id="mileage" label="Mileage">
                 {control => <Input {...control} type="number" min="0" placeholder="25000" inputMode="numeric" value={formData.mileage} onChange={(e) => setFormData({ ...formData, mileage: e.target.value })} />}
@@ -469,9 +528,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field id="status" label="Status" required>
+              <Field id="status" label="Status">
                 {control => (
-                  <select {...control} required className={SELECT} value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
+                  <select {...control} className={SELECT} value={formData.status} onChange={(e) => setFormData({ ...formData, status: e.target.value })}>
                     <option value="available">Available</option>
                     <option value="in_use">In use</option>
                     <option value="maintenance">Maintenance</option>
@@ -479,9 +538,9 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                   </select>
                 )}
               </Field>
-              <Field id="fuel_status" label="Fuel" required>
+              <Field id="fuel_status" label="Fuel">
                 {control => (
-                  <select {...control} required className={SELECT} value={formData.fuel_status} onChange={(e) => setFormData({ ...formData, fuel_status: e.target.value })}>
+                  <select {...control} className={SELECT} value={formData.fuel_status} onChange={(e) => setFormData({ ...formData, fuel_status: e.target.value })}>
                     <option value="full">Full</option>
                     <option value="three_quarters">Three quarters</option>
                     <option value="half">Half</option>
@@ -532,7 +591,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
               {control => (
                 <select {...control} className={SELECT} value={formData.program_id} onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}>
                   <option value="">No programme</option>
-                  {formProgrammes.map((program) => (
+                  {(tangoAccess.isProgrammeHop ? reuseProgrammes : formProgrammes).map((program) => (
                     <option key={program.id} value={program.id}>
                       {program.name}
                     </option>

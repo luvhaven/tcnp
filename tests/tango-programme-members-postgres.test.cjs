@@ -15,7 +15,7 @@ test('the app shows Add, and only Add, to Tango members on a programme', () => {
   assert.match(hook, /rpc\('is_tango_programme_member'\)/)
   assert.match(hook, /if \(error\) return false/, 'before the migration the answer is no, not an error')
   const drivers = fs.readFileSync('components/tango/DriversPanel.tsx', 'utf8')
-  assert.match(drivers, /\{canAdd && \(\s*<Button type="button" onClick=\{openCreate\}/)
+  assert.match(drivers, /\{canAdd && \(\s*<Button type="button" onClick=\{openAdd\}/)
   assert.match(drivers, /canAdd = canEdit,/)
   const cheetahs = fs.readFileSync('app/(dashboard)/tango/CheetahsClient.tsx', 'utf8')
   assert.match(cheetahs, /const canAdd = canManage \|\| tangoAccess\.canAddRecords/)

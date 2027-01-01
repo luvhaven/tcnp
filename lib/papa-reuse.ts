@@ -62,7 +62,7 @@ export function papaNameKey(name: string | null | undefined): string {
 }
 
 /** The last nine digits: +234 803 123 4567 and 0803 123 4567 are one number. */
-const phoneKey = (phone: string | null | undefined) => {
+export const phoneKey = (phone: string | null | undefined) => {
   const digits = String(phone ?? '').replace(/\D/g, '')
   return digits.length >= 7 ? digits.slice(-9) : ''
 }

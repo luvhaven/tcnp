@@ -9,6 +9,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { Button } from '@/components/ui/button'
 import { CallSignGlyph } from '@/components/route/CallSignGlyph'
+import { RouteLink } from '@/components/route/ActionSign'
 import { HoodTabs } from '@/components/route/HoodTabs'
 import { PageHood } from '@/components/route/PageHood'
 import { Fact, Facts, Section } from '@/components/route/PageParts'
@@ -22,7 +23,7 @@ import { EmptyState } from '@/components/ui/empty-state'
 import { ListState } from '@/components/ui/list-state'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tabs, TabsContent } from '@/components/ui/tabs'
-import { Download, Info, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Download, Info, Pencil, Phone, Plus, Trash2 } from 'lucide-react'
 import { isAdmin, cn } from '@/lib/utils'
 import { toast } from 'sonner'
 import { notifyError, UserFacingError } from '@/lib/notify'
@@ -31,12 +32,17 @@ import { offlineQueue } from '@/lib/offline-queue'
 import { sessionCookieUserId } from '@/lib/remembered-user'
 import { formatLagosDateTime, formatLagosTime } from '@/lib/lagos-date'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
+import { useNow } from '@/hooks/useNow'
+import { useCallOfficer } from '@/components/command/useCallOfficer'
+import { isCommandAuthority } from '@/lib/unit-access'
 import { isNetworkFailure } from '@/hooks/useJourneyStatus'
 import {
   BROKEN_ARROW,
   RESOLVED_PAGE,
+  awaitsCommand,
   byUrgency,
   isClosedStatus,
+  openFor,
   readStatusFilter,
   severityFor,
   typeChoices,
@@ -58,6 +64,7 @@ const EMPTY_INCIDENT_FORM: IncidentForm = { journey_id: '', type: '', severity: 
 type Incident = {
   id: string
   journey_id: string | null
+  reported_by: string | null
   type: string
   severity: Severity
   description: string | null
@@ -91,7 +98,7 @@ type JourneyChoice = {
 }
 
 const INCIDENT_COLUMNS = `
-  id, journey_id, type, severity, description, status, created_at, resolved_at, acknowledged_at,
+  id, journey_id, reported_by, type, severity, description, status, created_at, resolved_at, acknowledged_at,
   journeys:journey_id (
     origin, destination,
     papas:papa_id (full_name, title),
@@ -200,6 +207,12 @@ function IncidentsContent() {
   const { data: currentUser } = useCurrentUser()
   // Leadership comes from the role (or the admin grant) only; the Oscar is a label.
   const canManage = Boolean(currentUser && isAdmin(currentUser.role, currentUser.has_admin_access))
+  const now = useNow(30_000)
+  const { call, callingId } = useCallOfficer()
+  // Only the roles the phone-number route answers (not HOD or HOP). Not offered on your own report.
+  const canCallOfficers = isCommandAuthority(currentUser?.role, currentUser?.has_admin_access)
+  const canCallReporter = (incident: Incident) => canCallOfficers && Boolean(incident.reported_by) && incident.reported_by !== currentUser?.id
+  const callReporter = (incident: Incident) => { if (incident.reported_by) void call(incident.reported_by, incident.reporter?.full_name) }
   const [dialogOpen, setDialogOpen] = useState(false)
   const [saving, setSaving] = useState(false)
   const [editing, setEditing] = useState<Incident | null>(null)
@@ -598,12 +611,27 @@ function IncidentsContent() {
                   {formatLagosDateTime(incident.created_at)}
                   {incident.reporter?.full_name && `, reported by ${incident.reporter.full_name}`}
                   {incident.resolved_at && `. Resolved ${formatLagosDateTime(incident.resolved_at)}`}
+                  {openFor(incident, now) && <span className="font-semibold text-foreground">. {openFor(incident, now)}</span>}
                 </span>
+                {awaitsCommand(incident) && <span className="mt-1 block text-row text-destructive-text">Command has not acknowledged this</span>}
               </button>
               {/* Only leadership can change an incident (the database refuses
                   everyone else), so only leadership is offered Resolve. */}
               {canManage && !isClosedStatus(incident.status) && (
-                <div className="shrink-0 px-3.5 pb-3 sm:py-3">
+                <div className="flex shrink-0 flex-wrap gap-2 px-3.5 pb-3 sm:py-3">
+                  {canCallReporter(incident) && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      aria-label={`Call ${incident.reporter?.full_name ?? 'the reporter'}`}
+                      pending={callingId === incident.reported_by}
+                      onClick={() => callReporter(incident)}
+                    >
+                      {callingId !== incident.reported_by && <Phone aria-hidden="true" />}
+                      Call reporter
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
@@ -704,10 +732,25 @@ function IncidentsContent() {
                   ['Cheetah', [details.journeys?.cheetahs?.call_sign, details.journeys?.cheetahs?.registration_number].filter(Boolean).join(', ')],
                   ['Driver', details.journeys?.cheetahs?.driver_name],
                   ['Reporter', [details.reporter?.full_name, details.reporter?.oscar].filter(Boolean).join(', ')],
-                  ['Seen by Command', details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
+                  ['Open for', openFor(details, now)?.replace('Open for ', '')],
+                  ['Acknowledged', awaitsCommand(details) ? 'Not by Command yet' : details.acknowledged_at && [formatLagosDateTime(details.acknowledged_at), details.acknowledger?.full_name].filter(Boolean).join(', ')],
                   ['Resolved', formatLagosDateTime(details.resolved_at)],
                 ] as const).filter(([, value]) => value).map(([label, value]) => <Fact key={label} name={label}>{value}</Fact>)}
               </Facts>
+              {canManage && (canCallReporter(details) || details.journey_id) && (
+                <div className="mt-4 flex flex-wrap gap-2">
+                  {canCallReporter(details) && (
+                    <Button variant="outline" className="h-auto min-h-11 flex-1 whitespace-normal py-2" pending={callingId === details.reported_by} onClick={() => callReporter(details)}>
+                      {callingId !== details.reported_by && <Phone aria-hidden="true" />}
+                      Call {details.reporter?.full_name ?? 'the reporter'}
+                    </Button>
+                  )}
+                  {/* The driver's number and the call signs are on the journey. */}
+                  {details.journey_id && (
+                    <Button asChild variant="outline" className="min-h-11 flex-1"><RouteLink href={`/journeys?highlight=${details.journey_id}`}>Open journey</RouteLink></Button>
+                  )}
+                </div>
+              )}
               {canManage && (
                 <DialogFooter className="mt-4">
                   <Button variant="destructive" className="sm:mr-auto" onClick={() => { void handleDelete(details) }}>

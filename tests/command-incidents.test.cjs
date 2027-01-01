@@ -57,6 +57,57 @@ test('leadership can resolve and edit from the same view', { skip }, async t => 
   assert.equal(page.window.document.querySelector('textarea').value, 'What happened in one')
 })
 
+test('how long an incident has been open, and a Broken Arrow nobody has acknowledged', () => {
+  const now = Date.parse('2026-12-27T10:00:00Z')
+  const said = (created_at, status = 'open') => list.openFor({ status, created_at }, now)
+  assert.equal(said('2026-12-27T09:59:30Z'), 'Just reported')
+  assert.equal(said('2026-12-27T09:35:00Z'), 'Open for 25 min')
+  assert.equal(said('2026-12-27T07:55:00Z', 'in_progress'), 'Open for 2 h 05 min')
+  assert.equal(said('2026-12-26T09:00:00Z'), 'Open for 1 day')
+  assert.equal(said('2026-12-24T09:00:00Z'), 'Open for 3 days')
+  assert.equal(said('2026-12-27T09:35:00Z', 'resolved'), null)
+  const arrow = more => list.awaitsCommand(incident('x', { type: 'BROKEN ARROW', ...more }))
+  assert.equal(arrow({}), true)
+  assert.equal(arrow({ acknowledged_at: '2026-12-27T09:01:00Z' }), false)
+  assert.equal(arrow({ acknowledged_at: undefined }), false, 'a database that does not record it is not "nobody has"')
+  assert.equal(arrow({ status: 'resolved' }), false)
+  assert.equal(list.awaitsCommand(incident('x')), false)
+})
+
+test('leadership can call the reporter and open the journey; an officer is not offered either', { skip }, async t => {
+  const rows = [incident('one', { type: 'BROKEN ARROW', reported_by: 'ada', journey_id: 'trip-7' })]
+  const calls = []
+  const mocks = { '@/components/command/useCallOfficer': { useCallOfficer: () => ({ callingId: null, call: async (...who) => { calls.push(who) } }) } }
+  const page = await screen(t, { user: leader, answer: reads(rows), mocks })
+  await page.show(PAGE)
+  assert.match(page.text(), /Command has not acknowledged this/)
+  await page.click(page.button('Call Ada Obi'))
+  assert.deepEqual(calls, [['ada', 'Ada Obi']])
+  await page.click(page.window.document.querySelector('li button'))
+  assert.ok(page.window.document.querySelector('[role=dialog] a[href="/journeys?highlight=trip-7"]'))
+
+  await t.test('not on a report you made yourself', async t => {
+    const own = await screen(t, { user: { ...leader, id: 'ada' }, answer: reads(rows), mocks })
+    await own.show(PAGE)
+    assert.equal(own.has('Call Ada Obi'), false)
+  })
+  await t.test('nor to an HOD or HOP, whom the phone-number route refuses', async t => {
+    for (const role of ['hod', 'hop']) {
+      const head = await screen(t, { user: { id: 'head', role, has_admin_access: false }, answer: reads(rows), mocks })
+      await head.show(PAGE)
+      assert.ok(head.has('Resolve incident Broken Arrow'), role)
+      assert.equal(head.has('Call Ada Obi'), false, role)
+    }
+  })
+  await t.test('nor to an officer', async t => {
+    const plain = await screen(t, { user: officer, answer: reads(rows), mocks })
+    await plain.show(PAGE)
+    assert.equal(plain.has('Call Ada Obi'), false)
+    await plain.click(plain.window.document.querySelector('li button'))
+    assert.equal(plain.window.document.querySelector('[role=dialog] a[href^="/journeys"]'), null)
+  })
+})
+
 test('a failed read says so instead of showing no incidents', { skip }, async t => {
   const page = await screen(t, { user: officer, answer: () => ({ data: null, error: { message: 'timeout', code: '57014' } }) })
   await page.show(PAGE)

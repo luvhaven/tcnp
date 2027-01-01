@@ -64,7 +64,7 @@ export type DenTab = (typeof DEN_TABS)[number]
  */
 export const DEN_GROUPS: readonly { value: string; label: string; tabs: readonly { value: DenTab; label: string }[] }[] = [
   { value: 'today', label: 'Today', tabs: [{ value: 'overview', label: 'Overview' }, { value: 'work', label: 'Tasks' }, { value: 'plan', label: 'Programme plan' }, { value: 'dashboard', label: 'Figures' }] },
-  { value: 'guests', label: 'Guests', tabs: [{ value: 'guests', label: 'Guests' }] },
+  { value: 'guests', label: 'Papas and needs', tabs: [{ value: 'guests', label: 'Papas and needs' }] },
   { value: 'meals', label: 'Meals', tabs: [{ value: 'service', label: 'Orders and menus' }, { value: 'vendors', label: 'Vendors' }] },
   { value: 'people', label: 'Team', tabs: [{ value: 'roster', label: 'Roster' }, { value: 'team', label: 'Officers' }] },
   { value: 'more', label: 'More', tabs: [{ value: 'inventory', label: 'Stock' }, { value: 'locations', label: 'Dens' }, { value: 'reports', label: 'Reports' }, { value: 'repository', label: 'Repository' }] },

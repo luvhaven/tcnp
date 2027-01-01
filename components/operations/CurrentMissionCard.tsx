@@ -35,7 +35,8 @@ import { placeFrom, roadFor } from '@/lib/route/road'
 import { routeSign } from '@/lib/route/signs'
 import { useRouteForm } from '@/lib/route/use-size'
 import { cn } from '@/lib/utils'
-import { formatLagosTime } from '@/lib/lagos-date'
+import { useNow } from '@/hooks/useNow'
+import { journeyTime } from '@/lib/journey-time'
 import { UserFacingError, notifyError } from '@/lib/notify'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { DutyCompletionDialog } from '@/components/operations/DutyCompletionDialog'
@@ -71,23 +72,6 @@ interface CurrentMissionCardProps {
   live?: React.ReactNode
   /** Another assignment waiting for an answer. It stands first under the hood, never instead of the mission. */
   assignment?: React.ReactNode
-}
-
-function useNow(intervalMs: number) {
-  const [now, setNow] = useState(() => Date.now())
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), intervalMs)
-    return () => clearInterval(id)
-  }, [intervalMs])
-  return now
-}
-
-function timeWithCountdown(iso: string | null, now: number) {
-  if (!iso) return null
-  const at = new Date(iso)
-  if (Number.isNaN(at.getTime())) return null
-  const rel = Math.abs(at.getTime() - now) < 60_000 ? 'now' : formatDistanceToNow(at, { addSuffix: true })
-  return { clock: formatLagosTime(at), rel, past: at.getTime() < now - 60_000 }
 }
 
 /** "8 min ago", short enough to stand beside a call sign. */
@@ -192,7 +176,7 @@ export function NewAssignmentCard(props: Pick<CurrentMissionCardProps, 'journey'
   const { acknowledging, declining, accept, decline } = useAssignmentAnswer(props)
   const cheetah = journey.cheetahs?.call_sign ?? journey.cheetahs?.registration_number ?? null
   const leaves = journey.etd ?? journey.scheduled_departure
-  const leavesAt = leaves && !Number.isNaN(Date.parse(leaves)) ? formatLagosTime(new Date(leaves)) : null
+  const leavesAt = journeyTime(leaves, useNow(60_000), true)?.when ?? null
   return (
     <section aria-label="New assignment" role="status" className="rounded-xl bg-card px-4 pb-3 pt-3 text-card-foreground [@media(max-height:749px)]:pb-2.5 [@media(max-height:749px)]:pt-2.5">
       <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
@@ -454,8 +438,8 @@ export function MissionCardView({
 
   const papaName = papaOf(journey)
   const cheetahName = journey.cheetahs?.call_sign ?? journey.cheetahs?.registration_number ?? null
-  const etd = timeWithCountdown(journey.etd ?? journey.scheduled_departure, now)
-  const eta = timeWithCountdown(journey.eta ?? journey.scheduled_arrival, now)
+  const etd = journeyTime(journey.etd ?? journey.scheduled_departure, now, isPlanned)
+  const eta = journeyTime(journey.eta ?? journey.scheduled_arrival, now, false)
 
   const lead = journey.duty_officers?.find(d => d.is_lead && d.user_id !== currentUserId)
   // Command is not here: the app holds no telephone number for it.
@@ -626,7 +610,7 @@ export function MissionCardView({
   )
 
   const statusLine = isPendingAcknowledge || isPlanned
-    ? etd ? (etd.past ? <span className="font-semibold text-warning-text">due out {etd.rel}</span> : `leaves ${etd.rel}`) : 'no time planned'
+    ? etd ? (etd.late ? <span className="font-semibold text-warning-text">{etd.countdown ?? `was to leave ${etd.when}`}</span> : `leaves ${etd.countdown ?? etd.when}`) : 'no time planned'
     : lastReport?.state === 'queued' ? 'saved, sends when connected'
     : sending ? 'sending'
     : updatedAt ? `${lastReport && !trafficCurrent && !position ? 'sent' : 'reported'} ${ago(reportedAt ?? updatedAt, now)}` : null
@@ -769,7 +753,7 @@ export function MissionCardView({
             <div className="flex min-h-14 items-center gap-3 rounded-xl bg-card px-3.5 py-2.5 text-card-foreground">
               <span className="min-w-0 flex-1">
                 <span className="block break-words text-row">{papaName}</span>
-                <span className="block break-words text-caption tabular-nums text-muted-foreground">{journey.origin} to {journey.destination}{eta ? `, planned ${eta.clock}` : ''}</span>
+                <span className="block break-words text-caption tabular-nums text-muted-foreground">{journey.origin} to {journey.destination}{eta ? `, planned ${eta.when}` : ''}</span>
               </span>
               {plate && <NumberPlate callSign={plate.callSign} />}
             </div>
@@ -939,8 +923,8 @@ export function MissionCardView({
                   )}
                 </div>
                 {!travel && (
-                  <Fact name="Times" detail={[etd && `Departure ${etd.rel}`, eta && `arrival ${eta.rel}`].filter(Boolean).join(', ')}>
-                    <span className="tabular-nums">{leaves && etd ? `Leaves ${etd.clock}` : 'No departure time'}, {eta ? `arrives ${eta.clock}` : 'no arrival time'}</span>
+                  <Fact name="Times" detail={[etd?.countdown && `Departure ${etd.countdown}`, eta?.countdown && `arrival ${eta.countdown}`].filter(Boolean).join(', ')}>
+                    <span className="tabular-nums">{leaves && etd ? `Leaves ${etd.when}` : 'No departure time'}, {eta ? `arrives ${eta.when}` : 'no arrival time'}</span>
                   </Fact>
                 )}
                 {((journey.duty_officers?.length ?? 0) > 1 || isLead) && (

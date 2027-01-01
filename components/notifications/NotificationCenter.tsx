@@ -30,6 +30,9 @@ import { formatDistanceToNow } from "date-fns"
 import { cn } from "@/lib/utils"
 import { useRouter } from "next/navigation"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
+import { useUndoableDismiss } from "@/hooks/useUndoableDismiss"
+import { formatLagosTime } from "@/lib/lagos-date"
+import { dayLabel, groupByDay } from "@/lib/notification-days"
 import { canReadAuditLogs } from "@/components/layout/nav-config"
 import { OPEN_NOTIFICATIONS_EVENT, UNREAD_NOTIFICATIONS_EVENT } from "@/lib/sign-out"
 
@@ -68,7 +71,7 @@ function NotificationItem({
 }: {
   notification: AppNotification
   onMarkRead: (id: string) => void
-  onDelete: (id: string) => void
+  onDelete: (notification: AppNotification) => void
   onNavigate: (url: string | null | undefined) => void
 }) {
   const meta = getTypeMeta(notification.type)
@@ -78,9 +81,12 @@ function NotificationItem({
   // An alert that leads nowhere opens here instead, or its text could never be read in full.
   const [expanded, setExpanded] = useState(false)
 
-  const timeAgo = notification.created_at && !isNaN(new Date(notification.created_at).getTime())
-    ? formatDistanceToNow(new Date(notification.created_at), { addSuffix: true })
-    : "just now"
+  // The clock time stays true however long the list is left open. How long ago
+  // helps only today: under an older day's heading it said the same thing twice.
+  const clock = formatLagosTime(notification.created_at)
+  const when = !clock ? "just now"
+    : dayLabel(notification.created_at) === "Today" ? `${clock}, ${formatDistanceToNow(new Date(notification.created_at), { addSuffix: true })}`
+    : clock
 
   return (
     <motion.div
@@ -127,7 +133,7 @@ function NotificationItem({
         <span className={cn("mt-0.5 text-caption text-muted-foreground", expanded ? "block whitespace-pre-line break-words" : "line-clamp-2")}>
           {notification.message}
         </span>
-        <span className="mt-1 block text-caption text-muted-foreground">{timeAgo}</span>
+        <span className="mt-1 block text-caption text-muted-foreground">{when}</span>
       </button>
 
       {/* Actions.
@@ -157,7 +163,7 @@ function NotificationItem({
           type="button"
           title="Dismiss"
           aria-label="Dismiss notification"
-          onClick={(e) => { e.stopPropagation(); onDelete(notification.id) }}
+          onClick={(e) => { e.stopPropagation(); onDelete(notification) }}
           className="grid h-11 w-11 [@media(hover:hover)_and_(min-width:640px)]:h-8 [@media(hover:hover)_and_(min-width:640px)]:w-8 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-destructive-text"
         >
           <Trash2 className="h-4 w-4" />
@@ -232,9 +238,9 @@ function useTabRows(tab: FilterTab, open: boolean, userId: string | null, newest
     /** A full page came back, so there may be more. */
     hasOlder: held ? held.rows.length >= held.limit : tab === "all" && newest.length >= NEWEST_HELD,
     loadOlder: () => setLimits(current => ({ ...current, [tab]: (current[tab] || NEWEST_HELD) + ROWS_PER_LOAD })),
-    /** Takes a dismissed row (or all of them) off every tab at once. */
-    drop: (id?: string) => setLoaded(current => Object.fromEntries(
-      Object.entries(current).map(([key, value]) => [key, { ...value, rows: id ? value.rows.filter(n => n.id !== id) : [] }]))),
+    /** Takes dismissed rows (or all of them) off every tab at once. */
+    drop: (ids?: string[]) => setLoaded(current => Object.fromEntries(
+      Object.entries(current).map(([key, value]) => [key, { ...value, rows: ids ? value.rows.filter(n => !ids.includes(n.id)) : [] }]))),
   }
 }
 
@@ -291,9 +297,21 @@ export default function NotificationCenter() {
   // officers to a "no permission" screen.
   const { data: currentUser } = useCurrentUser()
   const showActivityLog = canReadAuditLogs(currentUser?.role, currentUser?.has_admin_access)
-  const { notifications, unreadCount, loading, error, reload, userId, markAsRead, markAllAsRead, deleteNotification, dismissAll } = useNotifications()
+  const { notifications: newest, unreadCount: storedUnread, loading, error, reload, userId, markAsRead, markAllAsRead, deleteNotifications, dismissAll } = useNotifications()
   const [open, setOpen] = useState(false)
   const [filter, setFilter] = useState<FilterTab>("all")
+  const list = useTabRows(filter, open, userId, newest)
+  // One that could not be deleted comes back when the tab is read again, which
+  // a closed inbox does the next time it opens.
+  const removeRows = async (ids: string[]) => {
+    await deleteNotifications(ids)
+    list.drop(ids)
+    if (open) void list.reload()
+  }
+  const { hidden, undoCount, dismiss, undo } = useUndoableDismiss<AppNotification>(removeRows, open)
+  const notifications = useMemo(() => newest.filter(n => !hidden.some(h => h.id === n.id)), [newest, hidden])
+  // A dismissed alert stops counting at once, though it is deleted a little later.
+  const unreadCount = Math.max(0, storedUnread - hidden.filter(h => !(newest.find(n => n.id === h.id) ?? h).is_read).length)
   const panelRef = useRef<HTMLDivElement>(null)
   const bellRef = useRef<HTMLDivElement>(null)
   // Under the bell where there is one, and else at the top of the screen. The
@@ -343,15 +361,14 @@ export default function NotificationCenter() {
     }
   }, [open])
 
-  const list = useTabRows(filter, open, userId, notifications)
-  const filtered = list.rows
+  const filtered = list.rows.filter(n => !hidden.some(h => h.id === n.id))
+  const days = groupByDay(filtered)
   // Afterwards the tab is read again: a change that failed leaves the row as it was.
   const markRead = async (id: string) => { await markAsRead(id); await list.reload() }
   const markAllRead = async () => { await markAllAsRead(); await list.reload() }
-  const dismissOne = async (id: string) => { await deleteNotification(id); list.drop(id); await list.reload() }
   const dismissEvery = async () => {
     const done = await dismissAll()
-    if (done) { list.drop(); await list.reload() }
+    if (done) { undo(); list.drop(); await list.reload() }
     return done
   }
 
@@ -361,9 +378,10 @@ export default function NotificationCenter() {
   const countBefore = useRef<number | null>(null)
   useEffect(() => {
     if (loading) return
-    if (countBefore.current !== null && unreadCount > countBefore.current) setSwings(n => n + 1)
-    countBefore.current = unreadCount
-  }, [unreadCount, loading])
+    // The stored count: an alert brought back by Undo is not a new one.
+    if (countBefore.current !== null && storedUnread > countBefore.current) setSwings(n => n + 1)
+    countBefore.current = storedUnread
+  }, [storedUnread, loading])
 
   const emergencyCount = notifications.filter((n) => n.type === "broken_arrow" && !n.is_read).length
 
@@ -518,15 +536,22 @@ export default function NotificationCenter() {
                   </div>
                 ) : (
                   <AnimatePresence mode="popLayout">
-                    <div className="divide-y">
-                      {filtered.map((n) => (
-                        <NotificationItem
-                          key={n.id}
-                          notification={n}
-                          onMarkRead={(id) => { void markRead(id) }}
-                          onDelete={(id) => { void dismissOne(id) }}
-                          onNavigate={handleNavigate}
-                        />
+                    <div>
+                      {days.map(({ day, rows }) => (
+                        <section key={day} aria-label={day}>
+                          <h4 className="sticky top-0 z-10 border-b bg-popover px-4 py-1.5 text-caption font-bold text-muted-foreground">{day}</h4>
+                          <div className="divide-y">
+                            {rows.map((n) => (
+                              <NotificationItem
+                                key={n.id}
+                                notification={n}
+                                onMarkRead={(id) => { void markRead(id) }}
+                                onDelete={dismiss}
+                                onNavigate={handleNavigate}
+                              />
+                            ))}
+                          </div>
+                        </section>
                       ))}
                     </div>
                   </AnimatePresence>
@@ -544,6 +569,18 @@ export default function NotificationCenter() {
                       onClick={() => { if (list.status === "failed") void list.reload(); else list.loadOlder() }}
                     >
                       {list.status === "failed" ? "Try again" : "Load older"}
+                    </Button>
+                  </div>
+                )}
+              </div>
+
+              {/* Undo. The region is always here, so a screen reader hears it fill. */}
+              <div role="status">
+                {undoCount > 0 && (
+                  <div className="flex items-center justify-between gap-2 border-t bg-muted py-1 pl-4 pr-2">
+                    <p className="text-body">{undoCount === 1 ? "Notification dismissed" : `${undoCount} notifications dismissed`}</p>
+                    <Button variant="ghost" size="sm" className="h-11 px-4 font-bold sm:h-9" onClick={undo}>
+                      Undo
                     </Button>
                   </div>
                 )}

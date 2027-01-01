@@ -201,10 +201,46 @@ export type DenGuest = {
   dietary_restrictions: string | null
   food_preferences: string | null
   water_temperature: string | null
+  /** Null when nobody has answered yet. */
+  needs_water_on_stage: boolean | null
+  needs_face_towels: boolean | null
   special_requirements: string | null
   arrival_date: string | null
   departure_date: string | null
   note_count: number
+}
+
+export type DenHostingTotals = {
+  papas: number
+  entourage: number
+  /** Papas and entourage together: the number to cater for. */
+  people: number
+  /** Papas with no entourage figure. The form saves 0 for "not filled in". */
+  entourageNotGiven: number
+  faceTowels: number
+  waterOnStage: number
+  dietary: number
+}
+
+/** What the Den has to prepare for a programme, added up from its Papas. */
+export function hostingTotals(guests: readonly Pick<DenGuest, 'entourage' | 'needs_face_towels' | 'needs_water_on_stage' | 'dietary_restrictions'>[]): DenHostingTotals {
+  const count = (test: (guest: (typeof guests)[number]) => boolean) => guests.filter(test).length
+  const entourage = guests.reduce((sum, guest) => sum + (guest.entourage || 0), 0)
+  return {
+    papas: guests.length,
+    entourage,
+    people: guests.length + entourage,
+    entourageNotGiven: count(guest => !guest.entourage),
+    faceTowels: count(guest => guest.needs_face_towels === true),
+    waterOnStage: count(guest => guest.needs_water_on_stage === true),
+    dietary: count(guest => Boolean(guest.dietary_restrictions)),
+  }
+}
+
+/** Whether anything the Den must prepare is recorded for this Papa. */
+export function hasRecordedNeeds(guest: Pick<DenGuest, 'dietary_restrictions' | 'food_preferences' | 'water_temperature' | 'needs_water_on_stage' | 'needs_face_towels' | 'special_requirements'>): boolean {
+  return Boolean(guest.dietary_restrictions || guest.food_preferences || guest.water_temperature || guest.special_requirements)
+    || guest.needs_water_on_stage != null || guest.needs_face_towels != null
 }
 
 /** A guest counts as a first-timer only when nothing says otherwise. */

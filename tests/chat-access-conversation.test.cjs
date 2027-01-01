@@ -16,6 +16,7 @@ function load(path, imports = {}, globals = {}) {
 }
 const utils = load('lib/utils.ts')
 const conversation = load('lib/chat-conversation.ts', { '@/lib/utils': utils })
+const history = load('lib/chat-history.ts', { '@/lib/chat-conversation': conversation })
 const uuid = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const PROGRAM = uuid(1), PAPA = uuid(2), ME = uuid(3), MEMBER = uuid(4), MESSAGE = uuid(5)
 const row = (id = MESSAGE, extra = {}) => ({ id, sender_id: MEMBER, content: 'Message', created_at: '2026-10-25T10:00:00.000+00:00', program_id: PROGRAM, papa_id: null, team: null, mentions: [], read_by: [], users: { full_name: 'Member' }, ...extra })
@@ -95,8 +96,9 @@ function hook(options = {}) {
   const feed = { rooms: [], hint: null, stopped: 0 }, shared = { users: [], insert: null, stopped: 0 }
   const user = { id: ME, role: 'tango_oscar' }
   const membersData = { members: config.members }
-  const cache = new Map()
+  const cache = new Map(Object.entries(config.held ?? {}))
   const queryClient = {
+    setQueryDefaults() {},
     async invalidateQueries(input) { invalidations.push(input); config.onInvalidate?.(input.queryKey) },
     getQueryData: key => cache.get(key.join('|')),
     setQueryData(key, update) { cache.set(key.join('|'), typeof update === 'function' ? update(cache.get(key.join('|'))) : update) },
@@ -151,12 +153,13 @@ function hook(options = {}) {
     react: runner.react,
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: input => {
       queries[input.queryKey[0]] = input.queryFn
-      return input.queryKey[0] === 'chat-room-members' ? { data: membersData, isPending: false, refetch() {} } : { data: {} }
+      return input.queryKey[0] === 'chat-room-members' ? config.membersPending ? { isPending: true, refetch() {} } : config.membersError ? { error: Object.assign(new hookModule.ChatRoomError('No', config.membersError)), isPending: false, refetch() {} } : { data: membersData, isPending: false, refetch() {} } : { data: {} }
     } },
     '@/lib/supabase/client': { createClient: () => supabase },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
     '@/hooks/useChatUnreadRooms': store,
+    '@/lib/chat-history': history,
     '@/lib/chat-pins': { chatPinsKey: (userId, roomKey) => ['chat-pins', userId, roomKey] },
     '@/lib/realtime/topic': { uniqueTopic: input => input },
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; return () => { feed.stopped += 1 } } },
@@ -472,6 +475,126 @@ test('a reload that fails keeps the messages, says they may be old, and is tried
   first.runner.unmount()
 })
 
+const HELD = ['chat-history', ME, `program:${PROGRAM}`].join('|')
+
+test('messages are read and shown without waiting for the member list', async () => {
+  const app = hook({ membersPending: true })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.id), [MESSAGE])
+  assert.equal(app.runner.current.loading, false)
+  assert.equal(app.runner.current.allowed, false, 'sending still waits for the check')
+  assert.equal(app.runner.current.unreadAtOpen, 0, 'how many were unread is known by now, to open at the oldest of them')
+  assert.equal(app.feed.rooms.length, 1, 'news is heard from the start, so nothing falls between')
+  app.config.membersPending = false
+  await app.runner.rerender()
+  assert.equal(app.runner.current.allowed, true)
+  assert.equal(chatReads(app).length, 1, 'the check brings no second read')
+  assert.equal(app.feed.rooms.length, 1)
+  app.runner.unmount()
+
+  // An empty room is not called empty until the check has answered.
+  const empty = hook({ membersPending: true, rows: [] })
+  await empty.runner.flush()
+  assert.equal(empty.runner.current.loading, true)
+  empty.runner.unmount()
+})
+
+test('a refusal clears what was shown, stops listening and forgets the room', async () => {
+  const app = hook({ membersPending: true, held: { [HELD]: [row()] } })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 1)
+  app.config.membersPending = false
+  app.config.membersError = 403
+  await app.runner.rerender()
+  assert.equal(app.runner.current.denied, true)
+  assert.equal(app.runner.current.messages.length, 0)
+  assert.equal(app.cache.get(HELD).length, 0)
+  assert.equal(app.feed.stopped, 1)
+  const before = app.reads.length
+  app.feed.hint({ op: 'INSERT', messageId: uuid(80) })
+  app.browser.runTimers()
+  await app.runner.flush()
+  assert.equal(app.reads.length, before)
+  assert.equal(app.runner.current.messages.length, 0)
+  app.runner.unmount()
+
+  // No answer is not a refusal: readable messages stay, with a way to retry.
+  const weak = hook({ membersError: 500 })
+  await weak.runner.flush()
+  assert.equal(weak.runner.current.messages.length, 1)
+  assert.equal(weak.runner.current.error, null)
+  assert.equal(weak.runner.current.behind, true)
+  weak.runner.unmount()
+})
+
+test('a room seen before opens with its messages at once, then takes the truth from the database', async () => {
+  const gone = row(uuid(60), { content: 'Deleted since' }), edited = row(uuid(61), { content: 'Before' })
+  const app = hook({ pendingRead: true, held: { [HELD]: [gone, edited] }, rows: [] })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.content), ['Deleted since', 'Before'])
+  assert.equal(app.runner.current.loading, false)
+  assert.equal(app.runner.current.fromMemory, true)
+  app.config.resolveRead({ data: [row(uuid(61), { content: 'After' }), row(uuid(62), { content: 'New' })], error: null })
+  await app.runner.flush()
+  assert.deepEqual(Array.from(app.runner.current.messages, message => message.content), ['After', 'New'])
+  assert.equal(app.runner.current.fromMemory, false)
+  assert.equal(app.runner.current.refreshes, 0, 'not taken for a reconnect')
+  assert.deepEqual(Array.from(app.cache.get(HELD), message => message.content), ['After', 'New'], 'held for next time')
+  assert.equal(chatReads(app).length, 1)
+  app.runner.unmount()
+
+  // That read failed: the messages stay, marked as possibly out of date, and Retry reads again.
+  const weak = hook({ failReads: ['chat_messages'], held: { [HELD]: [gone] } })
+  await weak.runner.flush()
+  assert.equal(weak.runner.current.messages.length, 1)
+  assert.equal(weak.runner.current.behind, true)
+  assert.equal(weak.runner.current.error, null)
+  weak.config.failReads = []
+  weak.runner.current.retry()
+  await weak.runner.flush()
+  assert.deepEqual(Array.from(weak.runner.current.messages, message => message.id), [MESSAGE])
+  assert.equal(weak.runner.current.behind, false)
+  weak.runner.unmount()
+})
+
+test('a held room can still load earlier messages', async () => {
+  const rows = many(130)
+  const app = hook({ rows, paged: true, held: { [HELD]: rows.slice(70, 120) } })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 50)
+  assert.equal(app.runner.current.messages.at(-1).id, rows.at(-1).id)
+  assert.equal(app.runner.current.hasMore, true)
+  await app.runner.current.loadEarlier()
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.length, 100)
+  assert.equal(app.cache.get(HELD).length, 50, 'only the newest page is held')
+  app.runner.unmount()
+})
+
+test('at most three chats are made ready, never one held already, and a failure ends it', async () => {
+  const cache = new Map(), asked = []
+  let failing = false
+  const client = { setQueryDefaults() {}, getQueryData: key => cache.get(key.join('|')), setQueryData: (key, value) => cache.set(key.join('|'), value) }
+  const supabase = { from: () => {
+    const query = { select() { return this }, eq(field, value) { if (field === 'team') asked.push(value); return this }, is() { return this }, or() { return this }, order() { return this }, limit(count) { this.count = count; return this },
+      then(resolve, reject) { return Promise.resolve(failing ? { error: new Error('Offline') } : { data: [row()] }).then(resolve, reject) } }
+    return query
+  } }
+  const rooms = ['a', 'b', 'c', 'd'].map(team => ({ team }))
+  cache.set(['chat-history', ME, 'team:b'].join('|'), [row()])
+  await history.warmChatHistory(client, supabase, ME, rooms)
+  assert.deepEqual(asked, ['a', 'c'])
+  await history.warmChatHistory(client, supabase, ME, rooms)
+  assert.deepEqual(asked, ['a', 'c'], 'nothing is read twice')
+  cache.clear(); failing = true
+  await history.warmChatHistory(client, supabase, ME, rooms)
+  assert.deepEqual(asked, ['a', 'c', 'a'])
+  assert.equal(cache.size, 0)
+  failing = false
+  await history.warmChatHistory(client, supabase, ME, rooms, () => false)
+  assert.equal(asked.length, 3, 'nothing once the officer has left')
+})
+
 test('one outage is one read, and the header says connected when the live connection survived it', async () => {
   // The connection dropped: the read happens as it returns, not before as well.
   const app = hook()
@@ -726,6 +849,45 @@ test('large reaction histories chunk message ids and paginate past the default10
   app.runner.unmount()
 })
 
+test('scrolling near the oldest message fetches earlier ones; a failure waits for a tap', async () => {
+  let calls = 0, fail = false
+  const app = ui({ chat: { hasMore: true, loadingEarlier: false, async loadEarlier() { calls += 1; if (fail) throw new Error('Offline') } } })
+  const runner = app.mount()
+  await runner.flush()
+  const pane = () => runner.find(node => node.props?.role === 'log')
+  const box = { scrollHeight: 5000, clientHeight: 600, scrollTop: 3000, getBoundingClientRect: () => ({ top: 0, bottom: 600 }) }
+  pane().props.ref.current = box
+  await runner.rerender()
+  box.scrollTop = 3000; pane().props.onScroll(); await runner.flush()
+  assert.equal(calls, 0)
+  box.scrollTop = 300; pane().props.onScroll(); await runner.flush()
+  assert.equal(calls, 1)
+  fail = true
+  box.scrollTop = 200; pane().props.onScroll(); await runner.flush()
+  assert.equal(calls, 2)
+  box.scrollTop = 100; pane().props.onScroll(); await runner.flush()
+  assert.equal(calls, 2)
+  runner.unmount()
+})
+
+test('Connecting shows only when it takes long, and never hides the room detail before that', async () => {
+  const app = ui({ chat: { connection: 'connecting' } })
+  // The page's hood shows the members and who is online, unless these facts name another state.
+  const facts = []
+  const onFacts = fact => facts.push(fact.state)
+  const runner = app.mount({ onFacts })
+  await runner.flush()
+  const status = () => runner.find(node => node.type === 'p' && node.props?.role === 'status').props.children
+  assert.deepEqual([facts.at(-1), status()], ['connected', ''], 'nothing is said, and "Connected" is not claimed either')
+  app.browser.runTimers()
+  await runner.flush()
+  assert.deepEqual([facts.at(-1), status()], ['connecting', 'Connecting'])
+  app.chat.connection = 'connected'
+  await runner.rerender()
+  assert.deepEqual([facts.at(-1), status()], ['connected', 'Connected'])
+  runner.unmount()
+})
+
 function ui(options = {}) {
   const browser = surface()
   let activeRunner
@@ -737,7 +899,7 @@ function ui(options = {}) {
     async markRead(ids) { markCalls.push(ids); if (options.failMark) throw new Error('Offline') },
     async sendMessage(message) { sends.push(message); if (options.failSend) throw new Error('Offline') },
     async editMessage(id, content) { edits.push({ id, content }) },
-    async loadBackTo() { return 'gone' }, refreshes: 0,
+    async loadBackTo() { return 'gone' }, async loadEarlier() { return null }, refreshes: 0,
     ...options.chat,
   }
   // Both keep their identity between renders, as the real ones do.
@@ -1540,6 +1702,58 @@ test('more unread than are loaded: the line sits at the top, says so, and moves 
   await runner.rerender()
   assert.deepEqual(unreadLine(runner), { label: '3 unread messages', above: at(9).id }, 'the message that came since is not counted')
   runner.unmount()
+})
+
+test('a room opens at its oldest unread message, with a button down to the newest', async () => {
+  const unread = many(12)
+  const app = ui({ chat: { messages: unread, unreadAtOpen: 9 } }), runner = app.mount()
+  await runner.flush()
+  const pane = { scrollHeight: 3000, clientHeight: 500, scrollTop: 2500, getBoundingClientRect: () => ({ top: 60, bottom: 560 }) }
+  const log = () => runner.find(node => node.props?.role === 'log')
+  log().props.ref.current = pane
+  // Drawn 1700 pixels above the top of the pane, which is at the newest message.
+  runner.find(node => node.props?.role === 'separator').props.ref.current = { dataset: {}, getBoundingClientRect: () => ({ top: 60 - 1700 + (2500 - pane.scrollTop), bottom: 90 }) }
+  await runner.rerender()
+  app.chat.messages = [...unread]
+  await runner.rerender()
+  assert.equal(pane.scrollTop, 792, 'the line is just below the top edge')
+  const jump = () => runner.find(node => node.type === 'button' && /^Jump to latest/.test(node.props['aria-label'] ?? ''))
+  assert.equal(jump().props['aria-label'], 'Jump to latest, 9 new')
+  // That place is settled: a new message does not move the officer.
+  app.chat.messages = [...unread, row(uuid(300), { created_at: minute(59) })]
+  await runner.rerender()
+  assert.equal(pane.scrollTop, 792)
+  assert.equal(jump().props['aria-label'], 'Jump to latest, 10 new')
+  jump().props.onClick()
+  await runner.flush()
+  assert.equal(pane.scrollTop, 3000)
+  assert.equal(jump(), undefined)
+  runner.unmount()
+
+  // Scrolled before the place was known: the officer is left where they are.
+  const early = ui({ chat: { messages: unread, unreadAtOpen: null } }), second = early.mount()
+  await second.flush()
+  const other = { scrollHeight: 3000, clientHeight: 500, scrollTop: 400, getBoundingClientRect: () => ({ top: 60, bottom: 560 }) }
+  second.find(node => node.props?.role === 'log').props.ref.current = other
+  second.find(node => node.props?.role === 'log').props.onTouchMove()
+  second.find(node => node.props?.role === 'log').props.onScroll()
+  early.chat.unreadAtOpen = 9
+  await second.rerender()
+  assert.equal(other.scrollTop, 400)
+  second.unmount()
+})
+
+test('more unread than one page: a few earlier pages are read to reach the oldest, and no more', async () => {
+  let pages = 0
+  const app = ui({ chat: { messages: many(3, 500), unreadAtOpen: 400, hasMore: true, async loadEarlier() { pages += 1; app.chat.messages = [...many(3, 500 - pages * 3), ...app.chat.messages]; return null } } }), runner = app.mount()
+  for (let i = 0; i < 8; i++) { await runner.rerender() }
+  assert.equal(pages, 4)
+  runner.unmount()
+
+  const few = ui({ chat: { messages: openedWithUnread(), unreadAtOpen: 0, hasMore: true, async loadEarlier() { pages += 1; return null } } }), quiet = few.mount()
+  await quiet.flush()
+  assert.equal(pages, 4, 'nothing extra is read when all is read already')
+  quiet.unmount()
 })
 
 test('messages missed while the room stayed open are marked when the history is read again', async () => {

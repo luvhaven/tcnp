@@ -42,6 +42,7 @@ import { useCallOfficer } from '@/components/command/useCallOfficer'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { sitrepHealth, sitrepReturning } from '@/lib/sitrep'
 import { travelFromRow, travelStage } from '@/lib/duty-workflow'
+import { didNotTakePlace } from '@/lib/journey-not-held'
 import { isPositionCallSign, positionStands } from '@/lib/do-position'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
@@ -263,7 +264,7 @@ export default function JourneyStatusTable({ hood }: JourneyStatusTableProps = {
     const [detailsId, setDetailsId] = useState<string | null>(null)
     const [dispatcher] = useState(createDispatcher)
     const [keptRows] = useState(() => new Map<string, { facts: string; row: JourneyRowData }>())
-    const [journeys, setJourneys] = useState<Journey[]>([])
+    const [loadedJourneys, setJourneys] = useState<Journey[]>([])
     const [broadcasts, setBroadcasts] = useState<Record<string, LiveBroadcast>>({})
     // Last report per journey, for SITREP health. Loaded with the journeys and
     // kept current from realtime, never polled per journey.
@@ -293,6 +294,8 @@ export default function JourneyStatusTable({ hood }: JourneyStatusTableProps = {
     const [filtersOpen, setFiltersOpen] = useState(false)
     const [statusFilter, setStatusFilter] = useState<string>('all')
     const { programmes } = useProgrammes()
+    // A trip that never ran before its programme ended is not active, as on Journeys.
+    const journeys = loadedJourneys.filter(journey => !didNotTakePlace(journey, programmes.find(p => p.id === journey.program_id), serverNow))
     const [selectedProgram, setSelectedProgram] = useState<string>('all')
     const [selectedJourney, setSelectedJourney] = useState<Journey | null>(null)
     const [callSignDialogOpen, setCallSignDialogOpen] = useState(false)
@@ -512,7 +515,7 @@ export default function JourneyStatusTable({ hood }: JourneyStatusTableProps = {
         }
     }, [])
 
-    useEffect(() => { journeysRef.current = journeys }, [journeys])
+    useEffect(() => { journeysRef.current = loadedJourneys }, [loadedJourneys])
 
     useEffect(() => {
         const id = setInterval(() => setNow(Date.now()), 15_000)

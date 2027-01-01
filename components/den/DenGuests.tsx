@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { format } from "date-fns"
 import { ChevronRight, Trash2 } from "lucide-react"
@@ -17,16 +17,25 @@ import { Textarea } from "@/components/ui/textarea"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import ChooseProgramme from "@/components/den/ChooseProgramme"
 import { initialsOf } from "@/components/den/DenTeam"
-import { DEN_GUESTS_KEY, DEN_GUEST_NOTE_CATEGORIES, DEN_GUEST_NOTE_LABEL, DEN_PLAN_KEY, hasHospitalityProfile, isReturningGuest, type DenGuest, type DenGuestNoteCategory } from "@/lib/den-plan"
+import PapaBriefingCard from "@/components/papas/PapaBriefingCard"
+import { ROLE_BRIEFING_CONFIG } from "@/lib/constants/papaBriefingFields"
+import { fetchDenGuests } from "@/lib/den-guests"
+import {
+  DEN_GUESTS_KEY, DEN_GUEST_NOTE_CATEGORIES, DEN_GUEST_NOTE_LABEL, DEN_PLAN_KEY, hasRecordedNeeds, hostingTotals, isReturningGuest,
+  type DenGuest, type DenGuestNoteCategory, type DenHostingTotals,
+} from "@/lib/den-plan"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import { Row, Rows, Section } from "@/components/route/PageParts"
 
 type Props = {
   selectedProgram: string // 'all' or a program id
+  programName: string | null
   currentUserId: string | null
   /** Head or platform admin: may remove anyone's note. */
   canManage: boolean
+  /** Den leads and members with floor access: may correct a Papa's needs (the role-update route checks again). */
+  canEditNeeds?: boolean
 }
 
 type GuestNote = {
@@ -64,50 +73,59 @@ const guestName = (guest: Pick<DenGuest, "title" | "full_name">) => [guest.title
 const day = (value: string | null) => (value ? format(new Date(`${value.slice(0, 10)}T00:00:00`), "d MMM yyyy") : null)
 
 /**
- * The guests the Den is hosting on a programme, and what the Den knows about
- * hosting each one. The profile fields are leadership's (the Papa record) and
- * are read-only here; the Den's own knowledge is kept as notes that stay with
+ * Every Papa on a programme, what the Den must prepare for each, and how many
+ * people to cater for. The needs are the Papa record's own fields, corrected
+ * here by those allowed to; what the Den learns is kept as notes that stay with
  * the guest for every future visit.
  */
-export default function DenGuests({ selectedProgram, currentUserId, canManage }: Props) {
-  const supabase = createClient()
-  const db = supabase as any
+export default function DenGuests({ selectedProgram, programName, currentUserId, canManage, canEditNeeds = false }: Props) {
   const scoped = selectedProgram !== "all"
-  const [openGuest, setOpenGuest] = useState<DenGuest | null>(null)
+  const [openGuestId, setOpenGuestId] = useState<string | null>(null)
 
   const guests = useQuery({
     queryKey: [...DEN_GUESTS_KEY, selectedProgram],
     enabled: scoped,
     queryFn: async () => {
-      const { data, error } = await db.rpc("den_guest_profiles", { target_program: selectedProgram })
-      if (error) throw error
-      return (data ?? []) as DenGuest[]
+      const rows = await fetchDenGuests(selectedProgram)
+      return { allowed: rows !== null, guests: rows ?? [] }
     },
   })
 
-  const list = guests.data ?? []
-  const profiled = list.filter(hasHospitalityProfile).length
+  const allowed = guests.data?.allowed !== false
+  const list = guests.data?.guests ?? []
+  const totals = hostingTotals(list)
+  const recorded = list.filter(hasRecordedNeeds).length
+  // Read from the list, so a saved change shows in the open window too.
+  const openGuest = list.find(guest => guest.id === openGuestId) ?? null
 
   return (
     <>
       {!scoped ? (
-        <ChooseProgramme description="Guests are shown one programme at a time." className="rounded-xl bg-card" />
+        <ChooseProgramme description="Papas and their needs are shown one programme at a time." className="rounded-xl bg-card" />
       ) : (
-        <Section title="Guests" count={guests.data ? list.length : undefined}>
+        <Section title="Papas and their needs" count={guests.data ? list.length : undefined}>
           {list.length > 0 && (
-            <p className="mb-2 px-2 text-caption text-muted-foreground nav:px-0">{profiled} of {list.length} have food or preference details.</p>
+            <p className="mb-2 px-2 text-caption text-muted-foreground nav:px-0">{recorded} of {list.length} have needs recorded{programName && ` for ${programName}`}. Open a Papa for his full record and the Den&apos;s notes.</p>
           )}
           <ListState
             query={guests}
             isEmpty={list.length === 0}
-            errorTitle="The guests did not load"
-            empty={<EmptyState title="No guests to show" description="Guests appear here once leadership adds them to this programme, and once you have been added to it yourself." />}
+            errorTitle="The Papas did not load"
+            empty={(
+              <EmptyState
+                title={allowed ? "No Papas on this programme yet" : "You are not on this programme"}
+                description={allowed
+                  ? "They appear here as soon as they are added to the programme."
+                  : "Only the Den's Team Lead, its Sub-Team Leads and the Den members on this programme can see its Papas and their needs. Ask the Den's Team Lead to add you."}
+              />
+            )}
           >
+            <HostingTotals totals={totals} />
             <Rows>
               {list.map(guest => (
                 <Row
                   key={guest.id}
-                  onOpen={() => setOpenGuest(guest)}
+                  onOpen={() => setOpenGuestId(guest.id)}
                   leading={(
                     <Avatar>
                       {guest.profile_photo_url && <AvatarImage src={guest.profile_photo_url} alt="" className="object-top" />}
@@ -121,20 +139,11 @@ export default function DenGuests({ selectedProgram, currentUserId, canManage }:
                       <span className="block">
                         {[
                           isReturningGuest(guest) ? "Returning guest" : "First visit",
-                          guest.entourage > 0 && `entourage of ${guest.entourage}`,
+                          guest.entourage > 0 ? `entourage of ${guest.entourage}` : "entourage not given",
                           guest.note_count > 0 && `${guest.note_count} Den ${guest.note_count === 1 ? "note" : "notes"}`,
                         ].filter(Boolean).join(", ")}
                       </span>
-                      {/* In full: the end of a shortened list can be the allergy. */}
-                      {guest.dietary_restrictions
-                        ? <span className="block font-semibold text-foreground">Food needs: {guest.dietary_restrictions}</span>
-                        : !hasHospitalityProfile(guest)
-                          ? <span className="block">
-                              {guest.water_temperature || guest.special_requirements
-                                ? [guest.water_temperature && `Water: ${guest.water_temperature}`, guest.special_requirements].filter(Boolean).join(", ")
-                                : "Nothing recorded about hosting this guest yet."}
-                            </span>
-                          : <span className="block">{guest.food_preferences ?? "See the Den's notes."}</span>}
+                      <GuestNeeds guest={guest} />
                     </>
                   )}
                   trailing={<ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden="true" />}
@@ -150,18 +159,60 @@ export default function DenGuests({ selectedProgram, currentUserId, canManage }:
         programId={scoped ? selectedProgram : null}
         currentUserId={currentUserId}
         canManage={canManage}
-        onClose={() => setOpenGuest(null)}
+        canEditNeeds={canEditNeeds}
+        onClose={() => setOpenGuestId(null)}
       />
     </>
   )
 }
 
-function Known({ label, value }: { label: string; value: string | null }) {
+/** How many people are coming, and how much of each thing to prepare. */
+function HostingTotals({ totals }: { totals: DenHostingTotals }) {
+  const papas = (count: number) => (count === 1 ? "Papa" : "Papas")
+  const figures = [
+    { label: "People to cater for", value: totals.people, hint: `${totals.papas} ${papas(totals.papas)} and ${totals.entourage} with them` },
+    { label: "Need face towels", value: totals.faceTowels, hint: papas(totals.faceTowels) },
+    { label: "Want water on stage", value: totals.waterOnStage, hint: papas(totals.waterOnStage) },
+    { label: "Have dietary needs", value: totals.dietary, hint: papas(totals.dietary) },
+  ]
   return (
-    <div className="flex min-h-12 items-center gap-3 py-2">
-      <dt className="w-28 shrink-0 text-caption text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 flex-1 whitespace-pre-line break-words text-body font-semibold">{value ?? <span className="font-normal text-muted-foreground">Not recorded</span>}</dd>
+    <div className="mb-3 rounded-xl bg-card px-4 py-3.5 text-card-foreground">
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3.5 nav:grid-cols-4">
+        {figures.map(figure => (
+          <div key={figure.label} className="min-w-0 break-words">
+            <dt className="text-caption text-muted-foreground">{figure.label}</dt>
+            <dd>
+              <span className="block text-[1.75rem] font-extrabold leading-8 tabular-nums">{figure.value}</span>{" "}
+              <span className="text-caption text-muted-foreground">{figure.hint}</span>
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {totals.entourageNotGiven > 0 && (
+        <p className="mt-3 border-t border-border pt-3 text-body text-muted-foreground">
+          {totals.entourageNotGiven === 1 ? "1 Papa has" : `${totals.entourageNotGiven} Papas have`} no entourage number yet, so more people may come.
+        </p>
+      )}
     </div>
+  )
+}
+
+/** One Papa's needs, in full: the end of a shortened line can be the allergy. */
+function GuestNeeds({ guest }: { guest: DenGuest }) {
+  if (!hasRecordedNeeds(guest)) return <span className="block">No needs recorded yet.</span>
+  const water = [guest.needs_water_on_stage && "On stage", guest.water_temperature].filter(Boolean).join(", ")
+    || (guest.needs_water_on_stage === false ? "Not on stage" : null)
+  const needs: [string, string | null][] = [
+    ["Food", guest.food_preferences],
+    ["Water", water],
+    ["Face towels", guest.needs_face_towels == null ? null : guest.needs_face_towels ? "Yes" : "No"],
+    ["Special", guest.special_requirements],
+  ]
+  return (
+    <span className="mt-1 block whitespace-pre-line text-foreground">
+      {guest.dietary_restrictions && <span className="block font-bold">Dietary: {guest.dietary_restrictions}</span>}
+      {needs.map(([label, value]) => value && <span key={label} className="block"><span className="text-muted-foreground">{label}:</span> {value}</span>)}
+    </span>
   )
 }
 
@@ -172,6 +223,7 @@ type GuestRecordProps = {
   programId: string | null
   currentUserId: string | null
   canManage: boolean
+  canEditNeeds: boolean
 }
 
 function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: DenGuest | null; onClose: () => void }) {
@@ -186,7 +238,7 @@ function GuestDialog({ guest, onClose, ...props }: GuestRecordProps & { guest: D
   )
 }
 
-function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange }: GuestRecordProps & {
+function GuestRecord({ guest, programId, currentUserId, canManage, canEditNeeds, onDirtyChange }: GuestRecordProps & {
   guest: DenGuest
   onDirtyChange: (dirty: boolean) => void
 }) {
@@ -197,7 +249,10 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
   const [category, setCategory] = useState<DenGuestNoteCategory>("preference")
   const [text, setText] = useState("")
   const guestId = guest.id
-  const dirty = Boolean(text.trim())
+  const [editingNeeds, setEditingNeeds] = useState(false)
+  const dirty = Boolean(text.trim()) || editingNeeds
+  // One object per row from the server: the card keeps what was just saved until a newer row arrives.
+  const papa = useMemo(() => ({ ...guest, entourage_count: guest.entourage }), [guest])
   useEffect(() => {
     onDirtyChange(dirty)
     return () => onDirtyChange(false)
@@ -225,9 +280,14 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
     },
   })
 
-  const refresh = () => {
+  const refresh = useCallback(() => {
     queryClient.invalidateQueries({ queryKey: DEN_GUESTS_KEY })
     queryClient.invalidateQueries({ queryKey: DEN_PLAN_KEY })
+  }, [queryClient])
+  const needsSaved = () => {
+    refresh()
+    // The meal orders show the same dietary needs.
+    queryClient.invalidateQueries({ queryKey: ["papa-meal-order-papas"] })
   }
 
   const addNote = useMutation({
@@ -300,15 +360,19 @@ function GuestRecord({ guest, programId, currentUserId, canManage, onDirtyChange
         </p>
       )}
 
-      <section className="mt-3">
-        <h3 className="sr-only">Hosting this guest</h3>
-        <dl className="divide-y divide-border">
-          <Known label="Food needs" value={guest.dietary_restrictions} />
-          <Known label="Likes" value={guest.food_preferences} />
-          <Known label="Water" value={guest.water_temperature} />
-          <Known label="Also needed" value={guest.special_requirements} />
-        </dl>
-        <p className="mt-1 text-caption text-muted-foreground">Leadership keeps these details. Add what the Den learns as a note below.</p>
+      <section className="mt-2">
+        {/* The card's own padding, taken back so its words line up with the rest. */}
+        <div className="-mx-4">
+          <PapaBriefingCard
+            heading="What the Den prepares"
+            papa={papa}
+            config={ROLE_BRIEFING_CONFIG.head_noscar_den}
+            canEdit={canEditNeeds}
+            onSaved={needsSaved}
+            onEditingChange={setEditingNeeds}
+          />
+        </div>
+        <p className="text-caption text-muted-foreground">These details are the Papa&apos;s own record. Add what the Den learns as a note below.</p>
       </section>
 
       {earlierProgrammes.length > 0 && (

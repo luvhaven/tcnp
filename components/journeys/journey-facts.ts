@@ -1,4 +1,5 @@
 import { formatLagosDate, formatLagosTime } from '@/lib/lagos-date'
+import { journeyTime } from '@/lib/journey-time'
 import { FINISHED_STATUSES } from '@/components/journeys/journey-query'
 
 /** What the Journeys list and its panel say about one journey, kept apart so it can be tested. */
@@ -32,7 +33,10 @@ export const inWords = (when: { time: string; day: string } | null) => when ? [w
 
 export interface PlannedTime {
   time: string
-  /** "Leaves", "Arrives", "Due", "Planned to leave" once he moves with no time to arrive, or for an incident only "Planned", with the day when it is not today. */
+  /**
+   * "Leaves in 25 min", "Arrives in 25 min", "Due 12 min ago", "Late by 40 min", or the day when it is not today.
+   * "Planned to leave" once he moves with no time to arrive, and for an incident only "Planned".
+   */
   detail: string
   /** The time to leave has passed and no call sign has come: amber. */
   late: boolean
@@ -50,5 +54,9 @@ export function plannedTimeOf(journey: { status: string; etd: string | null; eta
   const incident = journey.status === 'broken_arrow'
   const verb = incident ? 'Planned' : leaves ? waiting ? 'Leaves' : 'Planned to leave' : past ? 'Due' : 'Arrives'
   const late = waiting && leaves && past
-  return { time: when.time, detail: late ? ['Not left yet', when.day].filter(Boolean).join(', ') : [verb, when.day && (when.day === 'Tomorrow' ? 'tomorrow' : when.day)].filter(Boolean).join(' '), late }
+  const countdown = journeyTime(value, now.getTime(), waiting && leaves)?.countdown
+  if (late) return { time: when.time, detail: [countdown?.startsWith('late') ? `L${countdown.slice(1)}` : 'Not left yet', when.day].filter(Boolean).join(', '), late }
+  // Counted only for a time still to be met: not for an incident, nor a departure already behind him.
+  const counted = !when.day && !incident && (waiting || !leaves) ? countdown : null
+  return { time: when.time, detail: [verb, when.day === 'Tomorrow' ? 'tomorrow' : when.day || counted].filter(Boolean).join(' '), late }
 }

@@ -79,6 +79,9 @@ type Props = {
   onCloseSearch?: () => void
 }
 
+/** Earlier pages read by themselves to open a room at its oldest unread message. */
+const OPENING_PAGES = 4
+
 function mentionPattern(mention: Mention) {
   const escapedName = mention.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(^|\\s)${mention.restricted ? '@@' : '@'}${escapedName}(?=$|[\\s.,!?;:()\\[\\]{}'’"/])`, 'gu')
@@ -121,9 +124,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const [uploading, setUploading] = useState<UnsentMessage | null>(null)
   const [stagingPhoto, setStagingPhoto] = useState(false)
   const photoInput = useRef<HTMLInputElement>(null)
-  // Team chats: heads, admins and executives. Programme chats: everyone in the room.
   const photoRoom = photoRoomKey({ team, programId, papaId })
-  const canPhoto = canPostChatPhoto(chat.me, { team, programId, papaId })
   const pickPhoto = async (event: React.ChangeEvent<HTMLInputElement>) => {
     const picked = event.target.files?.[0]
     event.target.value = ''
@@ -142,6 +143,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // in the room can open them. They upload and are checked as soon as they
   // are chosen; a message carries a photo or documents, not both.
   const maySendDocuments = useCanSendDocuments(chat.me, programId)
+  // Team chats: heads, admins and executives. Programme chats: everyone in the
+  // room. Its Papa and Music Ministers rooms: those who lead the programme.
+  const canPhoto = canPostChatPhoto(chat.me, { team, programId, papaId }, maySendDocuments)
   const uploads = useChatDocumentUploads(scope)
   // Pinned messages. The same officers pin as send documents: admins,
   // executives, the Head of Command, HOPs (the database checks again).
@@ -174,6 +178,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // The list inside the pane, watched for changes of height.
   const [list, setList] = useState<HTMLDivElement | null>(null)
   const stickToBottom = useRef(true)
+  // Just opened: a room with unread messages is shown from the oldest of them,
+  // until the officer scrolls or that place is settled.
+  const opening = useRef(true)
+  const openingPages = useRef(0)
   const previousIds = useRef(new Set<string>())
   const previousNewest = useRef<{ id: string; created_at: string } | null>(null)
   const previousRoom = useRef(roomKey)
@@ -196,7 +204,16 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   // Grey means it cannot be sent. An empty field only waits for words, and keeps the orange button in its place.
   const onlyEmpty = chat.allowed && chat.connection !== 'offline' && !failedMessage && !stagingPhoto && !draft.trim() && !photo && !uploads.items.length
   const onlineCount = chat.members.filter(member => member.is_online).length
-  const state = chat.connection === 'offline' ? 'offline' : chat.updating ? 'updating' : chat.connection === 'connected' ? 'connected' : 'connecting'
+  // Connecting is normal for a moment after opening, and messages show without
+  // it. It is only mentioned when it takes long enough to matter.
+  const joining = chat.connection !== 'connected' && chat.connection !== 'offline'
+  const [slowToJoin, setSlowToJoin] = useState(false)
+  useEffect(() => {
+    if (!joining) { setSlowToJoin(false); return }
+    const timer = setTimeout(() => setSlowToJoin(true), 5000)
+    return () => clearTimeout(timer)
+  }, [joining])
+  const state = chat.connection === 'offline' ? 'offline' : chat.updating ? 'updating' : joining && slowToJoin ? 'connecting' : 'connected'
   useEffect(() => { onFacts?.({ roomId, members: memberCount, online: onlineCount, state }) }, [onFacts, roomId, memberCount, onlineCount, state])
   const admin = isPlatformAdministrator(chat.me?.role, chat.me?.has_admin_access)
   // Moderators: executives and admins everywhere, a team's head in its team
@@ -291,11 +308,18 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     setAtBottom(true); setUnreadCount(0); setUnreadLine(null); setFlashId(null); setFurtherBack(false)
     setJumpId(null); setFinding(null)
     stickToBottom.current = true
+    opening.current = true; openingPages.current = 0
   }, [roomKey])
 
   useLayoutEffect(() => {
     // Hidden, or the history is being read again: the next sight of the room is a new viewing.
     if (!documentVisible || chat.loading) { viewing.current = false; return }
+    if (chat.fromMemory) {
+      // The best place these messages can give; the read on its way corrects it.
+      viewing.current = false
+      if (opening.current && chat.unreadAtOpen) setUnreadLine(unreadLineFor(chat.messages, chat.me?.id, { readThrough: null, unreadAtOpen: chat.unreadAtOpen }))
+      return
+    }
     const refreshed = seenRefresh.current !== chat.refreshes
     seenRefresh.current = chat.refreshes
     if (viewing.current && refreshed && readThrough.current) {
@@ -307,10 +331,12 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     if (viewing.current || chat.unreadAtOpen === null || !chat.messages.length) return
     viewing.current = true
     lineThrough.current = newestSaved(chat.messages)
-    setUnreadLine(unreadLineFor(chat.messages, chat.me?.id, { readThrough: readThrough.current, unreadAtOpen: chat.unreadAtOpen, hasMore: chat.hasMore }))
+    const line = unreadLineFor(chat.messages, chat.me?.id, { readThrough: readThrough.current, unreadAtOpen: chat.unreadAtOpen, hasMore: chat.hasMore })
+    setUnreadLine(line)
+    if (!line) opening.current = false
     // Opening the room read everything in it.
     readThrough.current ??= newestSaved(chat.messages)
-  }, [documentVisible, chat.loading, chat.unreadAtOpen, chat.messages, chat.me?.id, chat.refreshes, chat.hasMore])
+  }, [documentVisible, chat.loading, chat.fromMemory, chat.unreadAtOpen, chat.messages, chat.me?.id, chat.refreshes, chat.hasMore])
 
   // An earlier page came in while the line said "more above": it moves up.
   const oldestId = chat.messages[0]?.id
@@ -336,11 +362,22 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     oldestDrawn.current = chat.messages[0]?.id ?? null
     const pane = paneRef.current
     if (!pane) return
-    if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
+    const line = lineRef.current
+    if (opening.current && !highlightId && unreadLine && line) {
+      pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8
+      // Few enough to fit: that is the newest message too.
+      const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
+      stickToBottom.current = bottom
+      setAtBottom(bottom)
+      // The button to the newest message says how many are waiting below.
+      setUnreadCount(bottom ? 0 : unreadLine.count)
+      previousIds.current = new Set(chat.messages.map(message => message.id))
+      if (!chat.fromMemory && !unreadLine.more) opening.current = false
+    } else if (stickToBottom.current) pane.scrollTop = pane.scrollHeight
     else if (before && before !== oldestDrawn.current && chat.messages.some(message => message.id === before)) pane.scrollTop = pane.scrollHeight - fromEnd.current
     fromEnd.current = pane.scrollHeight - pane.scrollTop
     measureLine()
-  }, [chat.messages, chat.loading, unreadLine, measureLine])
+  }, [chat.messages, chat.loading, chat.fromMemory, unreadLine, highlightId, measureLine])
 
   // At the newest message means staying there. The pane shrinks when the
   // keyboard, a reply bar or a photo opens, and the list grows when reactions
@@ -373,12 +410,15 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
 
   // Open, in view and at the newest message: what arrives here is read as it
   // arrives, so the Chat badge and this room's marker do not count it.
-  const reading = chat.allowed && atBottom && documentVisible
+  const reading = chat.allowed && !chat.fromMemory && atBottom && documentVisible
   useEffect(() => {
     if (!reading) return
     setChatRoomOnScreen(roomId)
     return () => clearChatRoomOnScreen(roomId)
   }, [reading, roomId])
+
+  // Older messages could not be read while scrolling: wait for a tap, not the next scroll.
+  const earlierFailed = useRef(false)
 
   const writeReceipts = useRef<(() => void) | null>(null)
   const markFailures = useRef(0)
@@ -420,12 +460,24 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     return () => document.removeEventListener('visibilitychange', onVisible)
   }, [])
 
+  // More unread than one page holds: a few earlier pages are read to reach the
+  // oldest of them. Beyond that the "unread" button above the messages goes on.
+  const { loadEarlier: readEarlierPage } = chat
+  useEffect(() => {
+    if (!opening.current || highlightId || !unreadLine?.more || !chat.hasMore || chat.loadingEarlier || chat.fromMemory) return
+    // A page has just come in and the line is about to move up to it.
+    if (unreadLine.id !== oldestId) return
+    if (openingPages.current >= OPENING_PAGES) { opening.current = false; return }
+    openingPages.current += 1
+    readEarlierPage().catch(() => { opening.current = false })
+  }, [unreadLine, oldestId, chat.hasMore, chat.loadingEarlier, chat.fromMemory, highlightId, readEarlierPage])
+
   // The message a notification linked to may be older than the page loaded:
   // look back a few pages for it, then ask.
   const { loadBackTo } = chat
   const linkedLoaded = Boolean(highlightId) && chat.messages.some(message => message.id === highlightId)
   useEffect(() => {
-    if (!highlightId || chat.loading || !chat.allowed || chat.error || linkedLoaded || highlightDone.current || lookedBack.current) return
+    if (!highlightId || chat.loading || chat.fromMemory || !chat.allowed || chat.error || linkedLoaded || highlightDone.current || lookedBack.current) return
     lookedBack.current = true
     loadBackTo(highlightId).then(result => {
       if (result === 'further') setFurtherBack(true)
@@ -433,10 +485,11 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       highlightDone.current = true
       toast.info('That message is no longer in this chat.')
     }, () => setFurtherBack(true))
-  }, [highlightId, chat.loading, chat.allowed, chat.error, linkedLoaded, loadBackTo])
+  }, [highlightId, chat.loading, chat.fromMemory, chat.allowed, chat.error, linkedLoaded, loadBackTo])
 
   /** Scrolls to a message and picks it out for a moment; false when it is not on the page. */
   const revealMessage = useCallback((id: string) => {
+    opening.current = false
     const element = document.getElementById(`msg-${id}`)
     const pane = paneRef.current
     if (!element || !pane) return false
@@ -507,12 +560,14 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   }, [draft])
 
   const scrollLatest = () => {
+    opening.current = false
     stickToBottom.current = true
     setAtBottom(true); setUnreadCount(0)
     if (paneRef.current) paneRef.current.scrollTop = paneRef.current.scrollHeight
   }
 
   const goToUnreadLine = () => {
+    opening.current = false
     const pane = paneRef.current, line = lineRef.current
     if (!pane || !line) return
     stickToBottom.current = false
@@ -569,8 +624,8 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
       sendNextRef.current = false
       if (outgoing.staged && !outgoing.photo) {
         // A refusal (not a dropped connection) in a programme chat means the
-        // database has not been given the programme photo rules yet.
-        const refused = photoRoom?.startsWith('program/') && /row-level security|not authorized|unauthorized|403/i.test(String((error as { message?: unknown } | null)?.message ?? ''))
+        // database has not been given that room's photo rules yet.
+        const refused = /^(?:program|papa|music)\//.test(photoRoom ?? '') && /row-level security|not authorized|unauthorized|403/i.test(String((error as { message?: unknown } | null)?.message ?? ''))
         toast.error(refused
           ? 'Photos in programme chats are not switched on yet. Your photo and caption are still here.'
           : 'The photo could not be uploaded. Your photo and caption are saved here to retry.')
@@ -709,8 +764,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     textareaRef.current?.focus()
   }, [])
   const loadEarlier = async () => {
+    earlierFailed.current = false
     try { await chat.loadEarlier() }
-    catch { toast.error('Earlier messages could not load. Please retry.') }
+    catch { earlierFailed.current = true; toast.error('Earlier messages could not load. Please retry.') }
   }
 
   return (
@@ -725,7 +781,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
           <Button variant="ghost" size="icon" aria-label="Conversation members" onClick={() => onOpenMembers ? onOpenMembers() : setMembersOpen(true)}><Users aria-hidden="true" /></Button>
         </header>
       )}
-      <p role="status" className="sr-only">{STATE_WORDS[state]}</p>
+      <p role="status" className="sr-only">{state === 'connected' && joining ? '' : STATE_WORDS[state]}</p>
 
       {/* While writing on a phone the row gives its height to the messages. It
           stays when it is the search that is being typed or in use. */}
@@ -745,13 +801,15 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
           always sits just above the composer, however tall the composer gets
           (a failed message, a reply or an edit bar). */}
       <div className="relative flex min-h-0 flex-1 flex-col">
-      <div ref={paneRef} role="log" aria-label={`${roomLabel} messages`} aria-live="polite" aria-busy={chat.loading} onScroll={() => {
+      <div ref={paneRef} role="log" aria-label={`${roomLabel} messages`} aria-live="polite" aria-busy={chat.loading} onWheel={() => { opening.current = false }} onTouchMove={() => { opening.current = false }} onPointerDown={() => { opening.current = false }} onKeyDown={() => { opening.current = false }} onScroll={() => {
         const pane = paneRef.current
         if (!pane) return
         const bottom = pane.scrollHeight - pane.scrollTop - pane.clientHeight < 60
         stickToBottom.current = bottom; setAtBottom(bottom)
         fromEnd.current = pane.scrollHeight - pane.scrollTop
         if (bottom) setUnreadCount(0)
+        // Nearing the oldest message: the ones before it are fetched before the officer gets there.
+        else if (pane.scrollTop < 600 && !opening.current && chat.hasMore && !chat.loadingEarlier && !searchTerm && !earlierFailed.current) void loadEarlier()
         measureLine()
       }} className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-3 pb-3.5 pt-3 nav:pr-4">
         {chat.loading ? (
@@ -829,7 +887,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               <Button type="button" variant="ghost" aria-label={photo ? 'Choose a different photo' : 'Send a photo'} title="Send a photo" disabled={!chat.allowed || sending || stagingPhoto || Boolean(failedMessage) || uploads.items.length > 0} className="-ml-1.5 h-12 w-11 shrink-0 p-0 [&_svg]:size-6" onClick={() => photoInput.current?.click()}>{stagingPhoto ? <Loader2 className="animate-spin" /> : <ImagePlus />}</Button>
             </>}
             <textarea ref={textareaRef} aria-label={editingMessage ? 'Edit message' : 'Write a message'} aria-autocomplete={editingMessage ? undefined : 'list'} aria-controls={candidates.length ? 'chat-mention-list' : undefined} aria-activedescendant={mentionOpen && candidates[mentionIndex] ? `chat-mention-${candidates[mentionIndex].id}` : undefined}
-              value={draft} placeholder={chat.denied ? 'You don’t have access to this room' : (photo || uploads.items.length > 0) && !editingMessage ? 'Add a caption…' : 'Message'} maxLength={4000} rows={1} disabled={!chat.allowed || (sending && Boolean(editingMessage))}
+              value={draft} placeholder={chat.denied ? 'You don’t have access to this room' : (photo || uploads.items.length > 0) && !editingMessage ? 'Add a caption…' : 'Message'} maxLength={4000} rows={1} disabled={chat.denied || (!chat.allowed && Boolean(chat.error || chat.loading)) || (sending && Boolean(editingMessage))}
               onChange={event => { setDraft(event.target.value); setMentionCursor(event.target.selectionStart); setMentionIndex(0); setMentionOpen(!editingMessage); typing.announce() }}
               onKeyDown={event => {
                 if (event.nativeEvent.isComposing) return

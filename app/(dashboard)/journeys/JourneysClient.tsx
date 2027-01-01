@@ -9,10 +9,13 @@ import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDe
 import { Field } from "@/components/ui/field"
 import { Textarea } from "@/components/ui/textarea"
 import { cn, canManageJourney, isAdmin } from "@/lib/utils"
-import { isPlatformAdminAuthority } from "@/lib/unit-access"
+import { isCommandAuthority, isPlatformAdminAuthority } from "@/lib/unit-access"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { Plus, SlidersHorizontal } from "lucide-react"
+import { JourneySummaryDialog } from "@/components/journeys/JourneySummaryDialog"
 import { JourneyTimelineDialog } from "@/components/journeys/JourneyTimelineDialog"
+import { didNotTakePlace, NOT_HELD_LABEL } from "@/lib/journey-not-held"
+import { canReadJourneySummary } from "@/lib/journey-summary"
 import { Tabs } from "@/components/ui/tabs"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
@@ -106,6 +109,7 @@ type Journey = {
   assigned_do?: { full_name: string; oscar: string } | null
   nests?: { name: string } | null
   eagle_squares?: { name: string; code: string } | null
+  programs?: { name: string; status: string | null; end_date?: string | null } | null
   journey_duty_officers?: { user_id: string; status: string }[] | null
   do_return_destination?: string | null
   do_travel_started_at?: string | null
@@ -121,6 +125,9 @@ const FINISHED_JOURNEY_STATUSES = new Set<string>(FINISHED_STATUSES)
 const isOnDutyTeam = (journey: Journey, userId: string) => journey.assigned_do_id === userId
   || Boolean(journey.journey_duty_officers?.some(row => row.user_id === userId && row.status === 'acknowledged'))
 const isActiveJourneyStatus = (status?: string | null) => !!status && !FINISHED_JOURNEY_STATUSES.has(status)
+/** Planned, never started, and its programme is over: listed with the finished journeys. */
+const neverRan = (journey: Journey) => didNotTakePlace(journey, journey.programs, Date.now())
+const outcomeLabel = (journey: Journey) => neverRan(journey) ? NOT_HELD_LABEL : getStatusLabel(journey.status)
 
 type JourneyTab = 'active' | 'completed'
 const resolveJourneyTab = (value: string | null): JourneyTab => value === 'completed' ? 'completed' : 'active'
@@ -139,7 +146,7 @@ const REALTIME_RELOAD_DELAY_MS = 1000
 
 type PlannerPapa = { id: string; title: string | null; full_name: string; program_id: string | null }
 type PlannerCheetah = { id: string; call_sign: string | null; registration_number: string }
-type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null }
+type PlannerProgramme = { id: string; name: string; status: string | null; theatre_id: string | null; hop_user_id?: string | null }
 
 export default function JourneysClient({
   initialJourneys,
@@ -151,7 +158,10 @@ export default function JourneysClient({
   initialPrograms: PlannerProgramme[] | null
 }) {
   const [supabase] = useState(() => createClient())
-  const [liveJourneys, setLiveJourneys] = useState<Journey[]>(() => (initialJourneys ?? []).filter(j => isActiveJourneyStatus(j.status)))
+  // Every journey nobody has closed, split below into the live ones and those
+  // that never ran before their programme ended.
+  const [unfinishedJourneys, setUnfinishedJourneys] = useState<Journey[]>(() => (initialJourneys ?? []).filter(j => isActiveJourneyStatus(j.status)))
+  const liveJourneys = useMemo(() => unfinishedJourneys.filter(journey => !neverRan(journey)), [unfinishedJourneys])
   const [finishedJourneysLoaded, setFinishedJourneysLoaded] = useState<Journey[]>([])
   // 'stale': loaded before, but a journey changed since. Read again when shown.
   const [finishedState, setFinishedState] = useState<'idle' | 'loading' | 'ready' | 'stale' | 'failed'>('idle')
@@ -197,6 +207,8 @@ export default function JourneysClient({
   // Timeline UI State
   const [timelineJourneyId, setTimelineJourneyId] = useState<string | null>(null)
   const [timelinePapaName, setTimelinePapaName] = useState<string>('')
+
+  const [summaryFor, setSummaryFor] = useState<Journey | null>(null)
 
   // Multi-DO state
   const [programOfficers, setProgramOfficers] = useState<any[]>([])
@@ -287,9 +299,14 @@ export default function JourneysClient({
   // their own. The database applies the same rule (journeys_hop_* policies).
   const isJourneyLeadership = resolvedRole ? isAdmin(resolvedRole) : false
   const headedProgrammes = useHeadedProgrammes()
+  // The roles the phone-number route answers. HOD and HOP lead journeys but are not among them.
+  const canCallOfficers = isCommandAuthority(currentUser?.role, currentUser?.has_admin_access)
   const canCreateJourney = isJourneyLeadership || headedProgrammes.size > 0
   const canEditJourney = (journey: Pick<Journey, 'program_id'>) =>
     isJourneyLeadership || headedProgrammes.has(journey.program_id ?? '')
+  // Leadership and the programme's HOP, also after it has ended. The route checks again.
+  const canReadSummary = (journey: Pick<Journey, 'program_id'>) =>
+    canReadJourneySummary(currentUser, programs.find(program => program.id === journey.program_id))
   // The database lets only an administrator or the programme's HOP move a
   // journey to another Papa, so for others the field is shown but not offered.
   const canChangePapa = isPlatformAdminAuthority(currentUser?.role, currentUser?.has_admin_access)
@@ -420,7 +437,7 @@ export default function JourneysClient({
         .order('created_at', { ascending: false })
         .limit(LIVE_JOURNEY_LIMIT)
       if (error) throw error
-      setLiveJourneys(((data ?? []) as unknown as Journey[]).filter(journey => isActiveJourneyStatus(journey.status)))
+      setUnfinishedJourneys(((data ?? []) as unknown as Journey[]).filter(journey => isActiveJourneyStatus(journey.status)))
       setJourneysLoadFailed(false)
       return true
     } catch (error) {
@@ -521,7 +538,7 @@ export default function JourneysClient({
     shownHighlight.current = id
 
     const show = async () => {
-      let journey = liveJourneys.find(row => row.id === id)
+      let journey = unfinishedJourneys.find(row => row.id === id)
       if (!journey) {
         // Finished, or not in the list yet: read that one.
         const { data, error } = await supabase.from('journeys').select(JOURNEY_LIST_SELECT).or(NOT_DELETED_JOURNEYS).eq('id', id).maybeSingle()
@@ -529,10 +546,10 @@ export default function JourneysClient({
         if (!data) return void toast.info('That journey is no longer available to you.')
         journey = data as unknown as Journey
       }
-      const live = isActiveJourneyStatus(journey.status)
+      const live = isActiveJourneyStatus(journey.status) && !neverRan(journey)
       if (live) {
         const found = journey
-        setLiveJourneys(rows => rows.some(row => row.id === id) ? rows : [found, ...rows])
+        setUnfinishedJourneys(rows => rows.some(row => row.id === id) ? rows : [found, ...rows])
       } else setLinkedJourney(journey)
       setActiveTab(live ? 'active' : 'completed')
       setPhase('all')
@@ -551,7 +568,7 @@ export default function JourneysClient({
       }, 250)
     }
     void show()
-  }, [searchParams, loading, liveJourneys, supabase])
+  }, [searchParams, loading, unfinishedJourneys, supabase])
 
   const handleCreateJourney = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -890,15 +907,18 @@ export default function JourneysClient({
       journey.cheetahs?.registration_number,
       journey.origin,
       journey.destination,
-      getStatusLabel(journey.status),
+      outcomeLabel(journey),
     ].filter(Boolean).join(' ').toLowerCase().includes(q)
   }
   const activeJourneys = liveJourneys
     .filter(journey => (phase === 'all' || phaseOf(journey.status) === phase) && matchesJourneyFilters(journey))
     .sort(byUrgency)
-  const allFinishedJourneys = linkedJourney && !finishedJourneysLoaded.some(row => row.id === linkedJourney.id)
-    ? [linkedJourney, ...finishedJourneysLoaded]
-    : finishedJourneysLoaded
+  // Those that never ran sit among the finished ones by the same order, newest first.
+  const pastJourneys = [...unfinishedJourneys.filter(neverRan), ...finishedJourneysLoaded]
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+  const allFinishedJourneys = linkedJourney && !pastJourneys.some(row => row.id === linkedJourney.id)
+    ? [linkedJourney, ...pastJourneys]
+    : pastJourneys
   const finishedJourneys = allFinishedJourneys.filter(matchesJourneyFilters)
   const inPhase = (wanted: LivePhase) => liveJourneys.filter(journey => phaseOf(journey.status) === wanted).length
   // Papas of the chosen Programme first; the rest stay reachable.
@@ -967,6 +987,7 @@ export default function JourneysClient({
       key={journey.id}
       journey={journey}
       finished={finished}
+      outcome={neverRan(journey) ? NOT_HELD_LABEL : undefined}
       now={now}
       // The journey an alert led to is marked for a moment, as if chosen.
       selected={journey.id === chosen?.id || pulsingJourneyId === journey.id}
@@ -1016,7 +1037,7 @@ export default function JourneysClient({
         <div className="rounded-xl bg-card">
           {allFinishedJourneys.length > 0
             ? <RoadMessage title="No finished journeys match" action={clearButton}>{finishedHasMore ? 'Nothing in the ones loaded so far. Load more to look further back.' : 'Try another search or programme.'}</RoadMessage>
-            : <RoadMessage title="No finished journeys yet">Completed and cancelled journeys are kept here.</RoadMessage>}
+            : <RoadMessage title="No finished journeys yet">Completed and cancelled journeys are kept here, with planned ones that never ran before their programme ended.</RoadMessage>}
         </div>
       )}
       {finishedHasMore && (
@@ -1115,7 +1136,7 @@ export default function JourneysClient({
             <b className="font-bold">The list could not be refreshed,</b> so it may be out of date.
           </Notice>
         )}
-        {activeTab === 'active' && liveJourneys.length >= LIVE_JOURNEY_LIMIT && (
+        {activeTab === 'active' && unfinishedJourneys.length >= LIVE_JOURNEY_LIMIT && (
           <p className="px-2 text-body text-muted-foreground nav:px-0">Showing the {LIVE_JOURNEY_LIMIT} unfinished journeys that leave first. Complete or cancel old ones to see the rest.</p>
         )}
 
@@ -1123,7 +1144,11 @@ export default function JourneysClient({
           <JourneyPanel
             journey={chosen}
             programName={programmeName(chosen.program_id)}
-            finished={!isActiveJourneyStatus(chosen.status)}
+            finished={!isActiveJourneyStatus(chosen.status) || neverRan(chosen)}
+            outcome={neverRan(chosen) ? NOT_HELD_LABEL : undefined}
+            // Your own number is not one to call.
+            callOfficerId={canCallOfficers && chosen.assigned_duty_officer_id !== resolvedUserId ? chosen.assigned_duty_officer_id : null}
+            onSummary={canReadSummary(chosen) && (!isActiveJourneyStatus(chosen.status) || neverRan(chosen)) ? () => setSummaryFor(chosen) : undefined}
             canUpdate={Boolean(canUpdateJourney(chosen))}
             canEdit={canEditJourney(chosen)}
             showMonitor={canCreateJourney}
@@ -1464,6 +1489,11 @@ export default function JourneysClient({
         papaName={timelinePapaName}
         open={!!timelineJourneyId}
         onOpenChange={(open) => !open && setTimelineJourneyId(null)}
+      />
+      <JourneySummaryDialog
+        journeyId={summaryFor?.id ?? null}
+        papaName={summaryFor ? papaNameOf(summaryFor) : ''}
+        onClose={() => setSummaryFor(null)}
       />
     </>
   )

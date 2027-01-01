@@ -53,6 +53,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: false, isError: profileError }) },
     '@/hooks/useChatUnreadRooms': { useChatUnreadRooms: () => ({}) },
     '@/hooks/useMediaQuery': { useMediaQuery: () => wide },
+    '@/hooks/useWarmChats': { useWarmChats() {} },
     '@/lib/utils': { isPlatformAdministrator: role => ['captain', 'vice_captain', 'head_of_command', 'admin', 'super_admin'].includes(role) },
     '@/components/chat/ChatSystem': { default: 'ChatSystem' },
     '@/components/chat/TeamChatRoom': { default: 'TeamChatRoom' },
