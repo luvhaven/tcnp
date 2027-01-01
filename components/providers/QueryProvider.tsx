@@ -114,6 +114,13 @@ export default function QueryProvider({ children }: { children: React.ReactNode 
     })
     return () => subscription.unsubscribe()
   }, [queryClient])
+  // A short drop that never became "offline" leaves the reads that failed in it
+  // on their error. They are read again when the phone says it is back.
+  useEffect(() => {
+    const readAgain = () => { if (isConnected()) queryClient.getQueryCache().onOnline() }
+    window.addEventListener('online', readAgain)
+    return () => window.removeEventListener('online', readAgain)
+  }, [queryClient])
   return <QueryClientProvider client={queryClient}>{ready || publicPage ? children : (
     <div role="status" data-boot-splash="" className="flex min-h-dvh flex-col items-center justify-center gap-5 bg-background px-6 text-center">
       {/* Plain <img>: this paints before the session exists, so it must not wait on the image optimizer. */}

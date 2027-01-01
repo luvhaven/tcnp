@@ -332,7 +332,7 @@ export default function UnitTasks({ unitSlug, programId: controlledProgram, prog
   if (access.isLoading) {
     body = <Skeleton className="h-32 rounded-xl" />
   } else if (access.loadFailed) {
-    body = <ErrorState title="Could not check your unit access" description="Check your connection and try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
+    body = <ErrorState title="Could not check your unit access" description="Please try again." onRetry={() => void queryClient.invalidateQueries({ queryKey: ["unit-access"] })} />
   } else if (!canRead) {
     body = <EmptyState icon={ClipboardList} title="Members only" description="Only members of this unit can see its tasks." className="py-8" />
   } else {

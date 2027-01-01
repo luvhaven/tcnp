@@ -78,7 +78,7 @@ export default function WatchClient({ initialView, from }: { initialView: WatchV
     return (
       <ErrorState
         title="We couldn't confirm your clearance"
-        description="This screen needs your profile, and it did not load. Check your connection and try again."
+        description="This screen needs your profile, and it did not load. Please try again."
         onRetry={() => { void refetch() }}
         retrying={isFetching}
       />

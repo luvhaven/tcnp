@@ -26,7 +26,7 @@ export default function LiveTrackingPage() {
     return (
       <ErrorState
         title="We couldn't confirm your clearance"
-        description="Live Tracking needs your profile, and it did not load. Check your connection and try again."
+        description="Live Tracking needs your profile, and it did not load. Please try again."
         onRetry={() => { void refetch() }}
         retrying={isFetching}
       />

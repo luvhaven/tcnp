@@ -204,7 +204,7 @@ export default function FinancePage() {
 
   // Signed in but no profile: it did not load, which is not "not allowed".
   if (!currentUser) {
-    return <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Check your connection and try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
+    return <ErrorState title="We couldn't confirm your access" description="Your profile did not load. Please try again." onRetry={() => { void refetchUser() }} retrying={userFetching} />
   }
 
   if (!allowed) {

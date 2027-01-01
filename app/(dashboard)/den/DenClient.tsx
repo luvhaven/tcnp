@@ -258,7 +258,7 @@ export default function DenClient({ initialDens, initialDensError = false, initi
       {densQuery.isError && tab !== "locations" && (
         <ErrorState
           title="Could not load Den locations"
-          description="Check your connection and try again."
+          description="Please try again."
           onRetry={() => { void densQuery.refetch() }}
           retrying={densQuery.isFetching}
           className="rounded-2xl border"

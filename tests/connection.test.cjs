@@ -139,3 +139,13 @@ test('nothing in the app decides on the raw flag any more', () => {
   assert.deepEqual(uses.filter(name => name !== 'lib/missing-file.ts' && name !== 'lib/connection.ts'), [])
   assert.doesNotMatch(fs.readFileSync('public/offline.html', 'utf8'), /navigator\.onLine/)
 })
+
+test('a drop too short to be called offline still has its failed reads read again', () => {
+  const { QueryCache } = require('@tanstack/react-query')
+  assert.equal(typeof new QueryCache().onOnline, 'function')
+  const provider = fs.readFileSync('components/providers/QueryProvider.tsx', 'utf8')
+  assert.match(provider, /const readAgain = \(\) => \{ if \(isConnected\(\)\) queryClient\.getQueryCache\(\)\.onOnline\(\) \}/)
+  assert.match(provider, /addEventListener\('online', readAgain\)/)
+  // Saved reports go out on every return, announced by the phone or not.
+  assert.match(fs.readFileSync('lib/sync-service.ts', 'utf8'), /addEventListener\('online', \(\) => \{\s+setTimeout\(\(\) => syncService\.syncAll\(\), 1000\)/)
+})

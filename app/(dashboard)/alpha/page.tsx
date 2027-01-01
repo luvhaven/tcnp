@@ -138,7 +138,7 @@ function AlphaContent() {
                 <Card>
                     <ErrorState
                         title="We couldn't confirm your unit access"
-                        description="Alpha controls stay hidden until it loads. Check your connection and try again."
+                        description="Alpha controls stay hidden until it loads. Please try again."
                         onRetry={() => { void queryClient.invalidateQueries({ queryKey: ['unit-access'] }) }}
                     />
                 </Card>
@@ -375,7 +375,7 @@ function ManageSquares({ canManage }: { canManage: boolean }) {
                 <Card>
                     <ErrorState
                         title="We couldn't load the airports"
-                        description="Check your connection and try again."
+                        description="Please try again."
                         onRetry={() => { void retryLoad() }}
                         retrying={retrying}
                     />

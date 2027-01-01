@@ -172,7 +172,7 @@ export default function MyOperationsPage() {
           <CardContent className="p-0">
             <ErrorState
               title="We couldn't load your operations"
-              description="Your assignments did not load, so we can't tell whether you have an active mission. Check your connection and try again."
+              description="Your assignments did not load, so we can't tell whether you have an active mission. Please try again."
               retrying={retrying}
               onRetry={() => {
                 setRetrying(true)

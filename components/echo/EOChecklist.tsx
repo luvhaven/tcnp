@@ -169,7 +169,7 @@ function ChecklistBody({
         }
         setSaving(true)
         try {
-            if (!currentUser) throw new UserFacingError('We could not confirm who you are. Check your connection and try again.')
+            if (!currentUser) throw new UserFacingError('We could not confirm who you are. Please try again.')
 
             const performedAt = new Date().toISOString()
             const performedByName = currentUser.full_name || currentUser.email

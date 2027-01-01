@@ -250,7 +250,7 @@ export default function ProfilePage() {
       if (completed && !currentUser.profile_completed_at) celebrate("Profile complete. Thank you!")
       else toast.success("Headshot updated")
     } catch (err) {
-      notifyError(err, "Your headshot couldn't be uploaded. Check your connection and try again.", { tags: { area: "profile-headshot" } })
+      notifyError(err, "Your headshot couldn't be uploaded. Please try again.", { tags: { area: "profile-headshot" } })
     } finally {
       setUploading(false)
       setPendingFile(null)
@@ -310,7 +310,7 @@ export default function ProfilePage() {
       <ErrorState
         className="mx-auto max-w-xl rounded-xl border"
         title="Your profile could not be loaded"
-        description="Check your connection and try again."
+        description="Please try again."
         onRetry={() => void refetch()}
         retrying={isRefetching}
       />
