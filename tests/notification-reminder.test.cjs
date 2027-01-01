@@ -1,7 +1,7 @@
 const test = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), ts = require('typescript')
 function compile(file, imports = {}, globals = {}) {
  const mod = { exports: {} }
- vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, { module: mod, exports: mod.exports, require: name => imports[name] || require(name), atob, ...globals })
+ vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, esModuleInterop: true } }).outputText, { module: mod, exports: mod.exports, require: name => imports[name] || require(name), atob, Error, ...globals })
  return mod.exports
 }
 const session = (id, tokenVersion = 1) => ({ user: { id: 'officer' }, access_token: `header.${Buffer.from(JSON.stringify({ session_id: id, version: tokenVersion })).toString('base64url')}.signature` })
@@ -35,6 +35,7 @@ test('actual login reminder returns after a new login and opens native permissio
  let activeSession = session('login-one'), permission = 'default', connected = false, disabled = false, supported = true, nativeRequests = 0, testNotifications = 0
  const Notification = { get permission() { return permission } }
  let notificationApi = Notification
+ let nativeApp = false, failTest = null
  let cryptoApi = require('node:crypto').webcrypto
  const reminders = compile('lib/notification-reminder.ts')
  const cache = new Map()
@@ -50,7 +51,7 @@ test('actual login reminder returns after a new login and opens native permissio
    dom.window.dispatchEvent(new dom.window.Event('tcnp-push-change'))
   },
   disconnectDevicePush: async () => { disabled = true; connected = false },
-  sendDeviceNotificationTest: async () => { testNotifications++ },
+  sendDeviceNotificationTest: async () => { testNotifications++; if (failTest) { connected = false; throw failTest } },
  }
  const originalTimeout = dom.window.setTimeout.bind(dom.window)
  dom.window.setTimeout = (callback, delay, ...args) => originalTimeout(callback, Math.min(delay, 5), ...args)
@@ -60,7 +61,7 @@ test('actual login reminder returns after a new login and opens native permissio
    if (name === '@/components/ui/button') return load('components/ui/button.tsx')
    if (name === '@/lib/utils') return { cn: require('clsx').clsx }
    if (name === '@/lib/device-push') return push
-   if (name === '@/lib/native-shell') return { isNativeShell: () => false, isDesktopShell: () => false }
+   if (name === '@/lib/native-shell') return { isNativeShell: () => nativeApp, isDesktopShell: () => false }
    if (name === '@/lib/notification-reminder') return reminders
    if (name === '@/lib/supabase/client') return { createClient: () => ({ auth: { getSession: async () => ({ data: { session: activeSession } }) } }) }
   } }), { window: dom.window, document, navigator: dom.window.navigator, Notification: notificationApi, localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, crypto: cryptoApi }))
@@ -105,6 +106,22 @@ test('actual login reminder returns after a new login and opens native permissio
   assert.equal(visible(), false)
   assert.equal(nativeRequests, 1)
  })
+ await t.test('the test button says what really happened, and a device found disconnected is no longer shown as on', async () => {
+  const Control = load('components/notifications/DeviceNotificationControl.tsx').DeviceNotificationControl
+  const until = async done => { for (let i = 0; i < 1000 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) }) }
+  await mount(Control)
+  await until(() => button('Send test notification'))
+  await act(async () => button('Send test notification').click())
+  await until(() => /should arrive within a few seconds/.test(document.body.textContent))
+  assert.match(document.body.textContent, /should arrive within a few seconds/)
+  failTest = new Error('The notification service did not accept the test.')
+  await act(async () => button('Send test notification').click())
+  await until(() => /did not accept the test/.test(document.body.textContent))
+  assert.match(document.body.textContent, /did not accept the test/)
+  assert.doesNotMatch(document.body.textContent, /Test sent/)
+  assert.equal(button('Send test notification'), undefined)
+  failTest = null; connected = true; testNotifications = 0
+ })
  await t.test('blocked permission shows recovery guidance instead of silently disappearing', async () => {
   permission = 'denied'; connected = false; activeSession = session('login-three')
   await mount()
@@ -117,6 +134,23 @@ test('actual login reminder returns after a new login and opens native permissio
   await mount()
   assert.equal(visible(), false)
   assert.equal(nativeRequests, 1)
+ })
+ await t.test('the Android app says once how to be alerted with the app closed, and keeps it in Settings', async () => {
+  nativeApp = true; supported = false
+  const words = /use Chrome for now: open Chrome, go to tcnp\.vercel\.app, sign in, install TCNP.*turn on notifications\. Keep this app as well if you share your location with the phone locked/
+  const Notice = load('components/notifications/NativeAlertsNotice.tsx').NativeAlertsNotice
+  await mount(Notice)
+  assert.match(document.body.textContent, words)
+  assert.equal(button('Enable notifications'), undefined)
+  await act(async () => button('Got it').click())
+  assert.equal(document.querySelector('[role=dialog]'), null)
+  await mount(Notice)
+  assert.equal(document.querySelector('[role=dialog]'), null, 'once only')
+  await mount(load('components/notifications/DeviceNotificationControl.tsx').DeviceNotificationControl)
+  assert.match(document.body.textContent, words)
+  nativeApp = false; supported = true
+  const layout = fs.readFileSync('app/(dashboard)/layout.tsx', 'utf8')
+  assert.match(layout, /\{canMountTracker && nativeShell && <ErrorBoundary name="NativeAlertsNotice" fallback=\{null\}><NativeAlertsNotice \/>/)
  })
  await t.test('a browser without the Notification API safely displays Home Screen/support guidance', async () => {
   disabled = false; supported = false; notificationApi = undefined; cryptoApi = {}; activeSession = session('login-five')

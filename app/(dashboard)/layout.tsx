@@ -48,6 +48,11 @@ const NotificationPermissionBanner = () => (
   <ErrorBoundary name="NotificationPermissionBanner" fallback={null}><NotificationReminder /></ErrorBoundary>
 )
 
+const NativeAlertsNotice = dynamic(
+  () => import("@/components/notifications/NativeAlertsNotice").then((m) => m.NativeAlertsNotice),
+  { ssr: false }
+)
+
 const MissionNotificationHandler = dynamic(
   () => import("@/components/missions/MissionNotificationHandler"),
   { ssr: false }
@@ -340,6 +345,8 @@ export default function DashboardLayout({
             </ErrorBoundary>
           )}
           {canMountTracker && !insideApp && <ErrorBoundary><NotificationPermissionBanner /></ErrorBoundary>}
+          {/* The Android app cannot alert while closed yet: says once what to do */}
+          {canMountTracker && nativeShell && <ErrorBoundary name="NativeAlertsNotice" fallback={null}><NativeAlertsNotice /></ErrorBoundary>}
           {/* The install prompt is how iOS users learn about Add to Home Screen */}
           {canMountTracker && !insideApp && (
             <ErrorBoundary name="PWAInstallPrompt" fallback={null}>

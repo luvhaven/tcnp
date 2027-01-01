@@ -358,7 +358,7 @@ test('the column of notices stays under dialogs and shows one request at a time'
   const order = ['mission-assignment-alert', '[role=alert]', 'notification-reminder', 'profile-prompt']
   const rules = [...stack.matchAll(/&:has\(>?([^)]+)\)/g)].map(match => match[1].replace(/^\./, ''))
   assert.deepEqual(rules, order)
-  for (const [file, name] of [['components/notifications/NotificationPermissionBanner.tsx', 'notification-reminder'], ['components/security/ProfileCompletionEnforcer.tsx', 'profile-prompt'], ['components/pwa/PWAInstallPrompt.tsx', 'install-prompt'], ['components/missions/MissionNotificationHandler.tsx', 'mission-assignment-alert']]) {
+  for (const [file, name] of [['components/notifications/NotificationPermissionBanner.tsx', 'notification-reminder'], ['components/notifications/NativeAlertsNotice.tsx', 'notification-reminder'], ['components/security/ProfileCompletionEnforcer.tsx', 'profile-prompt'], ['components/pwa/PWAInstallPrompt.tsx', 'install-prompt'], ['components/missions/MissionNotificationHandler.tsx', 'mission-assignment-alert']]) {
     assert.match(fs.readFileSync(file, 'utf8'), new RegExp(`className="${name}[ "]`), `${file} carries the name the column looks for`)
   }
 })
