@@ -71,7 +71,8 @@ function lifecycle() {
 
 function surface() {
   const listeners = { window: new Map(), document: new Map() }, timers = new Map()
-  let timerId = 0
+  let timerId = 0, online = true
+  const heard = new Set()
   const events = kind => ({
     addEventListener(name, fn) { const set = listeners[kind].get(name) ?? new Set(); set.add(fn); listeners[kind].set(name, set) },
     removeEventListener(name, fn) { listeners[kind].get(name)?.delete(fn) },
@@ -83,7 +84,15 @@ function surface() {
   return {
     window, document, setTimeout: setTimer, clearTimeout: clearTimer, Event,
     navigator: { onLine: true },
-    emit(kind, event) { for (const fn of listeners[kind].get(event) ?? []) fn() },
+    // What lib/connection says: here it follows the phone's events at once.
+    connection: {
+      isConnected: () => online,
+      subscribeConnection(fn) { heard.add(fn); return () => heard.delete(fn) },
+    },
+    emit(kind, event) {
+      if (kind === 'window' && (event === 'online' || event === 'offline')) { online = event === 'online'; for (const fn of [...heard]) fn(); return }
+      for (const fn of listeners[kind].get(event) ?? []) fn()
+    },
     runTimers() { const pending = [...timers.values()]; timers.clear(); pending.forEach(fn => fn()) },
   }
 }
@@ -158,6 +167,7 @@ function hook(options = {}) {
       return input.queryKey[0] === 'chat-room-members' ? config.membersPending ? { isPending: true, refetch() {} } : config.membersError ? { error: Object.assign(new hookModule.ChatRoomError('No', config.membersError)), isPending: false, refetch() {} } : { data: membersData, isPending: false, refetch() {} } : { data: {} }
     } },
     '@/lib/supabase/client': { createClient: () => supabase },
+    '@/lib/connection': browser.connection,
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: user, isLoading: false }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),
     '@/hooks/useChatUnreadRooms': store,

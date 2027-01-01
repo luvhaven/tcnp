@@ -27,6 +27,7 @@ function setup({ entries, databaseError = null, userId = 'officer-a' }) {
     module: testModule, exports: testModule.exports, navigator: { onLine: true }, console,
     require: name => name === '@/lib/supabase/client' ? { createClient: () => client }
       : name === './offline-queue' ? { offlineQueue: queue }
+      : name === '@/lib/connection' ? { isConnected: () => true, subscribeConnection: () => () => {} }
       : { toast: { success() {}, error() {} } },
   })
   return { service: testModule.exports.syncService, removed, retried, writes }

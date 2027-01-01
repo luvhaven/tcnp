@@ -4,6 +4,7 @@ import { useEffect, useState, useRef } from 'react'
 import { useIsClient } from '@/hooks/useIsClient'
 import { toast } from 'sonner'
 import { createLocationSharingGuard, isLocationSharingEnabled } from '@/lib/location-sharing'
+import { isConnected, subscribeConnection } from '@/lib/connection'
 import { publishLocation } from '@/lib/location-upload'
 import { createKeepAwake, type KeepAwake } from '@/lib/keep-awake'
 import { PocketModeScreen } from '@/components/tracking/PocketModeScreen'
@@ -137,21 +138,17 @@ export function LocationTracker() {
     const handleOffline = () => {
       if (!isLocationSharingEnabled()) return
       console.warn('⚠️ Network connection lost')
-      toast.error('Network lost. Tracking paused.')
+      toast.error('No connection. Your latest position is sent when it is back.')
       if (hasEverTracked) playAlert('network_lost') // Only alert if we've been tracking
     }
     const handleOnline = () => {
       if (!isLocationSharingEnabled()) return
       console.log('✅ Network restored')
-      toast.success('Network restored. Resuming tracking.')
+      toast.success('Connected again. Your position is being sent.')
     }
 
-    window.addEventListener('offline', handleOffline)
-    window.addEventListener('online', handleOnline)
-    return () => {
-      window.removeEventListener('offline', handleOffline)
-      window.removeEventListener('online', handleOnline)
-    }
+    // The checked answer, so a change from Wi-Fi to mobile data is not an alarm.
+    return subscribeConnection(() => { if (isConnected()) handleOnline(); else handleOffline() })
   }, [hasEverTracked])
 
   // Keep the screen on while sharing. A locked iPhone stops sending its

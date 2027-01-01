@@ -1,5 +1,6 @@
 "use client"
 import { useIsClient } from "@/hooks/useIsClient"
+import { useOnlineStatus } from "@/hooks/useBrowserSnapshot"
 
 import Link from "next/link"
 import {
@@ -26,7 +27,7 @@ import { useTheme, type AppTheme } from "@/components/theme/ThemeProvider"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { useTextSize } from "@/hooks/useTextSize"
 import { useRouter } from "next/navigation"
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
 import InstallButton from "@/components/pwa/InstallButton"
 import RefreshButton from "@/components/layout/RefreshButton"
 import NotificationCenter from "@/components/notifications/NotificationCenter"
@@ -215,15 +216,7 @@ export function Header({ onOpenSidebar, sidebarOpen = false }: { onOpenSidebar?:
   const user = currentUser ? { email: currentUser.email } : null
   const profile = currentUser
   const [menuOpen, setMenuOpen] = useState(false)
-  const online = useSyncExternalStore(
-    (notify) => {
-      window.addEventListener("online", notify)
-      window.addEventListener("offline", notify)
-      return () => { window.removeEventListener("online", notify); window.removeEventListener("offline", notify) }
-    },
-    () => navigator.onLine,
-    () => true,
-  )
+  const online = useOnlineStatus()
   const [now] = useState(() => new Date())
   const dateReady = useIsClient()
   const headerDate = dateReady ? formatHeaderDate(now) : ""

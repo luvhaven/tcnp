@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { offlineQueue, OutboxOwnerUnknownError, type QueuedSubmission } from '@/lib/offline-queue'
 import { syncService } from '@/lib/sync-service'
 import { notifyError } from '@/lib/notify'
+import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/ui/page-header'
@@ -50,7 +51,7 @@ export default function OutboxPage() {
   const [discarding, setDiscarding] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
-  const [online, setOnline] = useState(true)
+  const online = useOnlineStatus()
   const refresh = async () => {
     try { setEntries((await offlineQueue.getAllPending()).sort(byUrgency)); setError('') }
     catch (err) {
@@ -65,13 +66,6 @@ export default function OutboxPage() {
     const offSync = syncService.onSync(() => { void refresh() })
     const offQueue = offlineQueue.onChange(() => { void refresh() })
     return () => { offSync(); offQueue() }
-  }, [])
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine)
-    update()
-    window.addEventListener('online', update)
-    window.addEventListener('offline', update)
-    return () => { window.removeEventListener('online', update); window.removeEventListener('offline', update) }
   }, [])
   const retry = async () => {
     setBusy(true)

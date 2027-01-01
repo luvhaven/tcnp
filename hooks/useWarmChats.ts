@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { isConnected } from '@/lib/connection'
 import { createClient } from '@/lib/supabase/client'
 import type { ChatRoomSummary } from '@/lib/chat-access'
 import { warmChatHistory } from '@/lib/chat-history'
@@ -26,7 +27,7 @@ export function useWarmChats(userId: string | undefined, rooms: readonly ChatRoo
     const timer = setTimeout(() => {
       const { rooms: list, unread: figures } = latest.current
       const next = orderChatRooms(list, bumpChatRooms([], {}, figures))
-      void warmChatHistory(queryClient, createClient(), userId, next, () => !left && document.visibilityState === 'visible' && navigator.onLine)
+      void warmChatHistory(queryClient, createClient(), userId, next, () => !left && document.visibilityState === 'visible' && isConnected())
     }, SETTLE_MS)
     return () => { left = true; clearTimeout(timer) }
   }, [ready, userId, queryClient])

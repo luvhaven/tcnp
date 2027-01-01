@@ -132,8 +132,8 @@ function ChatContent() {
     {!loading && !roomsUnavailable && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="border-b bg-muted/30 px-4 py-3 text-sm text-muted-foreground">This conversation is unavailable. The programme may be completed, or you may need an invitation. Choose another chat from the list.</p>}
     {!loading && me && !me.team && !platform && (wide || !showConversation) && <details className="border-b bg-card px-4 py-3"><summary className="cursor-pointer text-sm font-medium">Choose your team</summary><div className="pt-3"><TeamChatRoom joinOnly /></div></details>}
     <ChatWorkspace key={`${me?.id}:${workspaceKey}`} rooms={rooms} selectedRoomId={active?.id ?? null} loading={loading}
-      error={userUnavailable ? 'Your account could not be loaded. Check your connection and retry.'
-        : roomsUnavailable ? 'Conversations could not load. Check your connection and retry.'
+      error={userUnavailable ? 'Your account could not be loaded just now. Please retry.'
+        : roomsUnavailable ? 'Conversations could not load just now. Please retry.'
         : !me && !userLoading ? 'Sign in to load your conversations.' : null}
       wide={wide} showConversation={showConversation} unread={unread}
       onSelectRoom={selectRoom} onRetry={() => { void (userUnavailable ? refetchUser() : query.refetch()) }}>

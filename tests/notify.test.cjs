@@ -58,9 +58,10 @@ test('network failures in every browser read as offline', () => {
   assert.equal(classifyError(new TypeError('NetworkError when attempting to fetch resource.')), 'offline') // Firefox
 })
 
-test('a browser that reports itself offline wins over whatever the error says', () => {
+test('a phone that reports itself offline does not change what the error says', () => {
   const { classifyError } = load({ onLine: false })
-  assert.equal(classifyError(new Error('something odd')), 'offline')
+  assert.equal(classifyError(new Error('something odd')), 'unknown')
+  assert.equal(classifyError(new TypeError('FetchEvent.respondWith received an error: no-response: no-response')), 'offline') // Safari, through the service worker
 })
 
 test('a TypeError from a code bug is not mistaken for the network', () => {
@@ -108,7 +109,7 @@ test('strings, null and undefined are tolerated', () => {
   assert.doesNotThrow(() => notifyError(null, 'x'))
   assert.doesNotThrow(() => notifyError(undefined, 'y'))
   assert.doesNotThrow(() => notifyError('Failed to fetch', 'z'))
-  assert.deepEqual(toasts.map(t => t.message), ['x', 'y', 'You appear to be offline. Check your connection and try again.'])
+  assert.deepEqual(toasts.map(t => t.message), ['x', 'y', 'TCNP could not be reached just now. Check your connection and try again.'])
 })
 
 test('report: false suppresses Sentry for errors the caller already captured', () => {

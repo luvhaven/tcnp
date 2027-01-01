@@ -126,11 +126,11 @@ test('the no-connection page waits longer each time and reloads only when the se
   assert.equal(back.state.reloads, 1)
 })
 
-test('the no-connection page asks nothing while the phone is offline, and does not loop when the page itself keeps failing', async () => {
+test('the no-connection page asks even when the phone says it is offline, and does not loop when the page itself keeps failing', async () => {
   const offline = offlinePage({ online: false, answer: () => served() })
   await offline.tick()
-  assert.equal(offline.state.asked, 0)
-  assert.equal(offline.state.elements.title.textContent, 'No internet connection')
+  assert.equal(offline.state.asked, 1, 'an iPhone can leave its offline flag on by mistake')
+  assert.equal(offline.state.reloads, 1)
 
   const saved = {}
   const first = offlinePage({ answer: () => served(), saved })

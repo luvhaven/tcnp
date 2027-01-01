@@ -1,6 +1,7 @@
 "use client"
 
 import { useEffect, useCallback, useRef, useState } from 'react'
+import { isConnected } from '@/lib/connection'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -120,7 +121,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
    * queued offline, because an Undo replayed later could undo the wrong thing.
    */
   const undoReport = async (reportId: string | undefined, previous: string): Promise<UpdateResult> => {
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    if (!isConnected()) {
       throw new UserFacingError('No connection. Undo was not sent; the report stands.')
     }
     const undone = reportId ? await undoJourneyReport(reportId) : null
@@ -315,13 +316,13 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
         // Usually someone else reported in the meantime: show their report.
         void queryClient.invalidateQueries({ queryKey: ['journeyStatus', journeyId] })
         toast.error('Undo not possible', {
-          description: friendlyErrorMessage(err, 'The report stands. Check your connection and the journey status.'),
+          description: friendlyErrorMessage(err, 'The report stands. Check the journey status.'),
           duration: 8000,
         })
         return
       }
       const label = getCallSignLabel(variables.callSign)
-      const reason = friendlyErrorMessage(err, 'Check your connection and try again.')
+      const reason = friendlyErrorMessage(err, 'TCNP could not record it just now. Please try again.')
       if (variables.callSign === 'broken_arrow') {
         // Stays on the card with a button to send it again: a toast is gone in seconds.
         setLastReport({ callSign: 'broken_arrow', state: 'refused', at: new Date().toISOString(), reason, note: variables.notes ?? null })

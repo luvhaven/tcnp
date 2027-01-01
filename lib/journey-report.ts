@@ -71,7 +71,6 @@ const REPORT_TIMEOUT_MS = 15_000
  * our timeout) rather than rethrowing, so both forms have to be recognised.
  */
 export function isNetworkFailure(err: unknown): boolean {
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return true
   if (err instanceof TypeError) return true
   if ((err as { name?: string })?.name === 'AbortError') return true
   const message = String((err as { message?: unknown })?.message ?? err ?? '')

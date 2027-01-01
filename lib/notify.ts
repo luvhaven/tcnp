@@ -29,7 +29,7 @@ export const FRIENDLY_MESSAGES: Record<Exclude<ErrorKind, 'unknown'>, string> = 
   'in-use': "This is still in use elsewhere, so it can't be changed or removed.",
   permission: "You don't have permission to do that.",
   'not-found': "We couldn't find that record. It may have been removed.",
-  offline: 'You appear to be offline. Check your connection and try again.',
+  offline: 'TCNP could not be reached just now. Check your connection and try again.',
   'session-expired': 'Your session expired, please sign in again.',
 }
 
@@ -107,7 +107,7 @@ function ownSentence(err: unknown): string | null {
   return databaseRefusal(err)?.message ?? null
 }
 
-const NETWORK_PATTERNS = [/failed to fetch/i, /load failed/i, /networkerror/i, /network request failed/i]
+const NETWORK_PATTERNS = [/failed to fetch/i, /load failed/i, /networkerror/i, /network request failed/i, /connection appears to be offline/i, /network connection was lost/i, /respondwith received an error/i, /\bno-response\b/i]
 const JWT_PATTERNS = [/jwt expired/i, /invalid jwt/i, /refresh token/i, /session.*expired/i]
 
 function field(err: unknown, key: string): string {
@@ -116,15 +116,11 @@ function field(err: unknown, key: string): string {
   return typeof value === 'string' ? value : value == null ? '' : String(value)
 }
 
-function isOffline(): boolean {
-  try {
-    return typeof navigator !== 'undefined' && navigator.onLine === false
-  } catch {
-    return false
-  }
-}
-
-/** Classifies an error without touching any UI. Pure apart from navigator.onLine. */
+/**
+ * Classifies an error by the error alone. The phone's own "offline" flag is not
+ * asked: an iPhone can leave it on by mistake, and a refusal or a fault was
+ * then explained as "you are offline".
+ */
 export function classifyError(err: unknown): ErrorKind {
   const code = field(err, 'code')
   const message = typeof err === 'string' ? err : field(err, 'message')
@@ -142,7 +138,7 @@ export function classifyError(err: unknown): ErrorKind {
   // to fetch" in Chromium, "Load failed" in Safari, "NetworkError…" in
   // Firefox). A TypeError with any other message is a code bug, not the
   // network, so it is deliberately left as 'unknown' and reported.
-  if (isOffline() || NETWORK_PATTERNS.some(re => re.test(message)) || name === 'NetworkError') {
+  if (NETWORK_PATTERNS.some(re => re.test(message)) || name === 'NetworkError') {
     return 'offline'
   }
   if (status === '401' && /jwt|token|session/i.test(message)) return 'session-expired'

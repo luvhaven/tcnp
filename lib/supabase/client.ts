@@ -2,6 +2,7 @@ import { createBrowserClient } from '@supabase/ssr'
 import type { Database } from '@/types/supabase'
 import { getSupabaseBrowserConfig } from '@/lib/supabase/config'
 import { logSupabaseError } from '@/lib/supabase/error-utils'
+import { isConnected, noteAnswer, noteNoAnswer } from '@/lib/connection'
 import { createSupabaseReadTimeoutFetch } from '@/lib/supabase/request-timeout'
 import { createBoundedAuthLock } from '@/lib/supabase/auth-lock'
 import { shareIdentityChecks } from '@/lib/supabase/shared-identity'
@@ -12,6 +13,23 @@ import { shareIdentityChecks } from '@/lib/supabase/shared-identity'
 // request behavior. The wrapper lives in request-timeout.ts alongside the
 // login wrapper so both deadlines fail the same, named way.
 const SUPABASE_READ_TIMEOUT_MS = 15_000
+
+/**
+ * Every request is evidence about the connection, better than the phone's own
+ * flag: an answer of any kind means it works (see lib/connection.ts).
+ */
+function watchConnection(send: typeof fetch): typeof fetch {
+  return async (input, init) => {
+    try {
+      const response = await send(input, init)
+      if (!isConnected()) noteAnswer()
+      return response
+    } catch (error) {
+      if (error instanceof TypeError) noteNoAnswer()
+      throw error
+    }
+  }
+}
 
 // ─── Module-Level Singleton ─────────────────────────────────────────────────
 // One client per browser session. Prevents orphaned Realtime subscriptions
@@ -33,7 +51,7 @@ export function createClient() {
 
   try {
     _client = createBrowserClient<Database>(url, anonKey, {
-      global: { fetch: createSupabaseReadTimeoutFetch(url, SUPABASE_READ_TIMEOUT_MS) },
+      global: { fetch: watchConnection(createSupabaseReadTimeoutFetch(url, SUPABASE_READ_TIMEOUT_MS)) },
       // A session lock left behind by a frozen tab must not hold the app on
       // its loading screen: see lib/supabase/auth-lock.ts.
       auth: { lock: createBoundedAuthLock() },

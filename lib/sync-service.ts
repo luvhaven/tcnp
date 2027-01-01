@@ -2,6 +2,7 @@
 // Automatically syncs queued submissions when online
 
 import { createClient } from '@/lib/supabase/client'
+import { isConnected, subscribeConnection } from '@/lib/connection'
 import { offlineQueue, type QueuedSubmission } from './offline-queue'
 import { stripPapaPrivateFields } from '@/lib/papa-privacy'
 import { databaseRefusal } from '@/lib/notify'
@@ -51,7 +52,7 @@ class SyncService {
     /** `refused`: also send again what the server has already refused (the officer asked). */
     async syncAll(options: { quiet?: boolean; refused?: boolean } = {}): Promise<void> {
         if (this.isSyncing) return
-        if (!navigator.onLine) return
+        if (!isConnected()) return
 
         this.isSyncing = true
         let processed = 0
@@ -251,8 +252,8 @@ export const syncService = new SyncService()
 
 // Auto-sync when coming online
 if (typeof window !== 'undefined') {
-    window.addEventListener('online', () => {
-        setTimeout(() => syncService.syncAll(), 1000)
+    subscribeConnection(() => {
+        if (isConnected()) setTimeout(() => syncService.syncAll(), 1000)
     })
 
     // A weak signal never fires 'offline'/'online', so queued updates would sit

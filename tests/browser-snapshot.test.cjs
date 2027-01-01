@@ -8,7 +8,7 @@ const { renderToString } = require('react-dom/server')
 const testModule = { exports: {} }
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('hooks/useBrowserSnapshot.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS },
-}).outputText, { exports: testModule.exports, module: testModule, require })
+}).outputText, { exports: testModule.exports, module: testModule, require: name => name === '@/lib/connection' ? { isConnected: () => { throw new Error('Connection read during SSR') }, subscribeConnection() {} } : require(name) })
 
 test('browser snapshots use the server fallback without touching browser APIs', () => {
   function Probe() {

@@ -17,7 +17,7 @@ export interface ErrorStateProps extends Omit<React.HTMLAttributes<HTMLDivElemen
 /** A load failed. Distinct from EmptyState so "nothing here" is never shown for "couldn't check". */
 export function ErrorState({
   title = "We couldn't load this",
-  description = "Check your connection and try again.",
+  description = "Please try again in a moment.",
   onRetry,
   retrying = false,
   className,

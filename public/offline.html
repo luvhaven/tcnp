@@ -225,8 +225,8 @@
         var mine = run += 1;
         if (asking) asking.abort();
         clearTimeout(timer);
-        // Nothing to ask while the phone itself has no connection.
-        if (navigator.onLine === false) { noInternet(); later(); return; }
+        // The phone's own "offline" flag is not asked: an iPhone can leave it on
+        // by mistake, and this page then never tried again.
         answers('/manifest.json?check=' + Date.now(), { method: 'HEAD' }, APP_LIMIT, isTcnp).then(function (reached) {
           if (mine !== run) return;
           if (reached) return open();
