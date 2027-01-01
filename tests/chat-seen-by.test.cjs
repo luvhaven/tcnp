@@ -15,7 +15,7 @@ const utils = {
   isExecutiveRole: role => role === 'captain' || role === 'vice_captain',
   canAccessCommandCentre: (role, _oscar, admin) => Boolean(admin) || ['super_admin', 'dev_admin', 'admin', 'command', 'head_of_command'].includes(role),
 }
-const { canSeeWhoSaw, seenBreakdown } = load('lib/chat-seen.ts', name => name === '@/lib/utils' ? utils : require(name))
+const { canSeeWhoSaw, seenBreakdown, seenCount } = load('lib/chat-seen.ts', name => name === '@/lib/utils' ? utils : require(name))
 const plain = value => JSON.parse(JSON.stringify(value))
 const member = (id, extra = {}) => ({ id, full_name: id, role: 'protocol_officer', oscar: null, is_online: false, accessType: 'program', ...extra })
 const names = list => plain(list).map(m => m.id)
@@ -50,6 +50,17 @@ test('executives and admins are listed once they have seen a post, never as not 
   assert.equal(seen.audience, 2)
 })
 
+test('someone who reacted has seen the post, even when their receipt never arrived', () => {
+  const members = [member('Ada'), member('Bola'), member('Author')]
+  const post = { sender_id: 'Author', read_by: ['Ada'], mentions: [], is_private: false }
+  const result = seenBreakdown(post, members, ['Bola', 'Ada', 'Author', 'left-1'])
+  assert.deepEqual(names(result.seen), ['Ada', 'Bola'])
+  assert.deepEqual(names(result.waiting), [])
+  assert.equal(result.seenCount, 3, 'the one who left is counted too')
+  assert.equal(seenCount(post, [{ userIds: ['Bola', 'Ada'] }, { userIds: ['Bola', 'Author'] }]), 2, 'the tick on the post says the same')
+  assert.equal(seenCount(post, []), 1)
+})
+
 test('a restricted post expects only the people it mentions', () => {
   const members = [member('Ada'), member('Bola'), member('Chidi')]
   const result = seenBreakdown({ sender_id: 'x', read_by: ['Ada'], mentions: ['Ada', 'Bola'], is_private: true }, members)
@@ -65,7 +76,7 @@ test('readers who left the room are counted, and removed members are not chased'
   assert.deepEqual(names(result.waiting), [])
 })
 
-test('the list is built from what the chat already holds: no new request, nothing live', () => {
+test('the list itself asks for nothing and nothing is live: the chat reads that one post when it is opened', () => {
   for (const file of ['lib/chat-seen.ts', 'components/chat/SeenByDialog.tsx']) {
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /supabase|fetch\(|useQuery|\.rpc\(|channel\(|setInterval/, file)
   }

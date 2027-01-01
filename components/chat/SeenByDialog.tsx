@@ -1,7 +1,7 @@
 'use client'
 
 import { useMemo, useState } from 'react'
-import { CheckCheck, Clock, X } from 'lucide-react'
+import { CheckCheck, Clock, Loader2, X } from 'lucide-react'
 import { cn, privilegedAccessLabel } from '@/lib/utils'
 import { seenBreakdown, type SeenMember, type SeenMessage } from '@/lib/chat-seen'
 import { Button } from '@/components/ui/button'
@@ -12,13 +12,18 @@ type Props = {
   message: (SeenMessage & { content: string }) | null
   isOwn: boolean
   members: SeenMember[]
+  /** Everyone who reacted to the post. */
+  reacted: string[]
+  /** Its readers are being asked for, were answered, or could not be. */
+  check: 'checking' | 'done' | 'failed'
+  onRetry: () => void
   onClose: () => void
 }
 
 /** Who has seen a post and who has not yet, for its author and for leaders. */
-export function SeenByDialog({ message, isOwn, members, onClose }: Props) {
+export function SeenByDialog({ message, isOwn, members, reacted, check, onRetry, onClose }: Props) {
   const [tab, setTab] = useState<'seen' | 'waiting'>('seen')
-  const result = useMemo(() => message ? seenBreakdown(message, members) : null, [message, members])
+  const result = useMemo(() => message && check !== 'checking' ? seenBreakdown(message, members, reacted) : null, [message, members, reacted, check])
   const list = result ? (tab === 'seen' ? result.seen : result.waiting) : []
   const percent = result && result.audience ? Math.round((result.seenCount / result.audience) * 100) : 0
   const preview = (message?.content || '').replace(/\s+/g, ' ').trim()
@@ -31,6 +36,8 @@ export function SeenByDialog({ message, isOwn, members, onClose }: Props) {
           <DialogTitle>{result ? `Seen by ${result.seenCount} of ${result.audience}` : 'Seen by'}</DialogTitle>
           <DialogDescription className="truncate">{isOwn ? 'Your post' : 'Post'}{preview ? `: ${preview.slice(0, 80)}` : ''}</DialogDescription>
         </DialogHeader>
+        {check === 'checking' && <p role="status" className="flex items-center justify-center gap-2 py-12 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />Checking who has seen it</p>}
+        {result && check === 'failed' && <p role="status" className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-muted px-3 text-sm text-muted-foreground"><span className="py-2">This could not be checked just now, so names may be missing.</span><button type="button" onClick={onRetry} className="h-11 shrink-0 font-medium text-foreground underline underline-offset-4">Try again</button></p>}
         {result && (
           <>
             <div role="progressbar" aria-label="Share of the room that has seen this post" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="mt-3 h-1.5 overflow-hidden rounded-full bg-muted">

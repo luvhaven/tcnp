@@ -62,6 +62,9 @@ const NO_MESSAGES: WireMessage[] = []
 // ticks on screen are refreshed this often while the room is open.
 const READS_REFRESH_MS = 20_000
 const READS_BATCH = 200
+// The API cuts every answer at this many rows without saying so, and who read
+// what comes as one row per reader per message.
+const READS_ROWS = 1000
 // Hints that arrive together are read in one request.
 const HINT_BATCH_MS = 50
 // The most messages read again in one go when the signal comes back.
@@ -139,26 +142,37 @@ export function useChatConversation(scope: ConversationScope) {
 
   const scopeQuery = useCallback((query: any) => inChatRoom(query, { programId, papaId, team }), [programId, papaId, team])
 
-  // Who read each message, fetched in one call per batch. The function checks
-  // room access once per room rather than once per receipt.
-  const refreshReads = useCallback(async (ids: string[]) => {
-    if (!readableRef.current || !ids.length) return
-    const generation = historyGeneration.current
+  // Who read each message. The function checks room access once per room
+  // rather than once per receipt. Each call asks about as many messages as
+  // this room's members can fill an answer with; one that still comes back
+  // full was cut short, so it is asked again in halves. False when not every
+  // message could be checked.
+  const refreshReads = useCallback(async (ids: string[]): Promise<boolean> => {
+    if (!readableRef.current || !ids.length) return false
     const readers = new Map<string, string[]>()
+    const size = Math.max(1, Math.min(READS_BATCH, Math.floor((READS_ROWS - 1) / (membersRef.current.length || 50))))
+    const batches: string[][] = []
+    for (let offset = 0; offset < ids.length; offset += size) batches.push(ids.slice(offset, offset + size))
+    let complete = true
     try {
-      for (let offset = 0; offset < ids.length; offset += READS_BATCH) {
-        const { data, error: readsError } = await (supabase as any)
-          .rpc('get_chat_message_reads', { message_ids: ids.slice(offset, offset + READS_BATCH) })
-        if (readsError) return
-        for (const row of (data ?? []) as { message_id: string; user_id: string }[]) {
+      for (let batch = batches.shift(); batch; batch = batches.shift()) {
+        const { data, error: readsError } = await (supabase as any).rpc('get_chat_message_reads', { message_ids: batch })
+        if (readsError) { complete = false; break }
+        const rows = (data ?? []) as { message_id: string; user_id: string }[]
+        if (rows.length >= READS_ROWS && batch.length > 1) {
+          const half = Math.ceil(batch.length / 2)
+          batches.unshift(batch.slice(0, half), batch.slice(half))
+          continue
+        }
+        for (const row of rows) {
           const list = readers.get(row.message_id)
           if (list) list.push(row.user_id)
           else readers.set(row.message_id, [row.user_id])
         }
       }
-    } catch { return /* Ticks catch up on the next refresh. */ }
-    if (!mountedRef.current || !readableRef.current || generation !== historyGeneration.current || !readers.size) return
-    setMessages(previous => {
+    } catch { complete = false /* Ticks catch up on the next refresh. */ }
+    if (!mountedRef.current || !readableRef.current) return false
+    if (readers.size) setMessages(previous => {
       let changed = false
       const next = previous.map(message => {
         const merged = mergeIds(message.read_by, readers.get(message.id) ?? [])
@@ -168,20 +182,35 @@ export function useChatConversation(scope: ConversationScope) {
       })
       return changed ? next : previous
     })
+    return complete
   }, [supabase])
+  /** The number of readers is only drawn on the officer's own messages. */
+  const refreshOwnReads = useCallback((held: readonly WireMessage[]) => {
+    void refreshReads(held.filter(message => message.sender_id === meId && !message.pending).map(message => message.id))
+  }, [refreshReads, meId])
 
   /** Show this officer's own receipts straight away; nothing is sent back live. */
-  const markReadLocally = useCallback((ids: Set<string> | null, userId: string) => {
+  const markReadLocally = useCallback((written: (message: WireMessage) => boolean, userId: string) => {
     setMessages(previous => {
       let changed = false
       const next = previous.map(message => {
-        if (message.sender_id === userId || message.read_by.includes(userId) || (ids && !ids.has(message.id))) return message
+        if (message.sender_id === userId || message.read_by.includes(userId) || !written(message)) return message
         changed = true
         return { ...message, read_by: [...message.read_by, userId] }
       })
       return changed ? next : previous
     })
   }, [])
+
+  // How far the whole-room receipt reached: the newest message held when it was
+  // asked for. Anything newer, and restricted messages for others, which it
+  // leaves out, get their own receipt once they are on screen.
+  const roomMark = useRef<{ room: string; through: { created_at: string; id: string } } | null>(null)
+  const markedWithRoom = useCallback((message: WireMessage) => {
+    const mark = roomMark.current
+    return Boolean(mark && meId && mark.room === roomKey && !message.pending
+      && (!message.is_private || message.mentions.includes(meId)) && compareChatMessages(message, mark.through) <= 0)
+  }, [meId, roomKey])
 
   const reconcileVisibleHistory = useCallback(async (only?: string[]) => {
     if (!readableRef.current || document.visibilityState !== 'visible') return
@@ -275,7 +304,8 @@ export function useChatConversation(scope: ConversationScope) {
       const full = rows.length === limit
       // Earlier pages the officer loaded stay; messages held from before were not checked, so only the page counts.
       const joins = full && again
-      const { keptEarlier } = refreshedHistory(messagesRef.current, heldBefore, rows, joins)
+      const { messages: now, keptEarlier } = refreshedHistory(messagesRef.current, heldBefore, rows, joins)
+      messagesRef.current = now
       cursorRef.current = keptEarlier[0] ?? rows[0] ?? null
       if (!keptEarlier.length) setHasMore(full)
       setMessages(previous => refreshedHistory(previous, heldBefore, rows, joins).messages)
@@ -283,7 +313,7 @@ export function useChatConversation(scope: ConversationScope) {
       memoryFor.current = null
       setFromMemory(false)
       setBehind(false)
-      void refreshReads(rows.map(message => message.id))
+      refreshOwnReads(rows)
       if (again) {
         setRefreshes(count => count + 1)
         if (keptEarlier.length) void reconcileVisibleHistory(keptEarlier.map(message => message.id))
@@ -295,11 +325,12 @@ export function useChatConversation(scope: ConversationScope) {
     } finally {
       if (mountedRef.current && generation === historyGeneration.current) { setLoading(false); setUpdating(false) }
     }
-  }, [supabase, programId, papaId, team, refreshReads, reconcileVisibleHistory, meId, roomKey, queryClient, historyKey])
+  }, [supabase, programId, papaId, team, refreshOwnReads, reconcileVisibleHistory, meId, roomKey, queryClient, historyKey])
 
+  const pageRead = useRef<Promise<void> | null>(null)
   // Before the screen is painted, so a room already held never flashes its loading shape.
   useLayoutEffect(() => {
-    if (readable) { readableRef.current = true; void loadMessages() }
+    if (readable) { readableRef.current = true; pageRead.current = loadMessages() }
     else if (denied) {
       historyGeneration.current += 1
       heldFor.current = null
@@ -326,6 +357,8 @@ export function useChatConversation(scope: ConversationScope) {
       if (readError) throw readError
       if (!mountedRef.current || !readableRef.current || generation !== historyGeneration.current) return null
       const rows: WireMessage[] = (data || []).map(normalizeMessage).sort(compareChatMessages)
+        // Older than what the whole-room receipt covered: read with it.
+        .map((message: WireMessage) => meId && message.sender_id !== meId && markedWithRoom(message) ? { ...message, read_by: mergeIds(message.read_by, [meId]) } : message)
       if (rows.length) cursorRef.current = rows[0]
       setHasMore(rows.length === PAGE_SIZE)
       setMessages(previous => {
@@ -334,7 +367,7 @@ export function useChatConversation(scope: ConversationScope) {
         return [...map.values()].sort(compareChatMessages)
       })
       const ids = rows.map(message => message.id)
-      void refreshReads(ids)
+      refreshOwnReads(rows)
       // Only this page's reactions: the ones held stay as they are.
       if (ids.length) void readReactions(ids).then(found => {
         if (!mountedRef.current || generation !== historyGeneration.current) return
@@ -343,7 +376,7 @@ export function useChatConversation(scope: ConversationScope) {
       return { ids, more: rows.length === PAGE_SIZE }
     } catch { throw new Error('Earlier messages could not load. Please retry.') }
     finally { pageLock.current = false; if (mountedRef.current) setLoadingEarlier(false) }
-  }, [supabase, scopeQuery, refreshReads, readReactions, queryClient, reactionKey])
+  }, [supabase, scopeQuery, refreshOwnReads, markedWithRoom, meId, readReactions, queryClient, reactionKey])
   const loadEarlier = useCallback(async () => {
     if (pageLock.current) return null
     const page = readEarlier()
@@ -579,7 +612,7 @@ export function useChatConversation(scope: ConversationScope) {
     const consistencyTimer = window.setInterval(() => { void reconcileVisibleHistory() }, 60_000)
     // Read ticks are no longer pushed live; refresh the latest messages' ticks.
     const readsTimer = window.setInterval(() => {
-      if (document.visibilityState === 'visible') void refreshReads(messagesRef.current.slice(-100).map(message => message.id))
+      if (document.visibilityState === 'visible') refreshOwnReads(messagesRef.current.slice(-100))
     }, READS_REFRESH_MS)
     window.addEventListener('online', onOnline)
     window.addEventListener('offline', onOffline)
@@ -598,7 +631,7 @@ export function useChatConversation(scope: ConversationScope) {
       stopInserts()
       void supabase.removeChannel(channel)
     }
-  }, [readable, me?.id, programId, papaId, team, roomKey, supabase, scopeQuery, reconcileMessage, reconcileVisibleHistory, refreshReads, queryClient, reactionKey, memberKey, loadMessages])
+  }, [readable, me?.id, programId, papaId, team, roomKey, supabase, scopeQuery, reconcileMessage, reconcileVisibleHistory, refreshOwnReads, queryClient, reactionKey, memberKey, loadMessages])
 
   const notifyMentions = useCallback(async (messageId: string) => {
     try {
@@ -695,9 +728,22 @@ export function useChatConversation(scope: ConversationScope) {
         ? await (supabase as any).from('message_reactions').delete().eq('message_id', id).eq('user_id', me.id).eq('emoji', emoji)
         : await (supabase as any).from('message_reactions').insert({ message_id: id, user_id: me.id, emoji })
       if (reactionError && reactionError.code !== '23505') throw reactionError
+      // Whoever reacts has seen it, also when its receipt was missed earlier.
+      const message = mine ? undefined : messagesRef.current.find(held => held.id === id)
+      if (message && message.sender_id !== me.id && !message.read_by.includes(me.id)) {
+        void (async () => {
+          try {
+            const { error: seenError } = await (supabase as any).rpc('mark_chat_messages_read', { message_ids: [id] })
+            if (!seenError) markReadLocally(held => held.id === id, me.id)
+          } catch { /* The reaction itself shows that it was seen. */ }
+        })()
+      }
       await queryClient.invalidateQueries({ queryKey: reactionKey })
     } finally { reactionLocks.current.delete(key) }
-  }, [me, reactionsQuery.data, supabase, queryClient, reactionKey])
+  }, [me, reactionsQuery.data, supabase, queryClient, reactionKey, markReadLocally])
+
+  /** Who has read one message, asked now. False when it could not be checked. */
+  const readSeen = useCallback((id: string) => refreshReads([id]), [refreshReads])
 
   const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
 
@@ -713,7 +759,8 @@ export function useChatConversation(scope: ConversationScope) {
         const batch = uniqueIds.slice(offset, offset + 100)
         const { error: readError } = await (supabase as any).rpc('mark_chat_messages_read', { message_ids: batch })
         if (readError) throw readError
-        markReadLocally(new Set(batch), meId)
+        const written = new Set(batch)
+        markReadLocally(message => written.has(message.id), meId)
       }
     } catch (readError) {
       // The receipts did not reach the database: put the true figures back.
@@ -733,6 +780,9 @@ export function useChatConversation(scope: ConversationScope) {
   useEffect(() => { openRoom.current = roomKey }, [roomKey])
   useEffect(() => {
     if (!readable || !meId) return
+    let closed = false
+    let failures = 0
+    let retryTimer: ReturnType<typeof setTimeout> | null = null
     const catchUp = async () => {
       if (caughtUpRoom.current === roomKey || document.visibilityState !== 'visible') return
       caughtUpRoom.current = roomKey
@@ -741,26 +791,37 @@ export function useChatConversation(scope: ConversationScope) {
       await Promise.race([chatUnreadRoomsSettled(), new Promise(resolve => setTimeout(resolve, 1500))])
       const unread = announceChatRoomRead(roomId, false)
       if (openRoom.current === roomKey) setOpened(previous => previous?.room === roomKey ? previous : { room: roomKey, unread })
+      // The newest messages first, so the receipt is known to cover them.
+      await Promise.race([pageRead.current, new Promise(resolve => setTimeout(resolve, 1500))])
       if (!readableRef.current) return
+      const through = messagesRef.current.filter(message => !message.pending).at(-1)
       try {
         // One call marks the whole room; access is checked once for the room.
         const { error: unreadError } = await (supabase as any).rpc('mark_chat_room_read', team
           ? { target_program_id: programId || null, target_papa_id: null, target_team: team }
           : { target_program_id: programId, target_papa_id: papaId || null, target_team: null })
         if (unreadError) throw unreadError
-        markReadLocally(null, meId)
+        roomMark.current = through ? { room: roomKey, through: { created_at: through.created_at, id: through.id } } : null
+        markReadLocally(markedWithRoom, meId)
         announceChatRoomRead(roomId, true)
       } catch (catchUpError) {
         caughtUpRoom.current = null
         restoreChatUnread(meId, roomId)
         console.warn('Could not mark this room read (non-fatal):', catchUpError)
+        // A few more tries while the room stays open, further apart.
+        failures += 1
+        if (!closed && failures <= 3) retryTimer = setTimeout(() => { void catchUp() }, 5000 * failures)
       }
     }
     void catchUp()
     const onVisible = () => { void catchUp() }
     document.addEventListener('visibilitychange', onVisible)
-    return () => document.removeEventListener('visibilitychange', onVisible)
-  }, [readable, meId, roomKey, roomId, programId, papaId, team, supabase, markReadLocally])
+    return () => {
+      closed = true
+      if (retryTimer) clearTimeout(retryTimer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [readable, meId, roomKey, roomId, programId, papaId, team, supabase, markReadLocally, markedWithRoom])
 
   return {
     /** Unread messages in this room when it was opened; null until that is known. */
@@ -775,6 +836,6 @@ export function useChatConversation(scope: ConversationScope) {
     behind: behind || Boolean(membersQuery.error && !denied && !membersQuery.data && messages.length),
     reactions: reactionsQuery.data ?? NO_REACTIONS,
     retry: () => { void membersQuery.refetch(); if (readable) void loadMessages() },
-    loadEarlier, loadBackTo, sendMessage, editMessage, deleteMessage, toggleReaction, markRead,
+    loadEarlier, loadBackTo, sendMessage, editMessage, deleteMessage, toggleReaction, markRead, readSeen,
   }
 }

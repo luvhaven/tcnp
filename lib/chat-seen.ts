@@ -1,7 +1,7 @@
 /**
- * Who has seen a chat post. Works from what the chat already holds (each
- * message's readers and the room's members), so it asks the server for nothing
- * extra and nothing is sent live.
+ * Who has seen a chat post, from its readers, those who reacted to it and the
+ * room's members. The chat reads the readers of one post when its list is
+ * opened; nothing is sent live.
  */
 import { canAccessCommandCentre, isExecutiveRole } from '@/lib/utils'
 
@@ -44,9 +44,20 @@ const byName = (a: SeenMember, b: SeenMember) => (a.full_name || '').localeCompa
 // are never chased for a post: they show once they have seen it.
 const automatic = (member: SeenMember) => member.accessType === 'executive' || member.accessType === 'admin'
 
-export function seenBreakdown(message: SeenMessage, members: SeenMember[]): SeenBreakdown {
-  const readers = new Set(message.read_by)
-  readers.delete(message.sender_id)
+/** Readers and those who reacted: nobody reacts to a post they have not seen. */
+function seenIds(message: Pick<SeenMessage, 'sender_id' | 'read_by'>, reacted: readonly string[]): Set<string> {
+  const ids = new Set([...message.read_by, ...reacted])
+  ids.delete(message.sender_id)
+  return ids
+}
+
+/** The number beside the ticks; the same people as in the list. */
+export function seenCount(message: Pick<SeenMessage, 'sender_id' | 'read_by'>, reactions: readonly { userIds: readonly string[] }[]): number {
+  return seenIds(message, reactions.flatMap(reaction => reaction.userIds)).size
+}
+
+export function seenBreakdown(message: SeenMessage, members: SeenMember[], reacted: readonly string[] = []): SeenBreakdown {
+  const readers = seenIds(message, reacted)
   const listed = members.filter(member => member.id !== message.sender_id)
   const listedIds = new Set(listed.map(member => member.id))
   const seen = listed.filter(member => readers.has(member.id)).sort(byName)

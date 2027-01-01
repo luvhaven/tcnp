@@ -5,6 +5,7 @@ import { cn, isPlatformAdministrator } from '@/lib/utils'
 import { splitChatLinks } from '@/lib/chat-links'
 import { splitMentions } from '@/lib/chat-mention-text'
 import { reactionNames } from '@/lib/chat-reaction-names'
+import { seenCount } from '@/lib/chat-seen'
 import { chatPhotoCaption, chatPhotoOf } from '@/lib/chat-photos'
 import { ChatPhoto } from './ChatPhoto'
 import { chatDocumentCaption, chatDocumentsOf } from '@/lib/chat-documents'
@@ -226,7 +227,7 @@ export const MessageBubble = memo(({
     const mentionsMe = !isOwn && !!currentUserId && msg.mentions.includes(currentUserId)
     const canDelete = isOwn || canModerate
     const time = safeFormatTime(msg.created_at)
-    const readCount = msg.read_by.filter(id => id !== msg.sender_id).length
+    const readCount = seenCount(msg, msgReactions)
     const photo = msg.deleted_at ? null : chatPhotoOf(msg.attachments)
     const caption = photo ? chatPhotoCaption(msg.content) : ''
     const mentioned = useMemo(() => msg.mentions.flatMap(id => memberNames.get(id) ?? []), [msg.mentions, memberNames])
