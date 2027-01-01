@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   const { data: jobs, error: claimError } = await db.rpc('claim_notification_push', { batch_size: 25 })
   if (claimError) return new Response('Retry later', { status: 503 })
   let sent = 0
+  const gone: Record<string, number> = {}
   // Who each notification is about, so the device can say whose location is
   // offline or which duty officer reported. One small lookup per officer per
   // run; a notice going to many devices reuses it. A failed lookup only means
@@ -52,13 +53,18 @@ export async function POST(request: Request) {
       } catch (error: any) {
         const status = Number(error?.statusCode || 0)
         code = status ? `push_${status}` : 'network_failure'
-        if (status === 404 || status === 410) await db.from('device_push_subscriptions').delete().eq('id', sub.id)
-        else if (!status || status === 429 || status >= 500) retry = Math.min(3600, 30 * 2 ** job.attempts)
+        if (status === 404 || status === 410) {
+          gone[status] = (gone[status] ?? 0) + 1
+          await db.from('device_push_subscriptions').delete().eq('id', sub.id)
+        } else if (!status || status === 429 || status >= 500) retry = Math.min(3600, 30 * 2 ** job.attempts)
       }
     }
     await db.rpc('settle_notification_push', { job_id: job.id, delivery_lease: job.lease_id, delivered, error_code: code, retry_seconds: retry })
   }
   // Five bounded batches fit the dispatch lease and serverless execution window.
   for (let offset = 0; offset < (jobs?.length || 0); offset += 5) await Promise.all(jobs.slice(offset, offset + 5).map(deliver))
+  // The device row takes its delivery record with it, so this line is the only
+  // trace of how often phones drop off. Counts only, never whose or which.
+  if (Object.keys(gone).length) console.warn(`[push] Devices no longer registered with their push service: ${Object.entries(gone).map(([status, count]) => `${count} (${status})`).join(', ')}.`)
   return Response.json({ processed: jobs?.length || 0, sent }, { headers: { 'Cache-Control': 'no-store' } })
 }

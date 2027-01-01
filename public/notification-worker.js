@@ -3,6 +3,8 @@ const OWNER_CACHE = 'tcnp-push-owner-v1'
 const OWNER_URL = '/__tcnp_push_owner__'
 const FEEDBACK_URL = '/__tcnp_push_feedback__'
 const BADGE_URL = '/__tcnp_push_badge__'
+// The alert that opened TCNP from closed, for the page to mark as read (lib/device-push.ts).
+const OPENED_URL = '/__tcnp_push_opened__'
 const DEVICES_API = '/api/notifications/devices'
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
@@ -61,6 +63,8 @@ self.addEventListener('push', event => {
       const saved = await stored(FEEDBACK_URL)
       if (saved) { const value = await saved.json(); feedback = { vibration: value?.vibration !== false, sound: value?.sound !== false } }
     } catch {}
+    // "Send test notification" in Settings: TCNP is open in front, and it must still be heard.
+    const test = payload.test === true && !otherAccount
     const alert = payload.critical || feedback.vibration || feedback.sound
 
     // The server describes the event and the expected action. Anything that is
@@ -77,21 +81,24 @@ self.addEventListener('push', event => {
       timestamp: Date.now(),
       requireInteraction: false,
       // When TCNP is open and in front, its in-app banner owns sound and haptics.
-      silent: otherAccount || focused.length > 0 || !alert,
+      silent: otherAccount || (focused.length > 0 && !test) || !alert,
     }
     // Android plays this pattern; iPhone, iPad and desktop use their own system alert.
     if (!options.silent && (payload.critical || feedback.vibration)) options.vibrate = payload.critical ? [200, 100, 200, 100, 400] : [200, 100, 200]
 
     await self.registration.showNotification(title, options)
 
-    if (!otherAccount) {
-      // App icon badge, like a messaging app. The page resets it to the true unread total.
-      try {
-        const saved = await stored(BADGE_URL)
-        const count = (saved ? Number(await saved.text()) || 0 : 0) + 1
-        await store(BADGE_URL, count)
-        if (self.navigator && typeof self.navigator.setAppBadge === 'function') await self.navigator.setAppBadge(count)
-      } catch {}
+    if (!otherAccount && !test) {
+      // App icon badge, like a messaging app. The page resets it to the true
+      // unread total, and while it is in front it has already counted this one.
+      if (!focused.length) {
+        try {
+          const saved = await stored(BADGE_URL)
+          const count = (saved ? Number(await saved.text()) || 0 : 0) + 1
+          await store(BADGE_URL, count)
+          if (self.navigator && typeof self.navigator.setAppBadge === 'function') await self.navigator.setAppBadge(count)
+        } catch {}
+      }
       // The open app fetches the update itself and shows its own banner.
       for (const client of focused) {
         try { client.postMessage({ type: 'TCNP_NOTIFICATION', notificationId: payload.notificationId }) } catch {}
@@ -104,6 +111,7 @@ self.addEventListener('notificationclick', event => {
   event.notification.close()
   const path = safePath(event.notification.data?.url || '/dashboard')
   const href = new URL(path, self.location.origin).href
+  const notificationId = event.notification.data?.notificationId
   event.waitUntil((async () => {
     let windows = []
     try { windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true }) } catch {}
@@ -111,9 +119,11 @@ self.addEventListener('notificationclick', event => {
     const client = open.find(item => item.focused) || open.find(item => item.visibilityState === 'visible') || open[0]
     if (client) {
       // The app's pages are not controlled by this worker, so the page routes itself.
-      try { client.postMessage({ type: 'TCNP_OPEN', url: path }) } catch {}
+      try { client.postMessage({ type: 'TCNP_OPEN', url: path, notificationId }) } catch {}
       try { await client.focus(); return } catch {}
     }
+    // No page to tell yet: leave a note for the one about to open.
+    if (notificationId) await store(OPENED_URL, JSON.stringify({ id: notificationId, at: Date.now() }))
     if (self.clients.openWindow) await self.clients.openWindow(href)
   })())
 })
