@@ -10,7 +10,8 @@ import { isAdmin } from '@/lib/utils'
 import { withMusicMinisterMark } from '@/lib/music-ministers'
 import { fetchActiveUnitMemberships, memberUnitSlugs } from '@/lib/unit-access'
 import { useOnlineStatus } from '@/hooks/useBrowserSnapshot'
-import { finishedPapaParticipations, type DOCompletionReason, type DOReturnDestination } from '@/lib/duty-workflow'
+import { finishedPapaParticipations, papaDutyKey, type DOCompletionReason, type DOReturnDestination } from '@/lib/duty-workflow'
+import { didNotTakePlace } from '@/lib/journey-not-held'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -259,6 +260,8 @@ export function useMyOperations() {
   const [journeys, setJourneys] = useState<OpsJourney[]>([])
   const [activePrograms, setActivePrograms] = useState<ActiveProgram[]>([])
   const [completedAssignments, setCompletedAssignments] = useState<OpsJourney[]>([])
+  // His trips that never took place: their programme closed before anyone set off.
+  const [notHeldAssignments, setNotHeldAssignments] = useState<OpsJourney[]>([])
   const [submittedReportIds, setSubmittedReportIds] = useState<Set<string>>(() => new Set())
   // Papas (papaDutyKey) whose whole participation is over: their post-op reports are due.
   const [finishedPapaKeys, setFinishedPapaKeys] = useState<Set<string>>(() => new Set())
@@ -460,19 +463,30 @@ export function useMyOperations() {
       const unknownProgramIds = Array.from(new Set<string>(
         rawActive.map(j => j.program_id).filter((id: string | null) => id && !programIds.has(id))
       ))
+      // His own trips in there that never set off still need his report.
+      let rawNotHeld: any[] = []
+      let programmesKnown = true
+      const now = Date.now()
       if (unknownProgramIds.length > 0) {
         const { data: statusRows, error: statusError } = await (supabase as any)
-          .from('programs').select('id, status').in('id', unknownProgramIds)
-        if (statusError) console.error('programme status read failed:', statusError)
-        const closed = new Set<string>((statusRows || []).filter((p: any) => !isOpenProgramStatus(p.status)).map((p: any) => p.id))
-        if (closed.size > 0) rawActive = rawActive.filter(j => !j.program_id || !closed.has(j.program_id))
+          .from('programs').select('id, status, end_date').in('id', unknownProgramIds)
+        if (statusError) { console.error('programme status read failed:', statusError); programmesKnown = false }
+        const closed = new Map<string, any>((statusRows || []).filter((p: any) => !isOpenProgramStatus(p.status)).map((p: any) => [p.id, p]))
+        if (closed.size > 0) {
+          rawNotHeld = rawActive
+            .filter(j => closed.has(j.program_id) && (myDOJourneyIds.includes(j.id) || j.assigned_duty_officer_id === user.id))
+            .map(j => ({ ...j, programs: closed.get(j.program_id) }))
+            .filter(j => didNotTakePlace(j, j.programs, now))
+          rawActive = rawActive.filter(j => !j.program_id || !closed.has(j.program_id))
+        }
       }
-      const allIds = [...rawActive, ...rawCompleted].map(j => j.id)
-      const completedIds = rawCompleted.map(j => j.id)
+      const rawFinished = [...rawCompleted, ...rawNotHeld]
+      const allIds = [...rawActive, ...rawFinished].map(j => j.id)
+      const finishedIds = rawFinished.map(j => j.id)
 
-      // Every journey of the Papas in the officer's completed duties, to tell
+      // Every journey of the Papas in the officer's finished duties, to tell
       // whether each Papa's whole participation is over (post-op timing).
-      const completedPapaIds = Array.from(new Set<string>(rawCompleted.map(j => j.papa_id).filter(Boolean)))
+      const finishedPapaIds = Array.from(new Set<string>(rawFinished.map(j => j.papa_id).filter(Boolean)))
 
       // DO teams, primary drivers, already-submitted reports and the Papas'
       // other journeys, in parallel
@@ -483,16 +497,16 @@ export function useMyOperations() {
         allIds.length
           ? (supabase as any).from('journey_cheetahs').select('journey_id, assignment_role, driver_name, driver_phone').in('journey_id', allIds)
           : Promise.resolve({ data: [], error: null }),
-        completedIds.length
-          ? (supabase as any).from('do_feedback_forms').select('journey_id').eq('submitted_by', user.id).in('journey_id', completedIds)
+        finishedIds.length
+          ? (supabase as any).from('do_feedback_forms').select('journey_id').eq('submitted_by', user.id).in('journey_id', finishedIds)
           : Promise.resolve({ data: [], error: null }),
-        completedPapaIds.length
+        finishedPapaIds.length
           ? (supabase as any).from('journeys')
             // The programme rides along in the same request: the report waits for
             // its sessions to be over unless the Papa has boarded his last flight.
             // created_at and completed_at tell whether a trip came after that.
-            .select('id, papa_id, program_id, status, created_at, completed_at, status_updated_at, origin, destination, assigned_theatre_id, journey_type, do_completion_reason, do_return_destination, programs:programs!program_id(status, end_date)')
-            .in('papa_id', completedPapaIds)
+            .select('id, papa_id, program_id, status, created_at, completed_at, status_updated_at, origin, destination, etd, scheduled_departure, assigned_theatre_id, journey_type, do_completion_reason, do_return_destination, programs:programs!program_id(status, end_date)')
+            .in('papa_id', finishedPapaIds)
             .or('is_deleted.is.null,is_deleted.eq.false')
           : Promise.resolve({ data: [], error: null }),
       ])
@@ -503,8 +517,11 @@ export function useMyOperations() {
       if (papaJourneysRes.error) console.warn('Papa journeys read failed; using own journeys only:', papaJourneysRes.error)
       // Journeys the officer cannot see fall back to their own rows.
       const papaJourneys = new Map<string, any>()
-      for (const row of [...rawActive, ...rawCompleted, ...(papaJourneysRes.data || [])]) papaJourneys.set(row.id, row)
-      const finishedPapas = finishedPapaParticipations(Array.from(papaJourneys.values()))
+      for (const row of [...rawActive, ...rawFinished, ...(papaJourneysRes.data || [])]) papaJourneys.set(row.id, row)
+      const finishedPapas = finishedPapaParticipations(Array.from(papaJourneys.values()), undefined, row => didNotTakePlace(row, row.programs, now))
+      // The programme is closed and this officer's trip never ran: his duty to
+      // that Papa is over, whatever became of anybody else's trip.
+      for (const row of rawNotHeld) if (row.papa_id) finishedPapas.add(papaDutyKey(row))
 
       const doMap: Record<string, DutyOfficer[]> = {}
       for (const row of doRes.data || []) (doMap[row.journey_id] ??= []).push(row)
@@ -522,7 +539,7 @@ export function useMyOperations() {
       // escorting them and the mission read "Unknown Papa". papas_basic is the
       // name-and-title view every officer may read; fill the gap from it.
       const namelessPapaIds = Array.from(new Set(
-        [...rawActive, ...rawCompleted].filter(j => j.papa_id && !j.papas).map(j => j.papa_id as string)
+        [...rawActive, ...rawFinished].filter(j => j.papa_id && !j.papas).map(j => j.papa_id as string)
       ))
       const papaNames: Record<string, NonNullable<OpsJourney['papas']>> = { ...lastPapaNames.current }
       if (namelessPapaIds.length) {
@@ -540,6 +557,7 @@ export function useMyOperations() {
 
       const active = rawActive.map(enrich).filter(j => isAdminUser || journeyInUnitScope(j, unitSlugs, user.id))
       const completed = rawCompleted.map(enrich).filter(j => isOwnAssignment(j, user.id))
+      const notHeld = rawNotHeld.map(enrich).filter(j => isOwnAssignment(j, user.id))
 
       if (!isCurrent()) return // a newer load started while this one was in flight
 
@@ -574,15 +592,16 @@ export function useMyOperations() {
       const reportsKnown = !completedRes.error && !feedbackRes.error
       if (reportsKnown) {
         setCompletedAssignments(completed)
+        if (programmesKnown) setNotHeldAssignments(notHeld)
         setSubmittedReportIds(new Set((feedbackRes.data || []).map((r: any) => r.journey_id)))
-        if (!papaJourneysRes.error) setFinishedPapaKeys(finishedPapas)
+        if (!papaJourneysRes.error && programmesKnown) setFinishedPapaKeys(finishedPapas)
       }
       feedScope.current = {
         isAdminUser,
         unitSlugs,
         programIds,
-        completedIds: new Set(completedIds),
-        completedPapaIds: new Set(completedPapaIds),
+        completedIds: new Set(finishedIds),
+        completedPapaIds: new Set(finishedPapaIds),
       }
       // The pill says "Out of date" while any part of the page is the older copy.
       setLoadFailed(Boolean(completedRes.error || feedbackRes.error || papaJourneysRes.error || driverRes.error || currentRes.error))
@@ -691,6 +710,7 @@ export function useMyOperations() {
     journeys,
     activePrograms,
     completedAssignments,
+    notHeldAssignments,
     submittedReportIds,
     finishedPapaKeys,
     userId,

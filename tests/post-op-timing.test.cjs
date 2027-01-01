@@ -151,11 +151,22 @@ test('never two post-op reports for one Papa: one, on his last trip', () => {
   assert.equal(postOpReports(trips, new Set(['departure']), finished).due.length, 0)
 })
 
+test('a trip that never took place is not still open, and its report goes with a trip that did', () => {
+  const never = leg('never', { status: 'planned', status_updated_at: '2027-01-09T10:00:00Z' })
+  const out = leg('out', { origin: 'Nest', destination: 'Eagle Square', do_completion_reason: 'flight_departed', completed_at: '2027-01-02T10:00:00Z' })
+  assert.equal(finishedPapaParticipations([out, never], DAY_3).size, 0, 'still planned')
+  const over = finishedPapaParticipations([out, never], DAY_3, j => j.id === 'never')
+  assert.deepEqual([...over], [papaDutyKey(out)])
+  assert.deepEqual(ids(postOpReports([never, out], new Set(), over).due), ['out'], 'one report for the Papa')
+  assert.deepEqual(ids(postOpReports([never], new Set(), new Set([papaDutyKey(never)])).due), ['never'])
+  assert.deepEqual(ids(postOpReports([never, out], new Set(['never']), over).submitted), ['never'])
+})
+
 test('the DO page: rate the driver after every finished trip, and the report by the rule above', () => {
   const page = read('app/(dashboard)/my-operations/page.tsx')
   // Every completed trip is offered for rating straight away, unrated ones only.
   assert.match(page, /<DriverRatings journeys=\{completedAssignments\} userId=\{userId\} pendingOnly \/>/)
-  assert.match(page, /postOpReports\(completedAssignments, submittedReportIds, finishedPapaKeys\)/)
+  assert.match(page, /postOpReports\(\[\.\.\.completedAssignments, \.\.\.notHeldAssignments\], submittedReportIds, finishedPapaKeys\)/)
   assert.match(page, /opens once his sessions are over and he has boarded his flight/)
   assert.match(page, /The plane does not have to take off first/)
   // The rating comes before the next mission until that mission is under way, and keeps what was typed.
