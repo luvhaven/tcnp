@@ -104,20 +104,26 @@ class SyncService {
                     if (currentAuthError || currentUser?.id !== submission.ownerId) break
                     // The snapshot may be stale: skip anything discarded since it was taken.
                     if (this.discardedIds.has(submission.id)) continue
-                    this.sendingId = submission.id
-                    await this.syncSubmission(supabase, submission)
-                    this.sentIds.add(submission.id)
+                    // Received earlier, but the phone could not take it off the
+                    // list then: it only has to be removed, never sent again.
+                    if (!this.sentIds.has(submission.id)) {
+                        this.sendingId = submission.id
+                        await this.syncSubmission(supabase, submission)
+                        this.sentIds.add(submission.id)
+                    }
                     await offlineQueue.removeFromQueue(submission.id)
                     processed++
                 } catch (error) {
                     console.error(`Failed to sync ${submission.type}:`, error)
                     // Preserve failed submissions; never discard data.
                     const reason = refusalReason(error)
+                    // A phone that cannot write this down must not hold up the
+                    // reports behind it, which may still go out.
                     if (reason) {
-                        await offlineQueue.markRefused(submission.id, reason)
+                        await offlineQueue.markRefused(submission.id, reason).catch(() => undefined)
                         refusals.push(reason)
                     } else {
-                        await offlineQueue.incrementRetry(submission.id)
+                        await offlineQueue.incrementRetry(submission.id).catch(() => undefined)
                         errors++
                     }
                 } finally {
@@ -237,8 +243,10 @@ class SyncService {
     async getPendingCount(): Promise<number> {
         try {
             return await offlineQueue.getQueueCount()
-        } catch (e) {
-            return 0
+        } catch {
+            // "Could not read" is not "nothing waiting": 0 took the "not sent"
+            // notice away, and let an officer log out without a warning.
+            return (await offlineQueue.lastKnown().catch(() => null))?.count ?? 0
         }
     }
 
@@ -246,8 +254,8 @@ class SyncService {
         try {
             const pending = await offlineQueue.getAllPending()
             return pending.some(sub => sub.isEmergency)
-        } catch (e) {
-            return false
+        } catch {
+            return (await offlineQueue.lastKnown().catch(() => null))?.emergency ?? false
         }
     }
 }
