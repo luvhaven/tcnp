@@ -181,7 +181,7 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     react: React, 'react/jsx-runtime': require('react/jsx-runtime'),
     '@/lib/supabase/client': { createClient: () => ({ from: table => db.client.from(table), rpc: (...args) => db.client.rpc(...args) }) },
     '@/lib/notify': { notifyError: error => said.push(error.message), UserFacingError },
-    sonner: { toast: { success: message => said.push(message), info: message => said.push(message) } },
+    sonner: { toast: { success: message => said.push(message), info: message => said.push(message), error: message => said.push(message) } },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
     '@/hooks/useUnitAccess': { useUnitAccess: () => access },
     '@/lib/use-programmes': { isOpenProgramme: p => p.status !== 'completed', useProgrammes: ({ openOnly } = {}) => ({ programmes: programmes.filter(p => !openOnly || p.status !== 'completed') }) },
@@ -224,9 +224,9 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     for (const [name, descriptor] of previous) { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else delete globalThis[name] }
   })
   let opened = 0
-  const open = async (given = { canManage: true }) => {
-    access = { addToProgrammeIds: [], ...given }; said = []; db = database({ cheetahs })
-    await act(async () => root.render(h(Page, { key: opened += 1, initialCheetahs: cheetahs })))
+  const open = async (given = { canManage: true }, fleetNow = cheetahs) => {
+    access = { addToProgrammeIds: [], ...given }; said = []; db = database({ cheetahs: fleetNow })
+    await act(async () => root.render(h(Page, { key: opened += 1, initialCheetahs: fleetNow })))
     await act(async () => button('Add Cheetahs').click())
   }
   const dialog = () => document.querySelector('[role="dialog"]')
@@ -312,6 +312,36 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     await open({ canManage: false, canAddRecords: true, isProgrammeHop: true, addToProgrammeIds: ['p3'] })
     await act(async () => button('Create new Cheetah').click())
     assert.deepEqual([...document.getElementById('program_id').options].map(option => option.value), ['', 'p3'], 'a new car joins their own programme only')
+  })
+
+  await t.test('only the registration number is required, and what is left empty is saved as empty', async () => {
+    await open({ canManage: false, canAddRecords: true })
+    assert.deepEqual([...dialog().querySelectorAll('[required]')].map(field => field.id), ['registration_number'])
+    assert.deepEqual([...dialog().querySelectorAll('label')].filter(label => label.textContent.includes('*')).map(label => label.htmlFor), ['registration_number'])
+    await set(document.getElementById('registration_number'), '   ')
+    await act(async () => button('Add Cheetah').click())
+    assert.deepEqual([said, db.writes.length], [['Enter the registration number'], 0])
+    await set(document.getElementById('registration_number'), ' KJA 901 BB ')
+    await act(async () => button('Add Cheetah').click())
+    const { registration_number, reg_no, make, model, year, color, capacity, mileage, status } = db.writes[0].insert[0]
+    assert.deepEqual(plain({ registration_number, reg_no, make, model, year, color, capacity, mileage, status }), {
+      registration_number: 'KJA 901 BB', reg_no: 'KJA 901 BB', make: null, model: null, year: null, color: null, capacity: null, mileage: null, status: 'available',
+    })
+  })
+
+  await t.test('a car with only a plate reads cleanly in the list and can be edited', async () => {
+    const bare = { ...car('009'), make: null, model: null, year: null, color: null, capacity: null }
+    const full = { ...car('010'), make: 'Toyota', model: 'Prado', year: 2023, color: 'Black', capacity: 4 }
+    await open({ canManage: true }, [bare, full])
+    const page = document.getElementById('root').textContent
+    assert.doesNotMatch(page, /null|\(\)|Capacity:\s+passengers/)
+    assert.match(page, /Toyota Prado \(2023\) • ABC-010-XY/)
+    assert.match(page, /Black • Capacity: 4 passengers/)
+    await open({ canManage: true }, [bare, full])
+    await act(async () => document.querySelector('[aria-label="Edit CHEETAH-009"]').click())
+    await set(document.getElementById('year'), '2024')
+    await act(async () => button('Update Cheetah').click())
+    assert.deepEqual(plain([db.writes[0].update.make, db.writes[0].update.year, db.writes[0].update.capacity]), [null, 2024, null])
   })
 
   await t.test('a member who may only add goes straight to the form', async () => {
