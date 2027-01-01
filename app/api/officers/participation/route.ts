@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { todayInLagos } from '@/lib/lagos-date'
 import { testRecordIds } from '@/lib/test-records'
@@ -41,7 +42,8 @@ const TABLE_MISSING = new Set(['42P01', 'PGRST205'])
 export async function GET() {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { data: caller, error: callerError } = await supabase
@@ -49,7 +51,8 @@ export async function GET() {
       .select('role, has_admin_access, activation_status, is_active')
       .eq('id', user.id)
       .maybeSingle()
-    if (callerError || !caller || caller.activation_status !== 'active' || caller.is_active === false) {
+    if (callerError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+    if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
     if (!canViewOfficerParticipation(caller.role, caller.has_admin_access)) {

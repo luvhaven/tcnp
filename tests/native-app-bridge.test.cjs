@@ -80,9 +80,10 @@ test('only the signed-in officer, from TCNP itself, can connect or disconnect a 
   const calls = []
   let user = { id: 'officer-1' }
   const route = load('app/api/location/device-token/route.ts', {
-    '@/lib/supabase/server': { createClient: async () => ({ auth: { getUser: async () => ({ data: { user }, error: user ? null : { message: 'none' } }) } }) },
+    '@/lib/supabase/server': { createClient: async () => ({ auth: { getUser: async () => ({ data: { user }, error: user ? null : { name: 'AuthSessionMissingError', status: 400 } }) } }) },
     '@/lib/supabase/admin': { createAdminClient: () => ({ rpc: async (name, args) => { calls.push([name, args]); return { data: 1, error: null } } }) },
-    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }) },
+    '@/lib/supabase/error-utils': load('lib/supabase/error-utils.ts'),
+    '@/lib/security/rate-limit': { checkUserRateLimit: async () => ({ success: true }) },
     '@/lib/location-device-token': tokens,
   })
   const call = (method, body, origin = 'https://tcnp.example') => route[method](new Request('https://tcnp.example/api/location/device-token', { method, headers: { origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) }))

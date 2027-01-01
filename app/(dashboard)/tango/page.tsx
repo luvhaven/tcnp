@@ -20,7 +20,7 @@ export default async function CheetahsPage() {
     .from('cheetahs')
     // The same read as CheetahsClient, so the list does not reorder on its
     // first refresh. It used to join vehicle_locations, which nothing here uses.
-    .select('*, programs(name)')
+    .select('*, programs(name, status)')
     .order('call_sign')
     .limit(100)
 

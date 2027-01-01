@@ -30,6 +30,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { useConfirm } from '@/components/providers/ConfirmProvider'
 import { MessageBubble, type Message, type Reaction } from './MessageBubble'
 import { SeenByDialog } from './SeenByDialog'
+import { ChatActionsHint, MessageActionsSheet, rememberChatActions } from './MessageActionsSheet'
 import { canSeeWhoSaw } from '@/lib/chat-seen'
 import { ALL_MENTION_ID, ALL_MENTION_NAME, everyoneOptionMatches, mentionedIds, mentionsEveryone } from '@/lib/chat-mention-all'
 import { plainName, unpickedMention } from '@/lib/chat-mention-text'
@@ -161,6 +162,10 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const [pickerId, setPickerId] = useState<string | null>(null)
   const [membersOpen, setMembersOpen] = useState(false)
   const [seenId, setSeenId] = useState<string | null>(null)
+  // The message whose sheet of actions is open (touch).
+  const [actionId, setActionId] = useState<string | null>(null)
+  const [actionsKnown, setActionsKnown] = useState(false)
+  const openActions = useCallback((id: string) => { setPickerId(null); setActionId(id); setActionsKnown(true); rememberChatActions() }, [])
   const [seenCheck, setSeenCheck] = useState<'checking' | 'done' | 'failed'>('checking')
   const [seenAgain, setSeenAgain] = useState(0)
   const [mentionCursor, setMentionCursor] = useState(0)
@@ -629,8 +634,19 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         return
       }
       toast.error('Message not sent. Your message is saved here to retry.')
-    } finally { sendingRef.current = false; setSending(false); setUploading(null); textareaRef.current?.focus() }
+    } finally { sendingRef.current = false; setSending(false); setUploading(null)
+      // Ready for the next message, unless the officer has opened something meanwhile.
+      if (!document.documentElement?.hasAttribute('data-dialog-open')) textareaRef.current?.focus()
+    }
   }
+
+  // It did arrive, only later than the chat waited for: no longer unsent.
+  const arrivedLate = Boolean(failedMessage && !sending && chat.messages.some(message => message.id === failedMessage.id && !message.pending))
+  useEffect(() => {
+    if (!arrivedLate) return
+    failedMessageRef.current = null
+    setFailedMessage(null)
+  }, [arrivedLate])
 
   // What the box holds now, for callbacks that keep their identity or finish later.
   const composer = useRef<SetAside & { editing: string | null; setAside: SetAside | null }>({ draft, mentions, replyTo, editing: editingMessage?.id ?? null, setAside })
@@ -760,6 +776,16 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     setEditingMessage(message); setReplyTo(null); setDraft(message.content); setMentions([]); setMentionOpen(false)
     textareaRef.current?.focus()
   }, [])
+  const mayEdit = (message: Message) => message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000
+  const maySeeWhoSaw = (message: Message) => !message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access })
+  const mayPinThis = (message: Message) => mayPin && !message.is_private && !message.deleted_at
+  const askToRemove = async (message: Message) => {
+    const asked = message.deleted_at
+      ? { title: 'Remove message permanently?', message: 'It is erased for everyone and cannot be brought back.', confirmText: 'Remove', variant: 'destructive' as const }
+      : { title: 'Delete message?', message: 'It is removed for everyone in this chat.', confirmText: 'Delete', variant: 'destructive' as const }
+    if (await confirm(asked)) await remove(message.id, Boolean(message.deleted_at))
+  }
+  const acting = actionId ? messageMap.get(actionId) ?? null : null
   const loadEarlier = async () => {
     earlierFailed.current = false
     try { await chat.loadEarlier() }
@@ -796,9 +822,11 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
 
       {!chat.loading && <ChatPinnedBar pins={pins} names={memberNames} findingId={finding} onOpen={showMessage} onUnpin={mayPin ? pin => void unpin(pin) : undefined} />}
 
+      {!chat.loading && !chat.denied && chat.messages.length > 0 && <ChatActionsHint known={actionsKnown} />}
+
       {chat.connection === 'offline' && <div role="status" className="border-b bg-amber-500/5 px-4 py-2 text-xs text-amber-800 dark:text-amber-300">No connection just now. A message that cannot go stays here so you can send it again.</div>}
 
-      {chat.behind && !chat.updating && chat.connection !== 'offline' && <div role="status" className="flex flex-none items-center justify-between gap-3 border-b bg-warning/10 px-4 py-1.5 text-xs"><span>The newest messages could not load. These may be out of date.</span><Button variant="outline" size="sm" className="shrink-0" onClick={chat.retry}>Retry</Button></div>}
+      {chat.behind && !chat.updating && chat.connection !== 'offline' && <div role="status" className="flex flex-none items-center justify-between gap-3 border-b bg-warning/10 px-4 py-1.5 text-xs"><span>{chat.unchecked ? 'TCNP could not check this room just now, so you cannot send yet.' : 'The newest messages could not load. These may be out of date.'}</span><Button variant="outline" size="sm" className="shrink-0" onClick={chat.retry}>Retry</Button></div>}
       {furtherBack && <div role="status" className="flex flex-none items-center gap-2 border-b bg-muted/40 px-4 py-1.5 text-xs"><span className="min-w-0 flex-1">That message is further back.</span>{chat.hasMore && <Button variant="outline" size="sm" className="shrink-0" disabled={chat.loadingEarlier} onClick={() => void loadEarlier()}>{chat.loadingEarlier && <Loader2 className="mr-2 h-3.5 w-3.5 animate-spin" />}Load earlier</Button>}<button type="button" aria-label="Stop looking for that message" onClick={() => { highlightDone.current = true; setJumpId(null); setFurtherBack(false) }} className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-muted-foreground hover:bg-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-4 w-4" aria-hidden="true" /></button></div>}
 
       {/* The pane and its "Jump to latest" button share a frame, so the button
@@ -836,9 +864,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
                 <div key={message.id}>
                   {unreadStart && unreadLine && <div ref={lineRef} data-line={unreadLine.id} role="separator" aria-label={`${unreadLine.count} unread ${unreadLine.count === 1 ? 'message' : 'messages'}`} className="mb-4 mt-5 flex items-center gap-3"><span className="h-px flex-1 bg-primary/40" /><span className="rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">{unreadLine.count} unread {unreadLine.count === 1 ? 'message' : 'messages'}{unreadLine.more ? ', more above' : ''}</span><span className="h-px flex-1 bg-primary/40" /></div>}
                   {dateChange && <div className="mb-4 mt-6 flex items-center justify-center"><span className="rounded-full bg-card px-3 py-1 text-xs font-medium text-muted-foreground shadow-xs">{dayLabel(message.created_at)}</span></div>}
-                  <MessageBubble msg={message} isFirst={first} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} photoUrl={memberPhotos.get(message.sender_id)} isEditable={message.sender_id === chat.me?.id && !message.deleted_at && !chatPhotoOf(message.attachments) && Date.now() - Date.parse(message.created_at) < 180_000}
+                  <MessageBubble msg={message} isFirst={first} isOwn={message.sender_id === chat.me?.id} displayName={message.users.full_name} photoUrl={memberPhotos.get(message.sender_id)} isEditable={mayEdit(message)}
                     repliedMsg={message.reply_to_id ? messageMap.get(message.reply_to_id) : null} msgReactions={chat.reactions[message.id] || NO_REACTIONS} isHighlighted={message.id === flashId} isPickerOpen={pickerId === message.id} searchQuery={searchTerm} currentUserRole={chat.me?.role || undefined} currentUserId={chat.me?.id} canModerate={canModerate}
-                    setShowReactionPicker={setPickerId} memberNames={memberNames} showSeenBy={!message.deleted_at && canSeeWhoSaw({ isOwn: message.sender_id === chat.me?.id, canModerate, role: chat.me?.role, hasAdminAccess: chat.me?.has_admin_access }) ? setSeenId : undefined} isPinned={pinnedIds.has(message.id)} togglePin={mayPin && !message.is_private && !message.deleted_at ? togglePin : undefined} showMessage={showMessage} handleReply={startReply} handleEdit={startEdit} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
+                    setShowReactionPicker={setPickerId} openActions={openActions} memberNames={memberNames} showSeenBy={maySeeWhoSaw(message) ? setSeenId : undefined} isPinned={pinnedIds.has(message.id)} togglePin={mayPinThis(message) ? togglePin : undefined} showMessage={showMessage} handleReply={startReply} handleEdit={startEdit} handleDeleteMessage={remove} toggleReaction={react} confirm={confirm} />
                 </div>
               )
             })}
@@ -904,13 +932,17 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
               }}
               className={cn('block max-h-36 min-h-11 min-w-0 flex-1 resize-none bg-transparent py-2.5 pr-3 text-base leading-6 outline-none focus-visible:outline-none placeholder:text-muted-foreground disabled:opacity-50 sm:text-sm', (maySendDocuments || canPhoto) && !editingMessage ? 'pl-1' : 'pl-3.5')} />
             </div>
-            <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !((photo || uploads.ready.length > 0) && !editingMessage)) || (uploads.busy && !editingMessage) || (sending && Boolean(editingMessage)) || stagingPhoto || Boolean(failedMessage)} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-full p-0 shadow-sm transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" onClick={() => void send()}>{queued || (sending && editingMessage) ? <Loader2 className="h-5 w-5 animate-spin" /> : editingMessage ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5 -translate-x-px translate-y-px" />}</Button>
+            <Button type="button" aria-label={editingMessage ? 'Save edited message' : 'Send message'} disabled={!chat.allowed || (!draft.trim() && !((photo || uploads.ready.length > 0) && !editingMessage)) || (uploads.busy && !editingMessage) || (sending && Boolean(editingMessage)) || stagingPhoto || Boolean(failedMessage)} aria-busy={sending} className="h-11 w-11 shrink-0 rounded-full p-0 shadow-sm transition-transform active:scale-95 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none" onMouseDown={event => event.preventDefault()} onClick={() => void send()}>{queued || (sending && editingMessage) ? <Loader2 className="h-5 w-5 animate-spin" /> : editingMessage ? <Check className="h-5 w-5" /> : <Send className="h-5 w-5 -translate-x-px translate-y-px" />}</Button>
             {mentionOpen && candidates.length > 0 && <div id="chat-mention-list" role="listbox" aria-label={token?.[1] === '@@' ? 'Restricted message recipients' : 'Mention a participant'} className="absolute bottom-full left-0 right-0 z-30 mb-2 overflow-hidden rounded-xl border bg-popover p-1 shadow-elevation-lg"><p className="px-3 py-2 text-xs font-medium text-muted-foreground">{token?.[1] === '@@' ? 'Mentioned participants, executives and admins can read this message' : 'Mention a participant'}</p>{candidates.map((member, index) => <button type="button" role="option" id={`chat-mention-${member.id}`} aria-selected={index === mentionIndex} key={member.id} onMouseDown={event => event.preventDefault()} onClick={() => pickMention(member)} onMouseEnter={() => setMentionIndex(index)} className={cn('flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left', index === mentionIndex ? 'bg-primary/10 ring-1 ring-inset ring-primary/40' : 'hover:bg-muted/50')}>{member.id === ALL_MENTION_ID ? <><span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Users aria-hidden="true" className="h-4 w-4" /></span><span className="min-w-0"><span className="block truncate text-sm font-medium">@all</span><span className="block text-xs text-muted-foreground">Mention everyone in this chat ({othersInRoom})</span></span></> : <><ChatPersonAvatar name={member.full_name} photo={member.photo_url} /><span className="min-w-0"><span className="block truncate text-sm font-medium">{member.full_name}</span><span className="block text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : (member.oscar || member.role || 'Room member').replaceAll('_', ' ')}</span></span></>}</button>)}</div>}
           </div>
           <div className="flex items-center justify-between gap-3 px-2 text-xs text-muted-foreground"><span aria-live="polite" className={cn('mt-1.5 min-w-0 empty:mt-0', editingMessage ? 'leading-relaxed' : 'truncate')}>{editingMessage ? 'Editing keeps the original audience. Send a new message to change it.' : queued ? 'This goes as soon as the message before it has gone.' : restricted ? <><LockKeyhole className="mr-1 inline h-3 w-3" />Only mentioned members, executives and admins can read this</> : typing.names.length ? `${typing.names.slice(0, 2).join(' and ')} ${typing.names.length > 1 ? 'are' : 'is'} typing…` : mentionsEveryone(draft) && !editingMessage ? <><Users className="mr-1 inline h-3 w-3" />Everyone in this chat will be mentioned</> : null}</span>{draft.length > 3600 && <span className="tabular-nums">{draft.length}/4000</span>}</div>
         </div>
       </div>
 
+      <MessageActionsSheet message={acting} reactions={acting ? chat.reactions[acting.id] ?? NO_REACTIONS : NO_REACTIONS} myId={chat.me?.id} isPinned={Boolean(acting) && pinnedIds.has(acting!.id)}
+        canDelete={Boolean(acting) && (acting!.deleted_at ? isPlatformAdministrator(chat.me?.role) : acting!.sender_id === chat.me?.id || canModerate)}
+        onClose={() => setActionId(null)} onReact={(id, emoji) => { void react(id, emoji) }} onReply={startReply} onDelete={message => { void askToRemove(message) }}
+        onSeenBy={acting && maySeeWhoSaw(acting) ? setSeenId : undefined} onEdit={acting && mayEdit(acting) ? startEdit : undefined} onTogglePin={acting && mayPinThis(acting) ? togglePin : undefined} />
       <SeenByDialog message={seenId ? messageMap.get(seenId) ?? null : null} isOwn={Boolean(seenId) && messageMap.get(seenId as string)?.sender_id === chat.me?.id} members={chat.members} reacted={seenReacted} check={seenCheck} onRetry={() => setSeenAgain(value => value + 1)} onClose={() => setSeenId(null)} />
       <Dialog open={membersOpen} onOpenChange={setMembersOpen}><DialogContent showClose={false} className="max-w-md"><button type="button" onClick={() => setMembersOpen(false)} aria-label="Close members and return to the chat" className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary"><X className="h-5 w-5" aria-hidden="true" /></button><DialogHeader className="px-9 sm:pl-0 sm:pr-10"><DialogTitle>Room members</DialogTitle><DialogDescription>Executives and admins have access automatically. Other participants belong to this room.</DialogDescription></DialogHeader><div className="max-h-96 space-y-3 overflow-y-auto">{chat.members.map(member => <div key={member.id} className="flex items-center gap-3"><ChatPersonAvatar name={member.full_name} photo={member.photo_url} className="h-9 w-9" /><div className="min-w-0 flex-1"><p className="truncate text-sm font-medium">{member.full_name || 'Officer'}</p><p className="text-xs text-muted-foreground">{privilegedAccessLabel(member.role, member.accessType === 'admin') ? privilegedAccessLabel(member.role, member.accessType === 'admin') : member.is_online ? 'Online' : 'Room member'}</p></div>{member.is_online && <Check className="h-4 w-4 text-emerald-600" />}</div>)}</div><Button type="button" variant="outline" className="mt-3 h-11 w-full" onClick={() => setMembersOpen(false)}>Back to chat</Button></DialogContent></Dialog>
     </div>

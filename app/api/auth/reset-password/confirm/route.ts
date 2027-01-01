@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { checkRateLimit, checkValueRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { clearResetCookie, hashResetToken, readResetToken } from '@/lib/security/reset-token'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/app/api/auth/password-rule'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
@@ -16,11 +16,6 @@ const confirmSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const rateCheck = await checkRateLimit(request, 'auth-reset-confirm', 6, 5 * 60 * 1000)
-    if (!rateCheck.success) {
-      return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes.' }, { status: 429 })
-    }
-
     let payload: unknown
     try {
       payload = await request.json()
@@ -41,6 +36,14 @@ export async function POST(request: NextRequest) {
       )
     }
 
+    // Counted only once the form is right, and tightly for this reset alone:
+    // other officers on the same Wi-Fi share only the wide limit.
+    const windowMs = 5 * 60 * 1000
+    if (!(await checkValueRateLimit(token, 'auth-reset-confirm', 6, windowMs)).success
+      || !(await checkRateLimit(request, 'auth-reset-confirm', 40, windowMs)).success) {
+      return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes.' }, { status: 429 })
+    }
+
     const { newPassword } = parsed.data
     const adminClient = createAdminClient()
     const db = adminClient as any
@@ -52,20 +55,21 @@ export async function POST(request: NextRequest) {
       .eq('reset_token', hashResetToken(token))
       .maybeSingle()
 
-    if (reqError || !resetReq) {
-      return NextResponse.json({ error: 'Reset request not found or invalid.' }, { status: 404 })
+    if (reqError) {
+      return NextResponse.json({ error: 'Your reset request could not be checked, so nothing was changed. Please try again.' }, { status: 503 })
     }
 
-    if (resetReq.status === 'completed') {
+    if (resetReq?.status === 'completed') {
       return NextResponse.json(
         { error: 'This reset request has already been used. Please sign in or request a new reset.' },
         { status: 400 }
       )
     }
 
-    if (resetReq.status !== 'approved') {
+    // One answer for both, like the request and status routes.
+    if (!resetReq || resetReq.status !== 'approved') {
       return NextResponse.json(
-        { error: `This reset request is currently ${resetReq.status}. Only approved requests can reset password.` },
+        { error: 'This reset request has not been approved. Ask an administrator to approve it, or send a new request.' },
         { status: 403 }
       )
     }

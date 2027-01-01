@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ROLE_BRIEFING_CONFIG, briefingConfigFor, type RoleBriefingConfig } from '@/lib/constants/papaBriefingFields'
 import { checkBriefingValue, withOneEntourage } from '@/components/papas/briefing-values'
@@ -27,7 +28,8 @@ export async function PATCH(
   try {
     const { id: papaId } = await params
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     // Get requesting user's role
@@ -35,9 +37,10 @@ export async function PATCH(
       .from('users')
       .select('role, has_admin_access, oscar, full_name, activation_status, is_active')
       .eq('id', user.id)
-      .single()
+      .maybeSingle()
 
-    if (userError || !userData) {
+    if (userError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+    if (!userData) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
     if (userData.activation_status !== 'active' || userData.is_active === false) {

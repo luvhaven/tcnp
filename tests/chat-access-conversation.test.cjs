@@ -100,7 +100,7 @@ function surface() {
 function hook(options = {}) {
   const runner = lifecycle(), browser = surface()
   const config = { rows: [row()], members: [{ id: MEMBER }], ...options }
-  const reads = [], inserts = [], rpcs = [], fetches = [], channels = [], invalidations = [], queries = {}
+  const reads = [], inserts = [], rpcs = [], fetches = [], channels = [], invalidations = [], queries = {}, retries = {}
   // The room's hint feed and the listener it shares with the badge and banner.
   const feed = { rooms: [], hint: null, stopped: 0 }, shared = { users: [], insert: null, stopped: 0 }
   const user = { id: ME, role: 'tango_oscar' }
@@ -108,8 +108,9 @@ function hook(options = {}) {
   const cache = new Map(Object.entries(config.held ?? {}))
   const queryClient = {
     setQueryDefaults() {},
+    async cancelQueries() {},
     async invalidateQueries(input) { invalidations.push(input); config.onInvalidate?.(input.queryKey) },
-    getQueryData: key => cache.get(key.join('|')),
+    getQueryData: key => key[0] === 'chat-room-members' && config.membersHeld ? membersData : cache.get(key.join('|')),
     setQueryData(key, update) { cache.set(key.join('|'), typeof update === 'function' ? update(cache.get(key.join('|'))) : update) },
   }
   function from(table) {
@@ -118,6 +119,7 @@ function hook(options = {}) {
       if (query.action === 'insert') {
         inserts.push(query.value)
         await config.pendingInsert
+        if (config.insertError) return { data: null, error: config.insertError }
         if (config.duplicate) return { data: null, error: { code: '23505' } }
         return { data: row(query.value.id, query.value), error: null }
       }
@@ -139,6 +141,7 @@ function hook(options = {}) {
       is(field, value) { query.filters.push(['is', field, value]); return this },
       in(field, value) { query.filters.push(['in', field, value]); return this },
       insert(value) { query.action = 'insert'; query.value = value; return this },
+      abortSignal() { return this },
       single: () => result(true), maybeSingle: () => result(true),
       then(resolve, reject) { return result().then(resolve, reject) },
     }
@@ -163,7 +166,7 @@ function hook(options = {}) {
   const hookModule = load('hooks/useChatConversation.ts', {
     react: runner.react,
     '@tanstack/react-query': { useQueryClient: () => queryClient, useQuery: input => {
-      queries[input.queryKey[0]] = input.queryFn
+      queries[input.queryKey[0]] = input.queryFn; retries[input.queryKey[0]] = input.retry
       return input.queryKey[0] === 'chat-room-members' ? config.membersPending ? { isPending: true, refetch() {} } : config.membersError ? { error: Object.assign(new hookModule.ChatRoomError('No', config.membersError)), isPending: false, refetch() {} } : { data: membersData, isPending: false, refetch() {} } : { data: {} }
     } },
     '@/lib/supabase/client': { createClient: () => supabase },
@@ -177,9 +180,9 @@ function hook(options = {}) {
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
-  }, { ...browser, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true } } })
+  }, { ...browser, AbortSignal, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true, json: async () => { if (config.cutOff) throw new DOMException('signal timed out', 'TimeoutError'); return {} } } } })
   runner.setRender(() => hookModule.useChatConversation({ programId: PROGRAM }))
-  return { runner, browser, config, cache, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
+  return { runner, browser, config, cache, retries, ChatRoomError: hookModule.ChatRoomError, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
 }
 
 test('keyset pagination traverses hundreds of messages with identical timestamps without gaps', () => {
@@ -389,6 +392,76 @@ test('earlier pages of a room already marked read are not marked again', async (
   await app.runner.flush()
   assert.equal(app.runner.current.messages.length, 60)
   assert.ok(app.runner.current.messages.every(message => message.read_by.includes(ME)))
+  app.runner.unmount()
+})
+
+test('a like shows at once, and only a failed one is taken back, leaving the others alone', async () => {
+  const key = `chat-reactions|${ME}|program:${PROGRAM}`
+  let release
+  const app = hook({ pendingInsert: new Promise(resolve => { release = resolve }) })
+  await app.runner.flush()
+  const name = [...app.cache.keys()].find(entry => entry.startsWith('chat-reactions|')) ?? key
+  app.cache.set(name, { [MESSAGE]: [{ emoji: '👍', count: 1, userIds: [MEMBER] }] })
+  const liking = app.runner.current.toggleReaction(MESSAGE, '👍')
+  await app.runner.flush()
+  assert.deepEqual(JSON.parse(JSON.stringify(app.cache.get(name)[MESSAGE])), [{ emoji: '👍', count: 2, userIds: [MEMBER, ME] }], 'before the server answered')
+  app.config.insertError = { code: '42501', message: 'refused' }
+  release()
+  await assert.rejects(liking)
+  assert.deepEqual(JSON.parse(JSON.stringify(app.cache.get(name)[MESSAGE])), [{ emoji: '👍', count: 1, userIds: [MEMBER] }])
+  app.runner.unmount()
+})
+
+test('a like being saved stays on screen while others react', async () => {
+  let release
+  const app = hook({ pendingInsert: new Promise(resolve => { release = resolve }) })
+  await app.runner.flush()
+  const name = [...app.cache.keys()].find(entry => entry.startsWith('chat-reactions|')) ?? `chat-reactions|${ME}|program:${PROGRAM}`
+  const liking = app.runner.current.toggleReaction(MESSAGE, '🔥')
+  await app.runner.flush()
+  const read = await app.queries['chat-reactions']({})
+  assert.deepEqual(JSON.parse(JSON.stringify(read[MESSAGE])), [{ emoji: '🔥', count: 1, userIds: [ME] }], 'a read from before it was saved does not take it away')
+  void app.runner.current.toggleReaction(MESSAGE, '🔥')
+  await app.runner.flush()
+  assert.equal(app.inserts.length, 1, 'a second tap meanwhile sends nothing')
+  release()
+  await liking
+  const later = await app.queries['chat-reactions']({})
+  assert.equal(later[MESSAGE]?.length ?? 0, 0, 'afterwards the server decides')
+  app.runner.unmount()
+})
+
+test('a members answer cut off half-way is a failure, not an empty room', async () => {
+  const app = hook()
+  await app.runner.flush()
+  app.config.cutOff = true
+  await assert.rejects(app.queries['chat-room-members']({}))
+  app.runner.unmount()
+})
+
+test('a message that ran out of time but did arrive is not called unsent', async () => {
+  const app = hook({ insertError: { code: '', message: 'TimeoutError: signal timed out' }, rows: [row(MESSAGE, { sender_id: ME })] })
+  await app.runner.flush()
+  await app.runner.current.sendMessage({ id: MESSAGE, content: 'Original', mentions: [], isPrivate: false, replyId: null })
+  await app.runner.flush()
+  assert.equal(app.runner.current.messages.filter(message => message.id === MESSAGE).length, 1)
+  app.runner.unmount()
+  const lost = hook({ insertError: { code: '', message: 'TimeoutError: signal timed out' }, rows: [] })
+  await lost.runner.flush()
+  await assert.rejects(lost.runner.current.sendMessage({ id: MESSAGE, content: 'Original', mentions: [], isPrivate: false, replyId: null }))
+  lost.runner.unmount()
+})
+
+test('the members check is asked again after a dropped request, never after a refusal', async () => {
+  const app = hook()
+  await app.runner.flush()
+  const again = app.retries['chat-room-members']
+  assert.equal(again(0, new TypeError('Load failed')), true)
+  assert.equal(again(1, new app.ChatRoomError('Busy', 503)), true)
+  assert.equal(again(2, new TypeError('Load failed')), false)
+  for (const status of [401, 403, 404, 409, 429]) assert.equal(again(0, new app.ChatRoomError('No', status)), false)
+  app.config.membersHeld = true
+  assert.equal(again(0, new TypeError('Load failed')), false, 'with a list already held nothing is switched off: no hurry')
   app.runner.unmount()
 })
 
@@ -1046,6 +1119,7 @@ function ui(options = {}) {
     '@/hooks/useChatDocumentUploads': { useChatDocumentUploads: () => ({ items: [], ready: [], busy: false, message: '', add: () => null, retry() {}, dismiss() {}, sent() {} }) },
     '@/hooks/useCanSendDocuments': { useCanSendDocuments: () => options.documents !== false },
     './SeenByDialog': { SeenByDialog: () => null },
+    './MessageActionsSheet': { MessageActionsSheet: 'MessageActionsSheet', ChatActionsHint: 'ChatActionsHint', rememberChatActions() {} },
     '@/lib/chat-seen': { canSeeWhoSaw: () => false, seenCount: () => 0 },
     // The real rules: they are dependency-free, and @all must not disturb ordinary mentions.
     '@/lib/chat-mention-all': load('lib/chat-mention-all.ts'),

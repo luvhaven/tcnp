@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { canManageChatMemberships, isChatProgramOpen, MUSIC_CHAT_TEAM, type ChatRoomScope } from '@/lib/chat-access'
 
 export const CHAT_PRIVATE_HEADERS = { 'Cache-Control': 'private, no-store' }
@@ -9,14 +10,21 @@ export function chatError(error: string, status: number) {
   return NextResponse.json({ error }, { status, headers: CHAT_PRIVATE_HEADERS })
 }
 
+/**
+ * Who is asking, or the refusal to send back. A check that got no answer is a
+ * 503, never a refusal: the chat screen closes the room on a 401 or 403, and
+ * keeps it, with what the officer was typing, on a 503.
+ */
 export async function getChatCaller() {
   const auth = await createClient()
   const { data: { user }, error: authError } = await auth.auth.getUser()
+  if (authError && isServerFault(authError)) return { error: chatError(ACCESS_NOT_CHECKED, 503) } as const
   if (authError || !user) return { error: chatError('Sign in to open chat.', 401) } as const
   const { data: profile, error } = await auth.from('users')
     .select('id, role, has_admin_access, team, activation_status, is_active')
     .eq('id', user.id).maybeSingle()
-  if (error || !profile || profile.activation_status !== 'active' || profile.is_active !== true) {
+  if (error) return { error: chatError(ACCESS_NOT_CHECKED, 503) } as const
+  if (!profile || profile.activation_status !== 'active' || profile.is_active !== true) {
     return { error: chatError('Your account does not currently have chat access.', 403) } as const
   }
   return {

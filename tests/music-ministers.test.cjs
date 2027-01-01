@@ -213,7 +213,7 @@ test('saving a briefing: the server refuses speaker-only fields for a music mini
         maybeSingle: async () => markMissing && columns.includes('is_music_minister') ? { data: null, error: { code: '42703', message: 'column papas.is_music_minister does not exist' } } : { data: { ...papa, is_music_minister: columns.includes('is_music_minister') ? papa.is_music_minister : undefined }, error: null } }
       return q
     } }
-    const session = { auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) }, from: () => { const q = { select: () => q, eq: () => q, single: async () => ({ data: { role: 'super_admin', has_admin_access: true, full_name: 'Me', activation_status: 'active', is_active: true }, error: null }) }; return q } }
+    const session = { auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) }, from: () => { const q = { select: () => q, eq: () => q, maybeSingle: async () => ({ data: { role: 'super_admin', has_admin_access: true, full_name: 'Me', activation_status: 'active', is_active: true }, error: null }) }; return q } }
     const route = loader({
       'next/server': { NextResponse: { json: (data, init) => ({ data: plain(data), status: init?.status ?? 200 }) } },
       '@/lib/supabase/server': { createClient: async () => session }, '@/lib/supabase/admin': { createAdminClient: () => admin },

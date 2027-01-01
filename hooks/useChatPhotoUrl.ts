@@ -162,17 +162,22 @@ export async function stageChatPhoto(picked: File): Promise<StagedChatPhoto> {
   }
 }
 
+/** A phone that lost its signal half way would otherwise show "Uploading" for ever. */
+const UPLOAD_WITHIN_MS = 90_000
+
 /** Uploads a staged photo for one message and returns what the message stores. */
 export async function uploadChatPhoto(roomKey: string, userId: string, messageId: string, staged: StagedChatPhoto): Promise<ChatPhoto> {
   const path = chatPhotoPath(roomKey, userId, messageId, photoExtension(staged.file))
   const thumbPath = chatPhotoThumbPath(path)
   const bucket = createClient().storage.from(CHAT_PHOTO_BUCKET)
-  const put = (to: string, file: File) => bucket.upload(to, file, { contentType: file.type, cacheControl: '31536000', upsert: false })
+  let limit: ReturnType<typeof setTimeout> | undefined
+  const outOfTime = new Promise<never>((_, reject) => { limit = setTimeout(() => reject(new Error('The upload timed out.')), UPLOAD_WITHIN_MS) })
+  const put = (to: string, file: File) => Promise.race([bucket.upload(to, file, { contentType: file.type, cacheControl: '31536000', upsert: false }), outOfTime])
   // The small copy goes up alongside. If it fails the photo is still sent: the thread shows the full photo.
   const [{ error }] = await Promise.all([
     put(path, staged.file),
     staged.thumb ? put(thumbPath, staged.thumb).catch(() => null) : null,
-  ])
+  ]).finally(() => clearTimeout(limit))
   // "Already exists" means an earlier try uploaded it: the same message, the same file.
   if (error && !/exists|duplicate/i.test(error.message ?? '')) throw error
   // The sender's own bubble shows the copy already on the phone: nothing to download.

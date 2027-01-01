@@ -90,9 +90,9 @@ test('a photo is drawn over the initials, and the initials stay without one or w
 test('people stand clearly apart, one person’s messages stay together, and the name is inside the bubble', () => {
   const bubble = read('components/chat/MessageBubble.tsx')
   assert.match(bubble, /isFirst \? 'mt-4' : 'mt-1'/)
-  assert.ok(bubble.indexOf('{isFirst && <span>{displayName}</span>}') < bubble.indexOf('<div ref={popupArea}'))
+  assert.ok(bubble.indexOf('{isFirst && <span>{displayName}</span>}') < bubble.indexOf('<div className="group/msg'))
   assert.match(bubble, /\{togglePin && <button/)
-  assert.match(read('components/chat/ChatSystem.tsx'), /togglePin=\{mayPin && !message\.is_private && !message\.deleted_at \? togglePin : undefined\}/)
+  assert.match(read('components/chat/ChatSystem.tsx'), /const mayPinThis = \(message: Message\) => mayPin && !message\.is_private && !message\.deleted_at\n[\s\S]+togglePin=\{mayPinThis\(message\) \? togglePin : undefined\}/)
 })
 
 function pinsHook(answer) {

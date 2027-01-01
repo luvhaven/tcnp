@@ -2,7 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { PLATFORM_ACCESS_FILTER } from '@/lib/utils'
-import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { checkRateLimit, checkValueRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import {
   generateResetToken,
   hashResetToken,
@@ -29,14 +29,6 @@ function submittedResponse(token: string) {
 
 export async function POST(request: NextRequest) {
   try {
-    const rateCheck = await checkRateLimit(request, 'auth-reset-request', 5, 10 * 60 * 1000)
-    if (!rateCheck.success) {
-      return NextResponse.json(
-        { error: 'Too many reset requests. Please wait a few minutes before trying again.' },
-        { status: 429 }
-      )
-    }
-
     let payload: unknown
     try {
       payload = await request.json()
@@ -50,6 +42,19 @@ export async function POST(request: NextRequest) {
     }
 
     const email = parsed.data.email
+
+    // Counted only once the form is right. Officers on one Wi-Fi share an
+    // address, so that limit is wide and the tight one is on the email. Both
+    // come before the account is looked up, so they say nothing about it.
+    const windowMs = 10 * 60 * 1000
+    if (!(await checkValueRateLimit(email, 'auth-reset-request', 5, windowMs)).success
+      || !(await checkRateLimit(request, 'auth-reset-request', 40, windowMs)).success) {
+      return NextResponse.json(
+        { error: 'Too many reset requests. Please wait a few minutes before trying again.' },
+        { status: 429 }
+      )
+    }
+
     const adminClient = createAdminClient()
     const db = adminClient as any
 
