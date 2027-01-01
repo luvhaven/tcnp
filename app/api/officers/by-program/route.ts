@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isAdmin } from '@/lib/utils'
 import { callerHeadsProgramme } from '@/lib/programme-head'
@@ -7,7 +8,8 @@ import { callerHeadsProgramme } from '@/lib/programme-head'
 export async function GET(req: NextRequest) {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const programId = req.nextUrl.searchParams.get('program_id')
@@ -18,7 +20,8 @@ export async function GET(req: NextRequest) {
       .select('role, has_admin_access, activation_status, is_active')
       .eq('id', user.id)
       .maybeSingle()
-    if (callerError || !caller || caller.activation_status !== 'active' || caller.is_active === false) {
+    if (callerError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+    if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

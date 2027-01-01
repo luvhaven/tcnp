@@ -2,6 +2,7 @@
 import { after, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { canSendDocumentsAnywhere } from './rules'
 import { reportServerError } from '@/lib/monitoring/report-server-error'
 
@@ -25,14 +26,17 @@ export function isSameOrigin(request: Request): boolean {
   return request.headers.get('origin') === new URL(request.url).origin
 }
 
+/** Who is asking, or the refusal to send back. A check that got no answer is a 503, never a refusal. */
 export async function getDocumentCaller() {
   const auth = await createClient()
   const { data: { user }, error: authError } = await auth.auth.getUser()
+  if (authError && isServerFault(authError)) return { error: documentError(ACCESS_NOT_CHECKED, 503) } as const
   if (authError || !user) return { error: documentError('Sign in to use documents', 401) } as const
   const { data: profile, error } = await auth.from('users')
     .select('id, role, has_admin_access, activation_status, is_active')
     .eq('id', user.id).maybeSingle()
-  if (error || !profile || profile.activation_status !== 'active' || profile.is_active !== true) {
+  if (error) return { error: documentError(ACCESS_NOT_CHECKED, 503) } as const
+  if (!profile || profile.activation_status !== 'active' || profile.is_active !== true) {
     return { error: documentError('Your account cannot use documents', 403) } as const
   }
   return {

@@ -1,7 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server'
 import { z } from 'zod'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit, getClientIp } from '@/lib/security/rate-limit'
+import { checkRateLimit, checkValueRateLimit, getClientIp } from '@/lib/security/rate-limit'
 import { clearResetCookie, hashResetToken, readResetToken } from '@/lib/security/reset-token'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/app/api/auth/password-rule'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
@@ -16,11 +16,6 @@ const confirmSchema = z.object({
 
 export async function POST(request: NextRequest) {
   try {
-    const rateCheck = await checkRateLimit(request, 'auth-reset-confirm', 6, 5 * 60 * 1000)
-    if (!rateCheck.success) {
-      return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes.' }, { status: 429 })
-    }
-
     let payload: unknown
     try {
       payload = await request.json()
@@ -39,6 +34,14 @@ export async function POST(request: NextRequest) {
         { error: 'No reset request was started in this browser. Please submit a new request.' },
         { status: 400 }
       )
+    }
+
+    // Counted only once the form is right, and tightly for this reset alone:
+    // other officers on the same Wi-Fi share only the wide limit.
+    const windowMs = 5 * 60 * 1000
+    if (!(await checkValueRateLimit(token, 'auth-reset-confirm', 6, windowMs)).success
+      || !(await checkRateLimit(request, 'auth-reset-confirm', 40, windowMs)).success) {
+      return NextResponse.json({ error: 'Too many attempts. Please wait a few minutes.' }, { status: 429 })
     }
 
     const { newPassword } = parsed.data

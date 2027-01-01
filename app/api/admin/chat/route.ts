@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { checkRateLimit } from '@/lib/security/rate-limit'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { isChatTeamValue, MUSIC_CHAT_TEAM, oscarSlugFromChatTeam } from '@/lib/chat-access'
@@ -43,14 +44,19 @@ function scoped(query: any, scope: Scope) {
   return query
 }
 
+/** A check that got no answer is a 503, so it is never shown as a refusal. */
+const notChecked = () => NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+
 async function caller() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  if (authError && isServerFault(authError)) return { error: notChecked() } as const
   if (!user) return { error: NextResponse.json({ error: 'Unauthorized' }, { status: 401 }) } as const
   const { data: profile, error } = await supabase.from('users')
     .select('role, has_admin_access, full_name, team, is_team_head, activation_status, is_active')
     .eq('id', user.id).maybeSingle()
-  if (error || !profile || profile.activation_status !== 'active' || profile.is_active !== true) {
+  if (error) return { error: notChecked() } as const
+  if (!profile || profile.activation_status !== 'active' || profile.is_active !== true) {
     return { error: NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 }) } as const
   }
   return { supabase, user, profile } as const
@@ -141,13 +147,15 @@ export async function POST(request: Request) {
     if (!platformAdmin) {
       // auth.uid() must be the actual caller, not the service-role identity.
       const { data: allowed, error } = await (supabase as any).rpc('can_access_chat_message', { target_message_id: messageId })
-      if (error || allowed !== true) return NextResponse.json({ error: 'Message not found or no longer accessible.' }, { status: 404 })
+      if (error) return notChecked()
+      if (allowed !== true) return NextResponse.json({ error: 'Message not found or no longer accessible.' }, { status: 404 })
     }
     const db = createAdminClient() as any
     const reader = platformAdmin ? db : supabase
     const { data: message, error: readError } = await reader.from('chat_messages')
       .select('id, sender_id, team, flagged, flagged_by, deleted_at').eq('id', messageId).maybeSingle()
-    if (readError || !message) return NextResponse.json({ error: 'Message not found or no longer accessible.' }, { status: 404 })
+    if (readError) return notChecked()
+    if (!message) return NextResponse.json({ error: 'Message not found or no longer accessible.' }, { status: 404 })
     const isAuthor = message.sender_id === user.id
     // Room moderators: a team's head in its team room, an Oscar's head in its Oscar room.
     const oscarSlug = oscarSlugFromChatTeam(message.team)

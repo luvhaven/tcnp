@@ -1,7 +1,8 @@
 import { createClient as createSupabaseClient } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit } from '@/lib/security/rate-limit'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
+import { checkRateLimit, checkUserRateLimit } from '@/lib/security/rate-limit'
 import { PASSWORD_MAX, PASSWORD_MIN } from '@/app/api/auth/password-rule'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
@@ -15,24 +16,23 @@ const bodySchema = z.object({
 
 export async function POST(request: Request) {
     try {
-        const limitCheck = await checkRateLimit(request, 'auth-change-password', 5, 5 * 60 * 1000)
-        if (!limitCheck.success) {
-            return NextResponse.json({ error: 'Too many attempts. Wait 5 minutes, then try again.' }, { status: 429 })
-        }
-
         const supabase = await createClient()
 
         // Verify the requesting user
-        const { data: { user } } = await supabase.auth.getUser()
+        const { data: { user }, error: authError } = await supabase.auth.getUser()
+        if (authError && isServerFault(authError)) {
+            return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+        }
         if (!user?.email) {
             return NextResponse.json({ error: 'Your session has ended. Sign in again, then change your password.' }, { status: 401 })
         }
 
-        const { data: account } = await supabase
+        const { data: account, error: accountError } = await supabase
             .from('users')
             .select('is_active, activation_status')
             .eq('id', user.id)
             .maybeSingle()
+        if (accountError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
         if (!account || account.is_active === false || account.activation_status !== 'active') {
             return NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 })
         }
@@ -47,6 +47,14 @@ export async function POST(request: Request) {
             return NextResponse.json({ error: 'New password must be different from the current one' }, { status: 400 })
         }
 
+        // Counted only once the form is right, and before the password is tried.
+        // Officers on one Wi-Fi share an address, so that limit is wide.
+        const windowMs = 5 * 60 * 1000
+        if (!(await checkUserRateLimit(user.id, 'auth-change-password', 5, windowMs)).success
+            || !(await checkRateLimit(request, 'auth-change-password', 40, windowMs)).success) {
+            return NextResponse.json({ error: 'Too many attempts. Wait 5 minutes, then try again.' }, { status: 429 })
+        }
+
         // Re-authenticate with the current password on a throwaway client, so a
         // hijacked session alone cannot change the password.
         const verifier = createSupabaseClient(
@@ -58,6 +66,18 @@ export async function POST(request: Request) {
             email: user.email,
             password: current_password,
         })
+        // The check runs on the server, so the sign-in service can be too busy for
+        // it, as on the login route. That is not a wrong password.
+        if (verifyError && (verifyError.status === 429 || verifyError.code === 'over_request_rate_limit')) {
+            return NextResponse.json(
+                { error: 'Too many sign-ins right now. Please wait a minute and try again.' },
+                { status: 429, headers: { 'Retry-After': '60' } }
+            )
+        }
+        if (verifyError && isServerFault(verifyError)) {
+            console.error('Current password check error:', verifyError)
+            return NextResponse.json({ error: 'Could not check your password. Please try again.' }, { status: 503 })
+        }
         if (verifyError || verified.user?.id !== user.id) {
             return NextResponse.json({ error: 'Current password is incorrect' }, { status: 400 })
         }

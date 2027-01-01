@@ -16,7 +16,8 @@ test('location privacy API requires authentication, same origin and the current 
  const calls = []
  const route = load('app/api/location-sharing/route.ts', {
   '@/lib/supabase/server': { createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, rpc: async (name, args) => { calls.push({ name, args }); if (name === 'set_location_sharing') enabled = args.sharing_enabled; return { data: enabled } } }) },
-  '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: false }) },
+  '@/lib/supabase/error-utils': load('lib/supabase/error-utils.ts', {}),
+  '@/lib/security/rate-limit': { checkUserRateLimit: async () => ({ success: false }) },
  })
  const req = (body, origin = 'https://tcnp.example') => new Request('https://tcnp.example/api/location-sharing', { method: 'POST', headers: { origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
  assert.equal((await route.POST(req({ enabled: false }, 'https://attacker.example'))).status, 403)

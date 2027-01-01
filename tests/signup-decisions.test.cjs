@@ -394,6 +394,7 @@ function toggleRoute(targetStatus) {
   const route = compile('app/api/officers/toggle-activation/route.ts', {
     'next/server': nextServer,
     '@/lib/supabase/server': { createClient: async () => session },
+    '@/lib/supabase/error-utils': compile('lib/supabase/error-utils.ts'),
     '@supabase/supabase-js': { createClient: () => admin },
     '@/lib/utils': utils,
     '@/lib/platform-owner': { isPermanentOwnerEmail: () => false },
