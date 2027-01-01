@@ -637,18 +637,20 @@ export function useChatConversation(scope: ConversationScope) {
   }, [readable, me?.id, programId, papaId, team, roomKey, supabase, scopeQuery, reconcileMessage, reconcileVisibleHistory, refreshOwnReads, queryClient, reactionKey, memberKey, loadMessages])
 
   const notifyMentions = useCallback(async (messageId: string) => {
-    try {
-      const send = () => fetch('/api/chat/mention-notifications', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId }),
-      })
-      const response = await send()
-      // One retry when the shared limit or the server refused: the route is
-      // idempotent per message, so a repeat can never notify twice.
-      if (response.status === 429 || response.status >= 500) {
-        await new Promise(resolve => window.setTimeout(resolve, 4000))
-        await send()
-      }
-    } catch { /* A notification failure never resends a delivered chat message. */ }
+    // keepalive: the alert still goes out when the officer leaves the app
+    // straight after sending.
+    const send = () => fetch('/api/chat/mention-notifications', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ messageId }), keepalive: true,
+    }).then(response => response.status, () => 0)
+    // The server takes one for ten minutes after the message.
+    for (const wait of [4_000, 15_000, 45_000, null]) {
+      const status = await send()
+      // Asked again after no answer, the shared limit or a server fault. The
+      // route is idempotent per message, so a repeat can never notify twice.
+      // Any other answer stands, and a failure never resends the message.
+      if (wait === null || !(status === 0 || status === 429 || status >= 500)) return
+      await new Promise(resolve => setTimeout(resolve, wait))
+    }
   }, [])
 
   const insertMessage = useCallback(
@@ -693,11 +695,11 @@ export function useChatConversation(scope: ConversationScope) {
         const { data: existing, error: existingError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE)).eq('id', draft.id).eq('sender_id', me.id).single()
         if (existingError || !existing) { dropShown(); throw sendError }
         if (mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== existing.id), normalizeMessage(existing)].sort(compareChatMessages))
-        if (chatIds(existing.mentions).length) void notifyMentions(existing.id)
+        if (chatIds(existing.mentions).length || existing.reply_to_id) void notifyMentions(existing.id)
         return
       }
       if (data && mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== data.id), normalizeMessage(data)].sort(compareChatMessages))
-      if (mentions.length && data?.id) void notifyMentions(data.id)
+      if ((mentions.length || draft.replyId) && data?.id) void notifyMentions(data.id)
     } finally { actionLock.current = false }
   }, [me, membersQuery.data, programId, papaId, team, supabase, scopeQuery, notifyMentions, insertMessage])
 
