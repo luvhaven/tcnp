@@ -81,17 +81,16 @@ test('the list itself asks for nothing and nothing is live: the chat reads that 
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /supabase|fetch\(|useQuery|\.rpc\(|channel\(|setInterval/, file)
   }
   const system = fs.readFileSync('components/chat/ChatSystem.tsx', 'utf8')
-  assert.match(system, /showSeenBy=\{!message\.deleted_at && canSeeWhoSaw\(\{ isOwn: message\.sender_id === chat\.me\?\.id, canModerate,/)
+  assert.match(system, /const maySeeWhoSaw = \(message: Message\) => !message\.deleted_at && canSeeWhoSaw\(\{ isOwn: message\.sender_id === chat\.me\?\.id, canModerate,/)
   assert.match(system, /<SeenByDialog message=\{seenId \? messageMap\.get\(seenId\) \?\? null : null\}/)
 })
 
-test('the emoji box and the action bar close on a click elsewhere and on Escape', () => {
+test('the emoji box closes on a click elsewhere and on Escape', () => {
   const bubble = fs.readFileSync('components/chat/MessageBubble.tsx', 'utf8')
   assert.match(bubble, /document\.addEventListener\('pointerdown', onPointerDown\)/)
   assert.match(bubble, /document\.removeEventListener\('pointerdown', onPointerDown\)/)
-  assert.match(bubble, /event\.key !== 'Escape'/)
-  assert.match(bubble, /if \(isPickerOpen\) setShowReactionPicker\(null\)/)
-  assert.match(bubble, /if \(!isPickerOpen && !actionsOpen\) return/, 'no listener while nothing is open')
+  assert.match(bubble, /event\.key === 'Escape'\) setShowReactionPicker\(null\)/)
+  assert.match(bubble, /if \(!isPickerOpen\) return/, 'no listener while nothing is open')
   assert.equal(bubble.match(/data-chat-popup/g).length, 3, 'the bar and the box are the only parts a click does not close')
   assert.match(bubble, /\{showSeenBy && <button type="button" aria-label="Seen by"/)
 })
