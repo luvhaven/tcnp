@@ -1,6 +1,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit } from '@/lib/security/rate-limit'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
+import { checkUserRateLimit } from '@/lib/security/rate-limit'
 import { newDeviceToken, validDeviceId } from '@/lib/location-device-token'
 
 export const runtime = 'nodejs'
@@ -18,6 +19,7 @@ async function caller(request: Request) {
   if (request.headers.get('origin') !== new URL(request.url).origin) return { error: reply({ error: 'Open TCNP to manage location sharing.' }, 403) }
   const db = await createClient()
   const { data: { user }, error } = await db.auth.getUser()
+  if (error && isServerFault(error)) return { error: reply({ error: ACCESS_NOT_CHECKED }, 503) }
   if (error || !user) return { error: reply({ error: 'Sign in to manage your location sharing.' }, 401) }
   const body = await request.json().catch(() => null)
   if (!validDeviceId(body?.deviceId)) return { error: reply({ error: 'This device could not be identified. Reopen TCNP and try again.' }, 400) }
@@ -27,7 +29,8 @@ async function caller(request: Request) {
 export async function POST(request: Request) {
   const auth = await caller(request)
   if ('error' in auth) return auth.error
-  if (!(await checkRateLimit(request, 'location-device-token', 20, 60_000)).success) return reply({ error: 'Please wait a moment before trying again.' }, 429)
+  // Per officer: at a muster everyone is on one Wi-Fi, which is one address.
+  if (!(await checkUserRateLimit(auth.user.id, 'location-device-token', 20, 60_000)).success) return reply({ error: 'Please wait a moment before trying again.' }, 429)
   const { token, hash } = newDeviceToken()
   const { error } = await (createAdminClient() as any).rpc('issue_location_device_token', {
     p_user_id: auth.user.id, p_device_id: auth.deviceId, p_token_hash: hash, p_platform: auth.platform,

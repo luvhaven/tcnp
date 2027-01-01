@@ -86,6 +86,35 @@ test('the shared parts, in a real React tree', { skip: !JSDOM && 'Install the is
     touch = false
   })
 
+  await t.test('with the keyboard up, a long form can be scrolled clear of it and nothing else moves', async () => {
+    const view = Object.assign(new window.EventTarget(), { height: 800, scale: 1 })
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 })
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: view })
+    const keyboard = (height, scale = 1) => { view.height = height; view.scale = scale; view.dispatchEvent(new window.Event('resize')) }
+    const open = async content => {
+      await mount(h(Dialog, { open: true, onOpenChange() {} }, h(DialogContent, null, h(DialogTitle, null, 'Add Papa'), h('input'))))
+      const panel = document.querySelector('[role="dialog"]')
+      Object.defineProperty(panel, 'clientHeight', { value: 760 })
+      // As a browser counts it: the room added below is part of what scrolls.
+      Object.defineProperty(panel, 'scrollHeight', { get: () => Math.max(760, content + (parseFloat(panel.style.getPropertyValue('--kb')) || 0)) })
+      return () => panel.style.getPropertyValue('--kb') || '0px'
+    }
+    let room = await open(1200)
+    assert.equal(room(), '0px')
+    keyboard(460); assert.equal(room(), '340px')
+    keyboard(420); assert.equal(room(), '380px', 'a taller keyboard')
+    keyboard(720); assert.equal(room(), '0px', 'a browser toolbar is not a keyboard')
+    keyboard(460); keyboard(400, 2); assert.equal(room(), '0px', 'nor is pinch-zoom')
+    keyboard(460); keyboard(800); assert.equal(room(), '0px', 'put away')
+    room = await open(500)
+    keyboard(460); assert.equal(room(), '0px', 'a short form is left where it is')
+    window.ReactNativeWebView = { postMessage() {} }
+    room = await open(1200)
+    keyboard(460); assert.equal(room(), '0px', 'the phone app makes room itself')
+    delete window.ReactNativeWebView
+    delete window.visualViewport
+  })
+
   await t.test('Escape used by an open list inside the dialog does not also close the dialog', async () => {
     const answers = []
     await mount(h(Dialog, { open: true, onOpenChange: open => answers.push(open) }, h(DialogContent, null, h(DialogTitle, null, 'T'), h('input'))))

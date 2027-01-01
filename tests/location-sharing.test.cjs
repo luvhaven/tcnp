@@ -62,7 +62,7 @@ function toggleDevice(config = {}) {
       return { ok: true, json: async () => ({ enabled: serverEnabled, userId: 'officer' }) }
     },
     require: name => {
-      if (name === '@/lib/native-shell') return { isNativeShell: () => Boolean(config.native), requestNativeLocationPermission: async () => config.native }
+      if (name === '@/lib/native-shell') return { isNativeShell: () => Boolean(config.native), isDesktopShell: () => Boolean(config.desktop), requestNativeLocationPermission: async () => config.native }
       // The status check reads Supabase directly, not /api/location-sharing.
       if (name === '@/lib/supabase/client') return { createClient: () => ({
         auth: { getSession: async () => ({ data: { session: { user: { id: 'officer' } } } }) },
@@ -205,6 +205,52 @@ test('inside the native app the switch asks the app for permission, not the brow
   assert.equal(denied.store.isLocationSharingEnabled(), false)
   assert.equal(denied.serverEnabled(), false)
   assert.match(denied.errors[0], /Allow location for TCNP in your phone settings/)
+})
+
+test('the Windows and Mac program never starts sharing, so it cannot switch the phone off', async () => {
+  const p = toggleDevice({ desktop: true })
+  const before = JSON.stringify(p.toggleModule.getLocationSharingStatus())
+  p.toggle(true); await settle()
+  assert.match(p.errors[0], /^Location sharing is for phones/)
+  assert.equal(p.errors.length, 1)
+  assert.equal(p.requests.length, 0, 'the computer is not asked where it is')
+  assert.equal(p.serverRequests.length, 0, 'nothing is said to the server: the phone goes on sharing')
+  assert.equal(JSON.stringify(p.toggleModule.getLocationSharingStatus()), before)
+  assert.equal(p.values.has('tcnp-location-unpublish-pending'), false)
+
+  p.toggle(false); await settle()
+  assert.deepEqual(p.serverRequests.map(request => JSON.parse(request.body).enabled), [false], 'turning it off still works')
+  assert.equal(p.errors.length, 1)
+})
+
+test('the prompt to share from this phone is not shown in the Windows and Mac program', () => {
+  const prompt = desktop => compile('components/tracking/LocationResumePrompt.tsx', { require: name => ({
+    react: { useState: value => [value, () => {}], useSyncExternalStore: (_, read) => read() },
+    'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    'lucide-react': {}, '@/components/ui/button': {},
+    '@/lib/native-shell': { isDesktopShell: () => desktop },
+    '@/hooks/useLocationSharing': { useLocationSharing: () => ({ enabled: false, pending: false, setEnabled() {} }) },
+    '@/lib/location-toggle': { getServerSharing: () => true, getServerSharingSnapshot: () => null, subscribeToServerSharing: () => () => {} },
+  })[name] }).LocationResumePrompt()
+  assert.ok(prompt(false))
+  assert.equal(prompt(true), null)
+})
+
+test('from the Windows and Mac program an officer can stop the sharing of a lost phone', () => {
+  const asked = []
+  const control = (desktop, server, enabled = false) => compile('components/tracking/LocationSharingControl.tsx', { require: name => ({
+    react: { useId: () => 'x', useSyncExternalStore: (_, read) => read() },
+    'react/jsx-runtime': { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
+    '@/components/ui/button': { Button: 'Button' }, '@/components/ui/label': { Label: 'Label' }, '@/components/ui/switch': { Switch: 'Switch' },
+    '@/lib/native-shell': { isDesktopShell: () => desktop },
+    '@/hooks/useLocationSharing': { useLocationSharing: () => ({ enabled, checked: enabled, pending: false, error: null, setEnabled: value => asked.push(value) }) },
+    '@/lib/location-toggle': { getServerSharing: () => server, getServerSharingSnapshot: () => null, subscribeToServerSharing: () => () => {} },
+  })[name] }).LocationSharingControl()
+  const button = control(true, true).props.children.at(-1)
+  assert.equal(button.type, 'Button')
+  button.props.onClick()
+  assert.deepEqual(asked, [false])
+  for (const view of [control(false, true), control(true, false), control(true, null)]) assert.equal(view.props.children.at(-1).type, 'Switch')
 })
 
 test('a saved opt-out survives reloads and synchronizes subscribers', () => {

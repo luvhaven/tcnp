@@ -147,7 +147,8 @@ function companionRoute({ user = { id: USER }, row = null, rpcError = null, sele
       rpc: async (name, args) => { rpc.push([name, args]); return { error: rpcError } },
       from: table => { filters.push(['from', table]); return query },
     }) },
-    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }) },
+    '@/lib/supabase/error-utils': load('lib/supabase/error-utils.ts'),
+    '@/lib/security/rate-limit': { checkUserRateLimit: async () => ({ success: true }) },
     '@/lib/location-device-token': tokens,
     '@/lib/location-companion': companion,
   })

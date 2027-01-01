@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { canAccessCommandCentre, isAdmin } from '@/lib/utils'
 import { fetchActiveUnitMemberships, unitAccess } from '@/lib/unit-access'
@@ -69,6 +70,7 @@ export async function GET(request: Request) {
   try {
     const supabase = await createClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
     if (authError || !user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { data: caller, error: callerError } = await supabase
@@ -77,7 +79,8 @@ export async function GET(request: Request) {
       .eq('id', user.id)
       .maybeSingle()
 
-    if (callerError || !caller || caller.activation_status !== 'active' || caller.is_active === false) {
+    if (callerError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+    if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
       return NextResponse.json({ error: 'Active account required' }, { status: 403 })
     }
     // Command, administrators and Alpha (the Eagle Square unit) follow Papa

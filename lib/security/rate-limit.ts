@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+
 /**
  * In-memory IP-based rate limiter for API routes.
  * Note: In a true multi-region serverless environment (like Vercel Edge), 
@@ -136,8 +138,24 @@ export async function checkUserRateLimit(
     limit: number,
     windowMs: number
 ): Promise<RateLimitResult> {
-    const key = `${endpointName}:user:${userId}`;
+    return limitOne(`${endpointName}:user:${userId}`, limit, windowMs);
+}
 
+/**
+ * Rate-limits one person who is not signed in, by what they sent: an email
+ * address or a reset token. It is hashed here, because keys are stored.
+ */
+export async function checkValueRateLimit(
+    value: string,
+    endpointName: string,
+    limit: number,
+    windowMs: number
+): Promise<RateLimitResult> {
+    const hash = createHash('sha256').update(`${endpointName}:${value}`, 'utf8').digest('hex');
+    return limitOne(`${endpointName}:value:${hash}`, limit, windowMs);
+}
+
+async function limitOne(key: string, limit: number, windowMs: number): Promise<RateLimitResult> {
     const local = rateLimit(key, limit, windowMs);
     if (!local.success) return local;
 

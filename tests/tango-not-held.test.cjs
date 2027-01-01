@@ -51,3 +51,17 @@ test('with only trips that never ran, the board says nothing is moving', skip, a
     for (const needed of [/programs:programs!program_id\(status,end_date\)/, /\betd\b/, /\bscheduled_departure\b/, /\bcreated_at\b/]) assert.match(columns, needed, `${table} reads what the rule needs`)
   }
 })
+
+test('an officer who declined a journey is not named as being on duty for it', () => {
+  const source = require('node:fs').readFileSync('components/tango/TangoOperations.tsx', 'utf8').match(/export (function dutyNames[\s\S]+?\r?\n\}\r?\n)/)[1]
+  const ts = require('typescript')
+  const dutyNames = new Function(`${ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText}; return dutyNames`)()
+  const journey = { id: 'j1', assigned_do_id: 'u1', assigned_do: { full_name: 'Ada Obi' }, assigned_duty_officer: null }
+  const duty = (user_id, status, rest = {}) => ({ journey_id: 'j1', user_id, status, is_lead: false, users: { full_name: user_id }, ...rest })
+  const names = team => dutyNames(journey, team)
+  assert.deepEqual(names([]), ['Ada Obi'], 'no team yet: the officer on the journey')
+  assert.deepEqual(names([duty('u1', 'rejected')]), [])
+  assert.deepEqual(names([duty('u2', 'rejected')]), ['Ada Obi'], 'somebody else declined')
+  assert.deepEqual(names([duty('u2', 'confirmed'), duty('u3', 'assigned', { is_lead: true }), duty('u1', 'removed')]), ['u3', 'u2'])
+  assert.deepEqual(names([duty('u1', 'rejected', { journey_id: 'j2' })]), ['Ada Obi'], 'declined another journey')
+})

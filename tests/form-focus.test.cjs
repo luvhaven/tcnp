@@ -49,6 +49,7 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
       module: mod, exports: mod.exports, document, window: dom.window, navigator: dom.window.navigator, console,
       require(name) {
         if (name === '@/lib/utils') return { cn: require('clsx').clsx, normalizeOscarLabel: value => value }
+        if (name === '@/lib/native-shell') return { isNativeShell: () => false }
         if (name === '@/hooks/useCurrentUser') return { useCurrentUser: () => ({ data: currentUser, isLoading: false }) }
         if (name === '@/hooks/useUnitAccess') return { useMyUnitMemberships: () => ({ memberships: [] }) }
         if (name === '@/lib/second-oscar') return { oscarLabel: slug => slug, unitSlugForOscarLabel: () => null }

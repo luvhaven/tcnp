@@ -17,6 +17,7 @@
 import { UserFacingError } from '@/lib/notify'
 import { mustSave, NOTHING_SAVED } from '@/lib/save-check'
 import { papaNameKey, phoneKey } from '@/lib/papa-reuse'
+import { isOpenProgramme } from '@/lib/use-programmes'
 
 type Client = { from: (table: string) => any; rpc?: (name: string, args: Record<string, unknown>) => any }
 
@@ -41,6 +42,14 @@ export function cheetahWithPlate<T extends FleetCheetah>(plate: string, cheetahs
   if (key.length < 4 || !/\d/.test(key)) return undefined
   return cheetahs.find(cheetah => plateKey(cheetah.registration_number) === key || plateKey(cheetah.reg_no) === key)
 }
+
+/**
+ * True when the Cheetah was last on a programme that is over, so it is at rest
+ * until it is put on another. One on no programme, or on one whose status could
+ * not be read, is not.
+ */
+export const onFinishedProgramme = (cheetah: { programs?: { status?: string | null } | null }) =>
+  Boolean(cheetah.programs?.status) && !isOpenProgramme({ status: cheetah.programs!.status! })
 
 /** A driver already on record with this phone number, however it was written. */
 export function driverWithPhone<T extends FleetDriver>(phone: string, drivers: readonly T[]): T | undefined {

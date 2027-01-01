@@ -842,7 +842,7 @@ export default function JourneyStatusTable() {
                 toast.warning('Not recorded', { description: 'There is no open emergency to acknowledge, or acknowledgements are not switched on yet.' })
             }
         } catch (error) {
-            toast.error('Not acknowledged', { description: friendlyErrorMessage(error, 'Check your connection and try again.') })
+            toast.error('Not acknowledged', { description: friendlyErrorMessage(error, 'Please try again.') })
         } finally {
             setAcknowledgingId(null)
         }

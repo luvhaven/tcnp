@@ -74,3 +74,43 @@ test('the installer keeps one file name, so the download link never goes stale',
   assert.match(fs.readFileSync('.vercelignore', 'utf8'), /^desktop$/m)
   assert.match(fs.readFileSync('eslint.config.mjs', 'utf8'), /'desktop\/\*\*'/)
 })
+
+test('the "Can’t reach TCNP" page tries again by itself, and never takes an officer off a working screen', () => {
+  const handlers = {}, loaded = [], waits = new Map()
+  let ready, current = '', next = 0
+  const contents = {
+    on: (name, handler) => { handlers[name] = handler }, once() {}, setWindowOpenHandler() {}, isDestroyed: () => false, reload() {},
+    getURL: () => current, navigationHistory: {},
+    loadURL: async url => { loaded.push(url); current = url }, loadFile: async () => { loaded.push('offline'); current = 'file:///C:/app/offline.html' },
+  }
+  class BrowserWindow {
+    webContents = contents
+    on() {} once() {} maximize() {} isDestroyed() { return false }
+    static getAllWindows() { return [] }
+  }
+  const electron = {
+    app: { requestSingleInstanceLock: () => true, on() {}, whenReady: () => ({ then: run => { ready = run } }), setAppUserModelId() {}, getVersion: () => '1.0.1', getPath: () => 'nowhere', quit() {} },
+    BrowserWindow, Menu: { setApplicationMenu() {}, buildFromTemplate: () => ({}) }, shell: {},
+    session: { defaultSession: { getUserAgent: () => 'x', setUserAgent() {}, setPermissionRequestHandler() {}, setPermissionCheckHandler() {} } },
+  }
+  vm.runInNewContext(main, {
+    require: name => name === 'electron' ? electron : require(name), process: { argv: [], platform: 'win32', stdout: process.stdout }, __dirname: 'C:/app', URL, console,
+    setTimeout: run => { waits.set(++next, run); return next }, clearTimeout: id => waits.delete(id),
+  })
+  ready()
+  const elapse = () => { const due = [...waits.values()]; waits.clear(); due.forEach(run => run()) }
+  const fail = (code = -106) => handlers['did-fail-load']({}, code, '', 'https://tcnp.vercel.app/', true)
+  assert.deepEqual(loaded, ['https://tcnp.vercel.app'])
+
+  fail()
+  assert.equal(waits.size, 1)
+  elapse()
+  assert.deepEqual(loaded.slice(1), ['offline', 'https://tcnp.vercel.app'], 'asked again by itself')
+  fail(); fail()
+  assert.equal(waits.size, 1, 'one try at a time')
+  current = 'https://tcnp.vercel.app/chat'
+  elapse()
+  assert.equal(current, 'https://tcnp.vercel.app/chat', 'the officer got in meanwhile')
+  fail(-3)
+  assert.equal(waits.size, 0, 'a page replaced by another is not a failure')
+})

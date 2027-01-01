@@ -30,6 +30,8 @@ class SyncService {
     private sendingId: string | null = null
     private sentIds: Set<string> = new Set()
     private discardedIds: Set<string> = new Set()
+    /** Refused, on a phone that could not write that down (it may be full). */
+    private refusedIds: Set<string> = new Set()
 
     // Removes a queued entry unless it has already gone to the server.
     // 'sent' means the background sync delivered it before the discard;
@@ -71,7 +73,7 @@ class SyncService {
                 pending = await offlineQueue.getAllPending()
                 // A refused entry waits for the officer: sent every 30 seconds
                 // for ever, it was a request and a failure each time.
-                if (!options.refused) pending = pending.filter(entry => !entry.refused)
+                if (!options.refused) pending = pending.filter(entry => !entry.refused && !this.refusedIds.has(entry.id))
                 if (pending.length === 0) return
             } catch (e) {
                 console.warn('Sync skipped - queue not available', e)
@@ -104,20 +106,27 @@ class SyncService {
                     if (currentAuthError || currentUser?.id !== submission.ownerId) break
                     // The snapshot may be stale: skip anything discarded since it was taken.
                     if (this.discardedIds.has(submission.id)) continue
-                    this.sendingId = submission.id
-                    await this.syncSubmission(supabase, submission)
-                    this.sentIds.add(submission.id)
+                    // Received earlier, but the phone could not take it off the
+                    // list then: it only has to be removed, never sent again.
+                    if (!this.sentIds.has(submission.id)) {
+                        this.sendingId = submission.id
+                        await this.syncSubmission(supabase, submission)
+                        this.sentIds.add(submission.id)
+                    }
                     await offlineQueue.removeFromQueue(submission.id)
                     processed++
                 } catch (error) {
                     console.error(`Failed to sync ${submission.type}:`, error)
                     // Preserve failed submissions; never discard data.
                     const reason = refusalReason(error)
+                    // A phone that cannot write this down must not hold up the
+                    // reports behind it, which may still go out.
                     if (reason) {
-                        await offlineQueue.markRefused(submission.id, reason)
+                        await offlineQueue.markRefused(submission.id, reason).catch(() => { this.refusedIds.add(submission.id) })
                         refusals.push(reason)
                     } else {
-                        await offlineQueue.incrementRetry(submission.id)
+                        this.refusedIds.delete(submission.id)
+                        await offlineQueue.incrementRetry(submission.id).catch(() => undefined)
                         errors++
                     }
                 } finally {
@@ -237,8 +246,10 @@ class SyncService {
     async getPendingCount(): Promise<number> {
         try {
             return await offlineQueue.getQueueCount()
-        } catch (e) {
-            return 0
+        } catch {
+            // "Could not read" is not "nothing waiting": 0 took the "not sent"
+            // notice away, and let an officer log out without a warning.
+            return (await offlineQueue.lastKnown().catch(() => null))?.count ?? 0
         }
     }
 
@@ -246,8 +257,8 @@ class SyncService {
         try {
             const pending = await offlineQueue.getAllPending()
             return pending.some(sub => sub.isEmergency)
-        } catch (e) {
-            return false
+        } catch {
+            return (await offlineQueue.lastKnown().catch(() => null))?.emergency ?? false
         }
     }
 }

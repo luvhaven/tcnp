@@ -94,7 +94,7 @@ test('inside the app Back closes what is open first, and exports reach the share
 test('phone dialogs are bottom sheets and small controls get a thumb-sized floor', () => {
   const dialog = fs.readFileSync('components/ui/dialog.tsx', 'utf8')
   assert.match(dialog, /flex items-end justify-center[^"]*sm:items-center/)
-  assert.match(dialog, /max-sm:rounded-t-2xl[^"]*max-sm:pb-\[calc\(1rem\+var\(--safe-bottom\)\)\]/)
+  assert.match(dialog, /max-sm:rounded-t-2xl[^"]*max-sm:pb-\[calc\(1rem\+var\(--safe-bottom\)\+var\(--kb,0px\)\)\]/)
   const css = fs.readFileSync('app/globals.css', 'utf8')
   assert.match(css, /@media \(pointer: coarse\) and \(max-width: 639px\) \{[\s\S]*?min-height: 44px;/)
   assert.match(css, /@media \(hover: hover\) \{\s*\.card-hover:hover/)
@@ -137,4 +137,21 @@ test('with the header hidden, the bell, location switch and Log out are in the M
   assert.doesNotMatch(css, /\[data-(immersive|headerless)\] \.app-header \{\s*display: none/)
   assert.match(css, /\.app-header \.notification-panel \{\s*visibility: visible;/)
   assert.match(fs.readFileSync('components/notifications/NotificationCenter.tsx', 'utf8'), /window\.addEventListener\(OPEN_NOTIFICATIONS_EVENT, openInbox\)/)
+})
+
+test('"Take a photo" is offered: the app may not declare a camera permission it never asks for', () => {
+  // Android refuses the camera to an app that lists CAMERA but was not granted
+  // it, and the web view then leaves the camera out of the choices without a
+  // word. An app that does not list it hands over to the phone's own camera.
+  const { permissions, blockedPermissions } = JSON.parse(fs.readFileSync('mobile/app.json', 'utf8')).expo.android
+  assert.equal(permissions.some(name => /CAMERA/.test(name)), false)
+  assert.ok(blockedPermissions.includes('android.permission.CAMERA'), 'a library must not bring it back')
+})
+
+test('the start screen tries again by itself, slower each time, and does not blame the internet', () => {
+  assert.match(app, /const RETRY_AFTER_MS = \[5_000, 10_000, 20_000, 30_000\]/)
+  assert.match(app, /if \(!failed\) return\s+const again = \(\) => \{ tries\.current \+= 1; retry\(\) \}/)
+  assert.match(app, /state === 'active'\) again\(\)/, 'and at once when the officer comes back')
+  assert.match(app, /if \(!loaded \|\| failed\) return\s+const timer = setTimeout\(\(\) => \{ tries\.current = 0 \}, 10_000\)/)
+  assert.doesNotMatch(app, /Check your internet/)
 })

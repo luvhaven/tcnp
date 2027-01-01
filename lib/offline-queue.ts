@@ -30,8 +30,30 @@ export class OutboxOwnerUnknownError extends Error {
     }
 }
 
+const STORAGE_UNAVAILABLE = 'Offline storage is unavailable. Keep this form open and retry when connected.'
+
+/** A phone can leave the request to open its storage unanswered. Nobody waits on it for longer than this. */
+const OPEN_LIMIT_MS = 5000
+/** The same for reading. Saving has no limit: a late success must not be called a failure. */
+const READ_LIMIT_MS = 8000
+
+/**
+ * The phone dropped the connection to its storage, which iPhones do after time
+ * in the background ("Connection to Indexed Database server lost"). Nothing is
+ * wrong with what is saved: a new connection reads and writes it again.
+ */
+function connectionLost(error: unknown): boolean {
+    const { name, message } = (error ?? {}) as { name?: unknown; message?: unknown }
+    return name === 'InvalidStateError' || name === 'UnknownError' || name === 'AbortError'
+        || /server lost|connection (?:is|was) (?:closed|closing|lost)/i.test(String(message ?? ''))
+}
+
 class OfflineQueueManager {
     private db: IDBDatabase | null = null
+    /** The open that is under way, shared by everyone who needs the storage meanwhile. */
+    private opening: Promise<void> | null = null
+    /** What was waiting when the phone could last be read, and whose it was. */
+    private lastRead: { ownerId: string; count: number; emergency: boolean } | null = null
     private isSupported: boolean = false
     // Lets UI (e.g. the My Operations "N queued" pill) refresh the moment an
     // entry is saved or replayed instead of waiting for its next poll.
@@ -68,19 +90,37 @@ class OfflineQueueManager {
             console.warn('IndexedDB not supported on this device or in current browsing mode.')
             return
         }
+        if (this.db) return
+        this.opening ??= this.open().finally(() => { this.opening = null })
+        return this.opening
+    }
 
-        return new Promise((resolve, reject) => {
+    /** Always settles. When it fails, `db` stays empty and the next caller tries again. */
+    private open(): Promise<void> {
+        return new Promise(resolve => {
+            const limit = setTimeout(() => {
+                console.warn('IndexedDB did not answer.')
+                resolve()
+            }, OPEN_LIMIT_MS)
+            const finish = () => { clearTimeout(limit); resolve() }
             try {
                 const request = indexedDB.open(DB_NAME, DB_VERSION)
 
                 request.onerror = () => {
                     console.warn('IndexedDB failed to open:', request.error)
-                    this.isSupported = false // Disable further IndexedDB operations
-                    resolve() // Don't reject, just disable and resolve
+                    finish()
                 }
                 request.onsuccess = () => {
-                    this.db = request.result
-                    resolve()
+                    const db = request.result
+                    // Answered after the limit, when a later try already has one.
+                    if (this.db) { db.close(); finish(); return }
+                    // Closed by the phone, or needed by a newer version of the
+                    // app. Only this connection is let go: the news can arrive
+                    // after a fresh one has taken its place.
+                    db.onclose = () => { if (this.db === db) this.db = null }
+                    db.onversionchange = () => { this.release(db) }
+                    this.db = db
+                    finish()
                 }
 
                 request.onupgradeneeded = (event) => {
@@ -94,10 +134,49 @@ class OfflineQueueManager {
                 }
             } catch (error) {
                 console.warn('IndexedDB initialization error:', error)
-                this.isSupported = false // Disable further IndexedDB operations
-                resolve() // Don't crash the app, just disable and resolve
+                finish()
             }
         })
+    }
+
+    private release(db: IDBDatabase): void {
+        if (this.db === db) this.db = null
+        try { db.close() } catch { /* It is gone already. */ }
+    }
+
+    private async connection(): Promise<IDBDatabase> {
+        if (!this.db) await this.init()
+        if (!this.db) throw new Error(STORAGE_UNAVAILABLE)
+        return this.db
+    }
+
+    /**
+     * Runs `work` on the saved reports and answers once the phone has it for
+     * good. If the connection turns out to be lost it is opened again and the
+     * work is done once more, so every `work` must be safe to do twice: the
+     * first may have gone through without the phone being able to say so.
+     */
+    private async inStore<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore, done: (result: T) => void) => void): Promise<T> {
+        const attempt = (db: IDBDatabase) => new Promise<T>((resolve, reject) => {
+            let result: T
+            const transaction = db.transaction([STORE_NAME], mode)
+            // Unanswered, it held up every report after it until TCNP was reopened.
+            const limit = mode === 'readonly' ? setTimeout(() => reject(Object.assign(new Error('The phone did not answer.'), { name: 'AbortError' })), READ_LIMIT_MS) : undefined
+            const fail = (error: unknown) => { clearTimeout(limit); reject(error) }
+            transaction.oncomplete = () => { clearTimeout(limit); resolve(result) }
+            transaction.onerror = event => fail((event.target as IDBRequest | null)?.error ?? new Error('The phone could not read or save your reports.'))
+            transaction.onabort = () => fail(transaction.error ?? Object.assign(new Error('Offline save was not committed.'), { name: 'AbortError' }))
+            work(transaction.objectStore(STORE_NAME), value => { result = value })
+        })
+        const db = await this.connection()
+        try {
+            return await attempt(db)
+        } catch (error) {
+            if (this.db === db && !connectionLost(error)) throw error
+            console.warn('IndexedDB connection lost, opening it again:', error)
+            this.release(db)
+            return attempt(await this.connection())
+        }
     }
 
     /**
@@ -114,8 +193,9 @@ class OfflineQueueManager {
     }
 
     async addToQueue(type: QueuedSubmission['type'], data: any, about?: string): Promise<string> {
-        if (!this.db) await this.init()
-        if (!this.db) throw new Error('Offline storage is unavailable. Keep this form open and retry when connected.')
+        // The storage may already be opening for someone else, with little of that
+        // wait left. A report gets a full one of its own.
+        await this.connection().catch(() => this.connection())
         const ownerId = await this.currentOwner()
         if (!ownerId) throw new Error('Sign in before saving an offline submission.')
 
@@ -133,60 +213,56 @@ class OfflineQueueManager {
             retries: 0
         }
 
-        return new Promise((resolve, reject) => {
-            try {
-                const transaction = this.db!.transaction([STORE_NAME], 'readwrite')
-                const store = transaction.objectStore(STORE_NAME)
-                const request = store.add(submission)
-
-                transaction.oncomplete = () => {
-                    resolve(submission.id)
-                    this.notifyChange()
-                }
-                transaction.onabort = () => reject(new Error('Offline save was not committed.'))
-                request.onerror = () => {
-                    console.warn('Failed to add to queue:', request.error)
-                    reject(request.error || new Error('Offline save failed.'))
-                }
-            } catch (error) {
-                console.warn('Queue add error:', error)
-                reject(error)
-            }
-        })
+        // put, not add, under the id chosen above: should the first try have been
+        // saved after all, the second writes the same report over itself. With
+        // add it failed, and the officer was told a saved report was not saved.
+        try {
+            await this.inStore<void>('readwrite', store => { store.put(submission) })
+        } catch (error) {
+            console.warn('Failed to add to queue:', error)
+            throw error
+        }
+        const before = this.lastRead?.ownerId === ownerId ? this.lastRead : null
+        this.lastRead = { ownerId, count: (before?.count ?? 0) + 1, emergency: Boolean(before?.emergency || isEmergency) }
+        this.notifyChange()
+        return submission.id
     }
 
     async getAllPending(): Promise<QueuedSubmission[]> {
-        if (!this.db) await this.init()
-        if (!this.db) return []
+        // No storage at all (an old private window): nothing was ever saved here.
+        if (!this.isSupported) return []
+        await this.connection()
         // Never answer "nothing waiting" when the phone cannot tell: a saved
         // emergency would look as if it had been sent.
         const ownerId = await this.currentOwner()
         if (!ownerId) throw new OutboxOwnerUnknownError()
 
-        return new Promise((resolve, reject) => {
-            const transaction = this.db!.transaction([STORE_NAME], 'readonly')
-            const store = transaction.objectStore(STORE_NAME)
+        const entries = await this.inStore<QueuedSubmission[]>('readonly', (store, done) => {
             const request = store.getAll()
-
-            request.onsuccess = () => resolve(request.result.filter((entry: QueuedSubmission) => entry.ownerId === ownerId))
-            request.onerror = () => reject(request.error)
+            request.onsuccess = () => done(request.result)
         })
+        const own = entries.filter(entry => entry.ownerId === ownerId)
+        this.lastRead = { ownerId, count: own.length, emergency: own.some(entry => entry.isEmergency) }
+        return own
+    }
+
+    /**
+     * For when the phone cannot be read just now: what was waiting the last
+     * time it could. Only ever the signed-in officer's own; on a shared phone
+     * the next officer is never shown someone else's.
+     */
+    async lastKnown(): Promise<{ count: number; emergency: boolean }> {
+        const ownerId = await this.currentOwner()
+        if (!ownerId || this.lastRead?.ownerId !== ownerId) {
+            this.lastRead = null
+            return { count: 0, emergency: false }
+        }
+        return { count: this.lastRead.count, emergency: this.lastRead.emergency }
     }
 
     async removeFromQueue(id: string): Promise<void> {
-        if (!this.db) await this.init()
-
-        return new Promise((resolve, reject) => {
-            const transaction = this.db!.transaction([STORE_NAME], 'readwrite')
-            const store = transaction.objectStore(STORE_NAME)
-            const request = store.delete(id)
-
-            request.onsuccess = () => {
-                resolve()
-                this.notifyChange()
-            }
-            request.onerror = () => reject(request.error)
-        })
+        await this.inStore<void>('readwrite', store => { store.delete(id) })
+        this.notifyChange()
     }
 
     /**
@@ -214,25 +290,15 @@ class OfflineQueueManager {
     }
 
     private async changeEntry(id: string, change: (submission: QueuedSubmission) => void): Promise<void> {
-        if (!this.db) await this.init()
-
-        return new Promise((resolve, reject) => {
-            const transaction = this.db!.transaction([STORE_NAME], 'readwrite')
-            const store = transaction.objectStore(STORE_NAME)
-            const getRequest = store.get(id)
-
-            getRequest.onsuccess = () => {
-                const submission = getRequest.result
-                if (submission) {
-                    change(submission)
-                    const putRequest = store.put(submission)
-                    putRequest.onsuccess = () => resolve()
-                    putRequest.onerror = () => reject(putRequest.error)
-                } else {
-                    resolve()
-                }
+        // Done twice after a lost connection, it may count one attempt as two: harmless.
+        await this.inStore<void>('readwrite', store => {
+            const request = store.get(id)
+            request.onsuccess = () => {
+                const submission = request.result
+                if (!submission) return
+                change(submission)
+                store.put(submission)
             }
-            getRequest.onerror = () => reject(getRequest.error)
         })
     }
 
@@ -241,19 +307,8 @@ class OfflineQueueManager {
     }
 
     async clearQueue(): Promise<void> {
-        if (!this.db) await this.init()
-
-        return new Promise((resolve, reject) => {
-            const transaction = this.db!.transaction([STORE_NAME], 'readwrite')
-            const store = transaction.objectStore(STORE_NAME)
-            const request = store.clear()
-
-            request.onsuccess = () => {
-                resolve()
-                this.notifyChange()
-            }
-            request.onerror = () => reject(request.error)
-        })
+        await this.inStore<void>('readwrite', store => { store.clear() })
+        this.notifyChange()
     }
 }
 

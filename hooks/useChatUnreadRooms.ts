@@ -115,11 +115,12 @@ export function noteChatRoomRead(roomId: string): number {
  * Clears a room's marker and tells the Chat badge, which takes the cleared
  * messages off its number at once. `settled` is false while the receipts are
  * still on their way to the database, and true once they are saved (or the
- * attempt is over): only then does the badge count again.
+ * attempt is over): only then does the badge count again. `left`: the officer
+ * has already left the room, so its alerts in the inbox may not have been seen.
  */
-export function announceChatRoomRead(roomId: string, settled: boolean): number {
+export function announceChatRoomRead(roomId: string, settled: boolean, left = false): number {
   const cleared = noteChatRoomRead(roomId)
-  tellBadge(cleared, settled, roomId)
+  tellBadge(cleared, settled, left ? undefined : roomId)
   return cleared
 }
 

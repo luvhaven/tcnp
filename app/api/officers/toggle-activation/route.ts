@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient as createServerClient } from '@/lib/supabase/server'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { createClient } from '@supabase/supabase-js'
 import { isPlatformAdministrator, platformAuthorityRank } from '@/lib/utils'
 import { isPermanentOwnerEmail } from '@/lib/platform-owner'
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
     // 1. Verify caller is authenticated, active, and is an admin
     const supabase = await createServerClient()
     const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
 
     if (authError || !user) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
@@ -28,9 +30,10 @@ export async function POST(request: Request) {
       .from('users')
       .select('role, has_admin_access, activation_status, is_active')
       .eq('id', user.id)
-      .single()
+      .maybeSingle()
 
-    if (callerError || !callerRow) {
+    if (callerError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+    if (!callerRow) {
       return NextResponse.json({ error: 'Could not verify caller role' }, { status: 403 })
     }
 

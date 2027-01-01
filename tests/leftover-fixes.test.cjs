@@ -67,7 +67,7 @@ async function confirmReset({ account, approvedBy, approver }) {
   const { POST } = load('app/api/auth/reset-password/confirm/route.ts', {
     'next/server': { NextResponse: Response },
     '@/lib/supabase/admin': { createAdminClient: () => ({ from: table, rpc: async () => ({ error: null }), auth: { admin: { updateUserById: async () => { wrote.push(['auth', 'password']); return { error: null } } } } }) },
-    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }), getClientIp: () => '127.0.0.1' },
+    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: true }), checkValueRateLimit: async () => ({ success: true }), getClientIp: () => '127.0.0.1' },
     '@/lib/security/reset-token': { clearResetCookie() {}, hashResetToken: value => value, readResetToken: () => 'token' },
     '@/app/api/auth/password-rule': { PASSWORD_MIN: 8, PASSWORD_MAX: 72 },
     '@/lib/platform-owner': { isPermanentOwnerEmail: () => false },

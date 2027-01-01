@@ -135,6 +135,13 @@ export const isServerFault = (error: unknown): boolean => {
   return typeof code !== 'string' || code === '' || /^(08|53|57)...$|^55P03$|^40P01$|^PGRST00[0-3]$/.test(code)
 }
 
+/**
+ * What a route answers, with a 503, when the check of who is asking got no
+ * answer. A 401 or 403 is only for a true answer, because the screens act on
+ * it: chat, for one, closes the room.
+ */
+export const ACCESS_NOT_CHECKED = 'Could not check your access. Please retry.'
+
 /** How many times a read whose connection dropped is worth attempting. */
 const TRANSIENT_ATTEMPT_LIMIT = 3
 
@@ -157,7 +164,7 @@ const sleep = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolv
  *
  * `wait` is injectable so tests do not sleep.
  */
-export const retryTransientRead = async <T>(
+export const retryTransientRead = async <T,>(
   run: () => Promise<T>,
   options: { attempts?: number; wait?: (ms: number) => Promise<void> } = {}
 ): Promise<T> => {

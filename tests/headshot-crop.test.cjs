@@ -20,6 +20,7 @@ function makeLoader({ globals, stubs }) {
       module: mod, exports: mod.exports, console, Promise, setTimeout, clearTimeout, ...globals,
       require(name) {
         if (stubs[name]) return stubs[name]
+        if (name === '@/lib/native-shell') return { isNativeShell: () => false }
         if (name === '@/lib/headshot-image') return load('lib/headshot-image.ts')
         if (name === '@/lib/headshot-framing') return load('lib/headshot-framing.ts')
         if (name.startsWith('@/components/ui/')) return load(name.replace('@/', '') + '.tsx')

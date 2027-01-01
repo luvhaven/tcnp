@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MessagesSquare, RefreshCw } from 'lucide-react'
 import type { ChatRoomSummary } from '@/lib/chat-access'
 import { NO_UNREAD_ROOMS, type UnreadRooms } from '@/lib/chat-unread-rooms'
+import { isNativeShell } from '@/lib/native-shell'
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -44,11 +45,15 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
   }, [fullScreen])
 
   const tallest = useRef(0)
+  const width = useRef(0)
   useEffect(() => {
     const update = () => {
       const frame = frameRef.current
       if (!frame) return
       const height = window.visualViewport?.height ?? window.innerHeight
+      // Turned on its side a phone is half as tall, which is not a keyboard:
+      // measured against upright, the tab bar stayed hidden until it was turned back.
+      if (window.innerWidth !== width.current) { width.current = window.innerWidth; tallest.current = 0 }
       // Compare with the tallest the window has been. In a browser only the
       // visual viewport shrinks for the keyboard; in the phone app the whole
       // window does, so comparing the two against each other never fired and
@@ -57,14 +62,34 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
       document.documentElement.classList.toggle('chat-keyboard-open', height < tallest.current * 0.78)
       frame.style.setProperty('--chat-available-height', `${Math.max(220, height - frame.getBoundingClientRect().top)}px`)
     }
+    // To show the message box an iPhone moves the whole page up behind the
+    // keyboard. The chat has just been made to fit above it, so that move only
+    // pushes the newest messages off the top: put the page back. Done after the
+    // keyboard has settled, never while the page is being dragged, and not in
+    // the phone app, whose window shrinks instead.
+    const putBack = () => {
+      const view = window.visualViewport
+      if (!view || view.scale !== 1 || view.offsetTop <= 0 || isNativeShell()) return
+      if (!frameRef.current?.contains(document.activeElement)) return
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+      // Measured while the page was moved, the chat would reach behind the keyboard.
+      update()
+    }
+    const onKeyboard = () => { update(); putBack() }
+    let settled: ReturnType<typeof setTimeout> | undefined
+    const onFocus = () => { clearTimeout(settled); settled = setTimeout(putBack, 400) }
+    const frame = frameRef.current
     update()
     window.addEventListener('resize', update)
-    window.visualViewport?.addEventListener('resize', update)
+    window.visualViewport?.addEventListener('resize', onKeyboard)
+    frame?.addEventListener('focusin', onFocus)
     const observer = new ResizeObserver(update)
     if (frameRef.current?.parentElement) observer.observe(frameRef.current.parentElement)
     return () => {
       window.removeEventListener('resize', update)
-      window.visualViewport?.removeEventListener('resize', update)
+      window.visualViewport?.removeEventListener('resize', onKeyboard)
+      frame?.removeEventListener('focusin', onFocus)
+      clearTimeout(settled)
       observer.disconnect()
       document.documentElement.classList.remove('chat-keyboard-open')
     }
@@ -83,7 +108,7 @@ export function ChatWorkspace({ rooms, selectedRoomId, loading, error, wide, sho
         : active ? children
         : <div className="flex h-full flex-col items-center justify-center gap-3 bg-muted/20 p-6 text-center"><MessagesSquare aria-hidden="true" className="h-8 w-8 text-muted-foreground/60" /><p className="text-sm text-muted-foreground">{rooms.length ? 'Choose a chat to open it here.' : 'Your conversations will open here.'}</p></div>}
     </div>}
-    <Dialog open={helpOpen} onOpenChange={setHelpOpen}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>How chat works</DialogTitle><DialogDescription>Rooms are created automatically from programs and their Papas.</DialogDescription></DialogHeader><div className="space-y-4 text-sm leading-relaxed"><p><strong>Program chat:</strong> every open program has one main chat. Active officers assigned to that program join automatically. Its chat carries the program’s name.</p><p><strong>Papa rooms:</strong> adding a Papa to a program creates their room automatically. Their name appears in the list of chats. The Papa’s duty officers join automatically; anyone else needs an invitation to that room.</p><p><strong>Music Ministers:</strong> all the music ministers of a program share one room, created with the first of them. The duty officers of any of them join automatically.</p><p><strong>Add members:</strong> open the exact room, tap the <strong>members</strong> button at the top, then <strong>Add people</strong>. You can also invite additional officers to the main Program chat. Invitations apply only to the selected room.</p><p><strong>Oscar chats:</strong> every Oscar has its own room for its members. The Oscar’s head, executives and admins moderate it.</p><p><strong>Mentions:</strong> type @ and choose a name to alert that officer, or @all to alert everyone in the room. A name typed without choosing it from the list alerts nobody.</p><p><strong>Restricted messages:</strong> type @@ and choose a name to send a message that only the people named, executives and admins can read.</p><p><strong>Pinned messages:</strong> admins, the Head of Command, HOPs and executives can pin up to three messages at the top of a chat for everyone in it. Tap the pinned bar to go to the message.</p><p className="text-muted-foreground">Executives and admins always have access. When a program is completed, its chats leave the list.</p></div></DialogContent></Dialog>
+    <Dialog open={helpOpen} onOpenChange={setHelpOpen}><DialogContent className="max-w-lg"><DialogHeader><DialogTitle>How chat works</DialogTitle><DialogDescription>Rooms are created automatically from programs and their Papas.</DialogDescription></DialogHeader><div className="space-y-4 text-sm leading-relaxed"><p><strong>Program chat:</strong> every open program has one main chat. Active officers assigned to that program join automatically. Its chat carries the program’s name.</p><p><strong>Papa rooms:</strong> adding a Papa to a program creates their room automatically. Their name appears in the list of chats. The Papa’s duty officers join automatically; anyone else needs an invitation to that room.</p><p><strong>Music Ministers:</strong> all the music ministers of a program share one room, created with the first of them. The duty officers of any of them join automatically.</p><p><strong>Add members:</strong> open the exact room, tap the <strong>members</strong> button at the top, then <strong>Add people</strong>. You can also invite additional officers to the main Program chat. Invitations apply only to the selected room.</p><p><strong>Oscar chats:</strong> every Oscar has its own room for its members. The Oscar’s head, executives and admins moderate it.</p><p><strong>Reply and like:</strong> on a phone, tap a message or hold your finger on it, then choose an emoji or <strong>Reply</strong>. Sliding the message to the right also starts a reply. On a computer, point at the message.</p><p><strong>Mentions:</strong> type @ and choose a name to alert that officer, or @all to alert everyone in the room. A name typed without choosing it from the list alerts nobody.</p><p><strong>Restricted messages:</strong> type @@ and choose a name to send a message that only the people named, executives and admins can read.</p><p><strong>Pinned messages:</strong> admins, the Head of Command, HOPs and executives can pin up to three messages at the top of a chat for everyone in it. Tap the pinned bar to go to the message.</p><p className="text-muted-foreground">Executives and admins always have access. When a program is completed, its chats leave the list.</p></div></DialogContent></Dialog>
   </section>
 }
 

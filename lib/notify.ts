@@ -29,7 +29,7 @@ export const FRIENDLY_MESSAGES: Record<Exclude<ErrorKind, 'unknown'>, string> = 
   'in-use': "This is still in use elsewhere, so it can't be changed or removed.",
   permission: "You don't have permission to do that.",
   'not-found': "We couldn't find that record. It may have been removed.",
-  offline: 'TCNP could not be reached just now. Check your connection and try again.',
+  offline: 'TCNP could not be reached just now. Please try again.',
   'session-expired': 'Your session expired, please sign in again.',
 }
 

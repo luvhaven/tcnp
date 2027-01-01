@@ -66,6 +66,7 @@ function directory(caller, signedIn = true, headed = []) {
     'next/server': { NextResponse: { json: (body, options = {}) => ({ body, status: options.status ?? 200, headers: options.headers }) } },
     '@/lib/supabase/server': { createClient: async () => server },
     '@/lib/supabase/admin': { createAdminClient: () => admin },
+    '@/lib/supabase/error-utils': load('lib/supabase/error-utils.ts'),
     '@/lib/utils': utils,
     '@/lib/presence': presence,
     '@/lib/programme-head': load('lib/programme-head.ts'),

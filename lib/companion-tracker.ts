@@ -14,7 +14,7 @@ async function request(method: 'GET' | 'POST' | 'DELETE', timeoutMs = TIMEOUT_MS
     method, cache: 'no-store', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(timeoutMs),
   })
   const body = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(body.error || 'Could not reach TCNP. Check your connection and try again.')
+  if (!response.ok) throw new Error(body.error || 'Could not reach TCNP. Please try again.')
   return body
 }
 

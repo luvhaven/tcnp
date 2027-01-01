@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit } from '@/lib/security/rate-limit'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
+import { checkRateLimit, checkUserRateLimit } from '@/lib/security/rate-limit'
 import { isMissionAudience } from '@/lib/mission-audiences'
 import { isCommandAuthority } from '@/lib/unit-access'
 import { callerHeadsProgramme } from '@/lib/programme-head'
@@ -102,19 +103,16 @@ async function sendTestRequest(db: any, input: {
  */
 export async function POST(req: NextRequest) {
     try {
-        const limitCheck = await checkRateLimit(req, 'mission-request', 3, 5 * 60 * 1000)
-        if (!limitCheck.success) {
-            return NextResponse.json({ error: 'Too many mission requests. Please wait a few minutes.' }, { status: 429 })
-        }
-
         const supabase = await createClient()
-        const { data: { user } } = await supabase.auth.getUser()
+        const { data: { user }, error: authError } = await supabase.auth.getUser()
+        if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
         if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
         const adminClient = createAdminClient()
         const db = adminClient as any
 
-        const { data: profile } = await db.from('users').select('role, has_admin_access, full_name, activation_status, is_active').eq('id', user.id).single()
+        const { data: profile, error: profileError } = await db.from('users').select('role, has_admin_access, full_name, activation_status, is_active').eq('id', user.id).maybeSingle()
+        if (profileError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
         if (!profile || profile.activation_status !== 'active' || profile.is_active === false) {
             return NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 })
         }
@@ -158,19 +156,28 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ error: 'In test mode a request can only be sent for a test programme.' }, { status: 400 })
         }
 
+        const officerIds = testRequest && Array.isArray(officer_ids)
+            ? Array.from(new Set(officer_ids.filter((id: unknown): id is string => typeof id === 'string' && UUID.test(id))))
+            : []
+        if (testRequest && officerIds.length === 0) {
+            return NextResponse.json({ error: 'Choose the officer to ask. A test request is sent only to the officers you pick.' }, { status: 400 })
+        }
+        if (testRequest && officerIds.length > MAX_TEST_OFFICERS) {
+            return NextResponse.json({ error: `A test request can go to at most ${MAX_TEST_OFFICERS} officers.` }, { status: 400 })
+        }
+
+        // Counted only once the request is right, so correcting a deadline costs
+        // nothing. Leaders on one Wi-Fi share an address: that limit is wide.
+        const windowMs = 5 * 60 * 1000
+        if (!(await checkUserRateLimit(user.id, 'mission-request', 3, windowMs)).success
+            || !(await checkRateLimit(req, 'mission-request', 40, windowMs)).success) {
+            return NextResponse.json({ error: 'Too many mission requests. Please wait a few minutes.' }, { status: 429 })
+        }
+
         const requestTitle = title?.trim() || `Mission request: ${program.name}`
         const notificationMessage = `${program.name}: please confirm your availability to serve before ${formatLagosDeadline(deadlineDate)}. Respond from your dashboard.`
 
         if (testRequest) {
-            const officerIds = Array.isArray(officer_ids)
-                ? Array.from(new Set(officer_ids.filter((id: unknown): id is string => typeof id === 'string' && UUID.test(id))))
-                : []
-            if (officerIds.length === 0) {
-                return NextResponse.json({ error: 'Choose the officer to ask. A test request is sent only to the officers you pick.' }, { status: 400 })
-            }
-            if (officerIds.length > MAX_TEST_OFFICERS) {
-                return NextResponse.json({ error: `A test request can go to at most ${MAX_TEST_OFFICERS} officers.` }, { status: 400 })
-            }
             const sent = await sendTestRequest(db, {
                 programId: program_id,
                 title: requestTitle,

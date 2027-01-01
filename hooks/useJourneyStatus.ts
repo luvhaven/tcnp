@@ -470,7 +470,7 @@ export function useJourneyStatus(journeyId: string, options: UseJourneyStatusOpt
       toast.error('Travel was not recorded', {
         description: missing ? 'This report is not switched on yet. Tell Command by radio.'
           : isNetworkFailure(err) ? 'No connection. Try again when you are back online, before you board.'
-          : friendlyErrorMessage(err, 'Check your connection and try again.'),
+          : friendlyErrorMessage(err, 'Please try again.'),
       })
     },
   })

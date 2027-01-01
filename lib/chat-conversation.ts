@@ -91,3 +91,14 @@ export function newChatMessageId(): string {
     return (letter === 'x' ? value : (value & 3) | 8).toString(16)
   })
 }
+
+/** A message's reactions with this officer's own emoji added or taken back. */
+export function withReaction(list: readonly { emoji: string; count: number; userIds: string[] }[], emoji: string, userId: string, on: boolean) {
+  const others = (list.find(reaction => reaction.emoji === emoji)?.userIds ?? []).filter(id => id !== userId)
+  const userIds = on ? [...others, userId] : others
+  const next = { emoji, count: userIds.length, userIds }
+  const changed = list.some(reaction => reaction.emoji === emoji)
+    ? list.map(reaction => reaction.emoji === emoji ? next : reaction)
+    : [...list, next]
+  return changed.filter(reaction => reaction.userIds.length > 0)
+}
