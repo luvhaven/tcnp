@@ -123,7 +123,7 @@ test('the app reads the rooms once and keeps them current without a timer', () =
   const conversation = fs.readFileSync('hooks/useChatConversation.ts', 'utf8')
   // Opening a room and reading what arrives both clear the marker at once
   // (settled false), then confirm it when the receipts are saved.
-  assert.equal((conversation.match(/announceChatRoomRead\(roomId, false\)/g) || []).length, 2)
+  assert.equal((conversation.match(/announceChatRoomRead\(roomId, false(?:, closed)?\)/g) || []).length, 2)
   assert.equal((conversation.match(/announceChatRoomRead\(roomId, true\)/g) || []).length, 2)
   assert.equal((conversation.match(/restoreChatUnread\(meId, roomId\)/g) || []).length, 2, 'a failed write puts the figures back')
 })
