@@ -9,6 +9,9 @@ import { saveSharedFile } from './src/files'
 
 const BRAND = '#F26522'
 
+/** Waits before the start screen tries again by itself. */
+const RETRY_AFTER_MS = [5_000, 10_000, 20_000, 30_000]
+
 /**
  * The library declares its props as `WebViewProps & undefined`, which current
  * TypeScript reads as "accepts nothing". Same component, usable types.
@@ -71,6 +74,8 @@ function Shell() {
   const [loaded, setLoaded] = useState(false)
   const [failed, setFailed] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
+  // Kept outside the state: every try starts the page afresh and clears `failed`.
+  const tries = useRef(0)
 
   /** App to web: see lib/native-shell.ts in the web app. */
   const send = useCallback((message: Record<string, unknown>) => {
@@ -174,6 +179,24 @@ function Shell() {
     setAttempt(value => value + 1)
   }, [])
 
+  // While TCNP cannot be reached it is tried again by itself, and at once when
+  // the officer comes back to the app.
+  useEffect(() => {
+    if (!failed) return
+    const again = () => { tries.current += 1; retry() }
+    const timer = setTimeout(again, RETRY_AFTER_MS[Math.min(tries.current, RETRY_AFTER_MS.length - 1)])
+    const appState = AppState.addEventListener('change', state => { if (state === 'active') again() })
+    return () => { clearTimeout(timer); appState.remove() }
+  }, [failed, retry])
+
+  // Counted as reached only once it has stayed up: a page that answers with an
+  // error also "loads", and must not be asked again every few seconds.
+  useEffect(() => {
+    if (!loaded || failed) return
+    const timer = setTimeout(() => { tries.current = 0 }, 10_000)
+    return () => clearTimeout(timer)
+  }, [loaded, failed])
+
   const background = chrome?.background ?? (dark ? '#0d1017' : '#ffffff')
   return (
       <SafeAreaView style={[styles.fill, { backgroundColor: background }]} edges={['top', 'left', 'right']}>
@@ -222,10 +245,10 @@ function Shell() {
             <Image source={require('./assets/splash-icon.png')} style={styles.logo} resizeMode="contain" />
             <Text style={[styles.title, { color: dark ? '#f8fafc' : '#0f172a' }]}>Can’t reach TCNP</Text>
             <Text style={[styles.body, { color: dark ? '#94a3b8' : '#475569' }]}>
-              Check your internet connection and try again. If location sharing is on, your location is still being sent in the background.
+              {failed.startsWith('Server error') ? 'TCNP is not answering just now.' : 'There was no answer. TCNP or your connection may be down.'} This tries again by itself. If location sharing is on, your location is still being sent in the background.
             </Text>
             <Pressable onPress={retry} style={({ pressed }) => [styles.button, pressed && styles.pressed]} accessibilityRole="button">
-              <Text style={styles.buttonText}>Try again</Text>
+              <Text style={styles.buttonText}>Try now</Text>
             </Pressable>
           </View>
         )}

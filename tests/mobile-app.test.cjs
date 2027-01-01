@@ -138,3 +138,20 @@ test('with the header hidden, the bell, location switch and Log out are in the M
   assert.match(css, /\.app-header \.notification-panel \{\s*visibility: visible;/)
   assert.match(fs.readFileSync('components/notifications/NotificationCenter.tsx', 'utf8'), /window\.addEventListener\(OPEN_NOTIFICATIONS_EVENT, openInbox\)/)
 })
+
+test('"Take a photo" is offered: the app may not declare a camera permission it never asks for', () => {
+  // Android refuses the camera to an app that lists CAMERA but was not granted
+  // it, and the web view then leaves the camera out of the choices without a
+  // word. An app that does not list it hands over to the phone's own camera.
+  const { permissions, blockedPermissions } = JSON.parse(fs.readFileSync('mobile/app.json', 'utf8')).expo.android
+  assert.equal(permissions.some(name => /CAMERA/.test(name)), false)
+  assert.ok(blockedPermissions.includes('android.permission.CAMERA'), 'a library must not bring it back')
+})
+
+test('the start screen tries again by itself, slower each time, and does not blame the internet', () => {
+  assert.match(app, /const RETRY_AFTER_MS = \[5_000, 10_000, 20_000, 30_000\]/)
+  assert.match(app, /if \(!failed\) return\s+const again = \(\) => \{ tries\.current \+= 1; retry\(\) \}/)
+  assert.match(app, /state === 'active'\) again\(\)/, 'and at once when the officer comes back')
+  assert.match(app, /if \(!loaded \|\| failed\) return\s+const timer = setTimeout\(\(\) => \{ tries\.current = 0 \}, 10_000\)/)
+  assert.doesNotMatch(app, /Check your internet/)
+})

@@ -174,6 +174,25 @@ export function journeyStatusLabel(status: string | null | undefined): string {
   return statusWords(LIFECYCLE_LABELS[status || "planned"] ?? getCallSignLabel(status as string))
 }
 
+/**
+ * Who is on duty for a journey, lead first. The officer named on the journey
+ * itself stands in only when they have not declined or been taken off.
+ */
+export function dutyNames(journey: any, dutyOfficers: any[]): string[] {
+  const team = dutyOfficers.filter((assignment: any) => assignment.journey_id === journey.id)
+  const off = (assignment: any) => ["removed", "rejected"].includes(assignment.status)
+  const names: string[] = team
+    .filter((assignment: any) => !off(assignment))
+    .sort((a: any, b: any) => Number(b.is_lead) - Number(a.is_lead))
+    .map((assignment: any) => assignment.users?.full_name)
+    .filter(Boolean)
+  if (names.length) return names
+  const stillOn = (id?: string | null) => !team.some((assignment: any) => off(assignment) && assignment.user_id === id)
+  const fallback = (stillOn(journey.assigned_do_id) && journey.assigned_do?.full_name)
+    || (stillOn(journey.assigned_duty_officer_id) && journey.assigned_duty_officer?.full_name)
+  return fallback ? [fallback] : []
+}
+
 /** Any stored status as words: "en_route" becomes "En route". */
 export function statusWords(status: string): string {
   const spaced = status.replace(/_/g, " ")
@@ -719,18 +738,7 @@ export default function TangoOperations({ cheetahs, listed = cheetahs, programs 
     return rows
   }
 
-  const dutyNamesForJourney = (journey: any): string[] => {
-    const names: string[] = dutyOfficers
-      .filter((assignment: any) => assignment.journey_id === journey.id && !["removed", "rejected"].includes(assignment.status))
-      .sort((a: any, b: any) => Number(b.is_lead) - Number(a.is_lead))
-      .map((assignment: any) => assignment.users?.full_name)
-      .filter(Boolean)
-    if (!names.length) {
-      const fallback = journey.assigned_do?.full_name || journey.assigned_duty_officer?.full_name
-      if (fallback) names.push(fallback)
-    }
-    return names
-  }
+  const dutyNamesForJourney = (journey: any) => dutyNames(journey, dutyOfficers)
 
   // Vehicles under maintenance or retired are not offered for a new journey.
   // The current choice stays listed so the select never shows a blank value.
