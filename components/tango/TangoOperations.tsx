@@ -313,7 +313,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
   // Tasks and Programme team: Tango members and Command (the components decide who edits).
   const canSeeWork = canSeeUnitWork(tango)
   const shownTab = pickedTab && pickedTab.param === tabParam ? pickedTab.tab : resolveTangoTab(tabParam)
-  const activeTab: TangoTab = (shownTab === "tasks" || shownTab === "team") && !canSeeWork ? "board" : shownTab
+  // A programme's HOP who is not in Tango comes here to add Cheetahs and
+  // drivers. The other tabs read Tango's own records, which the database keeps
+  // from them, so those would look empty when they are not.
+  const hopOnly = tango.isProgrammeHop
+  const activeTab: TangoTab = hopOnly ? "drivers" : (shownTab === "tasks" || shownTab === "team") && !canSeeWork ? "board" : shownTab
   const changeTab = (value: string) => {
     const tab = resolveTangoTab(value)
     setPickedTab({ tab, param: tabParam })
@@ -484,7 +488,7 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
   // fleet_partners writes: Tango head (can_manage_unit). cheetahs writes: head or Command.
   const canManagePartners = tango.canManage
   const canManageFleet = tango.canManage || tango.isCommand
-  const canViewDrivers = tango.isMember || tango.isCommand
+  const canViewDrivers = tango.isMember || tango.isCommand || hopOnly
   const rosterQuery = useTangoDriverRoster(canViewDrivers && (activeTab === "allocations" || activeTab === "drivers" || feedbackOpen))
   const roster = useMemo(() => rosterQuery.data ?? [], [rosterQuery.data])
   const driverById = useMemo(() => new Map(roster.map((driver) => [driver.id, driver] as [string, any])), [roster])
@@ -791,20 +795,22 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
             <Radio className="h-4 w-4 text-success" aria-hidden="true" />
             <p className="text-xs font-semibold tracking-[0.16em] text-success">TRANSPORT DESK</p>
           </div>
-          <h2 id="tango-operations-title" className="mt-2 text-xl font-semibold tracking-tight">Journeys, drivers and partner fleet</h2>
+          <h2 id="tango-operations-title" className="mt-2 text-xl font-semibold tracking-tight">{hopOnly ? "Drivers" : "Journeys, drivers and partner fleet"}</h2>
           <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-            Allocate more than one Cheetah, monitor operational call signs, review driver service and read Papa flight movements.
+            {hopOnly
+              ? "Add Cheetahs and drivers to the programme you head. Tango looks after the rest of their records."
+              : "Allocate more than one Cheetah, monitor operational call signs, review driver service and read Papa flight movements."}
           </p>
         </div>
         <p className="text-xs text-muted-foreground">
-          {tango.canCoordinate ? "Coordinator controls enabled" : tango.isCommand ? "Command controls enabled" : "Operational view"}
+          {hopOnly ? null : tango.canCoordinate ? "Coordinator controls enabled" : tango.isCommand ? "Command controls enabled" : "Operational view"}
         </p>
       </div>
 
       {/* A failed membership read is reported once, by CheetahsClient above. */}
 
       <Tabs value={activeTab} onValueChange={changeTab} className="w-full">
-        <TabsList ref={tabStrip} className="relative h-auto w-full justify-start overflow-x-auto p-1">
+        <TabsList ref={tabStrip} className={`relative h-auto w-full justify-start overflow-x-auto p-1 ${hopOnly ? "hidden" : ""}`}>
           <TabsTrigger value="board" className="gap-2"><Route className="h-3.5 w-3.5" />Call-sign board</TabsTrigger>
           <TabsTrigger value="allocations" className="gap-2"><Car className="h-3.5 w-3.5" />Allocations</TabsTrigger>
           <TabsTrigger value="drivers" className="gap-2"><IdCard className="h-3.5 w-3.5" />Drivers</TabsTrigger>
@@ -1029,13 +1035,15 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
 
         <TabsContent value="drivers" className="space-y-4">
           <DriversPanel
-            programs={programs}
+            programs={hopOnly ? programs.filter((program: any) => tango.addToProgrammeIds.includes(program.id)) : programs}
+            hopOnly={hopOnly}
             cheetahs={cheetahs}
             partners={partnersQuery.data || []}
             userId={userId}
             canView={canViewDrivers}
             canEdit={tango.canCoordinate || tango.isCommand}
             canAdd={tango.canCoordinate || tango.isCommand || tango.canAddRecords}
+            addToProgrammeIds={tango.addToProgrammeIds}
             canSeeLicences={tango.canCoordinate}
             accessLoading={tango.isLoading}
             accessFailed={tango.loadFailed && !tango.isCommand}

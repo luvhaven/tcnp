@@ -7,6 +7,7 @@ export type { UnitSlug, UnitMembership } from '@/lib/unit-access'
 
 const supabase = createClient()
 const NO_MEMBERSHIPS: UnitMembership[] = []
+const NO_PROGRAMMES: string[] = []
 
 /**
  * One cached query for all of the signed-in officer's active memberships, so
@@ -88,8 +89,10 @@ export function useUnitAccess(unit: UnitSlug) {
   const programmeLead = unit === 'tango' && access.isMember && leadQuery.data === true
 
   // A Tango member who is active on an open programme may add drivers and
-  // Cheetahs (is_tango_programme_member). Asked only once the lead check has
-  // said no. Before the database has the function the answer is simply no.
+  // Cheetahs, and so may the HOP of one (is_tango_programme_member). A member is
+  // asked about only once the lead check has said no, anyone else once their
+  // memberships are known. Before the database has the function the answer is no.
+  const outsideTango = unit === 'tango' && !isLoading && !loadFailed && !access.isMember && !access.isCommand
   const addQuery = useQuery({
     queryKey: ['unit-access', 'tango-programme-member', currentUser?.id ?? null] as const,
     queryFn: async () => {
@@ -97,11 +100,28 @@ export function useUnitAccess(unit: UnitSlug) {
       if (error) return false
       return data === true
     },
-    enabled: unit === 'tango' && Boolean(currentUser?.id) && access.isMember && !access.canManage && leadQuery.data === false,
+    enabled: Boolean(currentUser?.id)
+      && (outsideTango || (unit === 'tango' && access.isMember && !access.canManage && leadQuery.data === false)),
     staleTime: 60 * 1000,
     retry: false,
   })
-  const canAddRecords = unit === 'tango' && access.isMember && addQuery.data === true
+  const isProgrammeHop = outsideTango && addQuery.data === true
+  const canAddRecords = isProgrammeHop || (unit === 'tango' && access.isMember && addQuery.data === true)
+
+  // The open programmes they are on, and so may put existing Cheetahs and
+  // drivers on (tango_programmes_to_add_to). Before the database has the
+  // function the answer is none, and they keep the plain "add new" form.
+  const programmesQuery = useQuery({
+    queryKey: ['unit-access', 'tango-programmes-to-add-to', currentUser?.id ?? null] as const,
+    queryFn: async (): Promise<string[]> => {
+      const { data, error } = await (supabase as any).rpc('tango_programmes_to_add_to')
+      if (error) return []
+      return (data ?? []) as string[]
+    },
+    enabled: canAddRecords && Boolean(currentUser?.id),
+    staleTime: 60 * 1000,
+    retry: false,
+  })
 
   return {
     currentUser,
@@ -111,8 +131,13 @@ export function useUnitAccess(unit: UnitSlug) {
     isProgrammeLead: programmeLead,
     /** Tango only: may add (not edit or delete) drivers and Cheetahs while on an open programme. */
     canAddRecords,
+    /** Tango only: not in Tango, but the HOP of an open programme, so they add to it. */
+    isProgrammeHop,
+    /** Tango only: programmes a plain member or a HOP may put existing Cheetahs and drivers on. Empty for everyone else. */
+    addToProgrammeIds: canAddRecords ? programmesQuery.data ?? NO_PROGRAMMES : NO_PROGRAMMES,
     loadFailed,
-    isLoading: isLoading || (leadQuery.isLoading && leadQuery.fetchStatus !== 'idle'),
+    isLoading: isLoading || (leadQuery.isLoading && leadQuery.fetchStatus !== 'idle')
+      || (outsideTango && addQuery.isLoading && addQuery.fetchStatus !== 'idle'),
   }
 }
 

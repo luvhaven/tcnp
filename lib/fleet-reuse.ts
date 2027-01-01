@@ -8,12 +8,17 @@
  *
  *   - A Cheetah is put on a programme by changing cheetahs.program_id.
  *   - A driver is put on a programme with a tango_driver_assignments row.
+ *
+ * Coordinators write those records themselves. A plain Tango member goes through
+ * a database function that does this one thing, on their own programmes only
+ * (20270101150000_tango_members_reuse_fleet.sql): `asMember`.
  */
 
-import { mustSave } from '@/lib/save-check'
+import { UserFacingError } from '@/lib/notify'
+import { mustSave, NOTHING_SAVED } from '@/lib/save-check'
 import { papaNameKey, phoneKey } from '@/lib/papa-reuse'
 
-type Client = { from: (table: string) => any }
+type Client = { from: (table: string) => any; rpc?: (name: string, args: Record<string, unknown>) => any }
 
 export type FleetCheetah = {
   id: string
@@ -72,7 +77,13 @@ export function matchesFleetSearch(text: string, search: string): boolean {
 }
 
 /** Puts Cheetahs on a programme. Returns how many were changed. */
-export async function putCheetahsOnProgramme(client: Client, ids: readonly string[], programmeId: string): Promise<number> {
+export async function putCheetahsOnProgramme(client: Client, ids: readonly string[], programmeId: string, asMember = false): Promise<number> {
+  if (asMember) {
+    const { data, error } = await client.rpc!('tango_put_cheetahs_on_programme', { target_program: programmeId, target_cheetahs: [...ids] })
+    if (error) throw error
+    if (!data) throw new UserFacingError(NOTHING_SAVED)
+    return data
+  }
   const rows = await mustSave(client.from('cheetahs').update({ program_id: programmeId }).in('id', [...ids]).select('id'))
   return rows.length
 }
@@ -108,7 +119,7 @@ export async function rosterKnownDrivers<T extends FleetDriver>(
   client: Client,
   people: readonly KnownDriver<T>[],
   programmeId: string,
-  options: { userId: string; cheetahs: readonly FleetCheetah[]; openProgrammeIds: readonly string[] },
+  options: { userId: string; cheetahs: readonly FleetCheetah[]; openProgrammeIds: readonly string[]; asMember?: boolean },
 ): Promise<{ added: KnownDriver<T>[]; skipped: KnownDriver<T>[] }> {
   const current = await client.from('tango_driver_assignments')
     .select('program_id, driver_id, cheetah_id, role, status')
@@ -128,7 +139,16 @@ export async function rosterKnownDrivers<T extends FleetDriver>(
     status: 'assigned',
     assigned_by: options.userId,
   }))
-  const { error } = await client.from('tango_driver_assignments').insert(adding)
+  const { error } = options.asMember
+    ? await client.rpc!('tango_roster_drivers', memberRoster(programmeId, adding))
+    : await client.from('tango_driver_assignments').insert(adding)
   if (error) throw error
   return { added, skipped }
 }
+
+/** The arguments of tango_roster_drivers: each driver, and beside them the Cheetah they bring. */
+export const memberRoster = (programmeId: string, rows: readonly { driver_id: string; cheetah_id: string | null }[]) => ({
+  target_program: programmeId,
+  target_drivers: rows.map(row => row.driver_id),
+  target_cheetahs: rows.map(row => row.cheetah_id),
+})
