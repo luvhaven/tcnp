@@ -102,7 +102,7 @@ function app(options = {}) {
   const next = { NextResponse: { json } }
   const server = load('lib/chat-server.ts', {
     'next/server': next, '@/lib/chat-access': access,
-    '@/lib/supabase/server': {}, '@/lib/supabase/admin': {},
+    '@/lib/supabase/server': {}, '@/lib/supabase/admin': {}, '@/lib/supabase/error-utils': {},
   })
   const imports = {
     'next/server': next, '@/lib/utils': utils, '@/lib/chat-access': access,

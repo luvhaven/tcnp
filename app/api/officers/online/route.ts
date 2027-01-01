@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { ACCESS_NOT_CHECKED, isServerFault } from '@/lib/supabase/error-utils'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { isOfficerOnline, OFFICER_ONLINE_WINDOW_MS } from '@/lib/presence'
 
@@ -16,7 +17,8 @@ const MAX_ONLINE = 300
 export async function GET() {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (authError && isServerFault(authError)) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { data: caller, error: callerError } = await supabase
@@ -24,7 +26,8 @@ export async function GET() {
       .select('activation_status, is_active')
       .eq('id', user.id)
       .maybeSingle()
-    if (callerError || !caller || caller.activation_status !== 'active' || caller.is_active === false) {
+    if (callerError) return NextResponse.json({ error: ACCESS_NOT_CHECKED }, { status: 503 })
+    if (!caller || caller.activation_status !== 'active' || caller.is_active === false) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

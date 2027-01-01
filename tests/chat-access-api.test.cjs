@@ -17,6 +17,7 @@ function load(path, imports = {}) {
 }
 
 const utils = load('lib/utils.ts')
+const errorUtils = load('lib/supabase/error-utils.ts')
 const programMembership = load('lib/chat-program-membership.ts')
 const autoMembership = load('lib/chat-auto-membership.ts')
 const access = load('lib/chat-access.ts', { '@/lib/utils': utils })
@@ -50,6 +51,7 @@ function api(options = {}) {
       if (config.failReactions && table === 'message_reactions') return { error: { message: 'private database failure' } }
       return { data: null, error: null }
     }
+    if (kind === 'auth' && table === 'users' && config.profileError) return { data: null, error: { message: 'Unavailable' } }
     if (kind === 'auth' && table === 'users') return { data: config.profileMissing ? null : { id: CALLER, role: config.role, has_admin_access: config.hasAdminAccess, is_active: config.active, activation_status: config.status, team: config.team ?? null, is_team_head: config.isTeamHead ?? false }, error: null }
     if (table === 'chat_messages') {
       if (query.columns === 'id') {
@@ -85,7 +87,7 @@ function api(options = {}) {
     return builder
   }
   const auth = {
-    auth: { getUser: async () => ({ data: { user: config.signedIn ? { id: CALLER } : null } }) },
+    auth: { getUser: async () => ({ data: { user: config.signedIn ? { id: CALLER } : null }, error: config.authError ?? null }) },
     from: table => from('auth', table),
     rpc: async (name, args) => { rpcCalls.push({ name, args }); return { data: config.allowed, error: config.rpcError ? { message: 'Unavailable' } : null } },
   }
@@ -93,6 +95,7 @@ function api(options = {}) {
     'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
     '@/lib/supabase/server': { createClient: async () => auth },
     '@/lib/supabase/admin': { createAdminClient: () => { adminCreated++; return { from: table => from('admin', table), rpc: async name => name === 'is_oscar_lead' && config.oscarLeads ? { data: false, error: null } : { data: null, error: { code: 'PGRST202' } } } } },
+    '@/lib/supabase/error-utils': errorUtils,
     '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: !config.rateLimited }) },
     '@/lib/utils': utils,
     '@/lib/chat-program-membership': programMembership,
@@ -120,6 +123,17 @@ test('anonymous and inactive accounts cannot moderate or notify', async () => {
   }
 })
 
+test('moderation asks for another try when the sign-in or account check got no answer', async () => {
+  const busy = { name: 'AuthRetryableFetchError', status: 0 }
+  for (const options of [{ signedIn: false, authError: busy }, { profileError: true }]) {
+    const app = api(options)
+    for (const answer of [await app.admin.POST(app.request({ action: 'soft_delete', messageId: MESSAGE })), await app.admin.DELETE(app.request(null, '?all=true'))]) {
+      assert.deepEqual([answer.status, answer.body.error], [503, 'Could not check your access. Please retry.'])
+    }
+    assert.equal(app.adminCreated(), 0)
+  }
+})
+
 test('legacy Command and HOP roles cannot archive or permanently delete chats', async () => {
   for (const role of ['command', 'head_of_operations', 'head_victor_oscar', 'tango_oscar']) {
     const app = api({ role })
@@ -140,9 +154,10 @@ test('Executives and granted admins retain moderation access without assigned ro
 })
 
 test('removed members and unavailable access checks fail before any service-role message operation', async () => {
-  for (const options of [{ allowed: false }, { rpcError: true }]) {
+  // A check that got no answer is a 503, so the officer is not told the message is gone.
+  for (const [options, status] of [[{ allowed: false }, 404], [{ rpcError: true }, 503]]) {
     const app = api(options)
-    assert.equal((await app.admin.POST(app.request({ action: 'soft_delete', messageId: MESSAGE }))).status, 404)
+    assert.equal((await app.admin.POST(app.request({ action: 'soft_delete', messageId: MESSAGE }))).status, status)
     assert.equal(app.adminCreated(), 0)
     assert.equal(app.rpcCalls[0].name, 'can_access_chat_message')
     assert.equal(app.rpcCalls[0].args.target_message_id, MESSAGE)

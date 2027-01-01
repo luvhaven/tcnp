@@ -159,7 +159,7 @@ test('rate limits: the gateway is believed about an address only with the shared
     const mod = { exports: {} }
     vm.runInNewContext(ts.transpileModule(read('lib/security/rate-limit.ts'), {
       compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
-    }).outputText, { exports: mod.exports, module: mod, process: { env }, Map, Date, Promise })
+    }).outputText, { require, exports: mod.exports, module: mod, process: { env }, Map, Date, Promise })
     return mod.exports.getClientIp
   }
   const headers = key => new Headers({ 'x-real-ip': '172.64.0.1', 'x-tcnp-client-ip': '102.89.1.2', ...(key ? { 'x-tcnp-gateway-key': key } : {}) })
