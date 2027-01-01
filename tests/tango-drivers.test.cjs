@@ -272,7 +272,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
       }
       return q
     },
-    rpc: async () => ({ data: roster, error: null }),
+    rpc: async (name, args) => { if (args) calls.push({ op: 'rpc', name, args }); return { data: roster, error: null } },
   }
   const passthrough = tag => ({ children, className, id, role, 'aria-label': label }) => h(tag, { className, id, role, 'aria-label': label }, children)
   const selectAPI = {
@@ -292,7 +292,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     sonner: { toast: { success: message => calls.push({ op: 'toast', message }) } },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async options => { calls.push({ op: 'confirm', options }); return answer } },
     '@/components/tango/DriverProfileDialog': { __esModule: true, default: () => null, Stars: () => null, useDriverProfileSummaries: () => ({ data: undefined }) },
-    '@/lib/use-programmes': { useProgrammes: () => ({ programmes: programs }) },
+    '@/lib/use-programmes': { isOpenProgramme: () => true, useProgrammes: () => ({ programmes: programs }) },
     '@/components/ui/select': selectAPI,
     '@/components/ui/badge': { Badge: passthrough('span') },
     '@/components/ui/button': { Button: ({ children, onClick, type = 'button', disabled, 'aria-label': label, className }) => h('button', { onClick, type, disabled, 'aria-label': label, className }, children) },
@@ -321,7 +321,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     },
   }
   const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/lib/music-ministers': {} })
-  imports['@/lib/fleet-reuse'] = compile('lib/fleet-reuse.ts', { '@/lib/save-check': imports['@/lib/save-check'], '@/lib/papa-reuse': papaReuse })
+  imports['@/lib/fleet-reuse'] = compile('lib/fleet-reuse.ts', { '@/lib/save-check': imports['@/lib/save-check'], '@/lib/papa-reuse': papaReuse, '@/lib/notify': imports['@/lib/notify'] })
   imports['@/components/tango/FleetPicker'] = compile('components/tango/FleetPicker.tsx', imports, { window: dom.window, document })
   const Panel = compile('components/tango/DriversPanel.tsx', imports, { window: dom.window, document }).default
   const root = createRoot(document.getElementById('root'))
@@ -466,6 +466,45 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
       await save()
       assert.ok(calls.some(call => call.table === 'tango_drivers' && call.op === 'insert'))
     } finally { roster.pop(); answer = true }
+  })
+
+  await t.test('a Tango member puts drivers on their own programme, through the function for members', async () => {
+    const extra = { ...roster[0], id: 'd4', full_name: 'Driver Four', phone: '0805 555 1234' }
+    roster.push(extra)
+    try {
+      const access = { canEdit: false, canAdd: true, addToProgrammeIds: ['p1'], programs: [...programs, { id: 'p2', name: 'Not Theirs' }] }
+      await render(access)
+      assert.equal(button('Edit Driver One'), undefined, 'nothing else opens up')
+      await act(async () => button('Add drivers').click())
+      assert.deepEqual([...document.getElementById('fleet-picker-programme').options].map(option => option.value), ['', 'p1'])
+      await act(async () => [...dialog().querySelectorAll('li')].find(node => node.textContent.includes('Driver Four')).querySelector('input').click())
+      calls.length = 0
+      await act(async () => button('Add 1 driver').click())
+      const plain = value => JSON.parse(JSON.stringify(value))
+      assert.deepEqual(plain(calls.filter(call => call.op === 'rpc')), [{ op: 'rpc', name: 'tango_roster_drivers', args: { target_program: 'p1', target_drivers: ['d4'], target_cheetahs: [null] } }])
+      assert.ok(!calls.some(call => call.op === 'insert'))
+      // A new driver made from the list joins the same way.
+      await act(async () => button('Add drivers').click())
+      await act(async () => button('Create new driver').click())
+      await type(document.getElementById('driver-name'), 'Brand New')
+      await type(document.getElementById('driver-phone'), '0806 666 6666')
+      calls.length = 0
+      await act(async () => [...dialog().querySelectorAll('button')].find(node => node.textContent.trim() === 'Add driver').click())
+      assert.deepEqual(calls.filter(call => call.table || call.op === 'rpc').map(call => call.name ?? `${call.table}:${call.op}`), ['tango_drivers:insert', 'tango_roster_drivers'])
+    } finally { roster.pop() }
+  })
+
+  await t.test('a programme\'s HOP adds drivers, and is not told that ratings or partners are empty', async () => {
+    await render({ canEdit: false, canAdd: true, hopOnly: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
+    assert.ok(document.body.textContent.includes('Driver One'))
+    assert.doesNotMatch(document.body.textContent, /LAG-12345|No ratings yet/)
+    for (const label of ['Profile and history', 'Edit Driver One', 'Remove Driver One']) assert.equal(button(label), undefined, label)
+    await act(async () => button('Add drivers').click())
+    await act(async () => button('Create new driver').click())
+    assert.equal(document.getElementById('driver-partner'), null)
+    assert.deepEqual([...document.getElementById('driver-engagement').options].map(option => option.value), ['internal', 'contract'])
+    await render({ canEdit: false, canAdd: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
+    assert.ok(button('Profile and history'), 'Tango members still have it')
   })
 
   await t.test('someone who may only add a driver goes straight to the form, and never writes the roster', async () => {

@@ -20,7 +20,7 @@ import { toast } from "sonner"
 import { notifyError, UserFacingError } from "@/lib/notify"
 import { mustSave, NOTHING_SAVED } from "@/lib/save-check"
 import { KnownDriverPicker } from "@/components/tango/FleetPicker"
-import { driverWithPhone } from "@/lib/fleet-reuse"
+import { driverWithPhone, memberRoster } from "@/lib/fleet-reuse"
 import DriverProfileDialog, { Stars, useDriverProfileSummaries } from "@/components/tango/DriverProfileDialog"
 
 // ─── Pure helpers (mirrored by supabase/migrations/20261116193000_tango_drivers.sql) ───
@@ -328,12 +328,16 @@ type DriversPanelProps = {
   cheetahs: any[]
   partners: any[]
   userId: string | null
-  /** Read the roster (Tango member, Command, admin). */
+  /** Read the roster (Tango member, Command, admin, a programme's HOP). */
   canView: boolean
   /** Add / edit drivers and the programme roster: tango.canCoordinate || tango.isCommand. */
   canEdit: boolean
   /** Add a driver only: also true for a Tango member active on an open programme. Defaults to canEdit. */
   canAdd?: boolean
+  /** Programmes a plain member may put existing drivers on, when they cannot edit the roster. */
+  addToProgrammeIds?: readonly string[]
+  /** A programme's HOP who is not in Tango: ratings, trips and partners are not theirs to read, so none are shown. */
+  hopOnly?: boolean
   /** Licence numbers: tango.canCoordinate only (Command does not see them). */
   canSeeLicences: boolean
   /** Unit access is still loading: show a skeleton rather than "no access". */
@@ -348,7 +352,7 @@ const emptyAssignment: AssignmentForm = { driver_id: "", cheetah_id: "", role: "
 
 const vehicleLabel = (cheetah: any) => cheetah?.call_sign || cheetah?.registration_number || cheetah?.reg_no || "Cheetah"
 
-export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
+export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, addToProgrammeIds = [], hopOnly = false, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -435,9 +439,11 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
       if (!userId) throw new UserFacingError("Sign in again before saving a driver")
       const joinRoster = async (driver: { id: string; full_name: string }) => {
         if (!joinProgramId) return
-        const { error } = await (supabase as any).from("tango_driver_assignments").insert({
-          program_id: joinProgramId, driver_id: driver.id, cheetah_id: null, role: "primary", status: "assigned", assigned_by: userId,
-        })
+        const { error } = canEdit
+          ? await (supabase as any).from("tango_driver_assignments").insert({
+            program_id: joinProgramId, driver_id: driver.id, cheetah_id: null, role: "primary", status: "assigned", assigned_by: userId,
+          })
+          : await (supabase as any).rpc("tango_roster_drivers", memberRoster(joinProgramId, [{ driver_id: driver.id, cheetah_id: null }]))
         // The driver is saved by now, so a refusal here must not look like a failed save.
         if (error) notifyError(new UserFacingError(`${driver.full_name} was saved, but is not on the roster. ${guardErrorMessage(error) ?? duplicateErrorMessage(error) ?? "Add them from Programme driver roster."}`), "The driver was saved, but is not on the roster")
       }
@@ -573,10 +579,11 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
     setDialogOpen(true)
   }
 
-  // The roster belongs to the coordinators, so someone who may only add a
-  // driver goes straight to the form.
+  // Coordinators add to any open programme, a Tango member to their own.
+  // Someone who may only add a new driver goes straight to the form.
+  const reuseProgrammes = canEdit ? programs : programs.filter((program: any) => addToProgrammeIds.includes(program.id))
   const openAdd = () => {
-    if (canEdit && roster.length > 0 && programs.length > 0) setPickerOpen(true)
+    if (roster.length > 0 && reuseProgrammes.length > 0) setPickerOpen(true)
     else openCreate()
   }
 
@@ -624,7 +631,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
     if (known) {
       const sure = await confirm({
         title: "Already on record?",
-        message: `${known.full_name} has this phone number. ${canEdit ? "To use them on another programme, go back, press Add drivers and tick their name." : "Ask the Tango head to put them on your programme's roster."} Add a new driver only if this is someone else.`,
+        message: `${known.full_name} has this phone number. ${reuseProgrammes.length > 0 ? "To use them on another programme, go back, press Add drivers and tick their name." : "Ask the Tango head to put them on your programme's roster."} Add a new driver only if this is someone else.`,
         confirmText: "Add a new driver",
       })
       if (!sure) return
@@ -682,7 +689,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
         </div>
         <div className="relative col-span-2 sm:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input aria-label="Search drivers" placeholder="Search name, phone or partner" value={search} onChange={(event) => setSearch(event.target.value)} className="h-11 pl-9 sm:h-9" />
+          <Input aria-label="Search drivers" placeholder={hopOnly ? "Search name or phone" : "Search name, phone or partner"} value={search} onChange={(event) => setSearch(event.target.value)} className="h-11 pl-9 sm:h-9" />
         </div>
         {canAdd && (
           <Button type="button" onClick={openAdd} className="col-span-2 gap-2 sm:col-span-1"><Plus className="h-4 w-4" aria-hidden="true" />Add drivers</Button>
@@ -728,10 +735,10 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     <a href={`tel:${driver.phone}`} className="mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 text-sm text-success underline-offset-2 hover:underline sm:min-h-0" aria-label={`Call ${driver.full_name}`}>
                       <Phone className="h-3.5 w-3.5" aria-hidden="true" />{driver.phone}
                     </a>
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {!hopOnly && <div className="mt-1 flex flex-wrap items-center gap-2">
                       {(() => { const r = summaries.data?.ratingById.get(driver.id); return <Stars value={r ? r.total / r.count : null} label={`${driver.full_name}'s rating`} /> })()}
                       <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setProfileDriver(driver)}>Profile and history</Button>
-                    </div>
+                    </div>}
                   </div>
                   </div>
                   {canEdit && (
@@ -896,9 +903,10 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
             drivers={roster}
             cheetahs={cheetahs}
             assignments={assignments}
-            programmes={programs}
+            programmes={reuseProgrammes}
             startProgrammeId={selectedProgramId}
             userId={userId ?? ""}
+            asMember={!canEdit}
             photoById={summaries.data?.photoById}
             blockerFor={(driver, id) => driverShortBlocker(driver, programmeNeededUntil(programs.find((program: any) => program.id === id)), today)}
             describeError={(error) => {
@@ -936,16 +944,16 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                 <Label htmlFor="driver-engagement">Engagement</Label>
                 <Select value={form.engagement_type} onValueChange={(value) => setForm((current) => ({ ...current, engagement_type: value }))}>
                   <SelectTrigger id="driver-engagement" aria-label="Engagement"><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(ENGAGEMENT_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  <SelectContent>{Object.entries(ENGAGEMENT_LABELS).filter(([value]) => !hopOnly || value !== "partner").map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+              {!hopOnly && <div className="space-y-2">
                 <Label htmlFor="driver-partner">Fleet partner</Label>
                 <Select value={form.partner_id || "none"} onValueChange={(value) => setForm((current) => ({ ...current, partner_id: value === "none" ? "" : value }))} disabled={form.engagement_type === "internal"}>
                   <SelectTrigger id="driver-partner" aria-label="Fleet partner"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent><SelectItem value="none">None</SelectItem>{partners.map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent>
                 </Select>
-              </div>
+              </div>}
               <div className="space-y-2">
                 <Label htmlFor="driver-status">Status</Label>
                 <Select value={form.status} onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}>

@@ -133,7 +133,7 @@ test('an Oscar label never opens the Command Centre link', () => {
 
 test('the HOP of an open programme gets the pages that run it, and nothing else', () => {
   const plain = hrefs('viewer', null, []), head = hrefs('viewer', null, [], false, [], true)
-  assert.deepEqual(Array.from(head).filter(href => !plain.includes(href)).sort(), ['/incidents', '/journeys'])
+  assert.deepEqual(Array.from(head).filter(href => !plain.includes(href)).sort(), ['/incidents', '/journeys', '/tango'])
 })
 
 test('Journeys is listed for leadership', () => {
