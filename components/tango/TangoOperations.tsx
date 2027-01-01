@@ -62,7 +62,10 @@ import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork } from "@/components/units/unit-work-tabs"
 
 type TangoOperationsProps = {
+  /** Every Cheetah, so past allocations and drivers can name theirs. */
   cheetahs: any[]
+  /** The ones the fleet list shows: without those from finished programmes, unless asked for. */
+  listed?: any[]
   programs: any[]
 }
 
@@ -301,7 +304,7 @@ function QueryNotice({ title, onRetry }: { title: string; onRetry: () => void })
   )
 }
 
-export default function TangoOperations({ cheetahs, programs }: TangoOperationsProps) {
+export default function TangoOperations({ cheetahs, listed = cheetahs, programs }: TangoOperationsProps) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -1075,11 +1078,11 @@ export default function TangoOperations({ cheetahs, programs }: TangoOperationsP
               </ListState>
             </div>
           </div>
-          {canManageFleet && cheetahs.length > 0 && (
+          {canManageFleet && listed.length > 0 && (
             <Card>
               <CardHeader><CardTitle className="text-base">Fleet ownership</CardTitle><CardDescription>Connect every Cheetah to its internal owner or external supplier.</CardDescription></CardHeader>
               <CardContent className="grid gap-3 lg:grid-cols-2">
-                {cheetahs.map((cheetah: any) => (
+                {listed.map((cheetah: any) => (
                   <div key={cheetah.id} className="grid gap-3 rounded-lg bg-muted/35 p-3 sm:grid-cols-[1fr_.7fr_1fr] sm:items-center">
                     <div className="min-w-0"><p className="truncate text-sm font-medium">{cheetahName(cheetah)}</p><p className="truncate text-xs text-muted-foreground">{[cheetah.make, cheetah.model].filter(Boolean).join(" ") || cheetah.registration_number}</p></div>
                     <Select value={cheetah.ownership_type || "internal"} onValueChange={(value) => linkVehicle.mutate({ cheetahId: cheetah.id, partnerId: cheetah.partner_id || null, ownershipType: value })}><SelectTrigger aria-label={`Ownership of ${cheetah.call_sign || cheetah.registration_number}`} className="h-9"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="internal">Internal</SelectItem>{/* The database needs a partner before a Cheetah can be partner-owned. */}<SelectItem value="partner" disabled={!cheetah.partner_id}>{cheetah.partner_id ? "Partner" : "Partner (choose which first)"}</SelectItem></SelectContent></Select>

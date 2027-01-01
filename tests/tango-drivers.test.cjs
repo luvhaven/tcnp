@@ -322,7 +322,7 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
   }
   const papaReuse = compile('lib/papa-reuse.ts', { '@/lib/papa-privacy': {}, '@/lib/music-ministers': {} })
   imports['@/lib/cheetah-name'] = compile('lib/cheetah-name.ts')
-  imports['@/lib/fleet-reuse'] = compile('lib/fleet-reuse.ts', { '@/lib/save-check': imports['@/lib/save-check'], '@/lib/papa-reuse': papaReuse, '@/lib/notify': imports['@/lib/notify'] })
+  imports['@/lib/fleet-reuse'] = compile('lib/fleet-reuse.ts', { '@/lib/use-programmes': { isOpenProgramme: p => ['planning', 'active'].includes(p.status) }, '@/lib/save-check': imports['@/lib/save-check'], '@/lib/papa-reuse': papaReuse, '@/lib/notify': imports['@/lib/notify'] })
   imports['@/components/tango/FleetPicker'] = compile('components/tango/FleetPicker.tsx', imports, { window: dom.window, document })
   const Panel = compile('components/tango/DriversPanel.tsx', imports, { window: dom.window, document }).default
   const root = createRoot(document.getElementById('root'))
