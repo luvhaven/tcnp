@@ -123,6 +123,36 @@ test('a Tango member saves through the functions made for members', async () => 
   await assert.rejects(fleet.putCheetahsOnProgramme(none, ['gone'], 'p2', true), UserFacingError)
 })
 
+test('who may add: asked of the database for Tango members and a HOP, never for Command', () => {
+  const access = ({ role = 'viewer', memberships = [], answers = {}, loading = false }) => {
+    const asked = []
+    const useQuery = options => {
+      const key = options.queryKey[1]
+      if (options.enabled === false) return { data: undefined, isLoading: false, isError: false, fetchStatus: 'idle' }
+      asked.push(key)
+      const data = key === 'my-memberships' ? (loading ? undefined : memberships) : answers[key]
+      return { data, isLoading: data === undefined, isError: false, fetchStatus: data === undefined ? 'fetching' : 'idle' }
+    }
+    const { useUnitAccess } = compile('hooks/useUnitAccess.ts', {
+      '@tanstack/react-query': { useQuery }, '@/lib/supabase/client': { createClient: () => ({}) },
+      '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: 'me', role }, isLoading: false, isError: false, refetch() {} }) },
+      '@/lib/unit-access': compile('lib/unit-access.ts', {}),
+    })
+    return { ...useUnitAccess('tango'), asked }
+  }
+  const HOP = { 'tango-programme-member': true, 'tango-programmes-to-add-to': ['p3'] }
+  const hop = access({ answers: HOP })
+  assert.deepEqual([hop.isProgrammeHop, hop.canAddRecords, hop.canManage, hop.canCoordinate, plain(hop.addToProgrammeIds)], [true, true, false, false, ['p3']])
+  const nobody = access({ answers: { 'tango-programme-member': false } })
+  assert.deepEqual([nobody.isProgrammeHop, nobody.canAddRecords, plain(nobody.addToProgrammeIds)], [false, false, []])
+  // In Tango as well: an ordinary member, who keeps every tab.
+  const both = access({ memberships: [{ slug: 'tango', access_level: 'member' }], answers: { ...HOP, 'tango-programme-lead': false } })
+  assert.deepEqual([both.isProgrammeHop, both.canAddRecords], [false, true])
+  assert.ok(!access({ role: 'head_of_command', answers: HOP }).asked.includes('tango-programme-member'))
+  const early = access({ answers: HOP, loading: true })
+  assert.deepEqual([early.isProgrammeHop, early.isLoading, early.asked.includes('tango-programme-member')], [false, true, false])
+})
+
 // ─── The Cheetahs page in jsdom ──────────────────────────────────────────────
 
 let JSDOM
@@ -270,6 +300,18 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     await act(async () => button('Create new Cheetah').click())
     await fillNew('ABC-003-XY')
     assert.match(said[0], /retired: ask the Tango head to set/)
+  })
+
+  await t.test('a programme\'s HOP who is not in Tango gets the same list, for the programme they head', async () => {
+    await open({ canManage: false, canAddRecords: true, isProgrammeHop: true, addToProgrammeIds: ['p3'] })
+    assert.deepEqual([...document.getElementById('fleet-picker-programme').options].map(option => option.value), ['', 'p3'])
+    await act(async () => line('CHEETAH-004').querySelector('input').click())
+    await act(async () => button('Add 1 Cheetah').click())
+    assert.deepEqual(plain(db.calls), [['tango_put_cheetahs_on_programme', { target_program: 'p3', target_cheetahs: ['004'] }]])
+    assert.equal(db.writes.length, 0)
+    await open({ canManage: false, canAddRecords: true, isProgrammeHop: true, addToProgrammeIds: ['p3'] })
+    await act(async () => button('Create new Cheetah').click())
+    assert.deepEqual([...document.getElementById('program_id').options].map(option => option.value), ['', 'p3'], 'a new car joins their own programme only')
   })
 
   await t.test('a member who may only add goes straight to the form', async () => {

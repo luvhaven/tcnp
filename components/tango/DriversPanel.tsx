@@ -328,7 +328,7 @@ type DriversPanelProps = {
   cheetahs: any[]
   partners: any[]
   userId: string | null
-  /** Read the roster (Tango member, Command, admin). */
+  /** Read the roster (Tango member, Command, admin, a programme's HOP). */
   canView: boolean
   /** Add / edit drivers and the programme roster: tango.canCoordinate || tango.isCommand. */
   canEdit: boolean
@@ -336,6 +336,8 @@ type DriversPanelProps = {
   canAdd?: boolean
   /** Programmes a plain member may put existing drivers on, when they cannot edit the roster. */
   addToProgrammeIds?: readonly string[]
+  /** A programme's HOP who is not in Tango: ratings, trips and partners are not theirs to read, so none are shown. */
+  hopOnly?: boolean
   /** Licence numbers: tango.canCoordinate only (Command does not see them). */
   canSeeLicences: boolean
   /** Unit access is still loading: show a skeleton rather than "no access". */
@@ -350,7 +352,7 @@ const emptyAssignment: AssignmentForm = { driver_id: "", cheetah_id: "", role: "
 
 const vehicleLabel = (cheetah: any) => cheetah?.call_sign || cheetah?.registration_number || cheetah?.reg_no || "Cheetah"
 
-export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, addToProgrammeIds = [], canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
+export default function DriversPanel({ programs, cheetahs, partners, userId, canView, canEdit, canAdd = canEdit, addToProgrammeIds = [], hopOnly = false, canSeeLicences, accessLoading = false, accessFailed = false, onRetryAccess }: DriversPanelProps) {
   const supabase = createClient()
   const queryClient = useQueryClient()
   const confirm = useConfirm()
@@ -687,7 +689,7 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
         </div>
         <div className="relative col-span-2 sm:w-72">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
-          <Input aria-label="Search drivers" placeholder="Search name, phone or partner" value={search} onChange={(event) => setSearch(event.target.value)} className="h-11 pl-9 sm:h-9" />
+          <Input aria-label="Search drivers" placeholder={hopOnly ? "Search name or phone" : "Search name, phone or partner"} value={search} onChange={(event) => setSearch(event.target.value)} className="h-11 pl-9 sm:h-9" />
         </div>
         {canAdd && (
           <Button type="button" onClick={openAdd} className="col-span-2 gap-2 sm:col-span-1"><Plus className="h-4 w-4" aria-hidden="true" />Add drivers</Button>
@@ -733,10 +735,10 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                     <a href={`tel:${driver.phone}`} className="mt-0.5 inline-flex min-h-[44px] items-center gap-1.5 text-sm text-success underline-offset-2 hover:underline sm:min-h-0" aria-label={`Call ${driver.full_name}`}>
                       <Phone className="h-3.5 w-3.5" aria-hidden="true" />{driver.phone}
                     </a>
-                    <div className="mt-1 flex flex-wrap items-center gap-2">
+                    {!hopOnly && <div className="mt-1 flex flex-wrap items-center gap-2">
                       {(() => { const r = summaries.data?.ratingById.get(driver.id); return <Stars value={r ? r.total / r.count : null} label={`${driver.full_name}'s rating`} /> })()}
                       <Button type="button" variant="link" size="sm" className="h-auto p-0" onClick={() => setProfileDriver(driver)}>Profile and history</Button>
-                    </div>
+                    </div>}
                   </div>
                   </div>
                   {canEdit && (
@@ -942,16 +944,16 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
                 <Label htmlFor="driver-engagement">Engagement</Label>
                 <Select value={form.engagement_type} onValueChange={(value) => setForm((current) => ({ ...current, engagement_type: value }))}>
                   <SelectTrigger id="driver-engagement" aria-label="Engagement"><SelectValue /></SelectTrigger>
-                  <SelectContent>{Object.entries(ENGAGEMENT_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
+                  <SelectContent>{Object.entries(ENGAGEMENT_LABELS).filter(([value]) => !hopOnly || value !== "partner").map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
-              <div className="space-y-2">
+              {!hopOnly && <div className="space-y-2">
                 <Label htmlFor="driver-partner">Fleet partner</Label>
                 <Select value={form.partner_id || "none"} onValueChange={(value) => setForm((current) => ({ ...current, partner_id: value === "none" ? "" : value }))} disabled={form.engagement_type === "internal"}>
                   <SelectTrigger id="driver-partner" aria-label="Fleet partner"><SelectValue placeholder="None" /></SelectTrigger>
                   <SelectContent><SelectItem value="none">None</SelectItem>{partners.map((partner: any) => <SelectItem key={partner.id} value={partner.id}>{partner.name}</SelectItem>)}</SelectContent>
                 </Select>
-              </div>
+              </div>}
               <div className="space-y-2">
                 <Label htmlFor="driver-status">Status</Label>
                 <Select value={form.status} onValueChange={(value) => setForm((current) => ({ ...current, status: value }))}>

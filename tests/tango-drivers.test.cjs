@@ -494,6 +494,19 @@ test('Drivers panel: badges, licence privacy and saving a driver', { skip: !JSDO
     } finally { roster.pop() }
   })
 
+  await t.test('a programme\'s HOP adds drivers, and is not told that ratings or partners are empty', async () => {
+    await render({ canEdit: false, canAdd: true, hopOnly: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
+    assert.ok(document.body.textContent.includes('Driver One'))
+    assert.doesNotMatch(document.body.textContent, /LAG-12345|No ratings yet/)
+    for (const label of ['Profile and history', 'Edit Driver One', 'Remove Driver One']) assert.equal(button(label), undefined, label)
+    await act(async () => button('Add drivers').click())
+    await act(async () => button('Create new driver').click())
+    assert.equal(document.getElementById('driver-partner'), null)
+    assert.deepEqual([...document.getElementById('driver-engagement').options].map(option => option.value), ['internal', 'contract'])
+    await render({ canEdit: false, canAdd: true, canSeeLicences: false, addToProgrammeIds: ['p1'] })
+    assert.ok(button('Profile and history'), 'Tango members still have it')
+  })
+
   await t.test('someone who may only add a driver goes straight to the form, and never writes the roster', async () => {
     await render({ canEdit: false, canAdd: true })
     await act(async () => button('Add drivers').click())

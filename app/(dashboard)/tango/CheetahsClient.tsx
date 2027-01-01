@@ -167,7 +167,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // (cheetahs_tango_programme_member_add). Editing and deleting stay with canManage.
   const canAdd = canManage || tangoAccess.canAddRecords
   // Using an existing car again: everywhere for those who manage the fleet, and
-  // on their own open programmes for a Tango member.
+  // on their own open programmes for a Tango member or a programme's HOP.
   const reuseProgrammes = canManage ? programs : programs.filter(programme => tangoAccess.addToProgrammeIds.includes(programme.id))
   const canReuse = canManage || reuseProgrammes.length > 0
   // Only the vehicle form reads the drivers here, so ask when it opens.
@@ -600,7 +600,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
                 onChange={(e) => setFormData({ ...formData, program_id: e.target.value })}
               >
                 <option value="">Select programme (optional)</option>
-                {formProgrammes.map((program) => (
+                {(tangoAccess.isProgrammeHop ? reuseProgrammes : formProgrammes).map((program) => (
                   <option key={program.id} value={program.id}>
                     {program.name}
                   </option>
