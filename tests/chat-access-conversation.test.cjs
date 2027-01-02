@@ -231,11 +231,11 @@ test('duplicate send recovery preserves one message and requests idempotent noti
   app.runner.unmount()
 })
 
-test('an answer asks the server to tell its author, also when the send has to be repeated; plain messages ask nothing', async () => {
+test('an answer asks the server to tell its author, also when the send has to be repeated; a plain message asks too, for the rest of the room', async () => {
   const app = hook()
   await app.runner.flush()
   await app.runner.current.sendMessage({ id: uuid(80), content: 'Good morning', mentions: [], isPrivate: false, replyId: null })
-  assert.equal(app.fetches.length, 0)
+  assert.deepEqual(app.fetches.splice(0).map(call => JSON.parse(call.init.body)), [{ messageId: uuid(80) }])
   await app.runner.current.sendMessage({ id: uuid(81), content: 'On my way', mentions: [], isPrivate: false, replyId: MESSAGE })
   assert.deepEqual(app.fetches.map(call => JSON.parse(call.init.body)), [{ messageId: uuid(81) }])
   assert.equal(app.fetches[0].init.keepalive, true, 'it still goes out when the officer leaves the app at once')
@@ -1121,6 +1121,23 @@ test('Connecting shows only when it takes long, and never hides the room detail 
   runner.unmount()
 })
 
+test('the bell in a chat says what this officer gets from it, and changes that chat only', async () => {
+  const options = { alerts: { supported: false, rooms: {} }, chat: { membersData: { belongs: false } } }
+  const app = ui(options), runner = app.mount()
+  await runner.flush()
+  const bell = () => runner.find(node => node.props?.['aria-label'] === 'Alerts from this chat')
+  const press = async () => { bell().props.onClick(); await runner.flush(); await runner.rerender() }
+  assert.equal(bell(), undefined, 'not before the database has it')
+  options.alerts = { supported: true, rooms: {} }; await runner.rerender()
+  // In this chat by position only: nothing with TCNP closed unless asked for.
+  assert.equal(bell().props['aria-pressed'], false); assert.match(bell().props.title, /only while TCNP is open/)
+  await press(); assert.equal(bell().props['aria-pressed'], true); assert.deepEqual(options.alerts.rooms, { [`program:${PROGRAM}`]: true })
+  await press(); assert.equal(bell().props['aria-pressed'], false); assert.match(bell().props.title, /are off/)
+  options.failAlerts = true; await press(); assert.equal(bell().props['aria-pressed'], false); assert.equal(app.errors.length, 1); assert.equal(bell().props.disabled, false)
+  app.chat.membersData = { belongs: true }; options.alerts = { supported: true, rooms: {} }; await runner.rerender(); assert.equal(bell().props['aria-pressed'], true)
+  runner.unmount()
+})
+
 function ui(options = {}) {
   const browser = surface()
   let activeRunner
@@ -1145,6 +1162,7 @@ function ui(options = {}) {
     'lucide-react': new Proxy({}, { get: (_target, name) => name }),
     sonner: { toast: { error(message) { errors.push(message) }, info(message) { infos.push(message) }, success(message, extra) { done.push({ message, action: extra?.action }) } } },
     '@/hooks/useChatConversation': { useChatConversation: () => chat },
+    '@/hooks/useChatAlertChoices': { roomAlerts: (choices, room, belongs) => choices.rooms[room] ?? choices.rooms['*'] ?? belongs, useChatAlertChoices: () => ({ choices: options.alerts ?? { supported: false, rooms: {} }, async choose(room, on) { if (options.failAlerts) throw new Error('Offline'); options.alerts = { supported: true, rooms: { ...options.alerts.rooms, [room]: on } } } }) },
     '@/hooks/useChatTyping': { useChatTyping: () => ({ names: [], announce() {} }) },
     '@/hooks/useUnitAccess': { useMyUnitMemberships: () => ({ memberships: [] }) },
     '@/lib/chat-access': load('lib/chat-access.ts', { '@/lib/utils': utils }),

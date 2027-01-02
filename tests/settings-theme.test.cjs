@@ -33,6 +33,7 @@ test('Settings and the actual profile theme control share a stable, working pref
  const load = file => {
   if (!cache.has(file)) cache.set(file, compile(file, new Proxy({}, { get(_, name) {
    if (name === '@/lib/native-shell') return { reportChromeToNative() {}, installNativeBack() {} }
+   if (name === '@/components/notifications/ChatAlertControl') return { ChatAlertControl: () => null }
    if (name === '@/lib/theme') return load('lib/theme.ts')
    if (name === '@/lib/text-size') return load('lib/text-size.ts')
    if (name === '@/hooks/useTextSize') return load('hooks/useTextSize.ts')

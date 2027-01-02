@@ -3,10 +3,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { format, isSameDay, isToday, isYesterday } from 'date-fns'
-import { AlertCircle, ArrowDown, ArrowUp, Check, ChevronLeft, CornerUpLeft, Hash, ImagePlus, Loader2, LockKeyhole, MessageSquare, Paperclip, Pencil, Search, Send, Users, WifiOff, X } from 'lucide-react'
+import { AlertCircle, ArrowDown, ArrowUp, Bell, BellOff, Check, ChevronLeft, CornerUpLeft, Hash, ImagePlus, Loader2, LockKeyhole, MessageSquare, Paperclip, Pencil, Search, Send, Users, WifiOff, X } from 'lucide-react'
 import { toast } from 'sonner'
 import { useChatConversation, type OutgoingChatMessage } from '@/hooks/useChatConversation'
 import { useChatTyping } from '@/hooks/useChatTyping'
+import { roomAlerts, useChatAlertChoices } from '@/hooks/useChatAlertChoices'
 import { useMyUnitMemberships } from '@/hooks/useUnitAccess'
 import { getChatRoomId, oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { movedUpLine, newestSaved, unreadLabel, unreadLineFor, type ReadThrough, type UnreadLine } from '@/lib/chat-unread-rooms'
@@ -96,6 +97,19 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const roomKey = conversationKey(scope)
   const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
   const chat = useChatConversation(scope)
+  const { choices: alertChoices, choose: chooseAlerts } = useChatAlertChoices(chat.me?.id)
+  const [savingAlerts, setSavingAlerts] = useState(false)
+  const alertsHere = roomAlerts(alertChoices, roomId, chat.membersData?.belongs !== false)
+  // In this chat only by position, as an admin or a lead, and nothing chosen yet.
+  const onlyWhileOpen = !alertsHere && alertChoices.rooms[roomId] === undefined && alertChoices.rooms['*'] === undefined
+  const alertsTitle = alertsHere ? 'Alerts from this chat are on' : onlyWhileOpen ? 'Alerts from this chat come only while TCNP is open' : 'Alerts from this chat are off'
+  const switchAlerts = async () => {
+    setSavingAlerts(true)
+    try {
+      await chooseAlerts(roomId, !alertsHere)
+      toast.success(alertsHere ? 'Alerts from this chat are off. Mentions and replies still reach you.' : 'You will be alerted to every message in this chat.')
+    } catch { toast.error('Could not change alerts for this chat. Please try again.') } finally { setSavingAlerts(false) }
+  }
   const draftKey = chat.me?.id ? `${chat.me.id}:${roomKey}` : null
   const draftContext = draftKey || `pending:${roomKey}`
   const savedDraft = draftKey ? conversationDrafts.get(draftKey) : undefined
@@ -810,6 +824,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         </div>
         <div className="flex shrink-0 items-center">
           <Button ref={searchButtonRef} variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label="Search this conversation" title="Search this conversation" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Search aria-hidden="true" className="h-5 w-5" /></Button>
+          {alertChoices.supported && chat.membersData && <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-pressed={alertsHere} aria-label="Alerts from this chat" aria-description={alertsTitle} title={alertsTitle} disabled={savingAlerts} onClick={() => void switchAlerts()}>{alertsHere ? <Bell aria-hidden="true" className="h-5 w-5" /> : <BellOff aria-hidden="true" className="h-5 w-5 text-muted-foreground" />}</Button>}
           <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label={`${membersLabel} of ${roomLabel}`} title={membersLabel} onClick={() => onOpenMembers ? onOpenMembers() : setMembersOpen(true)}><Users aria-hidden="true" className="h-5 w-5" /></Button>
           {actions}
         </div>

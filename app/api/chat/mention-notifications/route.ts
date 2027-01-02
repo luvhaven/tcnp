@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto'
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit } from '@/lib/security/rate-limit'
+import { checkRateLimit, checkUserRateLimit } from '@/lib/security/rate-limit'
 import { isServerFault } from '@/lib/supabase/error-utils'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
@@ -10,6 +10,9 @@ import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerI
 import { MUSIC_CHAT_TEAM, oscarSlugFromChatTeam } from '@/lib/chat-access'
 import { getMusicRoomMembers } from '@/lib/chat-music-room'
 import { getOscarLeadIds, getOscarMemberLevels } from '@/lib/chat-oscar-rooms'
+import { alertRoom } from '@/lib/chat-room-alerts'
+
+export const maxDuration = 60
 
 // "@all" mentions a whole room, so this is a room's worth of people. It stays
 // bounded: every id travels in the lookups below, and one message must not
@@ -36,7 +39,8 @@ const notChecked = () => NextResponse.json({ error: 'Could not check this messag
 /**
  * Tells the officers a stored message is meant for: those it mentions, and the
  * author of the message it answers. All of them pass exact room membership
- * before anything is written.
+ * before anything is written. Everyone else in the room is alerted after the
+ * answer (lib/chat-room-alerts.ts), so nobody waits for that.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -80,10 +84,18 @@ export async function POST(req: NextRequest) {
     // A restricted message is only for the people it names, so a restricted
     // answer tells nobody else.
     const answersId = message.is_private ? null : message.reply_to_id
-    if (!mentionedIds.size && !answersId) return NextResponse.json({ success: true, recipients: 0 })
-
     const db = createAdminClient() as any
+    const sender = typeof profile.full_name === 'string' ? profile.full_name.replace(/\s+/g, ' ').trim() : ''
     let answeredId: string | null = null
+    const alertOthers = () => {
+      if (message.is_private) return
+      // As many as are told by name below; anyone past that is one of the room.
+      const already = [...(answeredId ? [answeredId] : []), ...mentionedIds].slice(0, MAX_RECIPIENTS)
+      const claim = async () => (await checkUserRateLimit(user.id, `chat-room-alert:${message.id}`, 1, MAX_MESSAGE_AGE_MS)).success
+      after(() => alertRoom(db, message, sender, already, claim).catch(error => console.warn('[chat] Room alert not sent:', error?.code ?? error?.message)))
+    }
+    if (!mentionedIds.size && !answersId) { alertOthers(); return NextResponse.json({ success: true, recipients: 0 }) }
+
     if (answersId) {
       const { data: answered, error: answeredError } = await db.from('chat_messages').select('sender_id').eq('id', answersId).maybeSingle()
       if (answeredError) return notChecked()
@@ -94,7 +106,7 @@ export async function POST(req: NextRequest) {
     // The answered officer comes first, so a full list never drops them. Asking
     // twice is safe: the ids below are fixed, and a repeat writes nothing.
     const recipientIds = [...(answeredId ? [answeredId] : []), ...mentionedIds].slice(0, MAX_RECIPIENTS)
-    if (!recipientIds.length) return NextResponse.json({ success: true, recipients: 0 })
+    if (!recipientIds.length) { alertOthers(); return NextResponse.json({ success: true, recipients: 0 }) }
 
     const { data: activeRecipients, error: recipientError } = await db.from('users')
       .select('id, role, has_admin_access, team').in('id', recipientIds).eq('is_active', true).eq('activation_status', 'active')
@@ -148,12 +160,11 @@ export async function POST(req: NextRequest) {
     // Restricted message recipients originate from the stored mentions list above;
     // room membership is still required even if somebody was @mentioned by id.
     const recipients = candidates.filter(recipient => permitted.has(recipient.id))
-    if (!recipients.length) return NextResponse.json({ success: true, recipients: 0 })
+    if (!recipients.length) { alertOthers(); return NextResponse.json({ success: true, recipients: 0 }) }
     const roomParams = new URLSearchParams({ highlight: message.id })
     if (message.program_id) roomParams.set('programId', message.program_id)
     if (message.papa_id) roomParams.set('papaId', message.papa_id)
     if (message.team) roomParams.set('team', message.team)
-    const sender = typeof profile.full_name === 'string' ? profile.full_name.replace(/\s+/g, ' ').trim() : ''
     const title = (answer: boolean) => !sender ? 'New chat message' : answer ? `${sender} replied to you` : `${sender} mentioned you`
     const rows = recipients.map(recipient => ({
       id: notificationId(message.id, recipient.id), user_id: recipient.id,
@@ -163,6 +174,7 @@ export async function POST(req: NextRequest) {
     }))
     const { error } = await db.from('notifications').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
     if (error) throw error
+    alertOthers()
     return NextResponse.json({ success: true, recipients: rows.length })
   } catch (error) {
     console.error('[chat/mention-notifications] Failed:', error)

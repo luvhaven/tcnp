@@ -38,7 +38,7 @@ function api(options = {}) {
   }
   const calls = []
   const writes = []
-  const rpcCalls = []
+  const rpcCalls = [], roomAlerts = [], claims = new Map(), later = []
   const notifications = new Map()
   let adminCreated = 0
   function result(kind, table, query) {
@@ -95,11 +95,12 @@ function api(options = {}) {
     rpc: async (name, args) => { rpcCalls.push({ name, args }); return { data: config.allowed, error: config.rpcError ? { message: 'Unavailable' } : null } },
   }
   const imports = {
-    'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
+    '@/lib/chat-room-alerts': { alertRoom: async (_db, message, sender, already, claim) => { if (await claim()) roomAlerts.push({ id: message.id, sender, already: [...already] }); return 0 } },
+    'next/server': { after: work => { later.push(work()) }, NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
     '@/lib/supabase/server': { createClient: async () => auth },
     '@/lib/supabase/admin': { createAdminClient: () => { adminCreated++; return { from: table => from('admin', table), rpc: async name => name === 'is_oscar_lead' && config.oscarLeads ? { data: false, error: null } : { data: null, error: { code: 'PGRST202' } } } } },
     '@/lib/supabase/error-utils': errorUtils,
-    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: !config.rateLimited }) },
+    '@/lib/security/rate-limit': { checkRateLimit: async () => ({ success: !config.rateLimited }), checkUserRateLimit: async (user, name, limit) => { const key = `${name}:${user}`; claims.set(key, (claims.get(key) ?? 0) + 1); return { success: claims.get(key) <= limit } } },
     '@/lib/utils': utils,
     '@/lib/chat-program-membership': programMembership,
     '@/lib/chat-auto-membership': autoMembership,
@@ -112,7 +113,7 @@ function api(options = {}) {
   const admin = load('app/api/admin/chat/route.ts', imports)
   const mentions = load('app/api/chat/mention-notifications/route.ts', imports)
   const request = (body, search = '') => ({ url: `https://app.test/api/admin/chat${search}`, json: async () => body })
-  return { admin, mentions, request, calls, writes, rpcCalls, notifications, adminCreated: () => adminCreated, config }
+  return { admin, mentions, request, calls, writes, rpcCalls, roomAlerts, afterAnswer: () => Promise.all(later), notifications, adminCreated: () => adminCreated, config }
 }
 
 test('anonymous and inactive accounts cannot moderate or notify', async () => {
@@ -395,10 +396,29 @@ test('an answer tells the author of the message it answers, and says so', async 
   const rows = [...app.notifications.values()]
   assert.deepEqual(rows.map(row => [row.user_id, row.title, row.metadata.kind, row.metadata.sender_id, row.metadata.message_id]), [[MEMBER, 'Ada Obi replied to you', 'reply', CALLER, MESSAGE]])
   assert.match(rows[0].metadata.url, new RegExp(`^/chat\\?highlight=${MESSAGE}&programId=${PROGRAM}`))
+  await app.afterAnswer()
+  assert.deepEqual(app.roomAlerts, [{ id: MESSAGE, sender: 'Ada Obi', already: [MEMBER] }], 'the rest of the room is alerted without them')
   // The phone asking again writes nothing new.
   await app.mentions.POST(app.request({ messageId: MESSAGE }))
-  assert.equal(app.notifications.size, 1)
+  await app.afterAnswer()
+  assert.equal(app.notifications.size, 1); assert.equal(app.roomAlerts.length, 1, 'and alerts the room once')
   assert.equal(app.calls.some(call => call.table === 'notifications' && call.action === 'select'), false, 'no search through everybody\'s notifications')
+})
+
+test('an ordinary message alerts the room, a restricted or refused one does not', async () => {
+  const app = api({ fullName: 'Ada Obi' })
+  Object.assign(app.config.message, { mentions: [], reply_to_id: null, is_private: false })
+  assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 200)
+  await app.afterAnswer()
+  assert.deepEqual(app.roomAlerts, [{ id: MESSAGE, sender: 'Ada Obi', already: [] }]); assert.equal(app.notifications.size, 0)
+  app.config.message.is_private = true
+  await app.mentions.POST(app.request({ messageId: MESSAGE })); await app.afterAnswer(); assert.equal(app.roomAlerts.length, 1)
+  // More named than are told by name: the rest are alerted as part of the room.
+  const crowd = api({ fullName: 'Ada Obi' })
+  Object.assign(crowd.config.message, { mentions: Array.from({ length: 230 }, (_, n) => `00000000-0000-4000-8000-${String(n + 500).padStart(12, '0')}`), reply_to_id: null })
+  await crowd.mentions.POST(crowd.request({ messageId: MESSAGE })); await crowd.afterAnswer(); assert.equal(crowd.roomAlerts[0].already.length, 200)
+  app.config.message.is_private = false; app.config.allowed = false
+  assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 404); assert.equal(app.roomAlerts.length, 1)
 })
 
 test('one alert each: the answered officer who is also mentioned is told of the mention', async () => {

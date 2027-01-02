@@ -53,5 +53,6 @@ export async function getMusicRoomMembers(db: any, programId: string, leadIds: R
   const removedIds = new Set(rows.filter(row => !row.allowed).map(row => row.user_id))
   const dutyIds = ministers.length ? await getPapaDutyOfficerIds(db, ministers.map(papa => papa.id)) : new Set<string>()
   const memberIds = new Set([...rows.filter(row => row.allowed).map(row => row.user_id), ...dutyIds, ...leadIds].filter(id => !removedIds.has(id)))
-  return { dutyIds, removedIds, memberIds }
+  const invitedIds = new Set(rows.filter(row => row.allowed).map(row => row.user_id))
+  return { dutyIds, removedIds, memberIds, invitedIds }
 }

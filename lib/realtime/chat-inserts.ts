@@ -19,6 +19,7 @@ export type ChatInsert = {
   program_id?: string | null
   papa_id?: string | null
   team?: string | null
+  reply_to_id?: string | null
   deleted_at?: string | null
   is_archived?: boolean | null
 }

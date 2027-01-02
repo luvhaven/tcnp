@@ -44,6 +44,8 @@ export type ChatRoomMembersResponse = {
   canManageMembers: boolean
   /** Automatic (program/DO) members can be removed too. */
   canRemoveAutomatic?: boolean
+  /** False for someone in this room only by position, as an admin or an Oscar lead. */
+  belongs?: boolean
 }
 
 /**
@@ -120,6 +122,9 @@ export function parseChatRoomScope(value: {
   if (papaId !== null && (typeof papaId !== 'string' || !CHAT_UUID_PATTERN.test(papaId))) return null
   return { programId, papaId: papaId as string | null, team: null }
 }
+
+/** The tray tag of a chat's one alert; the page closes it once the chat was read. */
+export const roomAlertTag = (roomId: string) => `room-${roomId}`
 
 export function getChatRoomId(scope: ChatRoomScope): string {
   if (scope.team === MUSIC_CHAT_TEAM) return `music:${scope.programId}`

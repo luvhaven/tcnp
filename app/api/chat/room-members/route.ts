@@ -47,6 +47,7 @@ export async function GET(request: Request) {
     let availableIds = new Set<string>()
     let removedIds = new Set<string>()
     let removalsSupported = false
+    let ownIds = new Set<string>()
     // Oscar rooms list the Oscar's active members, every executive and the other
     // Oscars' leads. Admins can open every Oscar room but are listed only in the
     // Oscar they belong to.
@@ -64,6 +65,7 @@ export async function GET(request: Request) {
     if (musicRoom) {
       const room = await getMusicRoomMembers(db, scope.programId!, leadIds)
       memberIds = [...room.memberIds]
+      ownIds = new Set([...(room.invitedIds ?? []), ...room.dutyIds].filter(id => !room.removedIds.has(id)))
       for (const id of room.dutyIds) dutyMemberIds.add(id)
       removedIds = room.removedIds
       removalsSupported = true
@@ -90,7 +92,8 @@ export async function GET(request: Request) {
       } else if (removals.supported) {
         for (const id of await getPapaDutyOfficerIds(db, scope.papaId)) dutyMemberIds.add(id)
       }
-      memberIds = [...new Set([...memberIds, ...programMemberIds, ...dutyMemberIds, ...leadIds])].filter(id => !removedIds.has(id))
+      ownIds = new Set([...memberIds, ...programMemberIds, ...dutyMemberIds].filter(id => !removedIds.has(id)))
+      memberIds = [...new Set([...ownIds, ...[...leadIds].filter(id => !removedIds.has(id))])]
     }
     const baseUsers = () => db.from('users').select(MEMBER_FIELDS).eq('is_active', true).eq('activation_status', 'active').eq('is_directory_hidden', false).order('full_name').order('id')
     const readUsers = async (build: () => any) => {
@@ -140,8 +143,14 @@ export async function GET(request: Request) {
         .map(user => memberView(user, 'member', availableIds.has(user.id), removedIds.has(user.id)))
         .sort((a, b) => Number(b.removed) - Number(a.removed) || Number(b.available) - Number(a.available))
       : undefined
+    // Whether the caller belongs here, or is in every chat by position: decides
+    // if this chat alerts them by default (lib/chat-room-alerts.ts).
+    const self = caller.profile.id
+    const belongs = oscarSlug ? oscarLevels.has(self)
+      : teamRoom ? activeUsers.some(user => user.id === self && user.team === scope.team)
+        : ownIds.has(self)
     return NextResponse.json({
-      members, candidates,
+      members, candidates, belongs,
       canManageMembers: canManageMembers && !teamRoom,
       // Removing automatic members needs the chat_room_removals migration.
       canRemoveAutomatic: canManageMembers && !teamRoom && removalsSupported,

@@ -14,6 +14,7 @@ import { DeviceNotificationControl } from '@/components/notifications/DeviceNoti
 import { LocationSharingControl } from '@/components/tracking/LocationSharingControl'
 import { BackgroundTrackerControl } from '@/components/tracking/BackgroundTrackerControl'
 import { audioManager } from '@/lib/audio/AudioManager'
+import { ChatAlertControl } from '@/components/notifications/ChatAlertControl'
 import { NotificationFeedbackControl } from '@/components/notifications/NotificationFeedbackControl'
 import { PlatformControls } from '@/components/platform/PlatformControls'
 
@@ -52,6 +53,7 @@ export default function SettingsPage() {
               <p id="app-sounds-description" className="text-sm text-muted-foreground">{muted ? 'Off' : 'On'}. Covers chat, alert and assignment sounds while the app is open. The Broken Arrow alarm sounds even when this is off. Device notification sounds follow your device’s own settings.</p></div>
             <Switch id="app-sounds" checked={!muted} onCheckedChange={enabled => audioManager.setMuted(!enabled)} aria-describedby="app-sounds-description" />
           </div>
+          <ChatAlertControl />
           <NotificationFeedbackControl />
         </CardContent>
       </Card>
