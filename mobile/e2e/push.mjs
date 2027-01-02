@@ -49,6 +49,11 @@ function tray() {
   const list = shell('dumpsys notification --noredact').split('mArchive')[0]
   return new Map([...list.matchAll(/NotificationRecord\((?=.*pkg=com\.tcnp\.central).*?tag=(\S+).*/g)].map(match => [match[1], match[0]]))
 }
+/** What the phone wrote about push. */
+function phoneLog() {
+  const lines = quietly(() => shell('logcat -d')).split('\n').filter(line => /UP-FCMD|C2mRequests|MessengerIpc|FirebaseReceiver|TcnpPush|GCM|Gcm|Fcm|Checkin|AndroidRuntime|FATAL/.test(line) || /^\s+at .*(unifiedpush|tcnp)/.test(line))
+  console.log('phone log:\n' + lines.slice(-70).join('\n'))
+}
 async function until(what, check, seconds = 45) {
   const started = Date.now()
   for (;;) {
@@ -57,17 +62,22 @@ async function until(what, check, seconds = 45) {
     if (Date.now() - started > seconds * 1000) {
       shot('failed')
       console.log('tray:', [...quietly(tray) || []])
-      console.log(quietly(() => shell('logcat -d -t 400 *:W')).split('\n').filter(line => /tcnp|UP-|Firebase|C2m|AndroidRuntime|FATAL|Push/i.test(line)).slice(-60).join('\n'))
+      phoneLog()
       throw new Error(`FAILED: ${what}`)
     }
     await pause(500)
   }
 }
-const did = (action, seconds) => { const from = logs.length; queue.push(action); return until(action, () => {
-  const failed = logs.slice(from).find(line => line.startsWith(`${action} failed`))
-  if (failed) { console.log(failed) }
-  return logs.slice(from).includes(`${action} done`)
-}, seconds) }
+async function did(action, tries = 1) {
+  const from = logs.length
+  queue.push(action)
+  const answer = await until(`${action} answers`, () => logs.slice(from).find(line => line.startsWith(`${action} `)), 90)
+  if (answer === `${action} done`) return
+  phoneLog()
+  if (tries <= 1) throw new Error(`FAILED: ${answer}`)
+  await pause(20_000)
+  return did(action, tries - 1)
+}
 /** Taps the first thing on screen with this text. */
 function tap(text) {
   shell('uiautomator dump /sdcard/ui.xml')
@@ -81,12 +91,14 @@ const running = () => quietly(() => shell(`pidof ${APP}`)).trim()
 const home = () => shell('input keyevent KEYCODE_HOME')
 
 adb('install', '-r', apk)
+adb('logcat', '-G', '8M')
 adb('reverse', 'tcp:8080', 'tcp:8080')
 shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`)
 await until('the app opens the page and says it has alerts', () => logs.includes('start native=true'), 120)
 shot('1-open')
 
-const enabling = did('enable', 90)
+console.log('Google Play services', quietly(() => shell('dumpsys package com.google.android.gms | grep versionName')).trim().split('\n')[0])
+const enabling = did('enable', 5)
 await until('Android asks for permission', () => tap(/^Allow$/))
 await enabling
 if (!device?.endpoint.startsWith('https://fcm.googleapis.com/fcm/send/')) throw new Error('unexpected push address')

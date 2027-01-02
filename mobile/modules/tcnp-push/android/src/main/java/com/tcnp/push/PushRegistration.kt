@@ -12,7 +12,9 @@ import android.os.Looper
 internal object PushRegistration {
   private const val REGISTER = "org.unifiedpush.android.distributor.REGISTER"
   private const val UNREGISTER = "org.unifiedpush.android.distributor.UNREGISTER"
-  private const val WAIT_MS = 20_000L
+  private const val WAIT_MS = 25_000L
+  /** Play services refuses for a moment on a weak line or a phone just switched on. */
+  private val AGAIN_MS = longArrayOf(1_500, 4_000, 8_000)
 
   private val main = Handler(Looper.getMainLooper())
   private var waiting: MutableList<(String?) -> Unit> = mutableListOf()
@@ -22,10 +24,17 @@ internal object PushRegistration {
     val channel = PushStore(context).begin(serverKey)
     main.post {
       var open = true
-      val once = { endpoint: String? -> if (open) { open = false; done(endpoint) } }
-      waiting.add(once)
-      main.postDelayed({ waiting.remove(once); once(null) }, WAIT_MS)
-      send(context, Intent(REGISTER).putExtra("token", channel).putExtra("vapid", serverKey))
+      var tries = 0
+      val finish = { endpoint: String? -> if (open) { open = false; done(endpoint) } }
+      fun ask() {
+        if (!open) return
+        waiting.add { endpoint ->
+          if (endpoint == null && tries < AGAIN_MS.size) main.postDelayed({ ask() }, AGAIN_MS[tries++]) else finish(endpoint)
+        }
+        send(context, Intent(REGISTER).putExtra("token", channel).putExtra("vapid", serverKey))
+      }
+      main.postDelayed({ finish(null) }, WAIT_MS)
+      ask()
     }
   }
 
