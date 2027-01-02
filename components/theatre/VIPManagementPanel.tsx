@@ -16,7 +16,8 @@ import { mustSave } from '@/lib/save-check'
 import { uploadErrorForUser } from '@/lib/headshot-image'
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from '@/lib/photo-upload'
 import { PHOTO_INPUT_ACCEPT } from '@/lib/security/upload-validation'
-import { ShieldCheck, Search, Plus, Edit, Trash2, User, X, RotateCw, BookUser } from "lucide-react"
+import { ShieldCheck, Search, Plus, Edit, Trash2, User, X, RotateCw, BookUser, LogIn, LogOut, ClipboardList, Download } from "lucide-react"
+import { byDay, dayLabel, daySummary, lagosDay, lagosTime, operations, presence, presenceLabel, recordCsv, type VipOperation, type VipPresence } from '@/lib/vip-attendance'
 import { isOnProgramme, matchesSavedVip, savedVips, vipRowForProgramme, type SavedVip, type VipRecord } from '@/lib/vip-reuse'
 import { ListState } from "@/components/ui/list-state"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
@@ -41,6 +42,41 @@ const BLANK_ACCESS: AccessForm = {
 }
 const spouseChoice = (present: boolean | null | undefined) => present === true ? 'yes' : present === false ? 'no' : 'unknown'
 const spouseLabel = (present: boolean | null | undefined) => present === true ? 'Yes' : present === false ? 'No' : 'Not recorded'
+const OPERATION_COLUMNS = 'id, vip_id, vip_name, action, day, done_at, done_by_name'
+type TodayRecord = { day: string; rows: VipOperation[] }
+type PresenceFilter = 'all' | 'in' | 'out'
+const IN_STYLE = 'border-emerald-600/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+
+/** Checked in, checked out, or not yet today. "Unknown" while today's record has not loaded. */
+function PresenceBadge({ where, known, className = '' }: { where: VipPresence | undefined; known: boolean; className?: string }) {
+    if (!known) return <Badge variant="outline" className={`text-xs text-muted-foreground ${className}`}>Status not loaded</Badge>
+    return (
+        <Badge variant="outline" className={`text-xs ${where?.state === 'in' ? IN_STYLE : 'text-muted-foreground'} ${className}`}>
+            <span aria-hidden="true" className={`mr-1.5 inline-block h-2 w-2 rounded-full ${where?.state === 'in' ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`} />
+            {presenceLabel(where)}
+        </Badge>
+    )
+}
+
+/** One line of the record: time, what happened, and who recorded it. */
+function OperationLine({ operation, withName = false }: { operation: VipOperation; withName?: boolean }) {
+    return (
+        <li className="flex items-center gap-3 px-3 py-2 text-sm">
+            <span className="w-12 flex-shrink-0 tabular-nums text-muted-foreground">{lagosTime(operation.done_at)}</span>
+            <span className="min-w-0 flex-1">
+                {withName && <span className="block break-words font-medium">{operation.vip_name}</span>}
+                <span className={withName ? 'block text-xs text-muted-foreground' : 'block'}>
+                    {operation.action === 'in' ? 'Checked in' : 'Checked out'}
+                    {operation.done_by_name ? ` by ${operation.done_by_name}` : ''}
+                </span>
+            </span>
+            <Badge variant="outline" className={`flex-shrink-0 text-xs ${operation.action === 'in' ? IN_STYLE : 'text-muted-foreground'}`}>
+                {operation.action === 'in' ? 'In' : 'Out'}
+            </Badge>
+        </li>
+    )
+}
+
 const levelLabel = (level: string | null | undefined) => level === 'vvip' ? 'VVIP' : level === 'vip' ? 'VIP' : 'Standard'
 
 // Defaults to false so a caller that omits it gets read-only, not an open door.
@@ -63,6 +99,10 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
     const [savedSearch, setSavedSearch] = useState("")
     const [savedChosen, setSavedChosen] = useState<string[]>([])
     const [addingSaved, setAddingSaved] = useState(false)
+    const [presenceFilter, setPresenceFilter] = useState<PresenceFilter>('all')
+    const [busyIds, setBusyIds] = useState<string[]>([])
+    const [recordOpen, setRecordOpen] = useState(false)
+    const [recordDay, setRecordDay] = useState("")
 
     const {
         data: programs = [],
@@ -107,15 +147,134 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
     })
 
     const vips = useMemo(() => loadedVips ?? [], [loadedVips])
+
+    // Today's check-ins and check-outs for the programme. The day is read with
+    // each fetch, so the first fetch after midnight in Lagos comes back empty
+    // and everyone is out again; nothing has to be reset.
+    const {
+        data: today,
+        isError: todayError,
+        refetch: refetchToday,
+    } = useQuery<TodayRecord>({
+        queryKey: ['victor', 'vip-attendance', 'today', effectiveProgramId],
+        enabled: Boolean(effectiveProgramId),
+        queryFn: async () => {
+            const day = lagosDay()
+            const { data, error } = await (supabase as any)
+                .from('theatre_vip_attendance')
+                .select(OPERATION_COLUMNS)
+                .eq('program_id', effectiveProgramId)
+                .eq('day', day)
+                .order('done_at', { ascending: false })
+            if (error) throw error
+            return { day, rows: data || [] }
+        },
+        staleTime: 10_000,
+        // Another officer at another door may be checking people in.
+        refetchInterval: 30_000,
+        retry: 1,
+    })
+    const presenceKnown = Boolean(today && Array.isArray((today as TodayRecord).rows))
+    const todayDay = presenceKnown ? (today as TodayRecord).day : lagosDay()
+    const where = useMemo(() => presenceKnown ? presence((today as TodayRecord).rows, (today as TodayRecord).day) : {}, [presenceKnown, today])
+    const isIn = (vip: any) => where[vip.id]?.state === 'in'
+    const inCount = vips.filter(isIn).length
+
     const filteredVips = useMemo(() => {
         const query = searchQuery.trim().toLocaleLowerCase()
-        if (!query) return vips
-        return vips.filter((vip: any) =>
-            vip.full_name?.toLocaleLowerCase().includes(query) ||
-            vip.title?.toLocaleLowerCase().includes(query) ||
-            vip.organization?.toLocaleLowerCase().includes(query)
-        )
-    }, [searchQuery, vips])
+        return vips.filter((vip: any) => {
+            if (presenceFilter !== 'all' && (where[vip.id]?.state === 'in') !== (presenceFilter === 'in')) return false
+            if (!query) return true
+            return vip.full_name?.toLocaleLowerCase().includes(query) ||
+                vip.title?.toLocaleLowerCase().includes(query) ||
+                vip.organization?.toLocaleLowerCase().includes(query)
+        })
+    }, [searchQuery, vips, presenceFilter, where])
+
+    // One person's whole record, read while their details are open.
+    const {
+        data: personRecord,
+        isError: personRecordError,
+        fetchStatus: personRecordFetchStatus,
+        refetch: refetchPersonRecord,
+    } = useQuery<VipOperation[]>({
+        queryKey: ['victor', 'vip-attendance', 'person', selectedVIP?.id],
+        enabled: detailDialogOpen && Boolean(selectedVIP?.id),
+        queryFn: async () => {
+            const { data, error } = await (supabase as any)
+                .from('theatre_vip_attendance')
+                .select(OPERATION_COLUMNS)
+                .eq('vip_id', selectedVIP.id)
+                .order('done_at', { ascending: false })
+            if (error) throw error
+            return data || []
+        },
+        staleTime: 10_000,
+        retry: 1,
+    })
+    const personDays = useMemo(() => byDay(personRecord), [personRecord])
+
+    // The programme's record for one day, read while the daily record is open.
+    const shownRecordDay = recordDay || todayDay
+    const {
+        data: dayRecord,
+        isError: dayRecordError,
+        fetchStatus: dayRecordFetchStatus,
+        refetch: refetchDayRecord,
+    } = useQuery<VipOperation[]>({
+        queryKey: ['victor', 'vip-attendance', 'day', effectiveProgramId, shownRecordDay],
+        enabled: recordOpen && Boolean(effectiveProgramId),
+        queryFn: async () => {
+            const { data, error } = await (supabase as any)
+                .from('theatre_vip_attendance')
+                .select(OPERATION_COLUMNS)
+                .eq('program_id', effectiveProgramId)
+                .eq('day', shownRecordDay)
+                .order('done_at', { ascending: false })
+            if (error) throw error
+            return data || []
+        },
+        staleTime: 10_000,
+        retry: 1,
+    })
+    const dayOperations = useMemo(() => operations(dayRecord).filter((row) => row.day === shownRecordDay), [dayRecord, shownRecordDay])
+    const dayNumbers = useMemo(() => daySummary(dayOperations, shownRecordDay), [dayOperations, shownRecordDay])
+
+    const recordOperation = async (vip: any, action: 'in' | 'out') => {
+        if (!canManage) {
+            toast.error('Only the Victor head or leadership can check people in or out.')
+            return
+        }
+        if (busyIds.includes(vip.id)) return
+        setBusyIds((current) => [...current, vip.id])
+        try {
+            // The database fills in the time, the day and the officer.
+            const { data, error } = await (supabase as any)
+                .from('theatre_vip_attendance')
+                .insert({ vip_id: vip.id, action })
+                .select(OPERATION_COLUMNS)
+            if (error) throw error
+            const row = data?.[0] as VipOperation | undefined
+            // Show it at once; the refetch below confirms it.
+            if (row) queryClient.setQueryData(['victor', 'vip-attendance', 'today', effectiveProgramId], (current: any) =>
+                current && Array.isArray(current.rows) && current.day === row.day ? { ...current, rows: [row, ...current.rows] } : current)
+            toast.success(`${vip.full_name} checked ${action}`)
+            void queryClient.invalidateQueries({ queryKey: ['victor', 'vip-attendance'] })
+        } catch (error: any) {
+            notifyError(error, `${vip.full_name} could not be checked ${action}`)
+        } finally {
+            setBusyIds((current) => current.filter((id) => id !== vip.id))
+        }
+    }
+
+    const downloadRecord = () => {
+        const file = new Blob(['\ufeff' + recordCsv(dayOperations)], { type: 'text/csv;charset=utf-8' })
+        const link = document.createElement('a')
+        link.href = URL.createObjectURL(file)
+        link.download = `access-list-record-${shownRecordDay}.csv`
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+    }
     const reloadVIPs = () => queryClient.invalidateQueries({ queryKey: ['victor', 'vip-access', effectiveProgramId, theatreId] })
 
     // The saved list: everyone ever entered, on any programme or on none. Read
@@ -288,7 +447,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             toast.error('Only Victor Oscar and leadership can remove a senior minister.')
             return
         }
-        if (!await confirm({ title: `Remove ${vip.full_name}?`, message: 'They will no longer be on the access list for this programme. This cannot be undone.', confirmText: 'Remove', variant: 'destructive' })) return
+        if (!await confirm({ title: `Remove ${vip.full_name}?`, message: 'They will no longer be on the access list for this programme. Their check-in record is kept. This cannot be undone.', confirmText: 'Remove', variant: 'destructive' })) return
 
         try {
             await mustSave((supabase as any)
@@ -380,6 +539,45 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                         </div>
                     </CardHeader>
                     <CardContent className="space-y-4">
+                        {/* Who is in right now */}
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-muted/40 p-4">
+                            <div aria-live="polite">
+                                <p className="text-sm text-muted-foreground">Checked in now</p>
+                                <p className="text-3xl font-bold tabular-nums leading-tight">
+                                    {presenceKnown ? inCount : '–'}
+                                    <span className="ml-2 text-base font-normal text-muted-foreground">of {vips.length}</span>
+                                </p>
+                                <p className="text-xs text-muted-foreground">{dayLabel(todayDay)}. Everyone starts each day checked out.</p>
+                            </div>
+                            <Button variant="outline" onClick={() => { setRecordDay(""); setRecordOpen(true) }}>
+                                <ClipboardList className="mr-2 h-4 w-4" aria-hidden="true" />
+                                Daily record
+                            </Button>
+                        </div>
+                        {todayError && !presenceKnown && (
+                            <div role="alert" className="flex flex-wrap items-center justify-between gap-2 text-sm text-destructive">
+                                <span>Who is checked in could not be loaded.</span>
+                                <Button type="button" variant="outline" size="sm" onClick={() => void refetchToday()}>
+                                    <RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry
+                                </Button>
+                            </div>
+                        )}
+                        <div className="flex flex-wrap gap-2" role="group" aria-label="Show">
+                            {([['all', `Everyone (${vips.length})`], ['in', `Checked in (${inCount})`], ['out', `Not in (${vips.length - inCount})`]] as [PresenceFilter, string][]).map(([value, label]) => (
+                                <Button
+                                    key={value}
+                                    type="button"
+                                    size="sm"
+                                    variant={presenceFilter === value ? 'default' : 'outline'}
+                                    aria-pressed={presenceFilter === value}
+                                    disabled={!presenceKnown && value !== 'all'}
+                                    onClick={() => setPresenceFilter(value)}
+                                >
+                                    {label}
+                                </Button>
+                            ))}
+                        </div>
+
                         {/* Search Bar */}
                         <div className="relative">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
@@ -401,9 +599,9 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 <div className="text-center py-12">
                                     <User className="h-12 w-12 mx-auto mb-4 text-muted-foreground/50" aria-hidden="true" />
                                     <p className="text-muted-foreground mb-4">
-                                        {searchQuery ? 'Nobody on this list matches your search.' : 'Nobody is on the access list for this programme and theatre yet.'}
+                                        {searchQuery ? 'Nobody on this list matches your search.' : presenceFilter === 'in' ? 'Nobody is checked in right now.' : presenceFilter === 'out' ? 'Everyone on the list is checked in.' : 'Nobody is on the access list for this programme and theatre yet.'}
                                     </p>
-                                    {!searchQuery && canManage && (
+                                    {!searchQuery && presenceFilter === 'all' && canManage && (
                                         <Button variant="outline" onClick={openAddDialog}>
                                             <Plus className="mr-2 h-4 w-4" aria-hidden="true" />
                                             Add the first person
@@ -416,7 +614,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 {filteredVips.map((vip) => (
                                     <div
                                         key={vip.id}
-                                        className="flex min-w-0 flex-col justify-between rounded-lg border bg-card p-4 transition-colors hover:border-primary/30 hover:bg-accent/40"
+                                        className={`flex min-w-0 flex-col justify-between rounded-lg border bg-card p-4 transition-colors hover:border-primary/30 hover:bg-accent/40 ${isIn(vip) ? 'border-emerald-600/40' : ''}`}
                                     >
                                         <button
                                             type="button"
@@ -448,6 +646,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                                 <Badge variant={getAccessLevelColor(vip.access_level)} className="my-1 text-xs">
                                                     {levelLabel(vip.access_level)}
                                                 </Badge>
+                                                <PresenceBadge where={where[vip.id]} known={presenceKnown} className="my-1 ml-1" />
                                                 {typeof vip.spouse_present === 'boolean' && (
                                                     <Badge variant="outline" className="my-1 ml-1 text-xs">
                                                         {vip.spouse_present ? 'Spouse present' : 'Spouse not present'}
@@ -465,7 +664,18 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                         </button>
 
                                         {/* Action Buttons */}
-                                        {canManage && <div className="mt-3 flex gap-2 border-t pt-3">
+                                        {canManage && <div className="mt-3 space-y-2 border-t pt-3">
+                                            <Button
+                                                variant={isIn(vip) ? 'outline' : 'default'}
+                                                className="min-h-[44px] w-full"
+                                                aria-label={`Check ${isIn(vip) ? 'out' : 'in'} ${vip.full_name}`}
+                                                pending={busyIds.includes(vip.id)}
+                                                onClick={() => void recordOperation(vip, isIn(vip) ? 'out' : 'in')}
+                                            >
+                                                {isIn(vip) ? <LogOut className="h-4 w-4" aria-hidden="true" /> : <LogIn className="h-4 w-4" aria-hidden="true" />}
+                                                {isIn(vip) ? 'Check out' : 'Check in'}
+                                            </Button>
+                                            <div className="flex gap-2">
                                             <Button
                                                 variant="outline"
                                                 size="sm"
@@ -486,6 +696,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                                 Remove
                                             </Button>
+                                            </div>
                                         </div>}
                                     </div>
                                 ))}
@@ -512,7 +723,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
             {/* Detail View Dialog */}
             <Dialog open={detailDialogOpen} onOpenChange={setDetailDialogOpen}>
-                <DialogContent className="sm:max-w-[600px]">
+                <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
                     <DialogHeader>
                         <DialogTitle>Access details</DialogTitle>
                     </DialogHeader>
@@ -544,8 +755,33 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                         <Badge variant={getAccessLevelColor(selectedVIP.access_level)}>
                                             {levelLabel(selectedVIP.access_level)}
                                         </Badge>
+                                        <PresenceBadge where={where[selectedVIP.id]} known={presenceKnown} />
                                     </div>
                                 </div>
+
+                                {canManage && (
+                                    <div className="grid grid-cols-2 gap-2">
+                                        <Button
+                                            className="min-h-[44px]"
+                                            disabled={isIn(selectedVIP)}
+                                            pending={busyIds.includes(selectedVIP.id) && !isIn(selectedVIP)}
+                                            onClick={() => void recordOperation(selectedVIP, 'in')}
+                                        >
+                                            <LogIn className="h-4 w-4" aria-hidden="true" />
+                                            Check in
+                                        </Button>
+                                        <Button
+                                            variant="outline"
+                                            className="min-h-[44px]"
+                                            disabled={!isIn(selectedVIP)}
+                                            pending={busyIds.includes(selectedVIP.id) && isIn(selectedVIP)}
+                                            onClick={() => void recordOperation(selectedVIP, 'out')}
+                                        >
+                                            <LogOut className="h-4 w-4" aria-hidden="true" />
+                                            Check out
+                                        </Button>
+                                    </div>
+                                )}
 
                                 <div className="grid gap-3">
                                     <div>
@@ -576,6 +812,27 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                             <p className="whitespace-pre-wrap font-medium">{selectedVIP.notes}</p>
                                         </div>
                                     )}
+                                </div>
+
+                                <div className="space-y-2">
+                                    <p className="text-sm font-semibold">Check-in record</p>
+                                    <ListState
+                                        query={{ data: personRecord, isError: personRecordError, fetchStatus: personRecordFetchStatus, refetch: refetchPersonRecord }}
+                                        isEmpty={personDays.length === 0}
+                                        errorTitle="The record could not be loaded"
+                                        empty={<p className="text-sm text-muted-foreground">Never checked in on this programme.</p>}
+                                    >
+                                        <div className="max-h-[30vh] space-y-3 overflow-y-auto">
+                                            {personDays.map((one) => (
+                                                <div key={one.day}>
+                                                    <p className="mb-1 text-xs font-medium text-muted-foreground">{one.day === todayDay ? 'Today' : dayLabel(one.day)}</p>
+                                                    <ul className="divide-y rounded-lg border">
+                                                        {one.operations.map((operation) => <OperationLine key={operation.id} operation={operation} />)}
+                                                    </ul>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </ListState>
                                 </div>
                             </div>
 
@@ -743,6 +1000,58 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                             </Button>
                         </div>
                     </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Daily record: every check-in and check-out of one day */}
+            <Dialog open={recordOpen} onOpenChange={setRecordOpen}>
+                <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Daily record</DialogTitle>
+                        <DialogDescription>
+                            Every check-in and check-out for this programme, day by day. The record is kept and cannot be changed.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                            <div className="space-y-2">
+                                <Label htmlFor="record-day">Day</Label>
+                                <Input
+                                    id="record-day"
+                                    type="date"
+                                    max={todayDay}
+                                    value={shownRecordDay}
+                                    onChange={(e) => setRecordDay(e.target.value)}
+                                    className="w-auto"
+                                />
+                            </div>
+                            <Button type="button" variant="outline" disabled={dayOperations.length === 0} onClick={downloadRecord}>
+                                <Download className="mr-2 h-4 w-4" aria-hidden="true" />
+                                Download
+                            </Button>
+                        </div>
+                        <ListState
+                            query={{ data: dayRecord, isError: dayRecordError, fetchStatus: dayRecordFetchStatus, refetch: refetchDayRecord }}
+                            isEmpty={dayOperations.length === 0}
+                            errorTitle="The record could not be loaded"
+                            empty={<p className="py-8 text-center text-sm text-muted-foreground">Nobody was checked in or out on {dayLabel(shownRecordDay)}.</p>}
+                        >
+                            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                                {([['People who came', dayNumbers.people], [shownRecordDay === todayDay ? 'In now' : 'Never checked out', dayNumbers.stillIn], ['Check-ins', dayNumbers.checkIns], ['Check-outs', dayNumbers.checkOuts]] as [string, number][]).map(([label, value]) => (
+                                    <div key={label} className="rounded-lg border p-3">
+                                        <dt className="text-xs text-muted-foreground">{label}</dt>
+                                        <dd className="text-xl font-bold tabular-nums">{value}</dd>
+                                    </div>
+                                ))}
+                            </dl>
+                            <ul className="divide-y rounded-lg border">
+                                {dayOperations.map((operation) => <OperationLine key={operation.id} operation={operation} withName />)}
+                            </ul>
+                        </ListState>
+                        <div className="flex justify-end">
+                            <DialogClose>Close</DialogClose>
+                        </div>
+                    </div>
                 </DialogContent>
             </Dialog>
 
