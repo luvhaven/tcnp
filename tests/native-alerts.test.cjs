@@ -250,7 +250,8 @@ test('a tapped alert is opened once, however Android hands it back', () => {
   const tapped = alerts.slice(alerts.indexOf('fun tapped('), alerts.indexOf('fun takeOpened('))
   // Every tap is remembered, also one on the running app: Android starts TCNP
   // with that one again from the list of recent apps.
-  assert.match(tapped, /val fresh = PushStore\(context\)\.addHandled\(intent\.getLongExtra\(EXTRA_AT, 0L\)\)\r?\n\s+if \(started && \(!fresh \|\| intent\.flags and Intent\.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0\)\) return/)
+  assert.match(tapped, /val fresh = PushStore\(context\)\.addHandled\(intent\.getLongExtra\(EXTRA_AT, 0L\)\)/)
+  assert.match(tapped, /if \(started && !fresh\) return/)
   assert.match(store, /if \(value in known\) return false/)
   assert.match(store, /takeLast\(TAPS_KEPT\)/)
   // Signing out does not forget them.

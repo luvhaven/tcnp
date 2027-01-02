@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.util.Log
 import expo.modules.core.interfaces.Package
 import expo.modules.core.interfaces.ReactActivityLifecycleListener
 
@@ -34,8 +35,10 @@ private class TapListener : ReactActivityLifecycleListener {
   // Trouble with one tap must never stop TCNP from opening.
   private fun taken(started: Boolean, read: () -> Intent?) {
     try {
-      val intent = read() ?: return
-      PushAlerts.tapped(app ?: return, intent, started)
-    } catch (_: RuntimeException) {}
+      val intent = read()
+      val context = app
+      Log.i("TcnpPush", "Intent: started=$started given=${intent != null} ready=${context != null}")
+      PushAlerts.tapped(context ?: return, intent ?: return, started)
+    } catch (error: RuntimeException) { Log.w("TcnpPush", "Tap not read: ${error.javaClass.simpleName}") }
   }
 }

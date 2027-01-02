@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import webPush from 'web-push'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { validPushEndpoint, safeNotificationUrl } from '@/lib/push-validation'
+import { justSaved, validPushEndpoint, safeNotificationUrl } from '@/lib/push-validation'
 import { resolveNotificationRoute, describeNotificationForDevice, notificationOfficerIds, pushUrgency } from '@/lib/notification-route'
 
 export const runtime = 'nodejs'
@@ -57,7 +57,11 @@ export async function POST(request: Request) {
       } catch (error: any) {
         const status = Number(error?.statusCode || 0)
         code = status ? `push_${status}` : 'network_failure'
-        if (status === 404 || status === 410) {
+        // A push service can answer "gone" for an address it handed out seconds
+        // ago (seen with Google, for up to ten seconds). One just saved is tried
+        // again, not forgotten.
+        if ((status === 404 || status === 410) && justSaved(sub.updated_at)) retry = 30
+        else if (status === 404 || status === 410) {
           gone[status] = (gone[status] ?? 0) + 1
           await db.from('device_push_subscriptions').delete().eq('id', sub.id)
         } else if (!status || status === 429 || status >= 500) retry = Math.min(3600, 30 * 2 ** job.attempts)

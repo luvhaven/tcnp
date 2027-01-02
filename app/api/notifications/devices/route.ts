@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import webPush from 'web-push'
 import { getChatCaller, chatError, CHAT_PRIVATE_HEADERS } from '@/lib/chat-server'
-import { validPushEndpoint, validPushKey } from '@/lib/push-validation'
+import { justSaved, NEW_ADDRESS_WAIT_MS, validPushEndpoint, validPushKey } from '@/lib/push-validation'
 import { checkUserRateLimit } from '@/lib/security/rate-limit'
 
 export const runtime = 'nodejs'
@@ -23,19 +23,33 @@ async function sendTest(caller: Caller, endpoint: string) {
   if (!(await checkUserRateLimit(caller.profile.id, 'push-test', 6, 60_000)).success) return chatError('Please wait a minute before sending another test.', 429)
   const { data: config, error: configError } = await caller.db.rpc('get_device_push_config')
   if (configError || !config?.publicKey || !config?.privateKey) return chatError('Could not send a test just now. Please try again in a few minutes.', 503)
-  const { data: device, error } = await caller.db.from('device_push_subscriptions').select('id,endpoint,p256dh,auth_key').eq('endpoint', endpoint).eq('user_id', caller.profile.id).maybeSingle()
+  const { data: device, error } = await caller.db.from('device_push_subscriptions').select('id,endpoint,p256dh,auth_key,updated_at').eq('endpoint', endpoint).eq('user_id', caller.profile.id).maybeSingle()
   if (error) return chatError('Could not send a test just now. Please try again in a few minutes.', 503)
   const gone = () => chatError('This device is no longer connected. Tap “Turn off on this device”, then Enable notifications.', 410)
   if (!device) return gone()
-  try {
-    await webPush.sendNotification({ endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth_key } }, JSON.stringify({
+  const send = () => webPush.sendNotification({ endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth_key } }, JSON.stringify({
       title: 'TCNP notifications are working',
       body: 'This is a test. TCNP updates will reach this device like this, even when the app is closed.',
       // `test`: sounds although TCNP is open in front, and is not counted on the app icon.
       test: true, tag: 'tcnp-device-test', targetUserId: caller.profile.id, url: '/settings',
     }), { vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey }, TTL: 300, timeout: 8000, urgency: 'high' })
+  const statusOf = (failure: unknown) => Number((failure as { statusCode?: number })?.statusCode || 0)
+  try {
+    // A push service can answer "gone" for an address it handed out seconds ago
+    // (seen with Google, for up to ten seconds): an officer who tests straight
+    // after enabling is given that time, and the device is not forgotten for it.
+    const fresh = justSaved(device.updated_at)
+    for (let attempt = 0; ; attempt++) {
+      try { await send(); break }
+      catch (failure) {
+        const status = statusOf(failure)
+        if (!fresh || (status !== 404 && status !== 410)) throw failure
+        if (attempt === 3) throw Object.assign(new Error('not ready'), { statusCode: 503 })
+        await new Promise(resolve => setTimeout(resolve, NEW_ADDRESS_WAIT_MS))
+      }
+    }
   } catch (failure) {
-    const status = Number((failure as { statusCode?: number })?.statusCode || 0)
+    const status = statusOf(failure)
     console.warn(`[push] Test notification was not accepted (${status || 'no answer'}).`)
     if (status !== 404 && status !== 410) return chatError('The notification service did not accept the test. Please try again in a few minutes.', 502)
     await caller.db.from('device_push_subscriptions').delete().eq('id', device.id)

@@ -6,7 +6,7 @@ const ts = require('typescript')
 const { timingSafeEqual } = require('node:crypto')
 function load(file, imports, log = console) {
   const mod = { exports: {} }
-  vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText, { module: mod, exports: mod.exports, require: name => imports[name], Buffer, URL, Response, console: log })
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(file, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, esModuleInterop: true } }).outputText, { module: mod, exports: mod.exports, require: name => imports[name], Buffer, URL, Response, setTimeout, console: log })
   return mod.exports
 }
 const json = (data, options) => Response.json(data, options)
@@ -57,9 +57,9 @@ function devices({ rows = [], limited = [], config = { publicKey: 'public', priv
   const route = load('app/api/notifications/devices/route.ts', {
     'next/server': { NextResponse: { json } },
     '@/lib/chat-server': { getChatCaller: async () => ({ db, profile: { id: 'officer' }, auth: { auth: { getSession: async () => ({ data: { session: { access_token: session } } }) } } }), chatError: (error, status) => json({ error }, { status }), CHAT_PRIVATE_HEADERS: { 'Cache-Control': 'private, no-store' } },
-    '@/lib/push-validation': load('lib/push-validation.ts', {}),
+    '@/lib/push-validation': new Proxy(load('lib/push-validation.ts', {}), { get: (target, name) => name === 'NEW_ADDRESS_WAIT_MS' ? 5 : target[name] }),
     '@/lib/security/rate-limit': { checkUserRateLimit: async (userId, name) => { limits.push([userId, name]); return { success: !limited.includes(name) } } },
-    'web-push': { sendNotification: async (to, payload, options) => { sent.push({ to, payload: JSON.parse(payload), options }); if (pushAnswer) throw pushAnswer } },
+    'web-push': { sendNotification: async (to, payload, options) => { sent.push({ to, payload: JSON.parse(payload), options }); const answer = typeof pushAnswer === 'function' ? pushAnswer(sent.length) : pushAnswer; if (answer) throw answer } },
   }, { ...console, warn: line => logged.push(line), error: line => logged.push(line) })
   return { route, limits, sent, logged, get rows() { return rows } }
 }
@@ -109,6 +109,15 @@ test('a test that was not sent says so', async () => {
   assert.equal(gone.status, 410); assert.equal(gone.app.rows.length, 0, 'the dead address is forgotten')
   assert.equal([...refused.app.logged, ...gone.app.logged].join(' ').includes('fcm.googleapis.com'), false)
   assert.equal(gone.app.logged.length, 1)
+  // Google can refuse an address it handed out seconds ago. One just saved is
+  // tried again, and never forgotten for it.
+  const fresh = { ...mine, updated_at: new Date().toISOString() }, refuse = { statusCode: 410, endpoint: subscription.endpoint }
+  const soon = await status({ rows: [fresh], pushAnswer: n => n < 3 ? refuse : null })
+  assert.equal(soon.status, 200); assert.equal(soon.app.sent.length, 3); assert.equal(soon.app.rows.length, 1)
+  const never = await status({ rows: [fresh], pushAnswer: refuse })
+  assert.equal(never.status, 502); assert.equal(never.app.sent.length, 4); assert.equal(never.app.rows.length, 1, 'kept: it may only be early')
+  const old = await status({ rows: [{ ...mine, updated_at: new Date(Date.now() - 10 * 60_000).toISOString() }], pushAnswer: refuse })
+  assert.equal(old.status, 410); assert.equal(old.app.sent.length, 1); assert.equal(old.app.rows.length, 0)
 })
 
 test('dispatcher requires secret, sends generic payload, and expires rejected subscriptions', async () => {
@@ -117,9 +126,9 @@ test('dispatcher requires secret, sends generic payload, and expires rejected su
   const config = { dispatchSecret: 'valid-secret', publicKey: 'public', privateKey: 'private', subject: 'https://tcnp.vercel.app' }
   const db = {
     rpc: async (name, args) => { calls.push({ name, args }); return { data: name === 'get_device_push_config' ? config : name === 'claim_notification_push' ? [{ id: 'job', lease_id: 'lease', notification_id: 'notice', subscription_id: 'device', attempts: 1 }] : null } },
-    from: table => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'device_push_subscriptions' ? { id: 'device', user_id: 'officer', ...subscription, p256dh: key(65), auth_key: key(16) } : table === 'notifications' ? { id: 'notice', user_id: 'officer', title: 'Sensitive name', metadata: { ...extra, url: '/chat?programId=program' } } : { is_active: true, activation_status: 'active' } }) }) }), delete: () => ({ eq: async (_, id) => { deleted.push(id); return {} } }) }),
+    from: table => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'device_push_subscriptions' ? { id: 'device', user_id: 'officer', ...subscription, p256dh: key(65), auth_key: key(16), updated_at: savedAt } : table === 'notifications' ? { id: 'notice', user_id: 'officer', title: 'Sensitive name', metadata: { ...extra, url: '/chat?programId=program' } } : { is_active: true, activation_status: 'active' } }) }) }), delete: () => ({ eq: async (_, id) => { deleted.push(id); return {} } }) }),
   }
-  let expired = false
+  let expired = false, savedAt = '2026-12-01T00:00:00Z'
   const route = load('app/api/notifications/dispatch/route.ts', {
     'node:crypto': { timingSafeEqual }, '@/lib/supabase/admin': { createAdminClient: () => db }, '@/lib/push-validation': load('lib/push-validation.ts', {}),
     '@/lib/notification-route': load('lib/notification-route.ts', {}),
@@ -144,4 +153,9 @@ test('dispatcher requires secret, sends generic payload, and expires rejected su
   assert.deepEqual(deleted, ['device'])
   assert.deepEqual(logged, ['[push] Devices no longer registered with their push service: 1 (410).'], 'counts only: no address, no officer')
   assert.equal(calls.filter(call => call.name === 'settle_notification_push').at(-1).args.retry_seconds, null)
+  // Saved a moment ago: Google may only be early with its "gone". Tried again, and kept.
+  savedAt = new Date().toISOString(); deleted.length = 0; logged.length = 0
+  await route.POST(req('valid-secret'))
+  assert.deepEqual([deleted, logged], [[], []])
+  assert.equal(calls.filter(call => call.name === 'settle_notification_push').at(-1).args.retry_seconds, 30)
 })

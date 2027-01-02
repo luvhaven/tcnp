@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import org.json.JSONObject
@@ -41,7 +42,9 @@ internal object PushAlerts {
   fun tapped(context: Context, intent: Intent, started: Boolean) {
     val url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotEmpty() } ?: return
     val fresh = PushStore(context).addHandled(intent.getLongExtra(EXTRA_AT, 0L))
-    if (started && (!fresh || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)) return
+    // No address or wording here: which path a tap took, for a fault report.
+    Log.i("TcnpPush", "Tap: started=$started fresh=$fresh flags=${Integer.toHexString(intent.flags)}")
+    if (started && !fresh) return
     opened = mapOf("url" to url, "id" to (intent.getStringExtra(EXTRA_ID) ?: ""))
     screen?.opened()
   }
