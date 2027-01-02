@@ -53,8 +53,7 @@ function whenLabel(time: number, now: number): string {
     : formatLagosDateTime(time).replace(/ \d{4},/, ',')
 }
 
-/** `checked` is true once the live feed has answered (or failed) for this flight. */
-export function flightBadge(times: FlightTimes, signal: FlightSignal | null, checked: boolean, now: number): FlightBadge {
+export function flightBadge(times: FlightTimes, signal: FlightSignal | null, now: number): FlightBadge {
   const departure = timeOf(times.departureTime)
   const arrival = timeOf(times.arrivalTime)
 
@@ -71,14 +70,13 @@ export function flightBadge(times: FlightTimes, signal: FlightSignal | null, che
     }
   }
 
-  const unconfirmed = checked && shouldAskForFlight(times, now) ? ', no live signal' : ''
   const schedule = (label: string): FlightBadge => ({ tone: 'schedule', label, signal: null })
   if (departure !== null && now < departure) return schedule(`Due to leave ${whenLabel(departure, now)}`)
   if (arrival !== null) {
     return now < arrival
-      ? schedule(`Due to land ${whenLabel(arrival, now)}${unconfirmed}`)
+      ? schedule(`Due to land ${whenLabel(arrival, now)}`)
       : schedule(`Was due to land ${whenLabel(arrival, now)}, not confirmed`)
   }
-  if (departure !== null) return schedule(`Was due to leave ${whenLabel(departure, now)}${unconfirmed}`)
+  if (departure !== null) return schedule(`Was due to leave ${whenLabel(departure, now)}`)
   return schedule('')
 }
