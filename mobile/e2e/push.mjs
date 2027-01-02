@@ -79,7 +79,7 @@ function phoneLog() {
 async function until(what, check, seconds = 45) {
   const started = Date.now()
   for (;;) {
-    const value = quietly(check)
+    const value = await Promise.resolve(quietly(check)).catch(() => null)
     if (value) { const took = ((Date.now() - started) / 1000).toFixed(1); console.log(`ok  ${what} (${took}s)`); return value }
     if (Date.now() - started > seconds * 1000) {
       shot('failed')
@@ -101,13 +101,25 @@ async function did(action, tries = 1) {
   return did(action, tries - 1)
 }
 /** Taps the first thing on screen with this text. */
-function tap(text) {
+function find(text) {
   shell('uiautomator dump /sdcard/ui.xml')
   const node = [...shell('cat /sdcard/ui.xml').matchAll(/<node [^>]*>/g)].map(match => match[0]).find(item => text.test(item.match(/ text="([^"]*)"/)?.[1] ?? ''))
   const box = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
-  if (!box) return false
-  shell(`input tap ${(Number(box[1]) + Number(box[3])) >> 1} ${(Number(box[2]) + Number(box[4])) >> 1}`)
+  return box && [(Number(box[1]) + Number(box[3])) >> 1, (Number(box[2]) + Number(box[4])) >> 1]
+}
+function tap(text) {
+  const at = find(text)
+  if (!at) return false
+  shell(`input tap ${at[0]} ${at[1]}`)
   return true
+}
+// Android 16 folds an app's alerts into one group, and a tap on the folded group
+// opens the app, not one alert. An officer opens the group first: so does this.
+async function tapAlert(text) {
+  const at = find(text)
+  if (!at) return false
+  if (sdk >= 36) { shell(`input swipe ${at[0]} ${at[1]} ${at[0]} ${at[1] + 400} 400`); await pause(1500) }
+  return tap(text)
 }
 const home = () => shell('input keyevent KEYCODE_HOME')
 
@@ -164,7 +176,7 @@ if (!shell('dumpsys notification --noredact').includes('tcnp-emergency')) throw 
 console.log('   ', closed.slice(0, 200))
 
 shell('cmd statusbar expand-notifications'); await pause(2500); shot('3-closed')
-await until('the closed app opens from a tap', () => tap(/^Title closed$/))
+await until('the closed app opens from a tap', () => tapAlert(/^Title closed$/))
 await until('the page is told which alert was tapped', () => logs.includes('opened closed /journeys?from=closed'), 90)
 await until('a tapped alert leaves the tray', () => !tray().has('tcnp-closed'))
 shot('4-opened')
@@ -176,7 +188,7 @@ home(); await pause(1500)
 await send(device, notice('warm'))
 await until('shown again', () => tray().has('tcnp-warm'))
 shell('cmd statusbar expand-notifications'); await pause(2500)
-await until('the running app opens from a tap', () => tap(/^Title warm$/))
+await until('the running app opens from a tap', () => tapAlert(/^Title warm$/))
 await until('the running page is told', () => logs.includes('opened warm /journeys?from=warm'))
 if (logs.filter(line => line.startsWith('opened closed')).length !== 1) throw new Error('an old tap was handed over twice')
 
