@@ -9,6 +9,12 @@ const papa = { id: 'papa:two', kind: 'papa', label: 'Papa Two', programId: 'one'
 const music = { id: 'music:one', kind: 'music', label: 'Music Ministers', programId: 'one', programName: 'Operation One', papaId: null, team: 'music_ministers' }
 const team = { id: 'team:wisdom', kind: 'team', label: 'Team Wisdom', programId: null, papaId: null, team: 'wisdom' }
 
+const mentionRoom = { exports: {} }
+vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/chat-mention-room.ts', 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+}).outputText, { module: mentionRoom, exports: mentionRoom.exports })
+const { programChatFor } = mentionRoom.exports
+
 function nodes(element) {
   if (!element || typeof element !== 'object') return []
   if (Array.isArray(element)) return element.flatMap(nodes)
@@ -22,6 +28,8 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
   let profile = { id: 'captain', role: 'captain', team: null }
   let query = { data: { rooms: initialRooms, canManageMembers: true }, isPending: false, isError: false, refetch() {} }
   let profileError = false
+  let memberLists = {}
+  const asked = []
   const state = []
   let cursor = 0
   let pendingEffects = []
@@ -48,7 +56,18 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
         state[index] = deps
       },
     },
-    '@tanstack/react-query': { useQuery: () => query },
+    '@tanstack/react-query': {
+      useQuery: () => query,
+      // Who is in each Program chat: memberLists[programId] is the ids, 'failed', or absent while still being read.
+      useQueries: ({ queries }) => queries.map(item => {
+        const list = memberLists[item.queryKey[2].replace('program:', '')]
+        asked.push(item.queryKey[2])
+        return list === 'failed' ? { isError: true } : list ? { data: { members: list.map(id => typeof id === 'string' ? { id } : id) } } : { isPending: true }
+      }),
+    },
+    '@/hooks/useChatConversation': { getChatRoomMembers() {} },
+    '@/lib/chat-conversation': { conversationKey: scope => `program:${scope.programId}` },
+    '@/lib/chat-mention-room': mentionRoom.exports,
     'next/navigation': { useSearchParams: () => params },
     '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: profile, isLoading: false, isError: profileError }) },
     '@/hooks/useChatUnreadRooms': { useChatUnreadRooms: () => ({}) },
@@ -91,6 +110,7 @@ function workspace(initialUrl = '', initialRooms = [team, program, papa], { wide
     setQuery(changes) { query = { ...query, ...changes } },
     setProfile(value) { profile = value },
     setProfileError(value) { profileError = value },
+    setMemberLists(value) { memberLists = value }, asked,
     commitEffects() { const effects = pendingEffects; pendingEffects = []; effects.forEach(effect => effect()) },
     render() {
       let tree
@@ -343,4 +363,65 @@ test('Online now links each officer but yourself to the chat, by id only', () =>
   assert.match(card, /isMe \|\| !officer\.full_name \? <div/)
   assert.match(card, /href=\{`\/chat\?mention=\$\{officer\.id\}`\}/)
   assert.doesNotMatch(card, /href=\{[^}]*full_name/)
+})
+
+// Two programmes open at once: the smaller one stands first in the list.
+const teens = { id: 'program:teens', kind: 'program', label: 'Teens', programId: 'teens', programName: 'Teens', papaId: null, team: null }
+
+test('with several programmes open, the chat of the officer picked is the one that opens', () => {
+  const rooms = ['teens', 'main', 'third']
+  // In one only: that one, wherever it stands and however small.
+  assert.equal(programChatFor('ada', rooms, [['x', 'y', 'z'], ['ada'], ['x']]), 'main')
+  // In several: the largest of them. In none: the largest of all.
+  assert.equal(programChatFor('ada', rooms, [['ada', 'x'], ['ada', 'x', 'y'], ['x', 'y', 'z', 'w']]), 'main')
+  assert.equal(programChatFor('ada', rooms, [['x'], ['x', 'y', 'z'], ['x', 'y']]), 'main')
+  // Equal: the first in the list. A list that could not be read counts for nothing.
+  assert.equal(programChatFor('ada', rooms, [['ada', 'x'], ['ada', 'y'], ['z']]), 'teens')
+  assert.equal(programChatFor('ada', rooms, [null, ['x'], null]), 'main')
+  assert.equal(programChatFor('ada', rooms, [null, null, null]), 'teens')
+  // Still being read: wait. One programme, or none: nothing to read.
+  assert.equal(programChatFor('ada', rooms, [['ada'], undefined, ['x']]), null)
+  assert.equal(programChatFor('ada', ['main'], []), 'main')
+  assert.equal(programChatFor('ada', [], []), undefined)
+})
+
+test('a mention waits for who is in each Program chat, opens the right one and keeps it', () => {
+  for (const wide of [true, false]) {
+    const app = workspace('mention=officer-nine', [team, teens, program], { wide })
+    // Still reading: no conversation yet, no "unavailable" notice, and never the wrong chat.
+    let rendered = app.render()
+    assert.equal(rendered.engine, undefined)
+    assert.equal(rendered.statuses.length, 0)
+    assert.equal(rendered.frame.props.loading, true)
+    assert.equal(rendered.frame.props.showConversation, true)
+    assert.deepEqual([...new Set(app.asked)], ['program:teens', 'program:one'])
+    app.setMemberLists({ teens: ['a', 'b', { id: 'officer-nine', removed: true }], one: ['a', 'officer-nine'] })
+    rendered = app.render()
+    assert.equal(rendered.frame.props.selectedRoomId, program.id)
+    assert.equal(rendered.frame.props.loading, false)
+    assert.equal(rendered.engine.props.programId, 'one')
+    assert.equal(rendered.engine.props.initialMention, 'officer-nine')
+    const key = rendered.engine.key
+    app.commitEffects()
+    // The officer joins the other chat meanwhile: the open conversation stays.
+    app.asked.length = 0
+    app.setMemberLists({ teens: ['a', 'b', 'c', 'officer-nine'], one: ['a'] })
+    rendered = app.render()
+    assert.equal(rendered.engine.props.programId, 'one')
+    assert.equal(rendered.engine.key, key)
+    assert.deepEqual(app.asked, [])
+  }
+})
+
+test('member lists that cannot be read still open a Program chat; one programme reads none', () => {
+  const failing = workspace('mention=officer-nine', [teens, program])
+  failing.setMemberLists({ teens: 'failed', one: 'failed' })
+  assert.equal(failing.render().engine.props.programId, 'teens')
+  const single = workspace('mention=officer-nine', [team, papa, program])
+  assert.equal(single.render().engine.props.programId, 'one')
+  assert.deepEqual(single.asked, [])
+  // A link that names its room reads none either.
+  const named = workspace('programId=teens&mention=officer-nine', [teens, program])
+  assert.equal(named.render().engine.props.programId, 'teens')
+  assert.deepEqual(named.asked, [])
 })
