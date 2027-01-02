@@ -112,5 +112,5 @@ export function useChatNotifications(currentUserId: string | null) {
       live = false
       stop()
     }
-  }, [currentUserId, supabase, router])
+  }, [currentUserId, supabase, router, queryClient])
 }
