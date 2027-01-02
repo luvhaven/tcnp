@@ -654,7 +654,8 @@ export function useChatConversation(scope: ConversationScope) {
     }
   }, [readable, me?.id, programId, papaId, team, roomKey, supabase, scopeQuery, reconcileMessage, reconcileVisibleHistory, refreshOwnReads, queryClient, reactionKey, memberKey, loadMessages])
 
-  const notifyMentions = useCallback(async (messageId: string) => {
+  /** Has the server alert the people this message is for, and the rest of the room. */
+  const notifyRoom = useCallback(async (messageId: string) => {
     // keepalive: the alert still goes out when the officer leaves the app
     // straight after sending.
     const send = () => fetch('/api/chat/mention-notifications', {
@@ -714,13 +715,13 @@ export function useChatConversation(scope: ConversationScope) {
         const { data: existing, error: existingError } = await scopeQuery(supabase.from('chat_messages').select(SELECT_MESSAGE)).eq('id', draft.id).eq('sender_id', me.id).single()
         if (existingError || !existing) { dropShown(); throw sendError }
         if (mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== existing.id), normalizeMessage(existing)].sort(compareChatMessages))
-        if (chatIds(existing.mentions).length || existing.reply_to_id) void notifyMentions(existing.id)
+        void notifyRoom(existing.id)
         return
       }
       if (data && mountedRef.current) setMessages(previous => [...previous.filter(message => message.id !== data.id), normalizeMessage(data)].sort(compareChatMessages))
-      if ((mentions.length || draft.replyId) && data?.id) void notifyMentions(data.id)
+      if (data?.id) void notifyRoom(data.id)
     } finally { actionLock.current = false }
-  }, [me, membersQuery.data, programId, papaId, team, supabase, scopeQuery, notifyMentions, insertMessage])
+  }, [me, membersQuery.data, programId, papaId, team, supabase, scopeQuery, notifyRoom, insertMessage])
 
   const editMessage = useCallback(async (id: string, content: string) => {
     if (!readableRef.current) throw new ChatRoomError('This conversation is unavailable.', 403)

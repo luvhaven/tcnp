@@ -8,6 +8,7 @@ import { describeNotificationForDevice, resolveNotificationRoute, type AppNotifi
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { isChatMessageOnScreen } from '@/hooks/useChatUnreadRooms'
 import { roomIdOfMessage } from '@/lib/chat-unread-rooms'
+import { roomAlertTag } from '@/lib/chat-access'
 import { closeDeviceNotifications, takeOpenedNotification } from '@/lib/device-push'
 import { isDesktopShell, onNativeAlertArrived, onNativeAlertOpened } from '@/lib/native-shell'
 import { showSystemNotification } from '@/lib/services/system-notification'
@@ -318,6 +319,7 @@ export function useNotifications() {
         reading.delete(detail.roomId)
         void settle(held.current.filter((n) => !n.is_read && covered.has(n.id)).map((n) => n.id), userId)
       } else if (document.hasFocus()) {
+        void closeDeviceNotifications([roomAlertTag(detail.roomId)])
         for (const n of held.current) if (!n.is_read && isChatMessageAlert(n) && roomIdOfMessage(n.metadata ?? {}) === detail.roomId) covered.add(n.id)
         reading.set(detail.roomId, covered)
       }

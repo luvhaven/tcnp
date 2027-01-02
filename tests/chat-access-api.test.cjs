@@ -95,7 +95,8 @@ function api(options = {}) {
     rpc: async (name, args) => { rpcCalls.push({ name, args }); return { data: config.allowed, error: config.rpcError ? { message: 'Unavailable' } : null } },
   }
   const imports = {
-    'next/server': { NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
+    '@/lib/chat-room-alerts': { alertRoom: async (_db, message, sender, already) => { roomAlerts.push({ id: message.id, sender, already: [...already] }); return 0 } },
+    'next/server': { after: work => work(), NextResponse: { json: (body, init = {}) => ({ body, status: init.status ?? 200 }) } },
     '@/lib/supabase/server': { createClient: async () => auth },
     '@/lib/supabase/admin': { createAdminClient: () => { adminCreated++; return { from: table => from('admin', table), rpc: async name => name === 'is_oscar_lead' && config.oscarLeads ? { data: false, error: null } : { data: null, error: { code: 'PGRST202' } } } } },
     '@/lib/supabase/error-utils': errorUtils,

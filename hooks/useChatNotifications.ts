@@ -8,6 +8,9 @@ import { listenForChatInserts } from '@/lib/realtime/chat-inserts'
 import { showSystemNotification } from '@/lib/services/system-notification'
 import { devicePushConnected } from '@/lib/device-push'
 import { alertsMutedForMe } from '@/lib/platform-controls'
+import { roomIdOfMessage } from '@/lib/chat-unread-rooms'
+import { chatAlertChoicesFor, roomAlerts } from '@/hooks/useChatAlertChoices'
+import { useQueryClient } from '@tanstack/react-query'
 
 // Audio is handled by the global AudioManager singleton (respects global mute)
 
@@ -22,6 +25,7 @@ const senderNames = new Map<string, string>()
  */
 export function useChatNotifications(currentUserId: string | null) {
   const supabase = useMemo(() => createClient(), [])
+  const queryClient = useQueryClient()
   const pathname = usePathname()
   const router = useRouter()
   // Read through a ref: with pathname as a dependency the channel was torn down and
@@ -44,6 +48,10 @@ export function useChatNotifications(currentUserId: string | null) {
         const mentions = Array.isArray(msg.mentions) ? msg.mentions : []
         const isMentioned = mentions.includes(currentUserId)
         const isOnChatPage = pathnameRef.current?.startsWith('/chat') ?? false
+
+        // A chat this officer switched off: only mentions and replies.
+        const choices = await chatAlertChoicesFor(queryClient, currentUserId)
+        if (!isMentioned && !roomAlerts(choices, roomIdOfMessage(msg) ?? '', true)) return
 
         // Skip toast if user is on chat page and not mentioned
         if (isOnChatPage && !document.hidden && document.hasFocus() && !isMentioned) return
@@ -82,8 +90,9 @@ export function useChatNotifications(currentUserId: string | null) {
         presentNotification({ id: `chat:${msg.id}`, title: toastTitle, message: preview,
           kind: isMentioned ? 'mention' : 'chat', category: 'chat', persisted: false, onOpen: () => router.push(roomUrl) })
 
-        // System notification while the tab is in the background
-        if ((document.hidden || !document.hasFocus()) && !(isMentioned && await devicePushConnected())) {
+        // System notification while the tab is in the background. A connected
+        // device gets it from the server instead: one alert per chat.
+        if ((document.hidden || !document.hasFocus()) && !((isMentioned || choices.supported) && await devicePushConnected())) {
           void showSystemNotification(`TCNP — ${toastTitle}`, {
             body: preview,
             tag: `chat-${msg.id}`,
