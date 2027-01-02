@@ -151,6 +151,7 @@ async function deviceTokenRequest(method: 'POST' | 'DELETE', deviceId: string, p
   return body as { token?: string }
 }
 
+let trackingRevision = 0
 let starting: Promise<NativeLocationStatus> | null = null
 
 /**
@@ -158,16 +159,29 @@ let starting: Promise<NativeLocationStatus> | null = null
  * Safe to call on every app start: if tracking is already running it only
  * reads the status. Otherwise it gets a fresh device token and starts.
  */
-export function ensureNativeTracking(): Promise<NativeLocationStatus> {
+export function ensureNativeTracking(options: { retryStalled?: boolean } = {}): Promise<NativeLocationStatus> {
   if (starting) return starting
+  const revision = trackingRevision
+  const checkActive = () => {
+    if (revision !== trackingRevision) throw new Error('Location sharing stopped.')
+  }
   starting = (async () => {
     const status = await getNativeLocationStatus()
-    if (status.running) return status
+    checkActive()
+    const recent = status.lastSentAt !== null && Date.now() - status.lastSentAt < 120_000
+    // Only an explicit retry may replace an existing, silent native task.
+    if (status.running && (!options.retryStalled || recent)) return status
+    if (status.permission === 'denied' || status.permission === 'undetermined') return status
     const { token } = await deviceTokenRequest('POST', status.deviceId, status.platform)
+    checkActive()
     if (!token) throw new Error('Could not connect this device for location sharing. Please retry.')
     const started = await requestNative<{ status: NativeLocationStatus }>('location:start', {
       token, ingestUrl: new URL('/api/location/ingest', window.location.origin).href,
     }, 60_000)
+    if (revision !== trackingRevision) {
+      postToNative({ type: 'location:stop' })
+      checkActive()
+    }
     return started.status
   })().finally(() => { starting = null })
   return starting
@@ -179,6 +193,7 @@ export function ensureNativeTracking(): Promise<NativeLocationStatus> {
  */
 export async function stopNativeTracking(options: { revoke?: boolean } = {}) {
   if (!isNativeShell()) return
+  trackingRevision++
   let status: NativeLocationStatus | null = null
   try { status = await getNativeLocationStatus() } catch { /* still tell the app to stop */ }
   postToNative({ type: 'location:stop' })
