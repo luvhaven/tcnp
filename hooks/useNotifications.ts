@@ -9,7 +9,7 @@ import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { isChatMessageOnScreen } from '@/hooks/useChatUnreadRooms'
 import { roomIdOfMessage } from '@/lib/chat-unread-rooms'
 import { closeDeviceNotifications, takeOpenedNotification } from '@/lib/device-push'
-import { isDesktopShell } from '@/lib/native-shell'
+import { isDesktopShell, onNativeAlertArrived, onNativeAlertOpened } from '@/lib/native-shell'
 import { showSystemNotification } from '@/lib/services/system-notification'
 
 export type { NotificationType, AppNotification } from '@/lib/notification-route'
@@ -280,7 +280,7 @@ export function useNotifications() {
   useEffect(() => {
     if (!userId) return
     let live = true
-    const onPush = async (event: MessageEvent) => {
+    const onPush = async (event: Pick<MessageEvent, 'data'>) => {
       // DevicePushBridge opens the page; an older worker sends no id.
       if (event.data?.type === 'TCNP_OPEN' && typeof event.data.notificationId === 'string') { void settle([event.data.notificationId], userId); return }
       if (event.data?.type !== 'TCNP_NOTIFICATION' || typeof event.data.notificationId !== 'string') return
@@ -298,6 +298,12 @@ export function useNotifications() {
     window.addEventListener('online', refresh)
     // A tapped alert that had to open TCNP first could not tell this page.
     void takeOpenedNotification().then((id) => { if (live && id) void settle([id], userId) })
+    // The same inside the Android app, where the page also has to open it.
+    const stopNative = onNativeAlertOpened((alert) => {
+      if (alert.id) void settle([alert.id], userId)
+      router.push(/^\/(?![/\\])/.test(alert.url) ? alert.url : '/dashboard')
+    })
+    const stopArrived = onNativeAlertArrived((notificationId) => { void onPush({ data: { type: 'TCNP_NOTIFICATION', notificationId } }) })
     // A chat was read: its mentions and replies are dealt with too. Looks only
     // at the alerts already held, so reading a chat normally costs nothing.
     // The first event is the reading itself and says which alerts it covers.
@@ -322,13 +328,15 @@ export function useNotifications() {
     window.addEventListener('focus', onFocus)
     return () => {
       live = false
+      stopNative()
+      stopArrived()
       navigator.serviceWorker?.removeEventListener('message', onPush)
       document.removeEventListener('visibilitychange', refresh)
       window.removeEventListener('online', refresh)
       window.removeEventListener('tcnp:chat-read', onChatRead)
       window.removeEventListener('focus', onFocus)
     }
-  }, [userId, supabase, receiveNotification, loadNotifications, refreshUnreadTotal, settle])
+  }, [userId, supabase, receiveNotification, loadNotifications, refreshUnreadTotal, settle, router])
 
   const markAsRead = useCallback(async (id: string) => {
     try {

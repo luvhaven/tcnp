@@ -6,6 +6,9 @@ import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewNavigat
 import { APP_URL, APP_VERSION, isAppUrl } from './src/config'
 import { getStatus, requestPermission, startTracking, stopTracking, subscribeToLocation } from './src/location'
 import { saveSharedFile } from './src/files'
+import {
+  ALERTS_SUPPORTED, closeAlerts, currentDevice, enableAlerts, getAlertPermission, setAlertOptions, subscribe, subscribeToAlerts, takeOpenedAlert, unsubscribe,
+} from './src/alerts'
 
 const BRAND = '#F26522'
 
@@ -29,7 +32,7 @@ const WebView = NativeWebView as unknown as ForwardRefExoticComponent<WebViewPro
  */
 const insetScript = (bottom: number) => {
   const value = Math.max(0, Math.round(bottom))
-  return `(function(){try{var n=window.__TCNP_NATIVE__=window.__TCNP_NATIVE__||{};n.platform=${JSON.stringify(Platform.OS)};n.version=${JSON.stringify(APP_VERSION)};n.insets={top:0,bottom:${value}};var d=document.documentElement;if(d){d.setAttribute('data-tcnp-native','');d.style.setProperty('--native-safe-top','0px');d.style.setProperty('--native-safe-bottom','${value}px')}}catch(e){}})();true;`
+  return `(function(){try{var n=window.__TCNP_NATIVE__=window.__TCNP_NATIVE__||{};n.platform=${JSON.stringify(Platform.OS)};n.version=${JSON.stringify(APP_VERSION)};n.alerts=${ALERTS_SUPPORTED};n.insets={top:0,bottom:${value}};var d=document.documentElement;if(d){d.setAttribute('data-tcnp-native','');d.style.setProperty('--native-safe-top','0px');d.style.setProperty('--native-safe-bottom','${value}px')}}catch(e){}})();true;`
 }
 
 /** A colour reported by the page is only used if it is plainly a colour. */
@@ -52,7 +55,7 @@ const IOS_ONLY: Partial<WebViewProps> = Platform.OS === 'ios' ? {
   decelerationRate: 'normal',
 } : {}
 
-type BridgeMessage = { type?: unknown; id?: unknown; token?: unknown; ingestUrl?: unknown; dark?: unknown; background?: unknown; name?: unknown; mime?: unknown; data?: unknown }
+type BridgeMessage = { type?: unknown; id?: unknown; token?: unknown; ingestUrl?: unknown; dark?: unknown; background?: unknown; name?: unknown; mime?: unknown; data?: unknown; tags?: unknown; key?: unknown; owner?: unknown; quiet?: unknown }
 
 export default function App() {
   return (
@@ -94,6 +97,13 @@ function Shell() {
     const appState = AppState.addEventListener('change', state => { if (state === 'active') void pushStatus() })
     return () => { unsubscribe(); appState.remove() }
   }, [pushStatus])
+
+  // An alert was tapped: the page asks which one. When the tap started the app
+  // there is no page yet, and it asks by itself once it is up.
+  useEffect(() => subscribeToAlerts({
+    opened: () => send({ type: 'alert:open' }),
+    arrived: notificationId => send({ type: 'alert:arrived', notificationId }),
+  }), [send])
 
   // Keep the page's bottom spacing right when the phone's bars change
   // (rotation, switching between gesture and button navigation).
@@ -146,6 +156,32 @@ function Shell() {
         case 'file:save':
           await saveSharedFile(message.name, message.mime, message.data)
           answer({ saved: true })
+          break
+        case 'alert:status':
+          answer({ permission: getAlertPermission() })
+          break
+        case 'alert:enable':
+          answer({ permission: await enableAlerts() })
+          break
+        case 'alert:subscribe':
+          answer({ device: await subscribe(message.key) })
+          break
+        case 'alert:device':
+          answer({ device: currentDevice() })
+          break
+        case 'alert:unsubscribe':
+          await unsubscribe()
+          answer({ device: null })
+          break
+        case 'alert:options':
+          setAlertOptions(message)
+          answer({ saved: true })
+          break
+        case 'alert:close':
+          closeAlerts(message.tags)
+          break
+        case 'alert:opened':
+          answer({ alert: takeOpenedAlert() })
           break
         case 'location:stop':
           await stopTracking()

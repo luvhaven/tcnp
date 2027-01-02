@@ -5,7 +5,7 @@ import { Bell, BellOff, CheckCircle2, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { isDesktopShell, isNativeShell } from '@/lib/native-shell'
 import {
-  blockedHelp, devicePushConnected, disconnectDevicePush, enableDevicePush, pushDisabled, pushSupport, pushSupportMessage,
+  blockedHelp, devicePermission, devicePushConnected, disconnectDevicePush, enableDevicePush, pushDisabled, pushSupport, pushSupportMessage,
   sendDeviceNotificationTest, type PushSupport,
 } from '@/lib/device-push'
 
@@ -38,7 +38,7 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
           : pushSupportMessage(next))
       return
     }
-    const permission = Notification.permission
+    const permission = await devicePermission().catch(() => 'default' as const)
     if (permission === 'denied') { setStatus('blocked'); setMessage(blockedHelp()); return }
     if (permission === 'granted' && !pushDisabled()) {
       if (await devicePushConnected()) { setStatus('on'); setMessage(ENABLED); return }
@@ -74,7 +74,7 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
       onEnabled?.()
     }, error => {
       setMessage(errorMessage(error))
-      if (typeof Notification !== 'undefined' && Notification.permission === 'denied') setStatus('blocked')
+      void devicePermission().then(permission => { if (permission === 'denied') setStatus('blocked') }, () => undefined)
     }).finally(() => { working.current = false; setBusy(false) })
   }
   const disable = async () => {

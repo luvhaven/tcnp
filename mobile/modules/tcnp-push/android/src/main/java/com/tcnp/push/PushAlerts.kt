@@ -1,0 +1,70 @@
+package com.tcnp.push
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import org.json.JSONObject
+
+/** TCNP's alerts in the phone's tray. */
+internal object PushAlerts {
+  const val EXTRA_URL = "tcnp.alert.url"
+  const val EXTRA_ID = "tcnp.alert.id"
+  private const val URGENT = "tcnp-emergency"
+  private const val NORMAL = "tcnp-updates"
+  private const val BRAND = 0xFFF26522.toInt()
+
+  /** Set while TCNP's screens exist: whether they are in front, and how to tell them. */
+  @Volatile var screen: Screen? = null
+  interface Screen { fun inFront(): Boolean; fun arrived(id: String) }
+
+  /** The two kinds the officer finds in the phone's own settings for TCNP. */
+  fun prepareChannels(context: Context) {
+    if (Build.VERSION.SDK_INT < 26) return
+    val manager = context.getSystemService(NotificationManager::class.java)
+    manager.createNotificationChannel(NotificationChannel(URGENT, "Emergencies", NotificationManager.IMPORTANCE_HIGH).apply {
+      description = "Broken Arrow"
+      enableVibration(true); vibrationPattern = longArrayOf(0, 200, 100, 200, 100, 400)
+      enableLights(true)
+    })
+    manager.createNotificationChannel(NotificationChannel(NORMAL, "Missions, journeys and chat", NotificationManager.IMPORTANCE_HIGH).apply {
+      enableVibration(true); vibrationPattern = longArrayOf(0, 200, 100, 200)
+      enableLights(true)
+    })
+  }
+
+  fun show(context: Context, message: JSONObject, quiet: Boolean) {
+    val manager = NotificationManagerCompat.from(context)
+    if (!manager.areNotificationsEnabled()) return
+    prepareChannels(context)
+
+    val critical = message.optBoolean("critical")
+    val test = message.optBoolean("test")
+    val id = message.optString("notificationId")
+    val tag = message.optString("tag").ifEmpty { "tcnp-${System.currentTimeMillis()}" }
+    val title = message.optString("title").ifBlank { "TCNP" }.take(80)
+    val body = message.optString("body").ifBlank { "You have a new update. Open TCNP to view it." }.take(300)
+    // In front, TCNP's own banner has the sound; the test must still be heard.
+    val inFront = screen?.inFront() == true
+
+    val open = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return)
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+      .putExtra(EXTRA_URL, message.optString("url")).putExtra(EXTRA_ID, id)
+    val notification = NotificationCompat.Builder(context, if (critical) URGENT else NORMAL)
+      .setSmallIcon(R.drawable.tcnp_notification).setColor(BRAND)
+      .setContentTitle(title).setContentText(body).setStyle(NotificationCompat.BigTextStyle().bigText(body))
+      .setContentIntent(PendingIntent.getActivity(context, tag.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
+      .setAutoCancel(true).setShowWhen(true).setWhen(System.currentTimeMillis())
+      .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+      .setPriority(if (critical) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
+      .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setSilent(!test && (inFront || (quiet && !critical)))
+      .build()
+    try { manager.notify(tag, 0, notification) } catch (_: SecurityException) { return }
+    if (inFront && !test && id.isNotEmpty()) screen?.arrived(id)
+  }
+}

@@ -1,0 +1,151 @@
+// Proves the app's alerts on a real (virtual) Android phone with Google's real
+// push service: in front, behind, closed, asleep, tapped, signed out.
+// The page and the server are stand-ins; nothing here reaches TCNP.
+// Run by .github/workflows/android-app.yml: node push.mjs <apk> <page.js>
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import webPush from 'web-push'
+
+const [apk, pageFile] = process.argv.slice(2)
+const APP = 'com.tcnp.central', OFFICER = 'officer-one'
+const keys = webPush.generateVAPIDKeys()
+const vapidDetails = { subject: 'https://example.com', ...keys }
+const page = readFileSync(pageFile, 'utf8')
+mkdirSync('shots', { recursive: true })
+
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 64e6, timeout: 120_000 })
+const shell = command => adb('shell', command)
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+const quietly = run => { try { return run() } catch { return '' } }
+const shot = name => quietly(() => writeFileSync(`shots/${name}.png`, execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 64e6 })))
+
+const logs = [], queue = []
+let device = null, saved = 0, removed = 0
+const send = (to, payload, urgency = 'high') => webPush.sendNotification(to, JSON.stringify(payload), { vapidDetails, TTL: 300, urgency })
+const notice = (id, more) => ({ title: `Title ${id}`, body: `Body ${id}`, tag: `tcnp-${id}`, notificationId: id, targetUserId: OFFICER, url: `/journeys?from=${id}`, critical: false, ...more })
+
+createServer(async (request, response) => {
+  let body = ''
+  for await (const chunk of request) body += chunk
+  const json = (value, status = 200) => { response.writeHead(status, { 'content-type': 'application/json' }); response.end(JSON.stringify(value)) }
+  if (request.url === '/log') { logs.push(body); console.log('  page:', body); return response.end() }
+  if (request.url === '/next') return response.end(queue.shift() ?? '')
+  if (request.url === '/page.js') { response.writeHead(200, { 'content-type': 'text/javascript' }); return response.end(page) }
+  if (request.url === '/api/notifications/devices') {
+    if (request.method === 'GET') return json({ ready: true, publicKey: keys.publicKey, userId: OFFICER })
+    const value = JSON.parse(body)
+    if (request.method === 'DELETE') { removed++; return json({ ok: true }) }
+    if (value.action === 'test') { await send(device, { title: 'TCNP notifications are working', body: 'This is a test.', test: true, tag: 'tcnp-device-test', targetUserId: OFFICER, url: '/settings' }); return json({ ok: true }) }
+    device = { endpoint: value.endpoint, keys: value.keys }; saved++
+    return json({ ok: true, userId: OFFICER })
+  }
+  response.writeHead(200, { 'content-type': 'text/html' })
+  response.end('<!doctype html><meta name="viewport" content="width=device-width"><body style="font:20px sans-serif;padding:40px">TCNP push test<script src="/page.js"></script>')
+}).listen(8080)
+
+/** Alerts in the tray now: tag to the line Android prints about it. */
+function tray() {
+  const list = shell('dumpsys notification --noredact').split('mArchive')[0]
+  return new Map([...list.matchAll(/NotificationRecord\((?=.*pkg=com\.tcnp\.central).*?tag=(\S+).*/g)].map(match => [match[1], match[0]]))
+}
+async function until(what, check, seconds = 45) {
+  const started = Date.now()
+  for (;;) {
+    const value = quietly(check)
+    if (value) { const took = ((Date.now() - started) / 1000).toFixed(1); console.log(`ok  ${what} (${took}s)`); return value }
+    if (Date.now() - started > seconds * 1000) {
+      shot('failed')
+      console.log('tray:', [...quietly(tray) || []])
+      console.log(quietly(() => shell('logcat -d -t 400 *:W')).split('\n').filter(line => /tcnp|UP-|Firebase|C2m|AndroidRuntime|FATAL|Push/i.test(line)).slice(-60).join('\n'))
+      throw new Error(`FAILED: ${what}`)
+    }
+    await pause(500)
+  }
+}
+const did = (action, seconds) => { const from = logs.length; queue.push(action); return until(action, () => {
+  const failed = logs.slice(from).find(line => line.startsWith(`${action} failed`))
+  if (failed) { console.log(failed) }
+  return logs.slice(from).includes(`${action} done`)
+}, seconds) }
+/** Taps the first thing on screen with this text. */
+function tap(text) {
+  shell('uiautomator dump /sdcard/ui.xml')
+  const node = [...shell('cat /sdcard/ui.xml').matchAll(/<node [^>]*>/g)].map(match => match[0]).find(item => text.test(item.match(/ text="([^"]*)"/)?.[1] ?? ''))
+  const box = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+  if (!box) return false
+  shell(`input tap ${(Number(box[1]) + Number(box[3])) >> 1} ${(Number(box[2]) + Number(box[4])) >> 1}`)
+  return true
+}
+const running = () => quietly(() => shell(`pidof ${APP}`)).trim()
+const home = () => shell('input keyevent KEYCODE_HOME')
+
+adb('install', '-r', apk)
+adb('reverse', 'tcp:8080', 'tcp:8080')
+shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`)
+await until('the app opens the page and says it has alerts', () => logs.includes('start native=true'), 120)
+shot('1-open')
+
+const enabling = did('enable', 90)
+await until('Android asks for permission', () => tap(/^Allow$/))
+await enabling
+if (!device?.endpoint.startsWith('https://fcm.googleapis.com/fcm/send/')) throw new Error('unexpected push address')
+await did('connected')
+
+await send(device, notice('front'))
+await until('in front: the page is told', () => logs.includes('arrived front'))
+await until('in front: it is in the tray', () => tray().has('tcnp-front'))
+await did('test')
+await until('the test from Settings is shown', () => tray().has('tcnp-device-test'))
+
+home(); await pause(2000)
+await send(device, notice('behind'))
+await until('behind other apps: shown', () => tray().get('tcnp-behind'))
+shot('2-behind')
+
+await pause(3000); shell(`am kill ${APP}`)
+await until('the app is closed', () => !running())
+await send(device, notice('other', { targetUserId: 'officer-two' }))
+await send(device, notice('closed', { critical: true }))
+const closed = await until('closed: shown', () => tray().get('tcnp-closed'))
+if (tray().has('tcnp-other')) throw new Error('another officer’s alert was shown')
+if (!shell('dumpsys notification --noredact').includes('tcnp-emergency')) throw new Error('not in the emergency channel')
+console.log('   ', closed.slice(0, 200))
+
+shell('cmd statusbar expand-notifications'); await pause(2500); shot('3-closed')
+await until('the closed app opens from a tap', () => tap(/^Title closed$/))
+await until('the page is told which alert was tapped', () => logs.includes('opened closed /journeys?from=closed'), 90)
+await until('a tapped alert leaves the tray', () => !tray().has('tcnp-closed'))
+shot('4-opened')
+await did('resume'); await did('connected'); await did('close')
+await until('an alert that was read leaves the tray', () => !tray().has('tcnp-behind'))
+
+// Tapped while the app is running, behind.
+home(); await pause(1500)
+await send(device, notice('warm'))
+await until('shown again', () => tray().has('tcnp-warm'))
+shell('cmd statusbar expand-notifications'); await pause(2500)
+await until('the running app opens from a tap', () => tap(/^Title warm$/))
+await until('the running page is told', () => logs.includes('opened warm /journeys?from=warm'))
+if (logs.filter(line => line.startsWith('opened closed')).length !== 1) throw new Error('an old tap was handed over twice')
+
+home(); await pause(1500); shell(`am kill ${APP}`)
+shell('dumpsys battery unplug'); shell('input keyevent KEYCODE_SLEEP'); shell('dumpsys deviceidle force-idle')
+await send(device, notice('asleep'))
+await until('locked and asleep: shown', () => tray().has('tcnp-asleep'), 90)
+shell('dumpsys deviceidle unforce'); shell('dumpsys battery reset'); shell('input keyevent KEYCODE_WAKEUP'); shell('wm dismiss-keyguard')
+
+shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`); await pause(6000)
+const before = device
+await did('signOut')
+if (!removed) throw new Error('signing out did not remove the phone')
+await until('signing out empties the tray', () => tray().size === 0)
+await send(before, notice('left')).catch(error => console.log('    the old address answers', error.statusCode))
+await did('enable')
+if (device.endpoint === before.endpoint) throw new Error('the next officer got the old address')
+await send(device, notice('next'))
+await until('the next officer is alerted', () => tray().has('tcnp-next'))
+if (tray().has('tcnp-left')) throw new Error('an alert for the officer who left was shown')
+if (/FATAL EXCEPTION[\s\S]{0,200}com\.tcnp\.central/.test(shell('logcat -d'))) throw new Error('the app crashed')
+console.log(`\nAll good. Saved ${saved} times, removed ${removed}.`)
+process.exit(0)
