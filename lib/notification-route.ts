@@ -186,7 +186,9 @@ export function resolveNotificationRoute(n: AppNotification): string | null {
   if (kind === 'program_addition_decided') return n.metadata?.unit_slug === 'november_den' ? '/den' : '/my-operations'
   if (kind === 'birthday_0700' || n.type === 'birthday_reminder') return '/welfare'
   if (kind === 'mission_request') return '/dashboard'
-  if (kind === 'mention') return '/chat'
+  if (kind === 'mention' || kind === 'reply') return '/chat'
+  // The new Head of Operations manages the programme from there.
+  if (kind === 'programme_hop') return '/programs'
   if (kind === 'announcement' || n.type === 'announcement') {
     const category = String(n.metadata?.category || '').toLowerCase()
     if (category === 'training' || category === 'recruitment') return '/training'
@@ -208,7 +210,7 @@ const NAMED_OFFICERS = 2
 
 /**
  * The officers a notification is about, for the device text: whoever went
- * offline, sent the journey report, wrote the mention, asked for the reset or
+ * offline, sent the journey report, wrote the mention or the reply, asked for the reset or
  * has the birthday. Never the recipient. `ids` is what the sender looks up
  * (at most two); `total` is how many there are.
  */
@@ -221,7 +223,7 @@ export function notificationOfficerIds(n: Pick<AppNotification, 'type' | 'metada
   }
   if (kind === 'location_offline' || kind === 'location_silent') return list(meta.officer_id, Array.isArray(meta.officer_ids) ? meta.officer_ids : [])
   if (n.type === 'broken_arrow' || (typeof kind === 'string' && kind.startsWith('journey_'))) return list(meta.sent_by)
-  if (kind === 'mention') return list(meta.sender_id)
+  if (kind === 'mention' || kind === 'reply') return list(meta.sender_id)
   if (kind === 'password_reset_request' || kind === 'birthday_0700') return list(meta.target_user_id)
   return { ids: [], total: 0 }
 }
@@ -262,6 +264,8 @@ export function describeNotificationForDevice(
   // A title has less room: one name, then a count.
   const whoShort = officerLabel(about, 1)
   const officer = who ?? 'A duty officer'
+  // A Papa's own chat is called that and no more: never whose.
+  const chat = n.metadata?.papa_id ? ' in a Papa chat. Open it' : '. Open the conversation'
   if (n.type === 'broken_arrow') return { title: 'Emergency: Broken Arrow', body: `${who ?? 'An officer'} has signalled distress. Open TCNP now and respond.` }
   if (kind === 'journey_completed') return { title: 'Duty complete', body: `${officer} has closed a Papa's journey. Open TCNP to see the timeline.` }
   if (kind === 'journey_accepted') return { title: 'Duty accepted', body: `${officer} has accepted a journey assignment. Open TCNP to follow it.` }
@@ -273,7 +277,9 @@ export function describeNotificationForDevice(
   if (kind === 'journey_call_sign') return { title: 'Journey call sign', body: who ? `${who} has reported a new journey status. Open TCNP to follow it.` : 'A journey has reported a new status. Open TCNP to follow it.' }
   if (kind === 'mission_request') return { title: 'Availability request', body: 'Leadership is asking who can serve. Open TCNP and confirm whether you are available.' }
   if (kind === 'food_ready') return { title: 'Food is ready', body: 'Welfare has called mealtime. Head to the serving point.' }
-  if (kind === 'mention') return { title: whoShort ? `${whoShort} mentioned you in chat` : 'You were mentioned in chat', body: `${who ?? 'Someone'} needs your attention. Open the conversation to read and reply.` }
+  if (kind === 'mention') return { title: whoShort ? `${whoShort} mentioned you in chat` : 'You were mentioned in chat', body: `${who ?? 'Someone'} needs your attention${chat} to read and reply.` }
+  if (kind === 'reply') return { title: whoShort ? `${whoShort} replied to you in chat` : 'You have a reply in chat', body: `${who ?? 'Someone'} has answered your message${chat} to read it.` }
+  if (kind === 'chat_room_join') return { title: 'Added to a chat room', body: 'You can now read and post in a new room. Open TCNP to see it.' }
   if (kind === 'location_offline') return { title: whoShort ? `Location offline: ${whoShort}` : 'Officer location offline', body: `${who ? `${who}'s` : "An officer's"} location stopped updating or their battery is nearly flat. Open Live Tracking to check on them.` }
   if (kind === 'location_silent') return { title: 'Officer location silent', body: who ? `${who} stopped sharing location while on duty or on today's programme. Open Live Tracking to check on them.` : "One or more officers on duty or on today's programme have stopped sharing location. Open Live Tracking to check on them." }
   if (kind === 'location_paused') return { title: 'Your location is paused', body: 'TCNP is not sharing your location. Open TCNP and keep it on screen so Command can see you.' }
@@ -286,6 +292,12 @@ export function describeNotificationForDevice(
   if (kind === 'den_task_reminder' || kind === 'unit_task_reminder') return { title: 'Task due', body: 'One of your tasks is due soon or overdue. Open TCNP to finish it or update its status.' }
   if (kind === 'unit_task_status') return { title: 'Task update', body: 'A task you set has been marked done or blocked. Open TCNP to review it.' }
   if (kind === 'unit_programme_grant') return { title: 'Added to a programme team', body: 'Your unit head has added you to a programme team. Open TCNP to see the programme.' }
+  if (kind === 'program_addition_request') return { title: 'Approval needed', body: 'An officer has been put forward for a programme. Open Approvals to approve or decline the request.' }
+  if (kind === 'program_addition_decided') return n.metadata?.decision === 'rejected'
+    ? { title: 'Programme request declined', body: 'Your request to add an officer to a programme was declined. Open TCNP to read the answer.' }
+    : { title: 'Programme team update', body: 'You, or an officer you put forward, are now on a programme. Open TCNP to see which one.' }
+  if (kind === 'oscar_sub_lead') return { title: 'You are now a Sub-Team Lead', body: 'You have been made a Sub-Team Lead in your Oscar. Open TCNP to see your team.' }
+  if (kind === 'programme_hop') return { title: 'You are now a Head of Operations', body: 'You have been made Head of Operations for a programme. Open TCNP to manage it.' }
   if (kind === 'compliance_inspection') return { title: 'Compliance inspection', body: 'You have a new compliance inspection result. Open Compliance to read and acknowledge it.' }
   if (kind === 'compliance_recognition') return { title: 'You have been recognised', body: 'Compliance has recognised you. Open Compliance to see it.' }
   if (kind === 'tango_licence_expiring') return { title: 'Driver licence expiring', body: 'A driver licence is about to expire. Open Tango to review the driver list.' }

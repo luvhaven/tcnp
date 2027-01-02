@@ -159,7 +159,7 @@ function hook(options = {}) {
   // The unread store: what was announced to it, and what it reports unread at opening.
   const readRooms = [], restored = []
   const store = {
-    announceChatRoomRead(roomId, settled) { readRooms.push({ roomId, settled }); return settled ? 0 : config.unreadAtOpen ?? 0 },
+    announceChatRoomRead(roomId, settled, left) { readRooms.push({ roomId, settled, ...(left && { left }) }); return settled ? 0 : config.unreadAtOpen ?? 0 },
     chatUnreadRoomsSettled: () => config.figures ?? Promise.resolve(),
     restoreChatUnread(userId, roomId) { restored.push({ userId, roomId }) },
   }
@@ -180,7 +180,7 @@ function hook(options = {}) {
     '@/lib/realtime/chat-feed': { listenForChatFeed: (roomKey, onHint, onPins) => { feed.rooms.push(roomKey); feed.hint = onHint; feed.pins = onPins; return () => { feed.stopped += 1 } } },
     '@/lib/realtime/chat-inserts': { listenForChatInserts: (userId, listener) => { shared.users.push(userId); shared.insert = listener.onInsert; return () => { shared.stopped += 1 } } },
     '@/lib/chat-conversation': conversation,
-  }, { ...browser, AbortSignal, fetch: async (url, init) => { fetches.push({ url, init }); return { ok: true, json: async () => { if (config.cutOff) throw new DOMException('signal timed out', 'TimeoutError'); return {} } } } })
+  }, { ...browser, AbortSignal, fetch: async (url, init) => { fetches.push({ url, init }); if (config.answerFetch) return config.answerFetch(fetches.length); return { ok: true, json: async () => { if (config.cutOff) throw new DOMException('signal timed out', 'TimeoutError'); return {} } } } })
   runner.setRender(() => hookModule.useChatConversation({ programId: PROGRAM }))
   return { runner, browser, config, cache, retries, ChatRoomError: hookModule.ChatRoomError, reads, inserts, rpcs, fetches, channels, invalidations, queries, feed, shared, readRooms, restored }
 }
@@ -229,6 +229,48 @@ test('duplicate send recovery preserves one message and requests idempotent noti
   assert.equal(app.fetches[0].url, '/api/chat/mention-notifications')
   assert.equal(JSON.parse(app.fetches[0].init.body).messageId, MESSAGE)
   app.runner.unmount()
+})
+
+test('an answer asks the server to tell its author, also when the send has to be repeated; plain messages ask nothing', async () => {
+  const app = hook()
+  await app.runner.flush()
+  await app.runner.current.sendMessage({ id: uuid(80), content: 'Good morning', mentions: [], isPrivate: false, replyId: null })
+  assert.equal(app.fetches.length, 0)
+  await app.runner.current.sendMessage({ id: uuid(81), content: 'On my way', mentions: [], isPrivate: false, replyId: MESSAGE })
+  assert.deepEqual(app.fetches.map(call => JSON.parse(call.init.body)), [{ messageId: uuid(81) }])
+  assert.equal(app.fetches[0].init.keepalive, true, 'it still goes out when the officer leaves the app at once')
+  app.runner.unmount()
+  const again = hook({ duplicate: true, rows: [row(MESSAGE, { sender_id: ME, reply_to_id: uuid(82) })] })
+  await again.runner.flush()
+  await again.runner.current.sendMessage({ id: MESSAGE, content: 'On my way', mentions: [], isPrivate: false, replyId: uuid(82) })
+  assert.equal(again.fetches.length, 1)
+  again.runner.unmount()
+})
+
+test('the alert for a mention is asked for again after a lost connection or a busy server, without holding up the send', async () => {
+  // Lets every wait pass, more rounds than there are tries: no clock is involved.
+  const drain = async app => { for (let i = 0; i < 30; i++) { app.browser.runTimers(); await new Promise(resolve => setImmediate(resolve)) } }
+  const send = async answerFetch => {
+    const app = hook({ answerFetch })
+    await app.runner.flush()
+    await app.runner.current.sendMessage({ id: uuid(83), content: 'Hello', mentions: [MEMBER], isPrivate: false, replyId: null })
+    return app
+  }
+  // No answer, then too many, then a check that could not be made, then done.
+  const app = await send(async n => { if (n === 1) throw new TypeError('Failed to fetch'); return { status: [429, 503, 200][n - 2] } })
+  assert.equal(app.fetches.length, 1, 'the message was sent without waiting for the alert')
+  await drain(app)
+  assert.equal(app.fetches.length, 4, 'nothing more once the server has it')
+  app.runner.unmount()
+  const offline = await send(async () => { throw new TypeError('Failed to fetch') })
+  await drain(offline)
+  assert.equal(offline.fetches.length, 4, 'it gives up after the last wait')
+  offline.runner.unmount()
+  const refused = await send(async () => ({ status: 403 }))
+  await drain(refused)
+  assert.equal(refused.fetches.length, 1, 'a refusal is an answer')
+  refused.runner.unmount()
+  assert.match(fs.readFileSync('hooks/useChatConversation.ts', 'utf8'), /for \(const wait of \[4_000, 15_000, 45_000, null\]\)/, 'well inside the ten minutes the server allows')
 })
 
 test('restricted sends fail closed when their intended recipient is no longer in the room', async () => {
@@ -299,6 +341,17 @@ test('a room opened in the background is not read until the officer is looking a
   assert.equal(app.rpcs.filter(call => call.name === 'mark_chat_room_read').length, 1)
   assert.equal(app.runner.current.unreadAtOpen, 2)
   app.runner.unmount()
+})
+
+test('an officer who leaves before the room is marked read has not seen what came after', async () => {
+  let figures
+  const app = hook({ figures: new Promise(resolve => { figures = resolve }) })
+  await app.runner.flush()
+  assert.deepEqual(app.readRooms, [])
+  app.runner.unmount()
+  figures()
+  for (let i = 0; i < 200 && !app.readRooms.length; i++) await new Promise(resolve => setImmediate(resolve))
+  assert.deepEqual(app.readRooms[0], { roomId: ROOM, settled: false, left: true }, 'the room is read, its alerts are left alone')
 })
 
 test('receipts that cannot be written put the unread figures back', async () => {

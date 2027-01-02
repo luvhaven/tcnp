@@ -30,8 +30,8 @@ class SyncService {
     private sendingId: string | null = null
     private sentIds: Set<string> = new Set()
     private discardedIds: Set<string> = new Set()
-    /** Refused, on a phone that could not write that down (it may be full). */
-    private refusedIds: Set<string> = new Set()
+    /** Refused, and why, on a phone that could not write that down (it may be full). */
+    private unmarked: Map<string, string> = new Map()
 
     // Removes a queued entry unless it has already gone to the server.
     // 'sent' means the background sync delivered it before the discard;
@@ -42,6 +42,7 @@ class SyncService {
         this.discardedIds.add(id)
         try {
             await offlineQueue.removeFromQueue(id)
+            this.unmarked.delete(id)
             return 'discarded'
         } catch (error) {
             // Nothing was removed, so the entry must stay sendable.
@@ -73,7 +74,14 @@ class SyncService {
                 pending = await offlineQueue.getAllPending()
                 // A refused entry waits for the officer: sent every 30 seconds
                 // for ever, it was a request and a failure each time.
-                if (!options.refused) pending = pending.filter(entry => !entry.refused && !this.refusedIds.has(entry.id))
+                if (!options.refused) {
+                    pending = pending.filter(entry => !entry.refused && !this.unmarked.has(entry.id))
+                    // Written down as soon as the phone can, or the Outbox would
+                    // go on saying that it is waiting to be sent.
+                    for (const [id, reason] of [...this.unmarked]) {
+                        try { await offlineQueue.markRefused(id, reason); this.unmarked.delete(id) } catch { /* Next time. */ }
+                    }
+                }
                 if (pending.length === 0) return
             } catch (e) {
                 console.warn('Sync skipped - queue not available', e)
@@ -112,6 +120,7 @@ class SyncService {
                         this.sendingId = submission.id
                         await this.syncSubmission(supabase, submission)
                         this.sentIds.add(submission.id)
+                        this.unmarked.delete(submission.id)
                     }
                     await offlineQueue.removeFromQueue(submission.id)
                     processed++
@@ -122,10 +131,10 @@ class SyncService {
                     // A phone that cannot write this down must not hold up the
                     // reports behind it, which may still go out.
                     if (reason) {
-                        await offlineQueue.markRefused(submission.id, reason).catch(() => { this.refusedIds.add(submission.id) })
+                        await offlineQueue.markRefused(submission.id, reason).catch(() => { this.unmarked.set(submission.id, reason) })
                         refusals.push(reason)
                     } else {
-                        this.refusedIds.delete(submission.id)
+                        this.unmarked.delete(submission.id)
                         await offlineQueue.incrementRetry(submission.id).catch(() => undefined)
                         errors++
                     }

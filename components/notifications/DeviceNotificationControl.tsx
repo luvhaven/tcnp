@@ -10,7 +10,9 @@ import {
 } from '@/lib/device-push'
 
 const ENABLED = 'On for this device — you’ll be alerted even when TCNP is closed.'
-const TEST_SENT = 'Test sent. If nothing appeared, allow banners and sounds for TCNP in your device’s notification settings and turn off Do Not Disturb / Focus.'
+// In words, not a link: inside the app a TCNP link opens in the app itself.
+const IN_ANDROID_APP = 'Alerts appear in this app only while it is open. To get them when it is closed, use Chrome for now: open Chrome, go to tcnp.vercel.app, sign in, install TCNP from there and turn on notifications. Keep this app as well if you share your location with the phone locked.'
+const TEST_SENT = 'Test sent. It should arrive within a few seconds. If nothing appears, allow banners and sounds for TCNP in your device’s notification settings and turn off Do Not Disturb / Focus.'
 const errorMessage = (error: unknown) => error instanceof Error && error.message ? error.message : 'Could not update device notifications. Please try again.'
 
 type Status = 'checking' | 'unsupported' | 'blocked' | 'off' | 'connecting' | 'on'
@@ -30,7 +32,7 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
       setStatus('unsupported')
       // The native app's web view has no browser push; say so plainly instead of blaming the browser.
       setMessage(isNativeShell()
-        ? 'Alerts appear inside TCNP while the app is open. Notifications with the app closed are coming to the TCNP app in an update.'
+        ? IN_ANDROID_APP
         : isDesktopShell()
           ? 'Alerts appear on this computer while TCNP is open. Keep it running, or minimised, to keep receiving them.'
           : pushSupportMessage(next))
@@ -86,8 +88,16 @@ export function DeviceNotificationControl({ compact = false, onEnabled }: { comp
     finally { working.current = false; setBusy(false) }
   }
   const test = async () => {
+    if (working.current) return
+    working.current = true
+    setBusy(true)
+    setMessage('Sending a test…')
     try { await sendDeviceNotificationTest(); setMessage(TEST_SENT) }
-    catch (error) { setMessage(errorMessage(error)) }
+    catch (error) {
+      setMessage(errorMessage(error))
+      // The test found this device disconnected and could not connect it again.
+      if (!await devicePushConnected().catch(() => false)) setStatus('connecting')
+    } finally { working.current = false; setBusy(false) }
   }
 
   const Icon = status === 'on' ? CheckCircle2 : status === 'blocked' ? BellOff : support === 'ios-install' ? Smartphone : Bell

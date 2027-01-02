@@ -47,6 +47,32 @@ test('push uses device sound and vibration in background, stays silent in foregr
  assert.deepEqual(navigations, [])
  assert.equal(closed.length, 1)
 })
+test('a test push is heard with TCNP open and never counted; the icon counts only what the page has not', async () => {
+ const handlers = {}, shown = [], messages = [], badges = [], store = new Map([['/__tcnp_push_owner__', 'officer']])
+ let windows = [{ url: 'https://tcnp.example/settings', focused: true, visibilityState: 'visible', postMessage: value => messages.push(value), focus: async () => {} }]
+ const opened = []
+ const self = { location: { origin: 'https://tcnp.example' }, navigator: { setAppBadge: async count => { badges.push(count) } }, addEventListener: (type, fn) => handlers[type] = fn, registration: { showNotification: async (title, options) => shown.push({ title, ...options }) }, clients: { matchAll: async () => windows, openWindow: async url => opened.push(url) } }
+ vm.runInNewContext(fs.readFileSync('public/notification-worker.js', 'utf8'), { self, URL, Response, caches: { open: async () => ({ match: async key => store.has(key) ? new Response(store.get(key)) : undefined, put: async (key, value) => { store.set(key, await value.text()) }, delete: async key => store.delete(key) }) } })
+ const send = async (name, event) => { let pending; handlers[name]({ ...event, waitUntil: work => pending = work }); await pending }
+ const push = changes => send('push', { data: { json: () => ({ targetUserId: 'officer', notificationId: 'n', url: '/chat', tag: 't', ...changes }) } })
+ await push({ test: true, notificationId: undefined })
+ assert.equal(shown[0].silent, false); assert.deepEqual(badges, []); assert.equal(messages.length, 0)
+ // In front, the page has already counted a real one.
+ await push()
+ assert.equal(shown[1].silent, true); assert.deepEqual(badges, []); assert.equal(messages[0].notificationId, 'n')
+ // A test meant for another officer on a shared phone stays as quiet as anything else of theirs.
+ await push({ test: true, targetUserId: 'someone-else' })
+ assert.equal(shown[2].silent, true); assert.equal(shown[2].data.notificationId, undefined)
+ await send('notificationclick', { notification: { data: shown[1].data, close() {} } })
+ assert.equal(messages.at(-1).type, 'TCNP_OPEN'); assert.equal(messages.at(-1).notificationId, 'n')
+ assert.equal(store.has('/__tcnp_push_opened__'), false, 'the open page was told')
+ windows = []
+ await push(); await push()
+ assert.deepEqual(badges, [1, 2])
+ await send('notificationclick', { notification: { data: shown.at(-1).data, close() {} } })
+ assert.deepEqual(opened, ['https://tcnp.example/chat'])
+ assert.equal(JSON.parse(store.get('/__tcnp_push_opened__')).id, 'n', 'left for the page that is about to open')
+})
 test('custom tones schedule short composed audio, and mute prevents all their oscillators', () => {
  const tones = [], local = new Map()
  class Context {
@@ -77,16 +103,28 @@ test('real notification banner, inbox and feedback controls work together withou
  }
  const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
  let documentHasFocus = true, rows = [], writeError = null, deletes = [], sounds = [], vibrations = [], routes = [], muted = false
- const systemAlerts = []
- const audioListeners = new Set(), toastListeners = new Set(), toasts = new Map(), channels = [], errors = [], workerHandlers = {}
+ const systemAlerts = [], badges = [], reads = [], marks = [], asked = []
+ let trayClosed = [], openedFromTray = null, pushConnected = false, desktop = false, writeHold = null
+ const audioListeners = new Set(), toastListeners = new Set(), toasts = new Map(), channels = [], errors = [], workerListeners = new Set()
+ const workerHandlers = { message: async event => { for (const listener of workerListeners) await listener(event) } }
  Object.defineProperty(navigator, 'vibrate', { configurable: true, value: () => true })
- Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { addEventListener: (type, fn) => workerHandlers[type] = fn, removeEventListener: type => delete workerHandlers[type] } })
+ Object.defineProperty(navigator, 'serviceWorker', { configurable: true, value: { addEventListener: (_, fn) => workerListeners.add(fn), removeEventListener: (_, fn) => workerListeners.delete(fn) } })
  const audio = { subscribe: fn => { audioListeners.add(fn); return () => audioListeners.delete(fn) }, getMuted: () => muted, playChime: tone => { if (!muted) sounds.push(tone) }, vibrate: pattern => vibrations.push(pattern) }
  const toast = { custom: (render, options) => { toasts.set(options.id, { render, options }); toastListeners.forEach(fn => fn()); return options.id }, dismiss: id => { toasts.delete(id); toastListeners.forEach(fn => fn()) }, error: message => errors.push(message) }
- const db = { auth: { getUser: async () => ({ data: { user: { id: 'officer' } } }) }, from: () => {
+ const db = { auth: { getUser: async () => ({ data: { user: { id: 'officer' } } }) }, from: table => {
+  asked.push(table)
   const filters = {}; let writing = false, removing = false
   const chain = { select: () => chain, eq: (key,value) => { filters[key] = value; return chain }, order: () => chain, limit: async () => ({ data: rows }), maybeSingle: async () => ({ data: rows.find(row => Object.entries(filters).every(([key,value]) => row[key] === value)) }), update: () => { writing = true; return chain }, delete: () => { writing = removing = true; return chain }, lte: (key,value) => { filters[`${key}<=`] = value; return chain }, in: (key,value) => { filters[`${key} in`] = [...value]; return chain },
    then: resolve => {
+    // A write on a slow line: answered when the test lets it.
+    if (writing && writeHold) { const hold = writeHold; void hold.then(() => { chain.settled(resolve) }); return }
+    chain.settled(resolve)
+   }, settled: resolve => {
+    if (writing && !removing) marks.push({ ...filters })
+    if (writing && !removing && !writeError && filters['id in']) {
+     reads.push(filters['id in'])
+     rows = rows.map(row => filters['id in'].includes(row.id) ? { ...row, is_read: true } : row)
+    }
     if (removing) deletes.push({ ...filters })
     if (removing && !writeError && filters['id in']) {
      const gone = rows.filter(row => row.user_id === filters.user_id && filters['id in'].includes(row.id))
@@ -110,7 +148,8 @@ test('real notification banner, inbox and feedback controls work together withou
   if (name === '@/lib/supabase/client') return { createClient: () => db }
   if (name === '@/lib/realtime/topic') return { uniqueTopic: value => value }
   if (name === 'next/navigation') return { useRouter: () => router, usePathname: () => '/chat' }
-  if (name === '@/lib/device-push') return { devicePushConnected: async () => false, syncAppBadge: async () => {} }
+  if (name === '@/lib/device-push') return { devicePushConnected: async () => pushConnected, syncAppBadge: async count => { badges.push(count) }, closeDeviceNotifications: async tags => { trayClosed.push(...tags) }, takeOpenedNotification: async () => openedFromTray }
+  if (name === '@/lib/native-shell') return { isDesktopShell: () => desktop, isNativeShell: () => false }
   if (name === '@/lib/services/system-notification') return { showSystemNotification: async (title, options) => systemAlerts.push({ title, ...options }) }
   if (name === 'sonner') return { toast }
   if (name === '@/lib/utils') return { cn: require('clsx').clsx }
@@ -123,7 +162,7 @@ test('real notification banner, inbox and feedback controls work together withou
    return load(fs.existsSync(`${source}.ts`) ? `${source}.ts` : `${source}.tsx`)
   }
  } })
- const globals = { URLSearchParams, setTimeout, clearTimeout, window: dom.window, document, navigator, localStorage: dom.window.localStorage, Event: dom.window.Event }
+ const globals = { URLSearchParams, setTimeout, clearTimeout, window: dom.window, document, navigator, localStorage: dom.window.localStorage, Event: dom.window.Event, CustomEvent: dom.window.CustomEvent }
  function load(file) { if (!cache.has(file)) cache.set(file, compile(file, imports, globals)); return cache.get(file) }
  const router = { push: url => routes.push(url) }
  const Center = load('components/notifications/NotificationCenter.tsx').default
@@ -269,5 +308,228 @@ test('real notification banner, inbox and feedback controls work together withou
   await act(async () => channels.find(channel => channel.name === 'notifications:officer').INSERT({ new: { ...base, id: 'stored-mention', metadata: { message_id: 'chat-one', kind: 'mention', url: '/chat?programId=program' } } }))
   assert.equal(toasts.size, 1)
  })
-})
 
+ const PROGRAM = '10000000-0000-4000-8000-000000000001'
+ const inbox = () => channels.find(channel => channel.name === 'notifications:officer')
+ const until = async done => { for (let i = 0; i < 1000 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) }) }
+ const unreadRooms = load('hooks/useChatUnreadRooms.ts')
+ const alertRow = (id, metadata, extra = {}) => ({ ...base, id, title: `Alert ${id}`, metadata, ...extra })
+ const clear = async () => { toasts.clear(); systemAlerts.length = 0; reads.length = 0; trayClosed = []; await act(async () => toastListeners.forEach(fn => fn())) }
+ const hook = (id, kind = 'reply') => ({ kind, message_id: id, program_id: PROGRAM, url: '/chat?programId=program' })
+
+ await t.test('opening a push marks that alert read and closes it in the tray, app open or closed', async () => {
+  await clear(); rows = [alertRow('tapped', hook('m1'))]
+  await act(async () => inbox().INSERT({ new: rows[0] }))
+  await act(async () => workerHandlers.message({ data: { type: 'TCNP_OPEN', url: '/chat' } }))
+  assert.equal(reads.length, 0, 'an older worker names no alert')
+  await act(async () => workerHandlers.message({ data: { type: 'TCNP_OPEN', url: '/chat', notificationId: 'tapped' } }))
+  await until(() => rows[0].is_read && trayClosed.includes('tcnp-tapped'))
+  assert.deepEqual(reads, [['tapped']]); assert.ok(trayClosed.includes('chat-m1'))
+
+  // A failed save is quiet and leaves it unread.
+  await clear(); writeError = Error('offline'); errors.length = 0; rows = [alertRow('tapped-offline', hook('m2'))]
+  await act(async () => inbox().INSERT({ new: rows[0] }))
+  await act(async () => workerHandlers.message({ data: { type: 'TCNP_OPEN', url: '/chat', notificationId: 'tapped-offline' } }))
+  assert.equal(rows[0].is_read, false); assert.deepEqual(errors, [])
+  writeError = null
+
+  await clear(); rows = [alertRow('cold-start', hook('m3'))]; openedFromTray = 'cold-start'
+  const host = document.createElement('div'), second = createRoot(host)
+  await act(async () => second.render(React.createElement(load('components/notifications/NotificationCenter.tsx').default)))
+  await until(() => rows[0].is_read)
+  assert.equal(rows[0].is_read, true)
+  openedFromTray = null
+  await act(async () => second.unmount())
+ })
+
+ await t.test('reading the room clears its mentions and replies, and nothing else', async () => {
+  const roomId = load('lib/chat-unread-rooms.ts').roomIdOfMessage({ program_id: PROGRAM })
+  await clear(); rows = [alertRow('reply-here', hook('m4')), alertRow('mention-here', hook('m5', 'mention')), alertRow('reply-elsewhere', { ...hook('m6'), program_id: '10000000-0000-4000-8000-000000000002' }), alertRow('journey', { url: '/dashboard' })]
+  for (const row of rows) await act(async () => inbox().INSERT({ new: row }))
+  await act(async () => unreadRooms.announceChatRoomRead(roomId, false))
+  assert.equal(reads.length, 0, 'not before the read is saved')
+  await act(async () => unreadRooms.announceChatRoomRead(roomId, true))
+  await until(() => rows[0].is_read)
+  assert.deepEqual(rows.map(row => row.is_read), [true, true, false, false])
+  assert.equal(reads.length, 1, 'one write for the whole room')
+
+  // Arriving in the room being read: no banner for an answer, and read at once.
+  await clear(); rows = [alertRow('live-reply', hook('m7'))]
+  unreadRooms.setChatRoomOnScreen(roomId)
+  await act(async () => inbox().INSERT({ new: rows[0] }))
+  await until(() => rows[0].is_read)
+  assert.equal(toasts.size, 0); assert.equal(rows[0].is_read, true)
+  // The same room in a window behind another one is not being read.
+  await clear(); rows = [alertRow('behind', hook('m8'))]; documentHasFocus = false
+  await act(async () => inbox().INSERT({ new: rows[0] }))
+  assert.equal(rows[0].is_read, false)
+  documentHasFocus = true
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('focus')))
+  await until(() => rows[0].is_read)
+  assert.equal(rows[0].is_read, true)
+  unreadRooms.clearChatRoomOnScreen(roomId)
+ })
+
+ await t.test('read on another device closes the alert here, and coming back writes the icon number again', async () => {
+  await clear()
+  await act(async () => inbox().UPDATE({ new: alertRow('elsewhere', hook('m9'), { is_read: true }) }))
+  assert.deepEqual(trayClosed, ['tcnp-elsewhere', 'chat-m9'])
+  const before = badges.length
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('focus')))
+  assert.ok(badges.length > before)
+ })
+
+ await t.test('the desktop program raises inbox alerts itself while its window is behind, a mention or reply only once', async () => {
+  await clear(); desktop = true; documentHasFocus = true
+  await act(async () => inbox().INSERT({ new: alertRow('in-front', { kind: 'mission_request' }) }))
+  assert.equal(systemAlerts.length, 0, 'in front, the banner is enough')
+  documentHasFocus = false
+  await act(async () => inbox().INSERT({ new: alertRow('mission', { kind: 'mission_request' }, { message: 'Private wording' }) }))
+  assert.equal(systemAlerts.length, 1)
+  assert.equal(systemAlerts[0].tag, 'tcnp-mission')
+  assert.equal(JSON.stringify(systemAlerts[0]).includes('Private wording'), false)
+  await act(async () => inbox().INSERT({ new: alertRow('desk-mention', hook('m10', 'mention')) }))
+  assert.equal(systemAlerts.length, 1, 'left to the chat listener')
+  const chat = channels.find(channel => channel.name === 'chat-new-messages')
+  await act(async () => chat.INSERT({ new: { id: 'm10', sender_id: 'other-officer', content: 'Hello', mentions: ['officer'], program_id: 'program' } }))
+  assert.equal(systemAlerts.length, 2)
+  rows = [alertRow('mission', { kind: 'mission_request' })]
+  await act(async () => systemAlerts[0].onClick())
+  await until(() => rows[0].is_read)
+  assert.equal(rows[0].is_read, true)
+  desktop = false
+  await act(async () => inbox().INSERT({ new: alertRow('browser', { kind: 'mission_request' }) }))
+  assert.equal(systemAlerts.length, 2, 'a browser has push for this')
+  documentHasFocus = true
+ })
+
+ await t.test('with push connected only a mention is left to push: an answer is always shown by the page', async () => {
+  // A page opened before this version never asks the server to push an answer.
+  await clear(); documentHasFocus = false; pushConnected = true; asked.length = 0
+  const chat = channels.find(channel => channel.name === 'chat-new-messages')
+  const answer = (id, extra) => ({ id, sender_id: 'other-officer', content: 'Noted', mentions: [], program_id: 'program', reply_to_id: 'my-message', ...extra })
+  await act(async () => chat.INSERT({ new: answer('a1') }))
+  assert.equal(systemAlerts.length, 1)
+  await act(async () => chat.INSERT({ new: answer('a2', { mentions: ['officer'] }) }))
+  assert.equal(systemAlerts.length, 1)
+  assert.equal(asked.includes('chat_messages'), false, 'nothing is looked up')
+  pushConnected = false; documentHasFocus = true
+ })
+
+ await t.test('a slow receipt does not mark read what arrived after the officer left the room', async () => {
+  const roomId = load('lib/chat-unread-rooms.ts').roomIdOfMessage({ program_id: PROGRAM })
+  await clear(); rows = [alertRow('seen', hook('s1')), alertRow('unseen', hook('s2', 'mention'))]
+  await act(async () => inbox().INSERT({ new: rows[0] }))
+  await act(async () => unreadRooms.announceChatRoomRead(roomId, false))
+  await act(async () => inbox().INSERT({ new: rows[1] }))
+  await act(async () => unreadRooms.announceChatRoomRead(roomId, true))
+  await until(() => rows[0].is_read)
+  assert.deepEqual(rows.map(row => row.is_read), [true, false])
+  assert.equal(trayClosed.includes('tcnp-unseen'), false)
+  // Saved, with no reading before it: nothing new is covered.
+  await act(async () => unreadRooms.announceChatRoomRead(roomId, true))
+  assert.equal(reads.flat().includes('unseen'), false)
+ })
+
+ await t.test('an alert realtime missed is shown and stays unread, even with its chat open', async () => {
+  const roomId = load('lib/chat-unread-rooms.ts').roomIdOfMessage({ program_id: PROGRAM })
+  await clear(); rows = [alertRow('missed-live', hook('s3'))]
+  unreadRooms.setChatRoomOnScreen(roomId)
+  await act(async () => workerHandlers.message({ data: { type: 'TCNP_NOTIFICATION', notificationId: 'missed-live' } }))
+  await until(() => toasts.size === 1)
+  assert.equal(toasts.size, 1); assert.equal(rows[0].is_read, false)
+  // Nor is one that a reload brought, then or when the window is next focused.
+  await clear(); rows = [alertRow('missed-load', hook('s4', 'mention'))]
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('online')))
+  await act(async () => document.getElementById('notification-bell').click())
+  await until(() => document.getElementById('notification-panel')?.textContent.includes('Alert missed-load'))
+  await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('focus')))
+  assert.equal(rows[0].is_read, false); assert.equal(reads.length, 0)
+  // Once the chat has read it, it is dealt with like any other.
+  await act(async () => { unreadRooms.announceChatRoomRead(roomId, false); unreadRooms.announceChatRoomRead(roomId, true) })
+  await until(() => rows[0].is_read)
+  assert.equal(rows[0].is_read, true)
+  unreadRooms.clearChatRoomOnScreen(roomId)
+ })
+
+ await t.test('Mark all read covers what the panel shows, also an alert realtime missed', async () => {
+  await clear()
+  const older = alertRow('older', { kind: 'mission_request' }, { created_at: '2030-01-01T00:00:00.000Z' })
+  rows = [older]
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('online')))
+  await until(() => document.getElementById('notification-bell').getAttribute('aria-label') === 'Notifications (1 unread)')
+  await act(async () => document.getElementById('notification-bell').click())
+  const missed = alertRow('missed-row', { kind: 'mission_request' }, { created_at: '2030-01-01T00:00:03.000Z' })
+  rows = [missed, older]
+  const tab = [...document.querySelectorAll('#notification-panel button')].find(node => /^Unread/.test(node.textContent))
+  await act(async () => tab.click())
+  await until(() => document.getElementById('notification-panel').textContent.includes('Alert missed-row'))
+  await act(async () => button('Mark all read').click())
+  await until(() => marks.length)
+  assert.equal(marks.at(-1)['created_at<='], missed.created_at)
+  await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
+ })
+
+ await t.test('an emergency that arrives while Mark all read is being saved stays unread and in the tray', async () => {
+  await clear()
+  const before = alertRow('before', { kind: 'mission_request' }, { created_at: '2030-01-01T00:00:00.000Z' })
+  rows = [before]
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('online')))
+  const label = () => document.getElementById('notification-bell').getAttribute('aria-label')
+  await until(() => label() === 'Notifications (1 unread)')
+  await act(async () => document.getElementById('notification-bell').click())
+  let release; writeHold = new Promise(resolve => { release = resolve })
+  await act(async () => button('Mark all read').click())
+  await act(async () => inbox().INSERT({ new: alertRow('emergency', {}, { type: 'broken_arrow', created_at: '2030-01-01T00:00:05.000Z' }) }))
+  await act(async () => { release(); await writeHold; writeHold = null })
+  await until(() => trayClosed.includes('tcnp-before'))
+  assert.deepEqual(trayClosed, ['tcnp-before'])
+  assert.equal(marks.at(-1)['created_at<='], before.created_at, 'the database keeps it unread too')
+  assert.equal(label(), 'Notifications (1 unread)')
+
+  // The same while everything is being dismissed: the true count comes back from the server.
+  await act(async () => button('Dismiss all').click())
+  writeHold = new Promise(resolve => { release = resolve })
+  await act(async () => button('Yes, dismiss all').click())
+  const later = alertRow('emergency-two', {}, { type: 'broken_arrow', created_at: '2030-01-01T00:00:09.000Z' })
+  rows = [later, ...rows]
+  await act(async () => inbox().INSERT({ new: later }))
+  await act(async () => { release(); await writeHold; writeHold = null })
+  await until(() => trayClosed.includes('tcnp-emergency'))
+  assert.equal(trayClosed.includes('tcnp-emergency-two'), false)
+  assert.deepEqual(rows.map(row => row.id), ['emergency-two'])
+  assert.equal(label(), 'Notifications (1 unread)')
+  await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
+ })
+
+ await t.test('after a gap the desktop program raises what it missed: three at most, every emergency, never the first load', async () => {
+  await clear(); desktop = true
+  const at = seconds => new Date(Date.UTC(2031, 0, 1, 0, 0, seconds)).toISOString()
+  const mission = (id, seconds, extra) => alertRow(id, { kind: 'mission_request' }, { created_at: at(seconds), ...extra })
+  const host = document.createElement('div'), second = createRoot(host)
+  rows = [mission('old', 1)]
+  await act(async () => second.render(React.createElement(load('components/notifications/NotificationCenter.tsx').default)))
+  await until(() => host.querySelector('#notification-bell')?.getAttribute('aria-label') === 'Notifications (1 unread)')
+  assert.equal(systemAlerts.length, 0, 'nothing on the first load')
+  // The bell mounted first in this test has loads of its own behind it.
+  await act(async () => root.render(null))
+  const back = async () => { await act(async () => dom.window.dispatchEvent(new dom.window.Event('online'))); await act(async () => { await new Promise(resolve => setImmediate(resolve)) }) }
+  await act(async () => channels.filter(channel => channel.name === 'notifications:officer').at(-1).INSERT({ new: mission('live', 2) }))
+  rows = [mission('m5', 9), mission('m4', 8), mission('m3', 7), mission('m2', 6), mission('read', 5, { is_read: true }), mission('live', 2), mission('old', 1), mission('older', 0)]
+  await back()
+  assert.deepEqual(systemAlerts.map(alert => alert.tag), ['tcnp-m5', 'tcnp-m4', 'tcnp-m3'])
+  await back()
+  assert.equal(systemAlerts.length, 3, 'once each')
+  systemAlerts.length = 0
+  const arrow = (id, seconds) => mission(id, seconds, { type: 'broken_arrow', metadata: {} })
+  rows = [mission('n3', 16), mission('n2', 15), mission('n1', 14), arrow('e2', 13), arrow('e1', 12), ...rows]
+  await back()
+  assert.deepEqual(systemAlerts.map(alert => alert.tag), ['tcnp-e2', 'tcnp-e1', 'tcnp-n3'])
+  systemAlerts.length = 0; desktop = false
+  rows = [mission('browser-gap', 20), ...rows]
+  await back()
+  assert.equal(systemAlerts.length, 0, 'a browser has push for this')
+  await act(async () => second.unmount())
+ })
+})

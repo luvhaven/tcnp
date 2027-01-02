@@ -2,6 +2,18 @@
 
 import { playNotificationFeedback } from '@/lib/notification-feedback'
 import { showSystemNotification } from '@/lib/services/system-notification'
+import { devicePushConnected } from '@/lib/device-push'
+import { isDesktopShell } from '@/lib/native-shell'
+
+/** How long the saving of an inbox copy may take before this device alerts by itself. */
+const INBOX_WAIT_MS = 5_000
+
+/** Whether the inbox copy was saved. No answer in time counts as not saved: twice is better than never. */
+async function savedInTime(saving: boolean | Promise<boolean>): Promise<boolean> {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<boolean>(resolve => { timer = setTimeout(() => resolve(false), INBOX_WAIT_MS) })
+    try { return await Promise.race([saving, late]) } catch { return false } finally { clearTimeout(timer) }
+}
 
 /**
  * Notification Service
@@ -67,6 +79,14 @@ export class NotificationService {
         data?: any
         requireInteraction?: boolean
         silent?: boolean
+        /**
+         * The same news is also saved to the officer's inbox, which alerts a
+         * connected phone (by push) and the desktop program by itself. There
+         * this one is left out, or the officer is told twice. A promise says
+         * whether the saving worked: when it did not, or takes too long, this
+         * one is shown.
+         */
+        alsoInInbox?: boolean | Promise<boolean>
     }) {
         // Never prompt from here: these calls come from realtime events, not user
         // gestures. NotificationPermissionBanner asks for permission instead.
@@ -81,6 +101,8 @@ export class NotificationService {
         if (!('Notification' in window) || Notification.permission !== 'granted') {
             return
         }
+
+        if (options.alsoInInbox && (isDesktopShell() || await devicePushConnected()) && await savedInTime(options.alsoInInbox)) return
 
         // Goes through the service worker where available; `new Notification()`
         // throws on Android Chrome.

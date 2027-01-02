@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/security/rate-limit'
+import { isServerFault } from '@/lib/supabase/error-utils'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
 import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
@@ -26,11 +27,22 @@ function notificationId(messageId: string, recipientId: string) {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
-/** Stored message mentions are filtered through exact room membership before notifying. */
+/**
+ * A check that could not be made is not a refusal: the sender's phone asks
+ * again on a 503, and stops for good on a 401, 403 or 404.
+ */
+const notChecked = () => NextResponse.json({ error: 'Could not check this message just now. Please retry.' }, { status: 503 })
+
+/**
+ * Tells the officers a stored message is meant for: those it mentions, and the
+ * author of the message it answers. All of them pass exact room membership
+ * before anything is written.
+ */
 export async function POST(req: NextRequest) {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    if (!user && authError && isServerFault(authError)) return notChecked()
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     // Per sender, not per IP: officers at one venue share a single public
     // address, and a shared limit silently dropped their mention alerts.
@@ -40,36 +52,49 @@ export async function POST(req: NextRequest) {
     const messageId = typeof body?.messageId === 'string' ? body.messageId : ''
     if (!UUID_PATTERN.test(messageId)) return NextResponse.json({ error: 'messageId is required' }, { status: 400 })
 
-    const { data: profile } = await supabase.from('users').select('activation_status, is_active').eq('id', user.id).maybeSingle()
+    const { data: profile, error: profileError } = await supabase.from('users').select('full_name, activation_status, is_active').eq('id', user.id).maybeSingle()
+    if (profileError) return notChecked()
     if (!profile || profile.activation_status !== 'active' || profile.is_active !== true) {
       return NextResponse.json({ error: 'Account is inactive or unavailable' }, { status: 403 })
     }
     // Caller-bound access also handles membership revocation and archived programs.
     const { data: allowed, error: accessError } = await (supabase as any).rpc('can_access_chat_message', { target_message_id: messageId })
-    if (accessError || allowed !== true) return NextResponse.json({ error: 'Message not found' }, { status: 404 })
+    if (accessError) return notChecked()
+    if (allowed !== true) return NextResponse.json({ error: 'Message not found' }, { status: 404 })
     const { data: message, error: messageError } = await supabase.from('chat_messages')
-      .select('id, sender_id, content, mentions, created_at, deleted_at, is_archived, is_private, program_id, papa_id, team')
+      .select('id, sender_id, content, mentions, created_at, deleted_at, is_archived, is_private, program_id, papa_id, team, reply_to_id')
       .eq('id', messageId).maybeSingle()
-    if (messageError || !message || message.sender_id !== user.id || message.deleted_at || message.is_archived) {
+    if (messageError) return notChecked()
+    if (!message || message.sender_id !== user.id || message.deleted_at || message.is_archived) {
       return NextResponse.json({ error: 'Message not found' }, { status: 404 })
     }
     const age = Date.now() - Date.parse(message.created_at ?? '')
     if (!Number.isFinite(age) || age < 0 || age > MAX_MESSAGE_AGE_MS) {
       return NextResponse.json({ error: 'Message is too old to notify' }, { status: 409 })
     }
-    const mentioned = Array.isArray(message.mentions) ? message.mentions : []
-    const recipientIds = Array.from(new Set(
-      mentioned.filter((id): id is string => typeof id === 'string' && UUID_PATTERN.test(id))
-        .map(id => id.toLowerCase()).filter(id => id !== user.id.toLowerCase())
-    )).slice(0, MAX_RECIPIENTS)
-    if (!recipientIds.length) return NextResponse.json({ success: true, recipients: 0 })
+    const self = user.id.toLowerCase()
+    const mentionedIds = new Set(
+      (Array.isArray(message.mentions) ? message.mentions : []).filter((id): id is string => typeof id === 'string' && UUID_PATTERN.test(id))
+        .map(id => id.toLowerCase()).filter(id => id !== self)
+    )
+    // A restricted message is only for the people it names, so a restricted
+    // answer tells nobody else.
+    const answersId = message.is_private ? null : message.reply_to_id
+    if (!mentionedIds.size && !answersId) return NextResponse.json({ success: true, recipients: 0 })
 
     const db = createAdminClient() as any
-    // Preserve idempotency for notifications created by older versions as well.
-    const { count: existing, error: duplicateError } = await db.from('notifications')
-      .select('id', { count: 'exact', head: true }).eq('metadata->>message_id', message.id)
-    if (duplicateError) throw duplicateError
-    if (existing && existing > 0) return NextResponse.json({ success: true, recipients: 0 })
+    let answeredId: string | null = null
+    if (answersId) {
+      const { data: answered, error: answeredError } = await db.from('chat_messages').select('sender_id').eq('id', answersId).maybeSingle()
+      if (answeredError) return notChecked()
+      const author = typeof answered?.sender_id === 'string' ? answered.sender_id.toLowerCase() : null
+      // One alert per officer: whoever is also mentioned is told of that.
+      if (author && author !== self && !mentionedIds.has(author)) answeredId = author
+    }
+    // The answered officer comes first, so a full list never drops them. Asking
+    // twice is safe: the ids below are fixed, and a repeat writes nothing.
+    const recipientIds = [...(answeredId ? [answeredId] : []), ...mentionedIds].slice(0, MAX_RECIPIENTS)
+    if (!recipientIds.length) return NextResponse.json({ success: true, recipients: 0 })
 
     const { data: activeRecipients, error: recipientError } = await db.from('users')
       .select('id, role, has_admin_access, team').in('id', recipientIds).eq('is_active', true).eq('activation_status', 'active')
@@ -120,7 +145,7 @@ export async function POST(req: NextRequest) {
         for (const row of removals.rows) if (!admins.has(row.user_id)) permitted.delete(row.user_id)
       }
     }
-    // Private message recipients originate from the stored mentions list above;
+    // Restricted message recipients originate from the stored mentions list above;
     // room membership is still required even if somebody was @mentioned by id.
     const recipients = candidates.filter(recipient => permitted.has(recipient.id))
     if (!recipients.length) return NextResponse.json({ success: true, recipients: 0 })
@@ -128,11 +153,13 @@ export async function POST(req: NextRequest) {
     if (message.program_id) roomParams.set('programId', message.program_id)
     if (message.papa_id) roomParams.set('papaId', message.papa_id)
     if (message.team) roomParams.set('team', message.team)
+    const sender = typeof profile.full_name === 'string' ? profile.full_name.replace(/\s+/g, ' ').trim() : ''
+    const title = (answer: boolean) => !sender ? 'New chat message' : answer ? `${sender} replied to you` : `${sender} mentioned you`
     const rows = recipients.map(recipient => ({
       id: notificationId(message.id, recipient.id), user_id: recipient.id,
-      title: 'New chat message', message: String(message.content ?? '').slice(0, 1000),
+      title: title(recipient.id === answeredId), message: String(message.content ?? '').slice(0, 1000),
       type: 'chat', channel: 'push',
-      metadata: { kind: 'mention', message_id: message.id, sender_id: user.id, program_id: message.program_id, papa_id: message.papa_id, team: message.team, url: `/chat?${roomParams}` },
+      metadata: { kind: recipient.id === answeredId ? 'reply' : 'mention', message_id: message.id, sender_id: user.id, program_id: message.program_id, papa_id: message.papa_id, team: message.team, url: `/chat?${roomParams}` },
     }))
     const { error } = await db.from('notifications').upsert(rows, { onConflict: 'id', ignoreDuplicates: true })
     if (error) throw error

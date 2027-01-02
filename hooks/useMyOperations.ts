@@ -558,6 +558,8 @@ export function useMyOperations() {
             body: `${j.origin} → ${j.destination}`,
             tag: `assign-${j.id}`,
             requireInteraction: true,
+            // The database writes the assignment to the inbox as well.
+            alsoInInbox: true,
           })
         }
       }

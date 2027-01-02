@@ -115,11 +115,12 @@ export function noteChatRoomRead(roomId: string): number {
  * Clears a room's marker and tells the Chat badge, which takes the cleared
  * messages off its number at once. `settled` is false while the receipts are
  * still on their way to the database, and true once they are saved (or the
- * attempt is over): only then does the badge count again.
+ * attempt is over): only then does the badge count again. `left`: the officer
+ * has already left the room, so its alerts in the inbox may not have been seen.
  */
-export function announceChatRoomRead(roomId: string, settled: boolean): number {
+export function announceChatRoomRead(roomId: string, settled: boolean, left = false): number {
   const cleared = noteChatRoomRead(roomId)
-  tellBadge(cleared, settled)
+  tellBadge(cleared, settled, left ? undefined : roomId)
   return cleared
 }
 
@@ -133,8 +134,10 @@ export function restoreChatUnread(userId: string, roomId: string) {
   tellBadge(0, true)
 }
 
-function tellBadge(cleared: number, settled: boolean) {
-  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tcnp:chat-read', { detail: { cleared, settled } }))
+// `roomId` only when the room was read: the inbox then marks that room's
+// mentions and replies read too (hooks/useNotifications).
+function tellBadge(cleared: number, settled: boolean, roomId?: string) {
+  if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('tcnp:chat-read', { detail: { cleared, settled, roomId } }))
 }
 
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } }

@@ -89,6 +89,7 @@ export function useChatNotifications(currentUserId: string | null) {
             tag: `chat-${msg.id}`,
             requireInteraction: isMentioned,
             onClickUrl: roomUrl,
+            onClick: () => router.push(roomUrl),
           })
         }
       },

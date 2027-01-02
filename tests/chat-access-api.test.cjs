@@ -27,13 +27,13 @@ const oscarRooms = load('lib/chat-oscar-rooms.ts', { '@/lib/unit-access': unitAc
 const unitRow = (userId, slug, level = 'member') => ({ user_id: userId, access_level: level, status: 'active', units: { slug, is_active: true }, 'units.slug': slug, 'units.is_active': true })
 const id = n => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const PROGRAM = id(1), PAPA = id(2), MESSAGE = id(3), CALLER = id(4), AUTHOR = id(5)
-const MEMBER = id(6), PAPA_MEMBER = id(7), EXECUTIVE = id(8), OUTSIDER = id(9)
+const MEMBER = id(6), PAPA_MEMBER = id(7), EXECUTIVE = id(8), OUTSIDER = id(9), ANSWERED = id(10)
 
 function api(options = {}) {
   const config = {
     signedIn: true, role: 'tango_oscar', active: true, status: 'active', allowed: true,
     message: { id: MESSAGE, sender_id: CALLER, content: 'Room message', mentions: [], created_at: new Date(Date.now() - 1000).toISOString(), deleted_at: null, is_archived: false, is_private: false, program_id: PROGRAM, papa_id: null, team: null, flagged: false, flagged_by: null },
-    recipients: [], memberships: [], assignments: [], deleteIds: [], existing: 0,
+    recipients: [], memberships: [], assignments: [], deleteIds: [], failing: [],
     ...options,
   }
   const calls = []
@@ -51,16 +51,19 @@ function api(options = {}) {
       if (config.failReactions && table === 'message_reactions') return { error: { message: 'private database failure' } }
       return { data: null, error: null }
     }
+    // A read that got no answer, named by who asked and for what.
+    if (config.failing.includes(`${kind}:${table}`)) return { data: null, error: { message: 'Unavailable', code: '' } }
     if (kind === 'auth' && table === 'users' && config.profileError) return { data: null, error: { message: 'Unavailable' } }
-    if (kind === 'auth' && table === 'users') return { data: config.profileMissing ? null : { id: CALLER, role: config.role, has_admin_access: config.hasAdminAccess, is_active: config.active, activation_status: config.status, team: config.team ?? null, is_team_head: config.isTeamHead ?? false }, error: null }
+    if (kind === 'auth' && table === 'users') return { data: config.profileMissing ? null : { id: CALLER, full_name: config.fullName ?? null, role: config.role, has_admin_access: config.hasAdminAccess, is_active: config.active, activation_status: config.status, team: config.team ?? null, is_team_head: config.isTeamHead ?? false }, error: null }
     if (table === 'chat_messages') {
       if (query.columns === 'id') {
         const [start, end] = query.range ?? [0, 499]
         return { data: config.deleteIds.slice(start, end + 1).map(id => ({ id })), error: null }
       }
+      // The mention route asks who wrote the message this one answers.
+      if (query.columns === 'sender_id') return { data: config.answeredAuthor ? { sender_id: config.answeredAuthor } : null, error: null }
       return { data: config.message, error: null }
     }
-    if (table === 'notifications') return { count: config.existing, error: null }
     let data = table === 'users' ? config.recipients : table === 'chat_room_memberships' ? config.memberships : table === 'current_title_assignments' ? config.assignments : (config.tables?.[table] ?? [])
     for (const [method, key, value] of query.filters) {
       data = data.filter(row => method === 'in' ? value.includes(row[key]) : row[key] === value)
@@ -338,7 +341,7 @@ test('team mentions never expose a message to another team or inactive account',
 
 test('revoked, archived, deleted, old and invalid-date messages cannot send notifications', async () => {
   const cases = [
-    { allowed: false }, { rpcError: true }, { patch: { is_archived: true } }, { patch: { deleted_at: new Date().toISOString() } },
+    { allowed: false }, { patch: { is_archived: true } }, { patch: { deleted_at: new Date().toISOString() } },
     { patch: { sender_id: AUTHOR } }, { patch: { created_at: 'bad-date' } }, { patch: { created_at: new Date(Date.now() - 700_000).toISOString() } },
   ]
   for (const options of cases) {
@@ -361,4 +364,69 @@ test('concurrent mention retries use stable unique ids and ignore duplicate inse
   const writes = app.writes.filter(write => write.table === 'notifications')
   assert.equal(writes[0].value[0].id, writes[1].value[0].id)
   assert.equal(writes[0].settings.ignoreDuplicates, true)
+})
+
+test('a check that could not be made answers 503, so the phone asks again; a true refusal stays one', async () => {
+  const notMade = [
+    { signedIn: false, authError: { name: 'AuthRetryableFetchError', status: 0 } },
+    { signedIn: false, authError: { name: 'AuthApiError', status: 503 } },
+    { failing: ['auth:users'] }, { rpcError: true }, { failing: ['auth:chat_messages'] },
+    { failing: ['admin:chat_messages'], patch: { mentions: [], reply_to_id: ANSWERED } },
+  ]
+  for (const { patch, ...options } of notMade) {
+    const app = api({ ...options, recipients: [recipient(MEMBER)] })
+    Object.assign(app.config.message, { mentions: [MEMBER] }, patch)
+    assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 503, JSON.stringify(options))
+    assert.equal(app.notifications.size, 0)
+  }
+  const signedOut = api({ signedIn: false, authError: { name: 'AuthSessionMissingError', status: 400 } })
+  assert.equal((await signedOut.mentions.POST(signedOut.request({ messageId: MESSAGE }))).status, 401)
+  const expired = api({ signedIn: false, authError: { name: 'AuthApiError', status: 403 } })
+  assert.equal((await expired.mentions.POST(expired.request({ messageId: MESSAGE }))).status, 401)
+  const gone = api({ profileMissing: true })
+  assert.equal((await gone.mentions.POST(gone.request({ messageId: MESSAGE }))).status, 403)
+})
+
+test('an answer tells the author of the message it answers, and says so', async () => {
+  const app = api({ fullName: 'Ada  Obi', answeredAuthor: MEMBER.toUpperCase(), recipients: [recipient(MEMBER), recipient(OUTSIDER)], memberships: [{ program_id: PROGRAM, papa_id: null, user_id: MEMBER }] })
+  app.config.message.reply_to_id = ANSWERED
+  const response = await app.mentions.POST(app.request({ messageId: MESSAGE }))
+  assert.equal(response.status, 200)
+  const rows = [...app.notifications.values()]
+  assert.deepEqual(rows.map(row => [row.user_id, row.title, row.metadata.kind, row.metadata.sender_id, row.metadata.message_id]), [[MEMBER, 'Ada Obi replied to you', 'reply', CALLER, MESSAGE]])
+  assert.match(rows[0].metadata.url, new RegExp(`^/chat\\?highlight=${MESSAGE}&programId=${PROGRAM}`))
+  // The phone asking again writes nothing new.
+  await app.mentions.POST(app.request({ messageId: MESSAGE }))
+  assert.equal(app.notifications.size, 1)
+  assert.equal(app.calls.some(call => call.table === 'notifications' && call.action === 'select'), false, 'no search through everybody\'s notifications')
+})
+
+test('one alert each: the answered officer who is also mentioned is told of the mention', async () => {
+  const app = api({ fullName: 'Ada Obi', answeredAuthor: MEMBER, recipients: [recipient(MEMBER), recipient(OUTSIDER)], memberships: [MEMBER, OUTSIDER].map(user_id => ({ program_id: PROGRAM, papa_id: null, user_id })) })
+  Object.assign(app.config.message, { reply_to_id: ANSWERED, mentions: [OUTSIDER, MEMBER] })
+  await app.mentions.POST(app.request({ messageId: MESSAGE }))
+  assert.deepEqual([...app.notifications.values()].map(row => [row.user_id, row.title, row.metadata.kind]).sort(), [[MEMBER, 'Ada Obi mentioned you', 'mention'], [OUTSIDER, 'Ada Obi mentioned you', 'mention']])
+  // Mentioning somebody else leaves the answered officer a reply, in the same write.
+  const both = api({ fullName: 'Ada Obi', answeredAuthor: MEMBER, recipients: [recipient(MEMBER), recipient(OUTSIDER)], memberships: [MEMBER, OUTSIDER].map(user_id => ({ program_id: PROGRAM, papa_id: null, user_id })) })
+  Object.assign(both.config.message, { reply_to_id: ANSWERED, mentions: [OUTSIDER] })
+  await both.mentions.POST(both.request({ messageId: MESSAGE }))
+  assert.deepEqual([...both.notifications.values()].map(row => [row.user_id, row.metadata.kind]).sort(), [[MEMBER, 'reply'], [OUTSIDER, 'mention']])
+  assert.equal(both.writes.filter(write => write.table === 'notifications').length, 1)
+})
+
+test('nobody is told of an answer to themselves, outside the room, or in a restricted message', async () => {
+  const inRoom = [{ program_id: PROGRAM, papa_id: null, user_id: MEMBER }, { program_id: PROGRAM, papa_id: null, user_id: CALLER }]
+  for (const [name, options, patch] of [
+    ['own message', { answeredAuthor: CALLER, recipients: [recipient(CALLER)], memberships: inRoom }, {}],
+    ['left the room', { answeredAuthor: OUTSIDER, recipients: [recipient(OUTSIDER)], memberships: inRoom }, {}],
+    ['account switched off', { answeredAuthor: MEMBER, recipients: [{ ...recipient(MEMBER), is_active: false }], memberships: inRoom }, {}],
+    ['answered message is gone', { recipients: [recipient(MEMBER)], memberships: inRoom }, {}],
+    ['restricted', { answeredAuthor: MEMBER, recipients: [recipient(MEMBER)], memberships: inRoom }, { is_private: true }],
+  ]) {
+    const app = api(options)
+    Object.assign(app.config.message, { reply_to_id: ANSWERED }, patch)
+    const response = await app.mentions.POST(app.request({ messageId: MESSAGE }))
+    assert.equal(response.status, 200, name)
+    assert.equal(app.notifications.size, 0, name)
+  }
 })

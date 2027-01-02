@@ -27,6 +27,9 @@ const OWNER_CACHE = 'tcnp-push-owner-v1'
 const OWNER_URL = '/__tcnp_push_owner__'
 const FEEDBACK_URL = '/__tcnp_push_feedback__'
 const BADGE_URL = '/__tcnp_push_badge__'
+const OPENED_URL = '/__tcnp_push_opened__'
+/** How long after a tap the page that it opened may still mark that alert read (signing in first included). */
+const OPENED_FOR_MS = 10 * 60_000
 /** Two firm pulses, the rhythm a messaging app uses. Must match notification-worker.js. */
 export const PUSH_VIBRATION = [200, 100, 200]
 export interface PushFeedback { vibration: boolean; sound: boolean }
@@ -245,10 +248,15 @@ async function enrol(started: number) {
   progress('Connecting this device…')
   let sub = await subscription(reg, key)
   let result: { userId?: string }
-  try { result = await request('POST', sub.toJSON()) }
+  // Connected with this very address before. If the server no longer has it, the
+  // push service stopped accepting it, and the server asks for a new one.
+  const relink = readState()?.endpoint === sub.endpoint
+  try { result = await request('POST', relink ? { ...sub.toJSON(), relink } : sub.toJSON()) }
   catch (error) {
-    // Keys changed for this endpoint: start a fresh subscription.
+    // Keys changed, or a dead address: start a fresh subscription.
     if ((error as PushError).status !== 409) throw error
+    // Not connected until the new one is saved, so a failure here is tried again.
+    writeState(null)
     await sub.unsubscribe().catch(() => undefined)
     sub = await subscription(reg, key)
     result = await request('POST', sub.toJSON())
@@ -326,6 +334,8 @@ export async function disconnectDevicePush(disable = true) {
   revision++
   if (disable) setDisabled(true)
   writeState(null)
+  // Signing out: the number on the app icon belonged to the officer who left.
+  if (!disable) void syncAppBadge(0)
   try {
     await writeOwner(null)
     const registrations = await navigator.serviceWorker?.getRegistrations().catch(() => []) || []
@@ -354,14 +364,56 @@ export async function devicePushConnected() {
 export function devicePushAccount() { return readState()?.userId ?? null }
 export function devicePushSyncedAt() { return readState()?.syncedAt ?? 0 }
 
+/**
+ * A real test: the server sends one push to this device, the way every update
+ * travels. Shown by this page instead, it would prove nothing about delivery.
+ */
 export async function sendDeviceNotificationTest() {
-  const reg = await existingRegistration()
-  if (!reg || !await devicePushConnected()) throw new PushError('Enable device notifications first.')
-  await reg.showNotification('TCNP notifications are on', {
-    body: 'This is how TCNP updates will appear on this device, even when the app is closed.',
-    icon: '/icon-192.png', badge: '/notification-badge.png', tag: 'tcnp-device-test', silent: false,
-    data: { url: '/settings' }, vibrate: PUSH_VIBRATION,
-  } as NotificationOptions)
+  if (!await devicePushConnected()) throw new PushError('Enable device notifications first.')
+  const send = async () => {
+    try { await request('POST', { action: 'test', endpoint: readState()?.endpoint }, { attempts: 1, timeout: 20000 }) }
+    catch (error) {
+      if ((error as PushError).status) throw error
+      throw new PushError('Could not reach TCNP, so no test was sent. Please try again in a moment.', { retryable: true })
+    }
+  }
+  try { await send() }
+  catch (error) {
+    if ((error as PushError).status !== 410) throw error
+    // The server or the push service no longer knows this device: connect it
+    // afresh (permission is already given) and test that.
+    const sub = await (await existingRegistration())?.pushManager.getSubscription().catch(() => null)
+    await sub?.unsubscribe().catch(() => undefined)
+    writeState(null)
+    await run()
+    await send()
+  }
+}
+
+/**
+ * Closes alerts that are still in the phone's tray although they have been
+ * read. Tags: `tcnp-<notification id>` for a push, `chat-<message id>` for one
+ * the page raised itself. Asks the phone only; nothing leaves it.
+ */
+export async function closeDeviceNotifications(tags: readonly string[]) {
+  if (!tags.length) return
+  try {
+    const reg = await existingRegistration()
+    for (const shown of await reg?.getNotifications?.() ?? []) if (tags.includes(shown.tag)) shown.close()
+  } catch { /* An alert left in the tray is only untidy. */ }
+}
+
+/** The alert whose tap opened TCNP from closed, once; null when there is none. */
+export async function takeOpenedNotification(): Promise<string | null> {
+  if (typeof caches === 'undefined') return null
+  try {
+    const cache = await caches.open(OWNER_CACHE)
+    const saved = await cache.match(OPENED_URL)
+    if (!saved) return null
+    await cache.delete(OPENED_URL)
+    const note = await saved.json()
+    return typeof note?.id === 'string' && Date.now() - Number(note.at) < OPENED_FOR_MS ? note.id : null
+  } catch { return null }
 }
 
 /**

@@ -111,7 +111,7 @@ test('opening a room clears its marker and takes its messages off the Chat badge
   assert.equal(a.store.announceChatRoomRead('team:swift', false), 3, 'how many were unread, for the line in the room')
   assert.deepEqual(a.rooms(), { 'team:wisdom': { unread: 2, mentions: 0 } })
   assert.equal(a.badge(), 2, 'no waiting for a count')
-  assert.deepEqual(a.events, [{ cleared: 3, settled: false }])
+  assert.deepEqual(a.events, [{ cleared: 3, settled: false, roomId: 'team:swift' }])
   await a.runTimers()
   assert.equal(a.waiting('get_unread_message_count').length, 0, 'no count before the receipts are saved: it would still include them')
 
