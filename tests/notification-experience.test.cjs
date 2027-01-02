@@ -153,7 +153,7 @@ test('real notification banner, inbox and feedback controls work together withou
   if (name === '@/lib/device-push') return { devicePushConnected: async () => pushConnected, syncAppBadge: async count => { badges.push(count) }, closeDeviceNotifications: async tags => { trayClosed.push(...tags) }, takeOpenedNotification: async () => openedFromTray }
   if (name === '@/lib/native-shell') return { isDesktopShell: () => desktop, isNativeShell: () => false, onNativeAlertOpened: listener => { native.opened = listener; return () => { native.opened = null } }, onNativeAlertArrived: listener => { native.arrived = listener; return () => { native.arrived = null } } }
   if (name === '@tanstack/react-query') return { useQueryClient: () => ({}) }
-  if (name === '@/hooks/useChatAlertChoices') return { chatAlertChoicesFor: async () => chatChoices, roomAlerts: (choices, room, belongs) => choices.rooms[room] ?? choices.rooms['*'] ?? belongs }
+  if (name === '@/hooks/useChatAlertChoices') return { ALL_CHATS: '*', chatAlertChoicesFor: async () => chatChoices, roomAlerts: (choices, room, belongs) => choices.rooms[room] ?? choices.rooms['*'] ?? belongs }
   if (name === '@/lib/services/system-notification') return { showSystemNotification: async (title, options) => systemAlerts.push({ title, ...options }) }
   if (name === 'sonner') return { toast }
   if (name === '@/lib/utils') return { cn: require('clsx').clsx }
@@ -312,8 +312,18 @@ test('real notification banner, inbox and feedback controls work together withou
   const PROGRAM_ID = '00000000-0000-4000-8000-000000000009', again = n => act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: { ...message, id: `chat-${n}`, program_id: PROGRAM_ID } }))
   pushConnected = true
   await again('two'); assert.equal(systemAlerts.length, 2, 'not yet on this database')
+  // No choice made: the server alerts those who belong to the chat, not those in
+  // it by position, and the page cannot tell. It raises the chat's own alert,
+  // which the server's joins: heard once, then updated quietly.
   chatChoices = { supported: true, rooms: {} }
-  await again('three'); assert.equal(systemAlerts.length, 2)
+  await again('three'); assert.equal(systemAlerts.length, 3)
+  assert.equal(systemAlerts[2].tag, `room-program:${PROGRAM_ID}`); assert.equal(systemAlerts[2].renotify, true); assert.ok(systemAlerts[2].data.heardAt > 0)
+  await again('three-b'); assert.equal(systemAlerts.length, 4)
+  assert.deepEqual([systemAlerts[3].tag, systemAlerts[3].renotify, systemAlerts[3].silent, systemAlerts[3].data.heardAt], [systemAlerts[2].tag, false, true, systemAlerts[2].data.heardAt])
+  // Switched on by this officer: the server is sure to send it.
+  chatChoices = { supported: true, rooms: { [`program:${PROGRAM_ID}`]: true } }
+  await again('three-c'); assert.equal(systemAlerts.length, 4)
+  systemAlerts.length = 2
   // Switched off here: silent in every way, whether or not the phone is connected.
   pushConnected = false; chatChoices = { supported: true, rooms: { [`program:${PROGRAM_ID}`]: false } }
   const banners = toasts.size

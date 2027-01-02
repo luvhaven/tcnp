@@ -118,7 +118,7 @@ test('a choice for one chat comes before the general one, which comes before bel
 
 test('the tray empties when the chat was read, and the page leaves the alert to a connected phone', () => {
   assert.match(fs.readFileSync('hooks/useNotifications.ts', 'utf8'), /document\.hasFocus\(\)\) \{\s*void closeDeviceNotifications\(\[roomAlertTag\(detail\.roomId\)\]\)/)
-  assert.match(fs.readFileSync('hooks/useChatNotifications.ts', 'utf8'), /\(isMentioned \|\| choices\.supported\) && await devicePushConnected\(\)/)
+  assert.match(fs.readFileSync('hooks/useChatNotifications.ts', 'utf8'), /const byServer = connected && \(isMentioned \|\| answersMe === true \|\| \(choices\.supported && chosen === true\)\)/)
   const route = fs.readFileSync('app/api/chat/mention-notifications/route.ts', 'utf8')
   assert.match(route, /const alertOthers = \(\) => \{\s*if \(message\.is_private\) return/)
   assert.equal(route.match(/alertOthers\(\)/g).length, 4, 'every way out alerts the others once')
