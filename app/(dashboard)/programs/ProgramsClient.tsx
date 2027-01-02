@@ -15,7 +15,7 @@ import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
-import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, MoreHorizontal, Megaphone, Users, UserPlus } from "lucide-react"
+import { Calendar, Plus, Edit, Trash2, Archive, CheckCircle, Building2, Search, MoreHorizontal, Megaphone, Users, UserPlus, UserMinus } from "lucide-react"
 import { format, isValid, parseISO, startOfDay } from "date-fns"
 import { toast } from "sonner"
 import { notifyError, UserFacingError } from '@/lib/notify'
@@ -25,6 +25,7 @@ import { motion, AnimatePresence } from "framer-motion"
 import ProgramExport, { canExportProgram } from "@/components/programs/ProgramExport"
 import ProgramSchedule from "@/components/programs/ProgramSchedule"
 import { AddProgramOfficersDialog } from "@/components/programs/AddProgramOfficersDialog"
+import SubTeamLeadsDialog from "@/components/programs/SubTeamLeadsDialog"
 import { RequestAvailabilityButton, AvailabilityRosterButton } from "@/components/missions/MissionAvailability"
 import { useCurrentUser } from "@/hooks/useCurrentUser"
 import { isAdmin, isPlatformAdministrator } from "@/lib/utils"
@@ -122,6 +123,9 @@ export default function ProgramsClient({
   const canChooseHop = canAddOfficers
   const isHop = (program: Program | null) => isProgrammeHead(program, currentUser?.id)
   const [addOfficersTo, setAddOfficersTo] = useState<{ id: string; name: string } | null>(null)
+  // Removing a Sub-Team Lead: leadership, and the HOP of an open Programme.
+  const canRemoveSubLeads = canAddOfficers || currentUser?.role === 'head_of_command'
+  const [subLeadsFor, setSubLeadsFor] = useState<{ id: string; name: string } | null>(null)
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<Program | null>(null)
@@ -532,7 +536,8 @@ export default function ProgramsClient({
                   const canEditProgram = canManagePrograms || heads
                   const showAvailability = (canRequestAvailability || heads) && ['planning', 'active'].includes(program.status)
                   const showAddOfficers = (canAddOfficers || heads) && ['planning', 'active'].includes(program.status)
-                  const hasOverflowActions = canExport || showAvailability || showAddOfficers || canEditProgram
+                  const showSubLeads = (canRemoveSubLeads || heads) && ['planning', 'active'].includes(program.status)
+                  const hasOverflowActions = canExport || showAvailability || showAddOfficers || canEditProgram || showSubLeads
 
                   return (
                     <motion.div
@@ -681,7 +686,7 @@ export default function ProgramsClient({
                         {hasOverflowActions && (
                           <DropdownMenu>
                             <DropdownMenuTrigger asChild>
-                              <Button variant="outline" size="icon" className={`h-11 w-11 shrink-0 sm:h-9 sm:w-9 ${canExport ? '' : 'sm:hidden'}`} aria-label={`More actions for ${program.name}`}>
+                              <Button variant="outline" size="icon" className={`h-11 w-11 shrink-0 sm:h-9 sm:w-9 ${canExport || showSubLeads ? '' : 'sm:hidden'}`} aria-label={`More actions for ${program.name}`}>
                                 <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
                               </Button>
                             </DropdownMenuTrigger>
@@ -702,6 +707,12 @@ export default function ProgramsClient({
                                 <DropdownMenuItem className="sm:hidden" onSelect={() => setAddOfficersTo({ id: program.id, name: program.name })}>
                                   <UserPlus className="mr-2 h-4 w-4" aria-hidden="true" />
                                   Add officers
+                                </DropdownMenuItem>
+                              )}
+                              {showSubLeads && (
+                                <DropdownMenuItem onSelect={() => setSubLeadsFor({ id: program.id, name: program.name })}>
+                                  <UserMinus className="mr-2 h-4 w-4" aria-hidden="true" />
+                                  Sub-Team Leads
                                 </DropdownMenuItem>
                               )}
                               {canEditProgram && (
@@ -889,6 +900,10 @@ export default function ProgramsClient({
       <AddProgramOfficersDialog
         program={addOfficersTo && programs.some(program => program.id === addOfficersTo.id) ? addOfficersTo : null}
         onClose={() => setAddOfficersTo(null)}
+      />
+      <SubTeamLeadsDialog
+        program={subLeadsFor && programs.some(program => program.id === subLeadsFor.id) ? subLeadsFor : null}
+        onClose={() => setSubLeadsFor(null)}
       />
 
       <Dialog open={theatreDialogOpen} onOpenChange={setTheatreDialogOpen} dirty={Boolean(newTheatreName || newTheatreLocation)}>

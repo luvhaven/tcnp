@@ -18,8 +18,12 @@ function database(rows, { refusal } = {}) {
       if (query.table === 'rpc:set_oscar_sub_lead') {
         changes.push(query)
         if (refusal) return { data: null, error: refusal }
-        rows = rows.map(row => row.user_id === 'bayo' ? { ...row, access_level: 'sub_lead' } : row)
-        return { data: 'sub_lead', error: null }
+        const level = rows.find(row => row.user_id === 'bayo')?.access_level === 'sub_lead' ? 'member' : 'sub_lead'
+        rows = rows.map(row => row.user_id === 'bayo' ? { ...row, access_level: level } : row)
+        return { data: level, error: null }
+      }
+      if (query.table === 'rpc:oscar_sub_leads') {
+        return rows ? { data: rows.filter(row => row.access_level === 'sub_lead').map(row => ({ ...row, unit_slug: 'alpha', unit_name: 'Alpha' })), error: null } : { data: null, error: { code: 'PGRST202', message: 'missing' } }
       }
       return { data: [], error: null }
     },
@@ -43,11 +47,47 @@ test('a sub-lead is chosen with one tap, only where the database allows it', { s
   assert.match(page.text(), /Ada ObiTeam Lead/)
   assert.match(page.text(), /Chi EzeSub-Team LeadSet by leadership/)
   assert.equal(page.has('Make Ada Obi a Sub-Team Lead'), false)
-  assert.equal(page.has('Make Chi Eze a Team Member'), false, "leadership's choice")
+  assert.equal(page.has('Remove Chi Eze as Sub-Team Lead'), false, 'the database said no')
   await page.click(page.button('Make Bayo Ade a Sub-Team Lead'))
   assert.equal(db.changes.length, 1)
   assert.deepEqual(page.toasts.map(([kind, title]) => [kind, title]), [['success', 'Bayo Ade is now a Sub-Team Lead']])
-  assert.equal(page.has('Make Bayo Ade a Team Member'), true, 'the list is read again')
+  assert.equal(page.has('Remove Bayo Ade as Sub-Team Lead'), true, 'the list is read again')
+  await page.click(page.button('Remove Bayo Ade as Sub-Team Lead'))
+  assert.equal(db.changes.length, 2)
+  assert.deepEqual(page.toasts[1].slice(0, 2), ['success', 'Bayo Ade is no longer a Sub-Team Lead'])
+  assert.equal(page.has('Make Bayo Ade a Sub-Team Lead'), true)
+})
+
+test("a Team Lead removes a sub-lead leadership appointed, when the database allows it", { skip }, async t => {
+  const db = database([ada, { ...chi, can_change: true }])
+  const page = await screen(t, { user: { id: 'ada' }, answer: db.answer })
+  await page.show('components/units/UnitTeam.tsx', { unitSlug: 'alpha' })
+  assert.match(page.text(), /Chi EzeSub-Team LeadSet by leadership/)
+  assert.equal(page.button('Remove Chi Eze as Sub-Team Lead').textContent, 'Remove sub-lead')
+})
+
+test('the Programmes page lists every Sub-Team Lead for leadership and the HOP, who remove one after confirming', { skip }, async t => {
+  const db = database([ada, chi, { ...bayo, access_level: 'sub_lead' }])
+  const page = await screen(t, { user: { id: 'hop' }, answer: db.answer })
+  await page.show('components/programs/SubTeamLeadsDialog.tsx', { program: { id: 'p1', name: 'Retreat' }, onClose() {} })
+  assert.match(page.text(), /Every Sub-Team Lead is on Retreat/)
+  assert.match(page.text(), /Chi EzeAlpha · Set by leadership/)
+  assert.equal(page.has('Remove Ada Obi as Sub-Team Lead of Alpha'), false, 'a Team Lead is not listed')
+  await page.click(page.button('Remove Bayo Ade as Sub-Team Lead of Alpha'))
+  assert.equal(db.changes.length, 0, 'nothing before the confirmation')
+  await page.click(page.button('Remove'))
+  assert.equal(db.changes.length, 1)
+  assert.deepEqual(page.toasts.map(([kind, title]) => [kind, title]), [['success', 'Bayo Ade is no longer a Sub-Team Lead']])
+  assert.equal(page.has('Remove Bayo Ade as Sub-Team Lead of Alpha'), false, 'the list is read again')
+})
+
+test('the Sub-Team Leads list is offered on open programmes to leadership and the programme\'s HOP', () => {
+  const page = fs.readFileSync('app/(dashboard)/programs/ProgramsClient.tsx', 'utf8')
+  assert.match(page, /const canRemoveSubLeads = canAddOfficers \|\| currentUser\?\.role === 'head_of_command'/)
+  assert.match(page, /const showSubLeads = \(canRemoveSubLeads \|\| heads\) && \['planning', 'active'\]\.includes\(program\.status\)/)
+  // In the menu on every screen size, so the menu button shows for it.
+  assert.match(page, /\$\{canExport \|\| showSubLeads \? '' : 'sm:hidden'\}/)
+  assert.match(page, /\{showSubLeads && \(\s*<DropdownMenuItem onSelect=\{\(\) => setSubLeadsFor\(/)
 })
 
 test('a refusal is said as written', { skip }, async t => {
