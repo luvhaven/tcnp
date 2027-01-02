@@ -16,13 +16,20 @@ import { mustSave } from '@/lib/save-check'
 import { uploadErrorForUser } from '@/lib/headshot-image'
 import { LIGHT_PHOTO, PHOTO_CACHE_SECONDS, photoExtension, preparePhotoForUpload } from '@/lib/photo-upload'
 import { PHOTO_INPUT_ACCEPT } from '@/lib/security/upload-validation'
-import { ShieldCheck, Search, Plus, Edit, Trash2, User, X, RotateCw } from "lucide-react"
+import { ShieldCheck, Search, Plus, Edit, Trash2, User, X, RotateCw, BookUser } from "lucide-react"
+import { isOnProgramme, matchesSavedVip, savedVips, vipRowForProgramme, type SavedVip, type VipRecord } from '@/lib/vip-reuse'
 import { ListState } from "@/components/ui/list-state"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import Image from "next/image"
 
-const BLANK_ACCESS = {
+type AccessForm = {
+    full_name: string; title: string; access_level: string; notes: string
+    organization: string; contact_info: string; photo_url: string
+    /** Yes, No, or null while nobody has said. */
+    spouse_present: boolean | null
+}
+const BLANK_ACCESS: AccessForm = {
     full_name: '',
     title: '',
     access_level: 'standard',
@@ -30,7 +37,10 @@ const BLANK_ACCESS = {
     organization: '',
     contact_info: '',
     photo_url: '',
+    spouse_present: null,
 }
+const spouseChoice = (present: boolean | null | undefined) => present === true ? 'yes' : present === false ? 'no' : 'unknown'
+const spouseLabel = (present: boolean | null | undefined) => present === true ? 'Yes' : present === false ? 'No' : 'Not recorded'
 const levelLabel = (level: string | null | undefined) => level === 'vvip' ? 'VVIP' : level === 'vip' ? 'VIP' : 'Standard'
 
 // Defaults to false so a caller that omits it gets read-only, not an open door.
@@ -49,6 +59,10 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
     const [saving, setSaving] = useState(false)
     const [formData, setFormData] = useState(BLANK_ACCESS)
     const [openedForm, setOpenedForm] = useState(BLANK_ACCESS)
+    const [savedOpen, setSavedOpen] = useState(false)
+    const [savedSearch, setSavedSearch] = useState("")
+    const [savedChosen, setSavedChosen] = useState<string[]>([])
+    const [addingSaved, setAddingSaved] = useState(false)
 
     const {
         data: programs = [],
@@ -81,7 +95,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         queryFn: async () => {
             let request = (supabase as any)
                 .from('theatre_vips')
-                .select('id, full_name, title, access_level, notes, organization, contact_info, photo_url, program_id, theatre_id')
+                .select('id, full_name, title, access_level, notes, organization, contact_info, photo_url, spouse_present, program_id, theatre_id')
                 .eq('program_id', effectiveProgramId)
             if (theatreId) request = request.or(`theatre_id.eq.${theatreId},theatre_id.is.null`)
             const { data, error } = await request.order('full_name')
@@ -103,6 +117,64 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         )
     }, [searchQuery, vips])
     const reloadVIPs = () => queryClient.invalidateQueries({ queryKey: ['victor', 'vip-access', effectiveProgramId, theatreId] })
+
+    // The saved list: everyone ever entered, on any programme or on none. Read
+    // only while the picker is open, and read again each time it opens.
+    const {
+        data: savedRecords,
+        isError: savedError,
+        fetchStatus: savedFetchStatus,
+        refetch: refetchSaved,
+    } = useQuery<VipRecord[]>({
+        queryKey: ['victor', 'vip-saved'],
+        enabled: savedOpen && canManage,
+        queryFn: async () => {
+            const { data, error } = await (supabase as any)
+                .from('theatre_vips')
+                .select('id, full_name, title, access_level, notes, organization, contact_info, photo_url, program_id, created_at')
+                .order('created_at', { ascending: false })
+            if (error) throw error
+            return data || []
+        },
+        staleTime: 0,
+        retry: 1,
+    })
+    const savedPeople = useMemo(() => Array.isArray(savedRecords) && effectiveProgramId
+        ? savedVips(savedRecords).filter((person) => !isOnProgramme(person, effectiveProgramId))
+        : [], [savedRecords, effectiveProgramId])
+    const shownSaved = useMemo(() => savedPeople.filter((person) => matchesSavedVip(person, savedSearch)), [savedPeople, savedSearch])
+    const programName = (id: string | null | undefined) => programs.find((program: any) => program.id === id)?.name
+    const lastSeen = (person: SavedVip) => {
+        const names = [...new Set(person.records.map((record) => programName(record.program_id)).filter(Boolean))]
+        return names.length ? names.join(', ') : 'Not on a programme yet'
+    }
+
+    const openSaved = () => {
+        if (!canManage) return
+        setSavedChosen([])
+        setSavedSearch("")
+        setSavedOpen(true)
+    }
+
+    const addSaved = async () => {
+        if (!canManage || addingSaved || !effectiveProgramId) return
+        const people = savedPeople.filter((person) => savedChosen.includes(person.key))
+        if (people.length === 0) return
+        setAddingSaved(true)
+        try {
+            const { error } = await (supabase as any)
+                .from('theatre_vips')
+                .insert(people.map((person) => vipRowForProgramme(person, effectiveProgramId, theatreId)))
+            if (error) throw error
+            toast.success(people.length === 1 ? `${people[0].latest.full_name} added` : `${people.length} people added`)
+            setSavedOpen(false)
+            reloadVIPs()
+        } catch (error: any) {
+            notifyError(error, "They could not be added to this programme")
+        } finally {
+            setAddingSaved(false)
+        }
+    }
 
     const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!canManage) {
@@ -198,7 +270,8 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
             notes: vip.notes || '',
             organization: vip.organization || '',
             contact_info: vip.contact_info || '',
-            photo_url: vip.photo_url || ''
+            photo_url: vip.photo_url || '',
+            spouse_present: typeof vip.spouse_present === 'boolean' ? vip.spouse_present : null,
         }
         setFormData(opened)
         setOpenedForm(opened)
@@ -294,10 +367,16 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                     Senior ministers and guests allowed in for this programme
                                 </CardDescription>
                             </div>
-                            {canManage && <Button onClick={openAddDialog}>
-                                <Plus className="mr-2 h-4 w-4" />
-                                Add VIP
-                            </Button>}
+                            {canManage && <div className="flex flex-wrap gap-2">
+                                <Button variant="outline" onClick={openSaved}>
+                                    <BookUser className="mr-2 h-4 w-4" aria-hidden="true" />
+                                    Add from saved list
+                                </Button>
+                                <Button onClick={openAddDialog}>
+                                    <Plus className="mr-2 h-4 w-4" />
+                                    Add VIP
+                                </Button>
+                            </div>}
                         </div>
                     </CardHeader>
                     <CardContent className="space-y-4">
@@ -369,6 +448,11 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                                 <Badge variant={getAccessLevelColor(vip.access_level)} className="my-1 text-xs">
                                                     {levelLabel(vip.access_level)}
                                                 </Badge>
+                                                {typeof vip.spouse_present === 'boolean' && (
+                                                    <Badge variant="outline" className="my-1 ml-1 text-xs">
+                                                        {vip.spouse_present ? 'Spouse present' : 'Spouse not present'}
+                                                    </Badge>
+                                                )}
                                                 {vip.title && (
                                                     <p className="text-sm text-muted-foreground truncate">{vip.title}</p>
                                                 )}
@@ -418,6 +502,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                     <span>VVIP: {vips.filter(v => v.access_level === 'vvip').length}</span>
                                     <span>VIP: {vips.filter(v => v.access_level === 'vip').length}</span>
                                     <span>Standard: {vips.filter(v => v.access_level === 'standard').length}</span>
+                                    <span>Spouses present: {vips.filter(v => v.spouse_present === true).length}</span>
                                 </div>
                             </div>
                         )}
@@ -463,6 +548,10 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                 </div>
 
                                 <div className="grid gap-3">
+                                    <div>
+                                        <p className="text-sm text-muted-foreground">Is spouse present?</p>
+                                        <p className="font-medium">{spouseLabel(selectedVIP.spouse_present)}</p>
+                                    </div>
                                     {selectedVIP.title && (
                                         <div>
                                             <p className="text-sm text-muted-foreground">Title or position</p>
@@ -610,6 +699,23 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                         </div>
 
                         <div className="space-y-2">
+                            <Label htmlFor="spouse_present">Is spouse present?</Label>
+                            <Select
+                                value={spouseChoice(formData.spouse_present)}
+                                onValueChange={(value) => setFormData({ ...formData, spouse_present: value === 'yes' ? true : value === 'no' ? false : null })}
+                            >
+                                <SelectTrigger id="spouse_present">
+                                    <SelectValue />
+                                </SelectTrigger>
+                                <SelectContent>
+                                    <SelectItem value="unknown">Not recorded</SelectItem>
+                                    <SelectItem value="yes">Yes</SelectItem>
+                                    <SelectItem value="no">No</SelectItem>
+                                </SelectContent>
+                            </Select>
+                        </div>
+
+                        <div className="space-y-2">
                             <Label htmlFor="contact_info">Contact</Label>
                             <Input
                                 id="contact_info"
@@ -637,6 +743,80 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                             </Button>
                         </div>
                     </form>
+                </DialogContent>
+            </Dialog>
+
+            {/* Saved list: people already on record, to put on this programme */}
+            <Dialog open={savedOpen} onOpenChange={(open) => canManage && setSavedOpen(open)} dirty={savedChosen.length > 0}>
+                <DialogContent className="sm:max-w-[600px] max-h-[90vh] overflow-y-auto">
+                    <DialogHeader>
+                        <DialogTitle>Add from saved list</DialogTitle>
+                        <DialogDescription>
+                            Everyone entered before, on any programme or kept for later. Tick the people to put on this programme. Whether the spouse is present is asked again for each programme.
+                        </DialogDescription>
+                    </DialogHeader>
+                    <div className="space-y-4">
+                        <div className="relative">
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden="true" />
+                            <Input
+                                aria-label="Search the saved list"
+                                placeholder="Search by name, title or organisation"
+                                value={savedSearch}
+                                onChange={(e) => setSavedSearch(e.target.value)}
+                                className="pl-10"
+                            />
+                        </div>
+                        <ListState
+                            query={{ data: savedRecords, isError: savedError, fetchStatus: savedFetchStatus, refetch: refetchSaved }}
+                            isEmpty={shownSaved.length === 0}
+                            errorTitle="The saved list could not be loaded"
+                            empty={(
+                                <p className="py-8 text-center text-sm text-muted-foreground">
+                                    {savedSearch ? 'Nobody on the saved list matches your search.' : 'Everyone on the saved list is already on this programme.'}
+                                </p>
+                            )}
+                        >
+                            <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+                                <span>{savedChosen.length} of {savedPeople.length} chosen</span>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="sm"
+                                    onClick={() => setSavedChosen(shownSaved.every((person) => savedChosen.includes(person.key))
+                                        ? savedChosen.filter((key) => !shownSaved.some((person) => person.key === key))
+                                        : [...new Set([...savedChosen, ...shownSaved.map((person) => person.key)])])}
+                                >
+                                    {shownSaved.every((person) => savedChosen.includes(person.key)) ? 'Untick all shown' : 'Tick all shown'}
+                                </Button>
+                            </div>
+                            <ul className="max-h-[45vh] divide-y overflow-y-auto rounded-lg border">
+                                {shownSaved.map((person) => (
+                                    <li key={person.key}>
+                                        <label className="flex min-h-[44px] cursor-pointer items-center gap-3 px-3 py-2 hover:bg-accent/40">
+                                            <input
+                                                type="checkbox"
+                                                className="h-4 w-4 flex-shrink-0 accent-primary"
+                                                checked={savedChosen.includes(person.key)}
+                                                onChange={(e) => setSavedChosen(e.target.checked ? [...savedChosen, person.key] : savedChosen.filter((key) => key !== person.key))}
+                                            />
+                                            <span className="min-w-0 flex-1">
+                                                <span className="block break-words font-medium">{person.latest.full_name}</span>
+                                                <span className="block truncate text-xs text-muted-foreground">
+                                                    {[person.latest.title, lastSeen(person)].filter(Boolean).join(' · ')}
+                                                </span>
+                                            </span>
+                                        </label>
+                                    </li>
+                                ))}
+                            </ul>
+                        </ListState>
+                        <div className="flex justify-end gap-2">
+                            <DialogClose>Cancel</DialogClose>
+                            <Button type="button" pending={addingSaved} disabled={savedChosen.length === 0} onClick={() => void addSaved()}>
+                                {addingSaved ? 'Adding…' : savedChosen.length > 1 ? `Add ${savedChosen.length} people` : 'Add to this programme'}
+                            </Button>
+                        </div>
+                    </div>
                 </DialogContent>
             </Dialog>
         </div>

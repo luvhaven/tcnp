@@ -439,6 +439,7 @@ test('unit tasks and the access list stay on screen when a refresh fails', { ski
   imports['@/components/ui/error-state'] = { ErrorState: ({ title }) => h('p', null, title) }
   imports['@/components/ui/list-state'] = load('components/ui/list-state.tsx', imports)
   imports['@/lib/den-work'] = load('lib/den-work.ts', imports)
+  imports['@/lib/vip-reuse'] = load('lib/vip-reuse.ts', imports)
   imports['@/components/units/UnitProgrammeTeam'] = load('components/units/UnitProgrammeTeam.tsx', imports)
   const UnitTasks = load('components/units/UnitTasks.tsx', imports).default
   const AccessList = load('components/theatre/VIPManagementPanel.tsx', imports).default
