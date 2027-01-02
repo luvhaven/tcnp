@@ -54,7 +54,7 @@ const running = () => quietly(() => shell(`pidof ${APP}`)).trim()
 function phoneLog() {
   // By process, not by name: the release build shortens the names the push library logs under.
   const pid = running()
-  const own = [...quietly(() => shell('logcat -d -s AndroidRuntime:E')).split('\n').slice(-40), ...(pid ? quietly(() => shell(`logcat -d --pid=${pid}`)) : '').split('\n').filter(line => !/chromium|cr_|Choreographer|OpenGLRenderer|EGL_emulation|HWUI|Gralloc|libEGL|TrafficStats|nativeloader|Compatibility|ziparchive|\bart\b/i.test(line))]
+  const own = [...quietly(() => shell('logcat -d -s AndroidRuntime:E')).split('\n').slice(-40), ...(pid ? quietly(() => shell(`logcat -d --pid=${pid}`)) : '').split('\n').filter(line => / [VDIWE] (UP-FCMD|TcnpPush|[a-z]{1,3}\d{0,2}) *:/.test(line))]
   const google = quietly(() => shell('logcat -d *:W')).split('\n').filter(line => /InstanceID|Iid|c2dm|GCM|Gcm|Checkin/.test(line) && !/NetworkScheduler|GcmTask/.test(line))
   console.log('phone log:\n' + own.slice(-50).join('\n') + '\nfrom Google:\n' + google.slice(-15).join('\n'))
 }
@@ -104,7 +104,7 @@ console.log('Google Play services', quietly(() => shell('dumpsys package com.goo
 const sdk = Number(shell('getprop ro.build.version.sdk'))
 console.log('Android API', sdk)
 // A phone just switched on has not yet told Google it exists, and until then no app on it can register.
-const known = () => /value=\d/.test(quietly(() => shell(`content query --uri content://com.google.android.gsf.gservices --where "name='android_id'"`))) || /Checkin Succeeded|finished with result: SUCCESS/.test(quietly(() => shell('logcat -d -s Checkin:*')))
+const known = () => /Checkin Succeeded|finished with result: SUCCESS/.test(quietly(() => shell('logcat -d -s Checkin:*')))
 for (let i = 0; i < 60 && !known(); i++) await pause(2000)
 console.log('Google knows this phone:', known())
 const enabling = did('enable', 5)
@@ -121,11 +121,17 @@ await until('in front: it is in the tray', () => tray().has('tcnp-front'))
 await did('test')
 await until('the test from Settings is shown', () => tray().has('tcnp-device-test'))
 
+// Google accepts a push before the phone has it, so the next step waits for an
+// ordinary alert sent after the room's: by then the room's has arrived too.
 await send(device, notice('room-front', { room: true }))
+await send(device, notice('front-after'))
+await until('in front: the later alert reaches the page', () => logs.includes('arrived front-after'))
+await pause(1500)
+if (tray().has('tcnp-room-front')) throw new Error('a room message was put in the tray while TCNP was in front')
+console.log('ok  in front: a room’s message is left to the page')
 home(); await pause(2000)
 await send(device, notice('behind'))
 await until('behind other apps: shown', () => tray().get('tcnp-behind'))
-if (tray().has('tcnp-room-front')) throw new Error('a room message was put in the tray while TCNP was in front')
 for (const words of ['one', 'two']) await send(device, notice('room', { room: true, title: words }))
 await until('a room’s messages share one alert, updated', () => /two/.test(shell('dumpsys notification --noredact').split('mArchive')[0].split('tag=tcnp-room ')[1]?.split('NotificationRecord(')[0] ?? ''))
 shot('2-behind')
