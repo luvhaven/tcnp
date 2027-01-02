@@ -9,6 +9,7 @@ const actions: Record<string, () => Promise<unknown>> = {
   test: () => sendDeviceNotificationTest(),
   connected: async () => { if (!await devicePushConnected()) throw new Error('not connected') },
   close: () => closeDeviceNotifications(['tcnp-behind']),
+  tidy: () => closeDeviceNotifications(['tcnp-front', 'tcnp-front-after', 'tcnp-device-test', 'tcnp-behind', 'tcnp-room']),
   signOut: () => disconnectDevicePush(false),
 }
 

@@ -118,7 +118,6 @@ function tap(text) {
 async function tapAlert(text) {
   const at = find(text)
   if (!at) return false
-  if (sdk >= 36) { shell(`input swipe ${at[0]} ${at[1]} ${at[0]} ${at[1] + 400} 400`); await pause(1500) }
   return tap(text)
 }
 const home = () => shell('input keyevent KEYCODE_HOME')
@@ -166,6 +165,9 @@ for (const words of ['one', 'two']) await send(device, notice('room', { room: tr
 await until('a room’s messages share one alert, updated', () => /two/.test(shell('dumpsys notification --noredact').split('mArchive')[0].split('tag=tcnp-room ')[1]?.split('NotificationRecord(')[0] ?? ''))
 shot('2-behind')
 
+// Android 16 folds several alerts into one group, whose tap opens the app and
+// not one alert. One alert alone shows what a tap on an alert does there.
+if (sdk >= 36) { shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`); await pause(2000); await did('tidy'); home() }
 await pause(3000); shell(`am kill ${APP}`)
 await until('the app is closed', () => !running())
 await send(device, notice('other', { targetUserId: 'officer-two' }))
