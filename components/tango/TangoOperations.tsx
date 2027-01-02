@@ -64,7 +64,7 @@ import { canSeeUnitWork } from "@/components/units/unit-work-tabs"
 type TangoOperationsProps = {
   /** Every Cheetah, so past allocations and drivers can name theirs. */
   cheetahs: any[]
-  /** The ones the fleet list shows: without those from finished programmes, unless asked for. */
+  /** The ones the fleet list shows: every one, unless those from finished programmes were hidden. */
   listed?: any[]
   programs: any[]
 }
