@@ -101,8 +101,8 @@ const sections = [
         body: 'Add each music minister like any other Papa: open **Papas**, choose **Add Papa**, and tick **Music minister**. His journeys, duty officers, driver ratings and post-op report work the same way.\n\nHe is not a speaker, so the form leaves out slides, the clicker, stage props, presentation style and topics. It keeps the mic, water, towels and special requirements under **Stage**, and the days and times he ministers under **Ministration**. Echo and Victor see the same shorter briefing, his DO is not asked for a presentation, and he is not offered as a speaker in the programme schedule. Anything filled in before is kept and returns if you clear **Music minister**.\n\nThe other difference is the chat. All the music ministers of a programme share one chat, named **Music Ministers**, under that programme. It appears by itself with the first of them, and their duty officers join automatically. They have no Papa rooms of their own.\n\nTicking or clearing **Music minister** later moves him in or out. If he had a Papa room, it closes while he is a music minister; its messages are kept.',
       },
       {
-        heading: 'Setting ETA / ETD',
-        body: 'In the Ops Monitor, click the **Set Times** or **Edit Times** button on any journey row. A dialog appears with datetime pickers for both ETA (Estimated Arrival) and ETD (Estimated Departure). Only admins and assigned DOs can edit times.',
+        heading: 'Setting ETD / ETA',
+        body: 'In the Ops Monitor, click the **Set Times** or **Edit Times** button on any journey row. A dialog appears with datetime pickers for both ETD (Estimated Departure) and ETA (Estimated Arrival). Only admins and assigned DOs can edit times.',
       },
     ],
   },
