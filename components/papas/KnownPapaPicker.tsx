@@ -12,6 +12,8 @@ import { createClient } from '@/lib/supabase/client'
 import { notifyError } from '@/lib/notify'
 import { addKnownPapas, isAmong, knownPapas, matchesKnownPapa, type KnownPapa, type PapaRecord } from '@/lib/papa-reuse'
 import { thumbImgProps } from '@/lib/photo-thumb'
+import { onlyOrDefault } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 /** Rows drawn at once. Typing narrows the list, so a long registry stays quick on a phone. */
 const SHOWN = 40
@@ -43,7 +45,8 @@ export default function KnownPapaPicker<T extends PapaRecord>({ papas, programme
   const open = useMemo(() => programmes.filter(programme => !['completed', 'archived'].includes(programme.status ?? '')), [programmes])
   const [chosenProgrammeId, setProgrammeId] = useState<string | null>(null)
   // Until one is chosen: the programme being looked at, or the only one there is.
-  const suggested = open.some(programme => programme.id === startProgrammeId) ? startProgrammeId! : open.length === 1 ? open[0].id : ''
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const suggested = open.some(programme => programme.id === startProgrammeId) ? startProgrammeId! : onlyOrDefault(open, appDefaultProgramme)?.id ?? ''
   const programmeId = chosenProgrammeId ?? suggested
   const [search, setSearch] = useState('')
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())

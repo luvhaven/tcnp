@@ -23,6 +23,8 @@ import { KnownDriverPicker } from "@/components/tango/FleetPicker"
 import { driverWithPhone, memberRoster } from "@/lib/fleet-reuse"
 import { cheetahName } from "@/lib/cheetah-name"
 import DriverProfileDialog, { Stars, useDriverProfileSummaries } from "@/components/tango/DriverProfileDialog"
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // ─── Pure helpers (mirrored by supabase/migrations/20261116193000_tango_drivers.sql) ───
 
@@ -413,7 +415,8 @@ export default function DriversPanel({ programs, cheetahs, partners, userId, can
   const partnerById = useMemo(() => new Map(partners.map((partner: any) => [partner.id, partner] as [string, any])), [partners])
   const cheetahById = useMemo(() => new Map(cheetahs.map((cheetah: any) => [cheetah.id, cheetah] as [string, any])), [cheetahs])
 
-  const selectedProgramId = programId || programs[0]?.id || ""
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const selectedProgramId = programId || defaultFirst<any>(programs, appDefaultProgramme)[0]?.id || ""
   const selectedProgram = programs.find((program: any) => program.id === selectedProgramId) ?? null
   const programAssignments = assignments.filter((assignment: any) => assignment.program_id === selectedProgramId)
   const programNeeded = programmeNeededUntil(selectedProgram)

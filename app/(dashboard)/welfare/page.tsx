@@ -34,6 +34,7 @@ import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { UtensilsCrossed, BellRing, HeartHandshake, Users, ClipboardList, UsersRound } from "lucide-react"
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 export default function WelfarePage() {
   // useSearchParams (?tab=) needs a Suspense boundary so the page can still prerender.
@@ -70,6 +71,7 @@ function WelfareContent() {
   const [filterProgram, setFilterProgram] = useState("all")
 
   const programmesQuery = useProgrammes()
+  const appDefaultProgramme = useDefaultProgrammeId()
   const { programmes } = programmesQuery
 
   // Menus: program_menus insert/update for the programme in the filter.
@@ -166,7 +168,7 @@ function WelfareContent() {
         badge="Meals & Officer Care"
         description="Menu of the day, programme meal plans — and the famous Food-is-Ready alarm."
         actions={showAlarmButton && (
-          <Button className="min-h-11 sm:min-h-9" onClick={() => { setAlarmProgram(defaultAlarmTarget(programmesQuery.data)); setAlarmOpen(true) }} disabled={programmesQuery.isLoading}>
+          <Button className="min-h-11 sm:min-h-9" onClick={() => { setAlarmProgram(defaultAlarmTarget(programmesQuery.data, appDefaultProgramme)); setAlarmOpen(true) }} disabled={programmesQuery.isLoading}>
             <BellRing aria-hidden="true" /> Food is Ready
           </Button>
         )}

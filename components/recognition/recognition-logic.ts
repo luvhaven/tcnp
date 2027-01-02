@@ -13,10 +13,12 @@ type ProgrammeDates = { id: string; start_date: string | null; end_date: string 
  * that started most recently. It used to be the furthest in the future.
  * Empty (general feedback) when none has started.
  */
-export function programmeToReview(programmes: readonly ProgrammeDates[], today: string): string {
-  const started = programmes
+export function programmeToReview(programmes: readonly ProgrammeDates[], today: string, defaultId: string | null = null): string {
+  const byStart = programmes
     .filter((programme) => programme.start_date && programme.start_date.slice(0, 10) <= today)
     .sort((a, b) => (b.start_date ?? '').localeCompare(a.start_date ?? ''))
+  // With two programmes running, the default programme is the one offered.
+  const started = [...byStart.filter((programme) => programme.id === defaultId), ...byStart.filter((programme) => programme.id !== defaultId)]
   const running = started.find((programme) => programme.status === 'active' || (programme.end_date && programme.end_date.slice(0, 10) >= today && programme.status !== 'completed'))
   return (running ?? started[0])?.id ?? ''
 }

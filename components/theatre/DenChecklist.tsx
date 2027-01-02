@@ -17,6 +17,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { Skeleton } from '@/components/ui/skeleton'
 import { ErrorState } from '@/components/ui/error-state'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // ─── Victor Routine Check (SOP TCNP.01.09) ──────────────────────────────────
 // "Routine Check for Victor Oscar": run before and during each day's
@@ -373,7 +375,8 @@ export default function DenChecklist({
         const here = new Set(data.venues.filter(v => v.theatre_id === theatreId).map(v => v.program_id))
         return { programmes: rankProgrammes(data.programmes, theatreId, here), venueProgramIds: here }
     }, [programmesQuery.data, theatreId])
-    const programId = defaultProgrammeId(programmes, theatreId, venueProgramIds, programChoice)
+    const appDefaultProgramme = useDefaultProgrammeId()
+    const programId = defaultProgrammeId(defaultFirst(programmes, appDefaultProgramme), theatreId, venueProgramIds, programChoice)
     const programme = programmes.find(p => p.id === programId) ?? null
     const programmeWhen = programme ? programmeTiming(programme, localDateKey()) : null
     const programmeElsewhere = programme ? !isProgrammeHere(programme, theatreId, venueProgramIds) : false

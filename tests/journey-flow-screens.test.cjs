@@ -27,6 +27,7 @@ async function open(t, file, props, imports, { fetch = async () => ({ ok: true, 
     '@/components/ui/empty-state': nothing, '@/components/ui/error-state': nothing, '@/components/ui/skeleton': nothing, '@/components/ui/call-sign-chip': nothing, '@/components/ui/date-time-picker': nothing,
     '@/components/ui/dialog': { ...Object.fromEntries(['DialogContent', 'DialogHeader', 'DialogTitle', 'DialogDescription'].map(name => [name, pass])), Dialog: ({ open: shown, onOpenChange, children }) => shown ? h(CloseContext.Provider, { value: () => onOpenChange(false) }, h('div', { role: 'dialog' }, children)) : null, DialogClose: ({ children }) => h('button', { type: 'button', onClick: React.useContext(CloseContext) }, children) },
     '@/components/providers/ConfirmProvider': { useConfirm: () => async () => true },
+    '@/lib/use-default-programme': { useDefaultProgrammeId: () => null },
     ...imports(h, nothing),
   }
   const cache = new Map()

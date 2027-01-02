@@ -32,7 +32,8 @@ export async function uploadOnce<F>(files: readonly F[], stored: Map<F, string>,
 }
 
 /** The programme a new inspection opens on: the only one running, when there is just one. */
-export function runningProgrammeId(programmes: readonly { id: string; status?: string | null }[]): string {
+export function runningProgrammeId(programmes: readonly { id: string; status?: string | null }[], defaultId: string | null = null): string {
   const running = programmes.filter((programme) => programme.status === 'active')
-  return running.length === 1 ? running[0].id : ''
+  // Several running: the default programme, when it is one of them.
+  return running.length === 1 ? running[0].id : running.find((programme) => programme.id === defaultId)?.id ?? ''
 }

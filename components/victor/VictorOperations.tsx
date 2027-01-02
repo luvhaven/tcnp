@@ -23,6 +23,8 @@ import VictorPosts from "@/components/victor/VictorPosts"
 import VictorWelcome from "@/components/victor/VictorWelcome"
 import VictorMinistry from "@/components/victor/VictorMinistry"
 import VictorBooks from "@/components/victor/VictorBooks"
+import { defaultProgrammeFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 type Props = {
   canManage: boolean
@@ -63,7 +65,10 @@ export default function VictorOperations({ canManage: legacyCanManage, currentUs
   const desk = useVictorDesk()
   const theatres = useVictorTheatres()
   const { programmes, isPending: programmesPending } = useProgrammes()
+  const appDefaultProgramme = useDefaultProgrammeId()
   const venues = desk.data?.venues ?? []
+  // The default programme's venues are looked at first when the desk picks one itself.
+  const venuesToPickFrom = defaultProgrammeFirst(venues, appDefaultProgramme, (venue) => venue.program_id)
   const victorUnitId = desk.data?.victorUnitId ?? null
 
   const [chosenVenueId, setChosenVenueId] = useState("")
@@ -71,10 +76,10 @@ export default function VictorOperations({ canManage: legacyCanManage, currentUs
   // A theatre picked elsewhere on the page moves the desk to its venue, once.
   if (desk.data && followedTheatre !== (selectedTheatreId ?? null)) {
     setFollowedTheatre(selectedTheatreId ?? null)
-    const linked = selectedTheatreId ? venues.find((venue) => venue.theatre_id === selectedTheatreId) : null
+    const linked = selectedTheatreId ? venuesToPickFrom.find((venue) => venue.theatre_id === selectedTheatreId) : null
     if (linked) setChosenVenueId(linked.id)
   }
-  const selectedVenue = venues.find((venue) => venue.id === chosenVenueId) ?? (programmesPending ? undefined : defaultVenue(venues, programmes))
+  const selectedVenue = venues.find((venue) => venue.id === chosenVenueId) ?? (programmesPending ? undefined : defaultVenue(venuesToPickFrom, programmes))
 
   const [showVenueForm, setShowVenueForm] = useState(false)
   const [venueForm, setVenueForm] = useState({ programId: "", theatreId: "", label: "", startsAt: "", endsAt: "" })

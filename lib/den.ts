@@ -110,10 +110,12 @@ export function resolveDenProgramme(
   chosen: string | null | undefined,
   programs: readonly { id: string; status: string | null }[],
   loaded = true,
+  defaultId: string | null = null,
 ): string {
   if (chosen === 'all') return 'all'
   // Until the list has loaded, trust a requested id rather than flashing "all".
   if (chosen && (!loaded || programs.some(program => program.id === chosen))) return chosen
   const open = programs.filter(program => program.status === 'planning' || program.status === 'active')
-  return open.length === 1 ? open[0].id : 'all'
+  // Several open: the default programme, when it is one of them.
+  return open.length === 1 ? open[0].id : open.find(program => program.id === defaultId)?.id ?? 'all'
 }

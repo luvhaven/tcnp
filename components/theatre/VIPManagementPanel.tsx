@@ -23,6 +23,8 @@ import { ListState } from "@/components/ui/list-state"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Textarea } from "@/components/ui/textarea"
 import Image from "next/image"
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 type AccessForm = {
     full_name: string; title: string; access_level: string; notes: string
@@ -80,11 +82,18 @@ function OperationLine({ operation, withName = false }: { operation: VipOperatio
 const levelLabel = (level: string | null | undefined) => level === 'vvip' ? 'VVIP' : level === 'vip' ? 'VIP' : 'Standard'
 
 // Defaults to false so a caller that omits it gets read-only, not an open door.
-export default function VIPManagementPanel({ canManage: legacyCanManage = false, theatreId = null }: { canManage?: boolean; theatreId?: string | null }) {
+export default function VIPManagementPanel({ canManage: legacyCanManage = false, canCheckIn: mayCheckIn = false, theatreId = null }: {
+    /** Add, edit and remove people: an admin or the head of Victor. */
+    canManage?: boolean
+    /** Check people in and out: every member of Victor, as well as those who manage the list. */
+    canCheckIn?: boolean
+    theatreId?: string | null
+}) {
     const supabase = createClient()
     const confirm = useConfirm()
     const queryClient = useQueryClient()
     const canManage = legacyCanManage
+    const canCheckIn = mayCheckIn || legacyCanManage
     const [selectedProgramId, setSelectedProgramId] = useState<string>("")
     const [searchQuery, setSearchQuery] = useState("")
     const [addDialogOpen, setAddDialogOpen] = useState(false)
@@ -123,7 +132,8 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         retry: 1,
     })
 
-    const effectiveProgramId = selectedProgramId || programs.find((program: any) => program.status === 'active')?.id || programs[0]?.id || ''
+    const appDefaultProgramme = useDefaultProgrammeId()
+    const effectiveProgramId = selectedProgramId || defaultFirst(programs, appDefaultProgramme).find((program: any) => program.status === 'active')?.id || programs[0]?.id || ''
     const {
         data: loadedVips,
         isError: vipsError,
@@ -241,8 +251,8 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
     const dayNumbers = useMemo(() => daySummary(dayOperations, shownRecordDay), [dayOperations, shownRecordDay])
 
     const recordOperation = async (vip: any, action: 'in' | 'out') => {
-        if (!canManage) {
-            toast.error('Only the Victor head or leadership can check people in or out.')
+        if (!canCheckIn) {
+            toast.error('Only members of Victor can check people in or out.')
             return
         }
         if (busyIds.includes(vip.id)) return
@@ -337,7 +347,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
     const handlePhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
         if (!canManage) {
-            toast.error('Only the Victor head or leadership can upload VIP photos.')
+            toast.error('Only an admin or the head of Victor can upload VIP photos.')
             return
         }
         const file = e.target.files?.[0]
@@ -376,7 +386,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
         e.preventDefault()
 
         if (!canManage) {
-            toast.error('Only the Victor head or leadership can create or edit senior-minister access.')
+            toast.error('Only an admin or the head of Victor can add or edit people on the access list.')
             return
         }
 
@@ -418,7 +428,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
     const handleEdit = (vip: any) => {
         if (!canManage) {
-            toast.error('Only the Victor head or leadership can edit senior-minister access.')
+            toast.error('Only an admin or the head of Victor can edit people on the access list.')
             return
         }
         setEditingVIP(vip)
@@ -444,7 +454,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
     const handleDelete = async (vip: any) => {
         if (!canManage) {
-            toast.error('Only Victor Oscar and leadership can remove a senior minister.')
+            toast.error('Only an admin or the head of Victor can remove a VIP.')
             return
         }
         if (!await confirm({ title: `Remove ${vip.full_name}?`, message: 'They will no longer be on the access list for this programme. Their check-in record is kept. This cannot be undone.', confirmText: 'Remove', variant: 'destructive' })) return
@@ -470,7 +480,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
     const openAddDialog = () => {
         if (!canManage) {
-            toast.error('Only the Victor head or leadership can add senior ministers.')
+            toast.error('Only an admin or the head of Victor can add a VIP.')
             return
         }
         setEditingVIP(null)
@@ -664,7 +674,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                         </button>
 
                                         {/* Action Buttons */}
-                                        {canManage && <div className="mt-3 space-y-2 border-t pt-3">
+                                        {canCheckIn && <div className="mt-3 space-y-2 border-t pt-3">
                                             <Button
                                                 variant={isIn(vip) ? 'outline' : 'default'}
                                                 className="min-h-[44px] w-full"
@@ -675,7 +685,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                                 {isIn(vip) ? <LogOut className="h-4 w-4" aria-hidden="true" /> : <LogIn className="h-4 w-4" aria-hidden="true" />}
                                                 {isIn(vip) ? 'Check out' : 'Check in'}
                                             </Button>
-                                            <div className="flex gap-2">
+                                            {canManage && <div className="flex gap-2">
                                             <Button
                                                 variant="outline"
                                                 size="sm"
@@ -696,7 +706,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                                 <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                                                 Remove
                                             </Button>
-                                            </div>
+                                            </div>}
                                         </div>}
                                     </div>
                                 ))}
@@ -759,7 +769,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                                     </div>
                                 </div>
 
-                                {canManage && (
+                                {canCheckIn && (
                                     <div className="grid grid-cols-2 gap-2">
                                         <Button
                                             className="min-h-[44px]"

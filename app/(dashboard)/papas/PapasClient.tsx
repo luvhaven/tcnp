@@ -59,6 +59,8 @@ import {
   type PapaPrivateDetails,
 } from "@/lib/papa-privacy"
 import { motion, AnimatePresence } from "framer-motion"
+import { onlyOrDefault } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 type Papa = {
   id: string
@@ -184,7 +186,9 @@ export default function PapasClient({ initialPapas, initialPapasError = false }:
   // Everyone from past Programmes was mixed in. The one active Programme is
   // shown first, unless the officer or a link chose otherwise.
   const activeProgrammes = programs.filter(p => p.status === 'active')
-  const currentProgramme = activeProgrammes.length === 1 && papas.some(p => p.program_id === activeProgrammes[0].id) ? activeProgrammes[0].id : 'all'
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const runningProgramme = onlyOrDefault(activeProgrammes, appDefaultProgramme)
+  const currentProgramme = runningProgramme && papas.some(p => p.program_id === runningProgramme.id) ? runningProgramme.id : 'all'
   const programmeFilter = chosenProgramme ?? currentProgramme
 
   const programmePapas = useMemo(

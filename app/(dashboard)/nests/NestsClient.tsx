@@ -48,6 +48,7 @@ import UnitProgrammeTeam from "@/components/units/UnitProgrammeTeam"
 import UnitTeam from "@/components/units/UnitTeam"
 import { canSeeUnitWork, useAddressTab } from "@/components/units/unit-work-tabs"
 import { todayInLagos } from "@/lib/lagos-date"
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 type Officer = {
   id: string
@@ -148,7 +149,8 @@ function NestsContent({ initialNests, initialNestsError }: { initialNests: any[]
   const programs = programmes.programmes
   // Settled one way or another: loaded, failed, or waiting for a connection.
   const programmeReady = programmes.data !== undefined || programmes.isError || programmes.fetchStatus === 'paused'
-  const selectedProgram = resolveDenProgramme(chosenProgram, programs, programmes.data !== undefined)
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const selectedProgram = resolveDenProgramme(chosenProgram, programs, programmes.data !== undefined, appDefaultProgramme)
 
   // Officers who can be posted to a hotel: active November (Nest) members
   // (membership, not role: most members keep a legacy 'viewer' role) plus

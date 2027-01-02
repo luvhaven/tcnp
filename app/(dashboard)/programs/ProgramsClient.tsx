@@ -9,6 +9,9 @@ import { PageHeader } from "@/components/ui/page-header"
 import { StatCard, StatGrid } from "@/components/ui/stat-card"
 import { useConfirm } from "@/components/providers/ConfirmProvider"
 import { Badge } from "@/components/ui/badge"
+import { DEFAULT_PROGRAMME_KEY } from "@/lib/default-programme"
+import { useDefaultProgrammeId } from "@/lib/use-default-programme"
+import { isPlatformAdminAuthority } from "@/lib/unit-access"
 import { Dialog, DialogClose, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -104,6 +107,25 @@ export default function ProgramsClient({
   // choice we get to leave to the database.
   const { data: currentUser } = useCurrentUser()
   const canManagePrograms = isAdmin(currentUser?.role, currentUser?.has_admin_access)
+  // The programme every picker in the app opens on. Only an admin chooses it
+  // (set_default_programme checks again).
+  const defaultProgrammeId = useDefaultProgrammeId()
+  const canChooseDefault = isPlatformAdminAuthority(currentUser?.role, currentUser?.has_admin_access)
+  const [choosingDefault, setChoosingDefault] = useState(false)
+  const makeDefault = async (program: Program) => {
+    if (!canChooseDefault || choosingDefault) return
+    setChoosingDefault(true)
+    try {
+      const { error } = await (supabase as any).rpc('set_default_programme', { target_program: program.id })
+      if (error) throw error
+      queryClient.setQueryData(DEFAULT_PROGRAMME_KEY, program.id)
+      toast.success(`${program.name} is now the default programme`)
+    } catch (error) {
+      notifyError(error, 'The default programme could not be changed')
+    } finally {
+      setChoosingDefault(false)
+    }
+  }
   // The same check app/api/missions/request-availability/route.ts applies
   // (isCommandAuthority mirrors SQL is_admin()). It is deliberately not
   // isAdmin(): that also admits `hod` and `hop`, whom the API refuses.
@@ -558,6 +580,21 @@ export default function ProgramsClient({
                               <Badge variant="outline" className={`text-xs font-semibold uppercase tracking-wider ${badgeInfo.className}`}>
                                 {badgeInfo.label}
                               </Badge>
+                              {program.id === defaultProgrammeId ? (
+                                <Badge variant="outline" className="text-xs" title="Every programme picker in the app opens on this programme while it is running">
+                                  Default
+                                </Badge>
+                              ) : canChooseDefault && (program.status === 'active' || program.status === 'planning') && (
+                                <button
+                                  type="button"
+                                  className="rounded text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                                  disabled={choosingDefault}
+                                  aria-label={`Make ${program.name} the default programme`}
+                                  onClick={() => void makeDefault(program)}
+                                >
+                                  Make default
+                                </button>
+                              )}
                             </div>
                             <p className="mt-1 text-xs text-muted-foreground break-words flex flex-wrap items-center gap-x-2 gap-y-0.5">
                               {program.theatres?.name ? (

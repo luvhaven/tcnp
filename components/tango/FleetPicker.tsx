@@ -16,6 +16,8 @@ import {
   type FleetCheetah, type FleetDriver, type KnownDriver, type RosterRow,
 } from "@/lib/fleet-reuse"
 import { cheetahName } from "@/lib/cheetah-name"
+import { onlyOrDefault } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 /** Rows drawn at once. Typing narrows the list, so a long list stays quick on a phone. */
 const SHOWN = 40
@@ -52,7 +54,8 @@ type FleetPickerProps = {
 /** Choose the programme, then tick whoever or whatever is already on record. */
 function FleetPicker({ one, many, placeholder, note, icon: Icon, programmes, startProgrammeId, itemsFor, saving, onAdd, onCreateNew }: FleetPickerProps) {
   const [chosenProgrammeId, setProgrammeId] = useState<string | null>(null)
-  const suggested = programmes.some((programme) => programme.id === startProgrammeId) ? startProgrammeId! : programmes.length === 1 ? programmes[0].id : ""
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const suggested = programmes.some((programme) => programme.id === startProgrammeId) ? startProgrammeId! : onlyOrDefault(programmes, appDefaultProgramme)?.id ?? ""
   const programmeId = chosenProgrammeId ?? suggested
   const [search, setSearch] = useState("")
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
