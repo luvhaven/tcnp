@@ -25,7 +25,7 @@ function phone({ os = 'android', version = 34, allowed = false, answers = ['gran
   const native = {
     allowed: () => state.allowed, prepare: () => state.calls.push('prepare'), current: () => state.device,
     subscribe: async key => { state.calls.push(['subscribe', key]); if (fails) throw new Error('native words'); return state.device = { endpoint: `https://fcm.googleapis.com/fcm/send/${++state.made}`, keys: { p256dh: 'p', auth: 'a' } } },
-    unsubscribe: async () => { state.device = null }, setOwner: owner => { state.owner = owner }, setQuiet: quiet => { state.quiet = quiet },
+    unsubscribe: async () => { state.device = null }, setOwner: owner => { state.owner = owner }, setQuiet: quiet => { state.quiet = quiet }, setListening: on => { state.listening = on },
     close: tags => state.calls.push(['close', plain(tags)]), closeAll: () => state.calls.push('closeAll'), takeOpened: () => null, addListener: () => ({ remove() {} }),
   }
   const api = load('mobile/src/alerts.ts', {
@@ -63,11 +63,20 @@ test('only a real server key and real tags reach the phone', async () => {
   await assert.rejects(phone({ allowed: true, fails: true }).api.subscribe(KEY), /Google Play services/)
 })
 
+test('the phone sounds alerts itself until a signed-in page is up, and again once it is gone', () => {
+  const p = phone(); p.api.setPageListening(true); assert.equal(p.listening, true)
+  const app = fs.readFileSync('mobile/App.tsx', 'utf8')
+  assert.match(app, /case 'alert:opened':[^]{0,160}setPageListening\(true\)/)
+  assert.match(app, /setPageListening\(false\) \}, \[failed, attempt\]\)/)
+  assert.match(app, /onRenderProcessGone=\{\(\) => \{ setPageListening\(false\)/)
+  assert.match(fs.readFileSync('mobile/modules/tcnp-push/android/src/main/java/com/tcnp/push/TcnpPushModule.kt', 'utf8'), /inFront\(\) = listening &&/)
+})
+
 test('without the module, as on iPhone, the app starts and says it has no alerts', () => {
   for (const options of [{ os: 'ios' }, { installed: false }]) {
     const p = phone(options)
     assert.equal(p.api.ALERTS_SUPPORTED, false)
-    p.api.closeAlerts(['tcnp-a']); p.api.subscribeToAlerts({})(); assert.equal(p.api.takeOpenedAlert(), null)
+    p.api.setPageListening(true); p.api.closeAlerts(['tcnp-a']); p.api.subscribeToAlerts({})(); assert.equal(p.api.takeOpenedAlert(), null)
     assert.throws(() => p.api.getAlertPermission(), /update the app/)
   }
 })

@@ -7,7 +7,10 @@ import { devicePermission } from '@/lib/device-push'
 import { DeviceNotificationControl } from './DeviceNotificationControl'
 
 // The app from 1.0.3 has alerts to switch on, so it asks once more.
-const seenKey = () => hasNativeAlerts() ? 'tcnp-native-alerts-asked' : 'tcnp-native-alerts-notice-seen'
+const OLD_NOTICE = 'tcnp-native-alerts-notice-seen'
+const seenKey = () => hasNativeAlerts() ? 'tcnp-native-alerts-asked' : OLD_NOTICE
+// The older app told this phone to use Chrome for alerts: say once that they come from the app now.
+const sentToChrome = () => { try { return localStorage.getItem(OLD_NOTICE) === 'true' } catch { return false } }
 
 /**
  * Inside the Android app, in place of the browser's reminder: offers once to
@@ -21,7 +24,7 @@ export function NativeAlertsNotice() {
     try { localStorage.setItem(seenKey(), 'true') } catch { /* It may show again next time. */ }
   }
   // Already allowed: DevicePushBridge connects the phone, and there is nothing to ask.
-  const [asking, setAsking] = useState(() => !hasNativeAlerts())
+  const [asking, setAsking] = useState(() => !hasNativeAlerts() || sentToChrome())
   useEffect(() => {
     let live = true
     if (!asking) devicePermission().then(permission => { if (live && permission !== 'granted') setAsking(true) }, () => undefined)

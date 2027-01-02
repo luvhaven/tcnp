@@ -26,6 +26,7 @@ type PushModule = {
   unsubscribe(): Promise<void>
   setOwner(userId: string | null): void
   setQuiet(quiet: boolean): void
+  setListening(listening: boolean): void
   close(tags: string[]): void
   closeAll(): void
   takeOpened(): OpenedAlert | null
@@ -81,6 +82,9 @@ export function setAlertOptions(options: { owner?: unknown; quiet?: unknown }) {
   if (options.owner === null || typeof options.owner === 'string') need().setOwner(options.owner)
   if (typeof options.quiet === 'boolean') need().setQuiet(options.quiet)
 }
+
+/** Whether a signed-in page is up to show and sound what arrives in front. Without one the phone does. */
+export const setPageListening = (listening: boolean) => push?.setListening(listening)
 
 /** Takes alerts out of the phone's tray once they were dealt with in TCNP. */
 export function closeAlerts(tags: unknown) {

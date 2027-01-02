@@ -7,7 +7,7 @@ import { APP_URL, APP_VERSION, isAppUrl } from './src/config'
 import { getStatus, requestPermission, startTracking, stopTracking, subscribeToLocation } from './src/location'
 import { saveSharedFile } from './src/files'
 import {
-  ALERTS_SUPPORTED, closeAlerts, currentDevice, enableAlerts, getAlertPermission, setAlertOptions, subscribe, subscribeToAlerts, takeOpenedAlert, unsubscribe,
+  ALERTS_SUPPORTED, closeAlerts, currentDevice, enableAlerts, getAlertPermission, setAlertOptions, setPageListening, subscribe, subscribeToAlerts, takeOpenedAlert, unsubscribe,
 } from './src/alerts'
 
 const BRAND = '#F26522'
@@ -181,6 +181,8 @@ function Shell() {
           closeAlerts(message.tags)
           break
         case 'alert:opened':
+          // Asked by a signed-in page once it is up: it now sounds what arrives in front.
+          setPageListening(true)
           answer({ alert: takeOpenedAlert() })
           break
         case 'location:stop':
@@ -208,6 +210,9 @@ function Shell() {
     void Linking.openURL(url).catch(() => undefined)
     return false
   }, [])
+
+  // No page, or a fresh one not up yet: alerts arriving in front sound by themselves.
+  useEffect(() => { setPageListening(false) }, [failed, attempt])
 
   const retry = useCallback(() => {
     setFailed(null)
@@ -253,7 +258,7 @@ function Shell() {
             onHttpError={event => { if (event.nativeEvent.statusCode >= 500 && isAppUrl(event.nativeEvent.url) && !loaded) setFailed(`Server error ${event.nativeEvent.statusCode}`) }}
             // The system can end the page's process to free memory; bring it back.
             onContentProcessDidTerminate={() => web.current?.reload()}
-            onRenderProcessGone={() => web.current?.reload()}
+            onRenderProcessGone={() => { setPageListening(false); web.current?.reload() }}
             originWhitelist={['*']}
             javaScriptEnabled
             domStorageEnabled

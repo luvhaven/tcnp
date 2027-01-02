@@ -19,6 +19,9 @@ internal class PushStore(context: Context) {
   /** The officer switched both sound and vibration off in TCNP. */
   val quiet: Boolean get() = prefs.getBoolean("quiet", false)
 
+  /** The last tap that started TCNP (PushAlerts.EXTRA_AT). */
+  val handled: Long get() = prefs.getLong("handled", 0L)
+
   fun keys(): PushKeys? {
     val privateKey = prefs.getString("private", null) ?: return null
     val publicKey = prefs.getString("public", null) ?: return null
@@ -42,9 +45,12 @@ internal class PushStore(context: Context) {
   fun saveOwner(value: String?) = prefs.edit().apply { if (value == null) remove("owner") else putString("owner", value) }.apply()
   fun saveQuiet(value: Boolean) = prefs.edit().putBoolean("quiet", value).apply()
 
+  fun saveHandled(value: Long) = prefs.edit().putLong("handled", value).apply()
+
   @Synchronized
   fun clear() {
     val keepQuiet = quiet
-    prefs.edit().clear().putBoolean("quiet", keepQuiet).commit()
+    val keepHandled = handled
+    prefs.edit().clear().putBoolean("quiet", keepQuiet).putLong("handled", keepHandled).commit()
   }
 }

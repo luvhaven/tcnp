@@ -153,6 +153,8 @@ shell('dumpsys deviceidle unforce'); shell('dumpsys battery reset'); shell('inpu
 
 shell(`monkey -p ${APP} -c android.intent.category.LAUNCHER 1`); await pause(6000)
 const before = device
+await did('connected')
+if (logs.filter(line => /^opened (closed|warm) /.test(line)).length !== 2) throw new Error('reopened from its icon, the app went back to an old alert')
 await did('signOut')
 if (!removed) throw new Error('signing out did not remove the phone')
 await until('signing out empties the tray', () => tray().size === 0)

@@ -15,9 +15,11 @@ import expo.modules.kotlin.modules.ModuleDefinition
 class TcnpPushModule : Module() {
   private val context: Context get() = (appContext.reactContext ?: throw Exceptions.ReactContextLost()).applicationContext
   private var tapped: Map<String, String>? = null
+  /** A signed-in page is up, so an alert arriving in front is shown and heard there. */
+  @Volatile private var listening = false
 
   private val screen = object : PushAlerts.Screen {
-    override fun inFront() = (appContext.currentActivity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
+    override fun inFront() = listening && (appContext.currentActivity as? LifecycleOwner)?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true
     override fun arrived(id: String) { sendEvent("arrived", mapOf("id" to id)) }
   }
 
@@ -50,6 +52,8 @@ class TcnpPushModule : Module() {
     Function("setOwner") { owner: String? -> PushStore(context).saveOwner(owner) }
     Function("setQuiet") { quiet: Boolean -> PushStore(context).saveQuiet(quiet) }
 
+    Function("setListening") { value: Boolean -> listening = value }
+
     Function("close") { tags: List<String> ->
       val manager = NotificationManagerCompat.from(context)
       tags.forEach { manager.cancel(it, 0) }
@@ -62,7 +66,14 @@ class TcnpPushModule : Module() {
       tapped = null
       val intent = appContext.currentActivity?.intent
       // Reopened from the list of recent apps, Android hands over an old tap again.
-      val first = if (intent != null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0) read(intent) else null
+      // So it does from the icon, after ending TCNP in the background: one tap opens once.
+      val first = intent?.let { read(it) }?.takeIf {
+        val store = PushStore(context)
+        val at = intent.getLongExtra(PushAlerts.EXTRA_AT, 0L)
+        val again = at == store.handled
+        store.saveHandled(at)
+        !again && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
+      }
       intent?.removeExtra(PushAlerts.EXTRA_URL)
       fresh ?: first
     }
