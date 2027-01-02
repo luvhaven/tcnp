@@ -51,3 +51,26 @@ export function unpickedMention(
   }
   return null
 }
+
+export type PickedMention = { id: string; name: string; restricted: boolean }
+
+/**
+ * A message box with one officer mentioned in it, for a chat opened on a
+ * person (from "Online now"). What is already typed stays, and somebody
+ * mentioned there already is not mentioned twice.
+ */
+export function withMention(
+  draft: string, mentions: readonly PickedMention[], member: { id: string; name: string },
+): { draft: string; mentions: PickedMention[] } {
+  const typed = draft.match(new RegExp(`(?:^|\\s)(@@?)${literal(member.name)}${NAME_END}`, 'u'))
+  if (typed) {
+    return {
+      draft,
+      mentions: mentions.some(item => item.id === member.id) ? [...mentions] : [...mentions, { ...member, restricted: typed[1] === '@@' }],
+    }
+  }
+  return {
+    draft: `${draft}${draft && !/\s$/u.test(draft) ? ' ' : ''}@${member.name} `,
+    mentions: [...mentions.filter(item => item.id !== member.id), { ...member, restricted: false }],
+  }
+}

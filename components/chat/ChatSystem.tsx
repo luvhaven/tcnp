@@ -33,7 +33,7 @@ import { SeenByDialog } from './SeenByDialog'
 import { ChatActionsHint, MessageActionsSheet, rememberChatActions } from './MessageActionsSheet'
 import { canSeeWhoSaw } from '@/lib/chat-seen'
 import { ALL_MENTION_ID, ALL_MENTION_NAME, everyoneOptionMatches, mentionedIds, mentionsEveryone } from '@/lib/chat-mention-all'
-import { plainName, unpickedMention } from '@/lib/chat-mention-text'
+import { plainName, unpickedMention, withMention } from '@/lib/chat-mention-text'
 
 type Mention = { id: string; name: string; restricted: boolean }
 /** A message on its way. Its photo, when it has one, is uploaded first. */
@@ -63,6 +63,8 @@ type Props = {
   papaId?: string
   team?: string
   initialMessage?: string
+  /** An officer to mention in the message box when the chat opens (picked from "Online now"). */
+  initialMention?: string
   roomLabel?: string
   /** Under the name, before how many members it has. */
   roomDetail?: string
@@ -91,7 +93,7 @@ function dayLabel(value: string) {
   return format(date, 'EEE, d MMM yyyy')
 }
 
-export default function ChatSystem({ programId, papaId, team, initialMessage, roomLabel = 'Conversation', roomDetail, avatar, embedded = false, onBack, onOpenMembers, membersLabel = 'Members', actions }: Props) {
+export default function ChatSystem({ programId, papaId, team, initialMessage, initialMention, roomLabel = 'Conversation', roomDetail, avatar, embedded = false, onBack, onOpenMembers, membersLabel = 'Members', actions }: Props) {
   const scope = { programId, papaId, team }
   const roomKey = conversationKey(scope)
   const roomId = getChatRoomId({ programId: programId || null, papaId: papaId || null, team: team || null })
@@ -575,6 +577,33 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
     stickToBottom.current = false
     pane.scrollTop += line.getBoundingClientRect().top - pane.getBoundingClientRect().top - 8
   }
+
+  // An officer picked from "Online now". Who is in the room is only known once
+  // its members have been read, and the box may hold a saved draft by then, so
+  // the mention is added in a render of its own, after that draft is back.
+  const mentionToSeed = useRef(initialMention)
+  const [seededMention, setSeededMention] = useState<{ id: string; name: string } | null>(null)
+  useEffect(() => {
+    const id = mentionToSeed.current
+    if (!id || !draftKey || !chat.membersData) return
+    mentionToSeed.current = undefined
+    if (id === chat.me?.id) return
+    const member = chat.members.find(item => item.id === id && !item.removed)
+    if (!member?.full_name) { toast.info('That officer is not in this chat, so they cannot be mentioned here.'); return }
+    setSeededMention({ id, name: member.full_name })
+  }, [draftKey, chat.membersData, chat.members, chat.me?.id])
+  useEffect(() => {
+    if (!seededMention) return
+    setSeededMention(null)
+    // A message being edited keeps its audience; nothing is added to it.
+    if (editingMessage) return
+    const next = withMention(draft, mentions, seededMention)
+    setDraft(next.draft); setMentions(next.mentions); setMentionOpen(false)
+    requestAnimationFrame(() => {
+      textareaRef.current?.focus()
+      textareaRef.current?.setSelectionRange(next.draft.length, next.draft.length)
+    })
+  }, [seededMention, editingMessage, draft, mentions])
 
   const pickMention = (member: typeof chat.members[number]) => {
     if (!token || !member.full_name) return

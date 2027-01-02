@@ -10,7 +10,7 @@ const mod = { exports: {} }
 vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/chat-mention-text.ts', 'utf8'), {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText, { module: mod, exports: mod.exports })
-const { splitMentions, unpickedMention, plainName } = mod.exports
+const { splitMentions, unpickedMention, plainName, withMention } = mod.exports
 const parts = (text, names = []) => Array.from(splitMentions(text, names), part => `${part.type}:${part.text}`)
 const members = [{ full_name: 'John Obi' }, { full_name: 'Adé Nwosu-Eze' }, { full_name: null }]
 const plain = value => value && { ...value }
@@ -45,4 +45,36 @@ test('picked names, @all, @@, addresses and unknown names are left alone', () =>
   assert.equal(unpickedMention('@John Obi come', ['John Obi'], members), null)
   for (const text of ['@all muster', '@@John', 'me@John.com', '@nobody', 'no mention', '@J']) assert.equal(unpickedMention(text, [], members), null, text)
   assert.equal(unpickedMention('@John Obi and @ade', ['John Obi'], members).word, 'ade', 'a second name is still noticed')
+})
+
+// Opening the chat on a person from "Online now".
+const ada = { id: 'ada', name: 'Ada Obi' }
+const seeded = (draft, mentions = []) => { const next = withMention(draft, mentions, ada); return { draft: next.draft, mentions: Array.from(next.mentions, item => ({ ...item })) } }
+
+test('an officer picked from Online now is mentioned in an empty box, ready to type after', () => {
+  assert.deepEqual(seeded(''), { draft: '@Ada Obi ', mentions: [{ id: 'ada', name: 'Ada Obi', restricted: false }] })
+})
+
+test('a saved draft is kept, and the mention goes after it', () => {
+  assert.equal(seeded('Car is ready').draft, 'Car is ready @Ada Obi ')
+  assert.equal(seeded('Car is ready\n').draft, 'Car is ready\n@Ada Obi ')
+  const kept = seeded('@John Obi wait', [{ id: 'john', name: 'John Obi', restricted: false }])
+  assert.deepEqual(kept.mentions.map(item => item.id), ['john', 'ada'])
+})
+
+test('somebody already mentioned in the box is not mentioned twice', () => {
+  const picked = [{ id: 'ada', name: 'Ada Obi', restricted: false }]
+  assert.deepEqual(seeded('@Ada Obi are you there', picked), { draft: '@Ada Obi are you there', mentions: picked })
+  // Typed but never picked from the list: now it counts.
+  assert.deepEqual(seeded('@Ada Obi are you there'), { draft: '@Ada Obi are you there', mentions: picked })
+  // A longer name that only starts the same is somebody else.
+  assert.equal(seeded('@Ada Obika hello').draft, '@Ada Obika hello @Ada Obi ')
+})
+
+test('a restricted draft stays restricted', () => {
+  const restricted = [{ id: 'ada', name: 'Ada Obi', restricted: true }]
+  assert.deepEqual(seeded('@@Ada Obi private', restricted), { draft: '@@Ada Obi private', mentions: restricted })
+  assert.deepEqual(seeded('@@Ada Obi private'), { draft: '@@Ada Obi private', mentions: restricted })
+  // Left over from a name since deleted: the new mention is an ordinary one.
+  assert.deepEqual(seeded('hello', restricted), { draft: 'hello @Ada Obi ', mentions: [{ id: 'ada', name: 'Ada Obi', restricted: false }] })
 })
