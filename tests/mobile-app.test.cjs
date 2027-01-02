@@ -127,6 +127,10 @@ test('with the header hidden, the bell, location switch and Log out are in the M
   assert.match(sidebar, /onClose\?\.\(\); window\.dispatchEvent\(new Event\(OPEN_NOTIFICATIONS_EVENT\)\)/)
   assert.match(sidebar, /<MenuLocationSwitch idPrefix="more" \/>/)
   assert.match(sidebar, /await signOutOfTcnp\(userId\)/)
+  // Low, so the pages keep the height: the bell and Log out share a line, and the version is one line.
+  assert.match(sidebar, /<div className="grid grid-cols-2 gap-1">\s*<button type="button" className=\{cn\(row, "text-foreground"\)\}/)
+  assert.match(sidebar, /isMobile \? "items-center justify-between gap-2" : "flex-col gap-1"/)
+  assert.match(sidebar, /const row = "flex min-h-11 /, 'still a full touch target')
   // One sign-out routine, so neither control can skip a step.
   const signOut = fs.readFileSync('lib/sign-out.ts', 'utf8')
   for (const step of ['is_online: false', 'disconnectDevicePush(false)', 'stopNativeTracking()', 'await endSessionOnThisDevice()']) assert.ok(signOut.includes(step), step)

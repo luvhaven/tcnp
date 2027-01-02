@@ -104,6 +104,7 @@ test('real notification banner, inbox and feedback controls work together withou
  const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
  let documentHasFocus = true, rows = [], writeError = null, deletes = [], sounds = [], vibrations = [], routes = [], muted = false
  const systemAlerts = [], badges = [], reads = [], marks = [], asked = []
+ const native = { opened: null, arrived: null }
  let trayClosed = [], openedFromTray = null, pushConnected = false, desktop = false, writeHold = null
  const audioListeners = new Set(), toastListeners = new Set(), toasts = new Map(), channels = [], errors = [], workerListeners = new Set()
  const workerHandlers = { message: async event => { for (const listener of workerListeners) await listener(event) } }
@@ -149,7 +150,7 @@ test('real notification banner, inbox and feedback controls work together withou
   if (name === '@/lib/realtime/topic') return { uniqueTopic: value => value }
   if (name === 'next/navigation') return { useRouter: () => router, usePathname: () => '/chat' }
   if (name === '@/lib/device-push') return { devicePushConnected: async () => pushConnected, syncAppBadge: async count => { badges.push(count) }, closeDeviceNotifications: async tags => { trayClosed.push(...tags) }, takeOpenedNotification: async () => openedFromTray }
-  if (name === '@/lib/native-shell') return { isDesktopShell: () => desktop, isNativeShell: () => false }
+  if (name === '@/lib/native-shell') return { isDesktopShell: () => desktop, isNativeShell: () => false, onNativeAlertOpened: listener => { native.opened = listener; return () => { native.opened = null } }, onNativeAlertArrived: listener => { native.arrived = listener; return () => { native.arrived = null } } }
   if (name === '@/lib/services/system-notification') return { showSystemNotification: async (title, options) => systemAlerts.push({ title, ...options }) }
   if (name === 'sonner') return { toast }
   if (name === '@/lib/utils') return { cn: require('clsx').clsx }
@@ -291,6 +292,8 @@ test('real notification banner, inbox and feedback controls work together withou
   assert.equal(toasts.size, 1)
   await act(async () => button('Hide notification banner').click())
   rows = [{ ...base, id: 'another-user', user_id: 'someone-else' }]
+  // The Android app says the same through its bridge.
+  await act(async () => native.arrived('another-user'))
   await act(async () => workerHandlers.message({ data: { type: 'TCNP_NOTIFICATION', notificationId: 'another-user' } }))
   assert.equal(toasts.size, 0)
  })
@@ -320,6 +323,10 @@ test('real notification banner, inbox and feedback controls work together withou
  await t.test('opening a push marks that alert read and closes it in the tray, app open or closed', async () => {
   await clear(); rows = [alertRow('tapped', hook('m1'))]
   await act(async () => inbox().INSERT({ new: rows[0] }))
+  for (const [url, goes] of [['/journeys?x=1', '/journeys?x=1'], ['//evil.example', '/dashboard'], ['https://evil.example', '/dashboard'], ['/\\evil', '/dashboard']]) {
+   await act(async () => native.opened({ id: '', url }))
+   assert.equal(routes.pop(), goes)
+  }
   await act(async () => workerHandlers.message({ data: { type: 'TCNP_OPEN', url: '/chat' } }))
   assert.equal(reads.length, 0, 'an older worker names no alert')
   await act(async () => workerHandlers.message({ data: { type: 'TCNP_OPEN', url: '/chat', notificationId: 'tapped' } }))

@@ -1,5 +1,9 @@
 'use client'
 
+import {
+  closeNativeAlerts, enableNativeAlerts, getNativeAlertPermission, getNativePushDevice, hasNativeAlerts, setNativePushOptions, subscribeNativePush, unsubscribeNativePush,
+} from '@/lib/native-shell'
+
 /**
  * Device (Web Push) notifications for TCNP.
  *
@@ -15,6 +19,9 @@
  *    not make a working device look disconnected.
  *  - The page writes the account marker into Cache Storage itself; it never
  *    depends on a sleeping worker answering a message.
+ *
+ * The Android app (1.0.3 on) has no worker: its push is in the app itself. It
+ * gives the same kind of address, so only getting one differs; see `connect`.
  */
 
 const DISABLED = 'tcnp-device-push-disabled'
@@ -63,6 +70,7 @@ export function isStandalone() {
 }
 export function pushSupport(): PushSupport {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return 'unsupported'
+  if (hasNativeAlerts()) return 'supported'
   // The desktop program has the browser APIs but no push service behind them:
   // it shows alerts itself while it is running.
   if (/TCNPDesktop\//.test(navigator.userAgent || '')) return 'unsupported'
@@ -87,6 +95,7 @@ export function pushSupportMessage(support: PushSupport = pushSupport()) {
 }
 /** Where to go to un-block notifications on this kind of device. */
 export function blockedHelp() {
+  if (hasNativeAlerts()) return 'Notifications are switched off for TCNP on this phone. Open the phone’s Settings → Apps → TCNP Central → Notifications, turn them on, then come back.'
   if (isIOS()) return 'Notifications are turned off for TCNP. Open iPhone Settings → Notifications → TCNP Central and turn on Allow Notifications, then come back.'
   if (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)) return isStandalone()
     ? 'Notifications are blocked for TCNP. Long-press the TCNP app icon → App info → Notifications, turn them on, then come back.'
@@ -224,10 +233,35 @@ async function subscription(reg: ServiceWorkerRegistration, key: string): Promis
   }
 }
 async function writeOwner(userId: string | null) {
+  // The phone shows nothing until it knows for whom, so a failure here counts.
+  if (hasNativeAlerts()) return setNativePushOptions({ owner: userId })
   try {
     const cache = await caches.open(OWNER_CACHE)
     if (userId) await cache.put(OWNER_URL, new Response(userId)); else await cache.delete(OWNER_URL)
   } catch { /* Storage blocked: the worker still shows the (privacy-safe) notification. */ }
+}
+
+/** This device's push address, wherever it comes from. */
+interface PushDevice { endpoint: string; toJSON(): object; unsubscribe(): Promise<unknown> }
+const nativeDevice = (device: NativeDevice): PushDevice => ({ endpoint: device.endpoint, toJSON: () => device, unsubscribe: unsubscribeNativePush })
+type NativeDevice = Awaited<ReturnType<typeof subscribeNativePush>>
+/** Connects this device, or returns the address it has. */
+async function connect(key: string): Promise<PushDevice> {
+  if (hasNativeAlerts()) {
+    try { return nativeDevice(await subscribeNativePush(key)) }
+    catch (error) { throw new PushError(error instanceof Error && error.message ? error.message : 'This phone could not register for notifications. Please try again.', { retryable: true }) }
+  }
+  return subscription(await pushRegistration(), key)
+}
+async function connected(): Promise<PushDevice | null> {
+  if (hasNativeAlerts()) { const device = await getNativePushDevice(); return device && nativeDevice(device) }
+  return await (await existingRegistration())?.pushManager.getSubscription() ?? null
+}
+/** Whether this device may show alerts, without asking. */
+export async function devicePermission(): Promise<NotificationPermission> {
+  if (!hasNativeAlerts()) return typeof Notification === 'undefined' ? 'denied' : Notification.permission
+  const permission = await getNativeAlertPermission()
+  return permission === 'undetermined' ? 'default' : permission
 }
 
 /* ───────────────────────── enrolment ───────────────────────── */
@@ -243,10 +277,10 @@ async function enrol(started: number) {
   const key = await publicKey()
   if (cancelled()) throw new PushError('Notification setup was cancelled.')
   progress('Starting the notification service…')
-  const reg = await pushRegistration()
+  if (!hasNativeAlerts()) await pushRegistration()
   if (cancelled()) throw new PushError('Notification setup was cancelled.')
   progress('Connecting this device…')
-  let sub = await subscription(reg, key)
+  let sub = await connect(key)
   let result: { userId?: string }
   // Connected with this very address before. If the server no longer has it, the
   // push service stopped accepting it, and the server asks for a new one.
@@ -258,7 +292,7 @@ async function enrol(started: number) {
     // Not connected until the new one is saved, so a failure here is tried again.
     writeState(null)
     await sub.unsubscribe().catch(() => undefined)
-    sub = await subscription(reg, key)
+    sub = await connect(key)
     result = await request('POST', sub.toJSON())
   }
   if (cancelled()) {
@@ -270,8 +304,8 @@ async function enrol(started: number) {
   await writeOwner(userId)
   writeState({ endpoint: sub.endpoint, userId, syncedAt: Date.now() })
   // Retire a subscription left on the old root worker by earlier versions.
-  void navigator.serviceWorker.getRegistration('/').then(async legacy => {
-    if (!legacy || legacy.scope === reg.scope) return
+  if (!hasNativeAlerts()) void navigator.serviceWorker.getRegistration('/').then(async legacy => {
+    if (!legacy || new URL(legacy.scope).pathname === PUSH_SCOPE) return
     const old = await legacy.pushManager?.getSubscription()
     if (old && old.endpoint !== sub.endpoint) await old.unsubscribe()
   }).catch(() => undefined)
@@ -285,6 +319,7 @@ function run(onProgress?: (message: string) => void, started = revision) {
 }
 
 function askPermission(): Promise<NotificationPermission> {
+  if (hasNativeAlerts()) return enableNativeAlerts().then(value => value === 'undetermined' ? 'default' : value)
   if (Notification.permission !== 'default') return Promise.resolve(Notification.permission)
   return new Promise(resolve => {
     // Older Safari only supports the callback form; newer browsers return a promise.
@@ -319,14 +354,15 @@ export function enableDevicePush(onProgress?: (message: string) => void): Promis
  * the app, new login on this device). Never shows a prompt.
  */
 export async function resumeDevicePush(): Promise<boolean> {
-  if (!pushSupported() || pushDisabled() || Notification.permission !== 'granted') return false
-  try { await run(); return true } catch { return false }
+  if (!pushSupported() || pushDisabled()) return false
+  try { if (await devicePermission() !== 'granted') return false; await run(); return true } catch { return false }
 }
 
 /** Warm up before the officer taps Enable, so the tap has less to do. */
 export async function prepareDevicePush() {
   if (!pushSupported() || pushDisabled()) return
   try { await publicKey() } catch {}
+  if (hasNativeAlerts()) return
   try { if (!await existingRegistration()) await navigator.serviceWorker.register(PUSH_SCRIPT, { scope: PUSH_SCOPE, updateViaCache: 'none' }) } catch {}
 }
 
@@ -337,6 +373,13 @@ export async function disconnectDevicePush(disable = true) {
   // Signing out: the number on the app icon belonged to the officer who left.
   if (!disable) void syncAppBadge(0)
   try {
+    if (hasNativeAlerts()) {
+      const device = await connected()
+      // First on the phone: from here it shows nothing more, whatever the line does.
+      await unsubscribeNativePush()
+      if (device) await request('DELETE', { endpoint: device.endpoint }, { attempts: 1, timeout: 4000 }).catch(() => undefined)
+      return
+    }
     await writeOwner(null)
     const registrations = await navigator.serviceWorker?.getRegistrations().catch(() => []) || []
     for (const reg of registrations) {
@@ -351,12 +394,12 @@ export async function disconnectDevicePush(disable = true) {
 }
 
 export async function devicePushConnected() {
-  if (!pushSupported() || pushDisabled() || Notification.permission !== 'granted') return false
+  if (!pushSupported() || pushDisabled()) return false
   const state = readState()
   if (!state) return false
   try {
-    const reg = await existingRegistration()
-    const sub = await reg?.pushManager.getSubscription()
+    if (await devicePermission() !== 'granted') return false
+    const sub = await connected()
     return Boolean(sub && sub.endpoint === state.endpoint)
   } catch { return false }
 }
@@ -382,7 +425,7 @@ export async function sendDeviceNotificationTest() {
     if ((error as PushError).status !== 410) throw error
     // The server or the push service no longer knows this device: connect it
     // afresh (permission is already given) and test that.
-    const sub = await (await existingRegistration())?.pushManager.getSubscription().catch(() => null)
+    const sub = await connected().catch(() => null)
     await sub?.unsubscribe().catch(() => undefined)
     writeState(null)
     await run()
@@ -397,6 +440,7 @@ export async function sendDeviceNotificationTest() {
  */
 export async function closeDeviceNotifications(tags: readonly string[]) {
   if (!tags.length) return
+  if (hasNativeAlerts()) { closeNativeAlerts(tags); return }
   try {
     const reg = await existingRegistration()
     for (const shown of await reg?.getNotifications?.() ?? []) if (tags.includes(shown.tag)) shown.close()
@@ -422,6 +466,7 @@ export async function takeOpenedNotification(): Promise<string | null> {
  * one store both can reach without the worker being awake.
  */
 export async function syncPushFeedback(feedback: PushFeedback) {
+  if (hasNativeAlerts()) return setNativePushOptions({ quiet: !feedback.vibration && !feedback.sound }).catch(() => undefined)
   if (typeof caches === 'undefined') return
   try {
     await (await caches.open(OWNER_CACHE)).put(FEEDBACK_URL, new Response(JSON.stringify({ vibration: feedback.vibration, sound: feedback.sound })))

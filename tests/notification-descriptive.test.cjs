@@ -230,12 +230,12 @@ test('an open, focused app keeps the system notification quiet and leaves the cu
 
 test('the page hands its sound and vibration choices to the worker, and the two agree on the pattern', async () => {
   const written = new Map()
-  const push = compile('lib/device-push.ts', {}, { caches: { open: async () => ({ put: async (key, response) => written.set(key, await response.text()) }) }, Response, window: undefined })
+  const push = compile('lib/device-push.ts', { '@/lib/native-shell': { hasNativeAlerts: () => false } }, { caches: { open: async () => ({ put: async (key, response) => written.set(key, await response.text()) }) }, Response, window: undefined })
   await push.syncPushFeedback({ vibration: false, sound: true })
   assert.deepEqual(JSON.parse(written.get('/__tcnp_push_feedback__')), { vibration: false, sound: true })
   assert.ok(fs.readFileSync('public/notification-worker.js', 'utf8').includes(`[${push.PUSH_VIBRATION.join(', ')}]`))
   // Blocked storage must never break the page.
-  const blocked = compile('lib/device-push.ts', {}, { caches: { open: async () => { throw new Error('blocked') } }, Response, window: undefined })
+  const blocked = compile('lib/device-push.ts', { '@/lib/native-shell': { hasNativeAlerts: () => false } }, { caches: { open: async () => { throw new Error('blocked') } }, Response, window: undefined })
   await blocked.syncPushFeedback({ vibration: true, sound: true })
 })
 

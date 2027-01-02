@@ -4,7 +4,7 @@ import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { audioManager } from '@/lib/audio/AudioManager'
 import { getFeedbackPreferences } from '@/lib/notification-feedback'
-import { devicePushSyncedAt, prepareDevicePush, resumeDevicePush, syncPushFeedback } from '@/lib/device-push'
+import { devicePermission, devicePushSyncedAt, prepareDevicePush, resumeDevicePush, syncPushFeedback } from '@/lib/device-push'
 
 const RESYNC_AFTER = 6 * 60 * 60 * 1000
 
@@ -24,8 +24,7 @@ export function DevicePushBridge() {
     let live = true
     const start = window.setTimeout(() => {
       if (!live) return
-      if (typeof Notification !== 'undefined' && Notification.permission === 'granted') void resumeDevicePush()
-      else void prepareDevicePush()
+      void devicePermission().catch(() => 'denied').then(async permission => { if (permission === 'granted') await resumeDevicePush(); else await prepareDevicePush() })
     }, 1500)
     const onVisible = () => {
       if (document.visibilityState !== 'visible') return

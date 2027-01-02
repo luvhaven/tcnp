@@ -25,10 +25,13 @@ export type NativeLocationStatus = {
 type NativeWindow = Window & {
   ReactNativeWebView?: { postMessage(message: string): void }
   __tcnpNativeReceive?: (message: unknown) => void
+  __TCNP_NATIVE__?: { version?: string; alerts?: boolean }
 }
 
 const REQUEST_TIMEOUT_MS = 20_000
 const STATUS_EVENT = 'tcnp-native-location'
+const ALERT_OPEN_EVENT = 'tcnp-native-alert-open'
+const ALERT_ARRIVED_EVENT = 'tcnp-native-alert-arrived'
 let counter = 0
 const pending = new Map<string, { resolve(value: any): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout> }>()
 let installed = false
@@ -61,6 +64,8 @@ function install() {
       else entry.resolve(message)
       return
     }
+    if (message.type === 'alert:open') window.dispatchEvent(new Event(ALERT_OPEN_EVENT))
+    if (message.type === 'alert:arrived') window.dispatchEvent(new CustomEvent(ALERT_ARRIVED_EVENT, { detail: message.notificationId }))
     if (message.type === 'location:status') window.dispatchEvent(new CustomEvent(STATUS_EVENT, { detail: message.status }))
   }
 }
@@ -140,6 +145,80 @@ export async function getNativeLocationStatus(): Promise<NativeLocationStatus> {
  */
 export async function requestNativeLocationPermission(): Promise<NativeLocationStatus['permission']> {
   return (await requestNative<{ permission: NativeLocationStatus['permission'] }>('location:request-permission', {}, 5 * 60_000)).permission
+}
+
+/**
+ * The Android app from 1.0.3 has push of its own (mobile/src/alerts.ts). Older
+ * ones do not, and are never asked. lib/device-push.ts uses it in place of the
+ * browser's, so everything else treats the app like any other device.
+ */
+export function hasNativeAlerts(): boolean {
+  // The app says so twice: in what it injects, which on Android can arrive after
+  // the page's first script, and in its browser name, which is there from the start.
+  return isNativeShell() && ((window as NativeWindow).__TCNP_NATIVE__?.alerts === true || /\bTCNPAlerts\//.test(navigator.userAgent || ''))
+}
+export type NativeAlertPermission = 'granted' | 'denied' | 'undetermined'
+export async function getNativeAlertPermission(): Promise<NativeAlertPermission> {
+  return (await requestNative<{ permission: NativeAlertPermission }>('alert:status')).permission
+}
+/** Shows the phone's own question, or its Settings once it no longer asks. */
+export async function enableNativeAlerts(): Promise<NativeAlertPermission> {
+  return (await requestNative<{ permission: NativeAlertPermission }>('alert:enable', {}, 5 * 60_000)).permission
+}
+export type NativePushDevice = { endpoint: string; keys: { p256dh: string; auth: string } }
+export async function subscribeNativePush(key: string): Promise<NativePushDevice> {
+  return (await requestNative<{ device: NativePushDevice }>('alert:subscribe', { key }, 30_000)).device
+}
+export async function getNativePushDevice(): Promise<NativePushDevice | null> {
+  return (await requestNative<{ device: NativePushDevice | null }>('alert:device')).device
+}
+export async function unsubscribeNativePush(): Promise<void> { await requestNative('alert:unsubscribe') }
+/** Whose alerts the phone shows, and whether it stays silent: it must know with TCNP closed. */
+export async function setNativePushOptions(options: { owner?: string | null; quiet?: boolean }): Promise<void> { await requestNative('alert:options', options) }
+export function closeNativeAlerts(tags: readonly string[]) { if (tags.length && hasNativeAlerts()) postToNative({ type: 'alert:close', tags }) }
+
+/** An alert reached the phone while TCNP is in front: the page shows its own banner. */
+export function onNativeAlertArrived(listener: (notificationId: string) => void) {
+  if (!hasNativeAlerts()) return () => {}
+  install()
+  const onArrived = (event: Event) => { const id = (event as CustomEvent).detail; if (typeof id === 'string') listener(id) }
+  window.addEventListener(ALERT_ARRIVED_EVENT, onArrived)
+  return () => window.removeEventListener(ALERT_ARRIVED_EVENT, onArrived)
+}
+
+// While a page asks for tapped alerts the app leaves it to sound what arrives in
+// front. The app is told when the last such page stops or is replaced (a reload,
+// the sign-in page, an error page), or it would stay silent for a page that is gone.
+let alertListeners = 0
+const stoppedListening = () => postToNative({ type: 'alert:listening', on: false })
+
+/** Calls back with each alert the officer tapped, including the one that started the app. */
+export function onNativeAlertOpened(listener: (alert: { id: string; url: string }) => void) {
+  if (!hasNativeAlerts()) return () => {}
+  install()
+  let live = true
+  alertListeners++
+  const take = async () => {
+    try {
+      const { alert } = await requestNative<{ alert: { id: string; url: string } | null }>('alert:opened')
+      if (live && alert && typeof alert.id === 'string' && typeof alert.url === 'string') listener(alert)
+    } catch { /* The alert is still in the bell. */ }
+  }
+  const onOpen = () => { void take() }
+  // A page brought back whole from the browser's memory asks again.
+  const onShow = (event: Event) => { if ((event as PageTransitionEvent).persisted) void take() }
+  window.addEventListener(ALERT_OPEN_EVENT, onOpen)
+  window.addEventListener('pagehide', stoppedListening)
+  window.addEventListener('pageshow', onShow)
+  void take()
+  return () => {
+    if (!live) return
+    live = false
+    window.removeEventListener(ALERT_OPEN_EVENT, onOpen)
+    window.removeEventListener('pagehide', stoppedListening)
+    window.removeEventListener('pageshow', onShow)
+    if (--alertListeners === 0) stoppedListening()
+  }
 }
 
 async function deviceTokenRequest(method: 'POST' | 'DELETE', deviceId: string, platform: string) {

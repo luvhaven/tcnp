@@ -52,7 +52,7 @@ function device(options = {}) {
   const navigator = { serviceWorker, userAgent: options.userAgent || 'Mozilla/5.0 (Windows NT 10.0) Chrome/130', maxTouchPoints: 0, standalone: options.standalone, setAppBadge: async count => { badges.push(count) }, clearAppBadge: async () => { badges.push(0) } }
   const mod = { exports: {} }
   vm.runInNewContext(ts.transpileModule(fs.readFileSync('lib/device-push.ts', 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText, {
-    module: mod, exports: mod.exports, window, navigator, Notification, caches, fetch, document: { visibilityState: 'visible' },
+    require: () => ({ hasNativeAlerts: () => false }), module: mod, exports: mod.exports, window, navigator, Notification, caches, fetch, document: { visibilityState: 'visible' },
     localStorage: { getItem: key => storage.has(key) ? storage.get(key) : null, setItem: (key, value) => storage.set(key, String(value)), removeItem: key => storage.delete(key) },
     setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 20)), clearTimeout, AbortController, Response, Uint8Array, URL, Event, atob,
   })

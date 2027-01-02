@@ -6,6 +6,9 @@ import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewNavigat
 import { APP_URL, APP_VERSION, isAppUrl } from './src/config'
 import { getStatus, requestPermission, startTracking, stopTracking, subscribeToLocation } from './src/location'
 import { saveSharedFile } from './src/files'
+import {
+  ALERTS_SUPPORTED, closeAlerts, currentDevice, enableAlerts, getAlertPermission, setAlertOptions, setPageListening, subscribe, subscribeToAlerts, takeOpenedAlert, unsubscribe,
+} from './src/alerts'
 
 const BRAND = '#F26522'
 
@@ -29,7 +32,7 @@ const WebView = NativeWebView as unknown as ForwardRefExoticComponent<WebViewPro
  */
 const insetScript = (bottom: number) => {
   const value = Math.max(0, Math.round(bottom))
-  return `(function(){try{var n=window.__TCNP_NATIVE__=window.__TCNP_NATIVE__||{};n.platform=${JSON.stringify(Platform.OS)};n.version=${JSON.stringify(APP_VERSION)};n.insets={top:0,bottom:${value}};var d=document.documentElement;if(d){d.setAttribute('data-tcnp-native','');d.style.setProperty('--native-safe-top','0px');d.style.setProperty('--native-safe-bottom','${value}px')}}catch(e){}})();true;`
+  return `(function(){try{var n=window.__TCNP_NATIVE__=window.__TCNP_NATIVE__||{};n.platform=${JSON.stringify(Platform.OS)};n.version=${JSON.stringify(APP_VERSION)};n.alerts=${ALERTS_SUPPORTED};n.insets={top:0,bottom:${value}};var d=document.documentElement;if(d){d.setAttribute('data-tcnp-native','');d.style.setProperty('--native-safe-top','0px');d.style.setProperty('--native-safe-bottom','${value}px')}}catch(e){}})();true;`
 }
 
 /** A colour reported by the page is only used if it is plainly a colour. */
@@ -52,7 +55,7 @@ const IOS_ONLY: Partial<WebViewProps> = Platform.OS === 'ios' ? {
   decelerationRate: 'normal',
 } : {}
 
-type BridgeMessage = { type?: unknown; id?: unknown; token?: unknown; ingestUrl?: unknown; dark?: unknown; background?: unknown; name?: unknown; mime?: unknown; data?: unknown }
+type BridgeMessage = { type?: unknown; id?: unknown; token?: unknown; ingestUrl?: unknown; dark?: unknown; background?: unknown; name?: unknown; mime?: unknown; data?: unknown; tags?: unknown; key?: unknown; owner?: unknown; quiet?: unknown; on?: unknown }
 
 export default function App() {
   return (
@@ -94,6 +97,13 @@ function Shell() {
     const appState = AppState.addEventListener('change', state => { if (state === 'active') void pushStatus() })
     return () => { unsubscribe(); appState.remove() }
   }, [pushStatus])
+
+  // An alert was tapped: the page asks which one. When the tap started the app
+  // there is no page yet, and it asks by itself once it is up.
+  useEffect(() => subscribeToAlerts({
+    opened: () => send({ type: 'alert:open' }),
+    arrived: notificationId => send({ type: 'alert:arrived', notificationId }),
+  }), [send])
 
   // Keep the page's bottom spacing right when the phone's bars change
   // (rotation, switching between gesture and button navigation).
@@ -147,6 +157,38 @@ function Shell() {
           await saveSharedFile(message.name, message.mime, message.data)
           answer({ saved: true })
           break
+        case 'alert:status':
+          answer({ permission: getAlertPermission() })
+          break
+        case 'alert:enable':
+          answer({ permission: await enableAlerts() })
+          break
+        case 'alert:subscribe':
+          answer({ device: await subscribe(message.key) })
+          break
+        case 'alert:device':
+          answer({ device: currentDevice() })
+          break
+        case 'alert:unsubscribe':
+          await unsubscribe()
+          answer({ device: null })
+          break
+        case 'alert:options':
+          setAlertOptions(message)
+          answer({ saved: true })
+          break
+        case 'alert:close':
+          closeAlerts(message.tags)
+          break
+        case 'alert:opened':
+          // Asked by a signed-in page once it is up: it now sounds what arrives in front.
+          setPageListening(true)
+          answer({ alert: takeOpenedAlert() })
+          break
+        case 'alert:listening':
+          // That page stopped, or is being replaced: alerts sound by themselves again.
+          if (message.on === false) setPageListening(false)
+          break
         case 'location:stop':
           await stopTracking()
           answer({ status: await getStatus() })
@@ -172,6 +214,9 @@ function Shell() {
     void Linking.openURL(url).catch(() => undefined)
     return false
   }, [])
+
+  // No page, or a fresh one not up yet: alerts arriving in front sound by themselves.
+  useEffect(() => { setPageListening(false) }, [failed, attempt])
 
   const retry = useCallback(() => {
     setFailed(null)
@@ -207,7 +252,8 @@ function Shell() {
             ref={web}
             source={{ uri: APP_URL }}
             style={[styles.fill, { backgroundColor: background }]}
-            applicationNameForUserAgent={`TCNPApp/${APP_VERSION}`}
+            // The page reads "TCNPAlerts" at once; what is injected below can arrive after its first script.
+            applicationNameForUserAgent={`TCNPApp/${APP_VERSION}${ALERTS_SUPPORTED ? ' TCNPAlerts/1' : ''}`}
             injectedJavaScriptBeforeContentLoaded={insetScript(insets.bottom)}
             onMessage={event => { void onMessage(event) }}
             onNavigationStateChange={onNavigation}
@@ -217,7 +263,7 @@ function Shell() {
             onHttpError={event => { if (event.nativeEvent.statusCode >= 500 && isAppUrl(event.nativeEvent.url) && !loaded) setFailed(`Server error ${event.nativeEvent.statusCode}`) }}
             // The system can end the page's process to free memory; bring it back.
             onContentProcessDidTerminate={() => web.current?.reload()}
-            onRenderProcessGone={() => web.current?.reload()}
+            onRenderProcessGone={() => { setPageListening(false); web.current?.reload() }}
             originWhitelist={['*']}
             javaScriptEnabled
             domStorageEnabled

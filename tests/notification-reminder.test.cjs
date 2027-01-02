@@ -35,7 +35,7 @@ test('actual login reminder returns after a new login and opens native permissio
  let activeSession = session('login-one'), permission = 'default', connected = false, disabled = false, supported = true, nativeRequests = 0, testNotifications = 0
  const Notification = { get permission() { return permission } }
  let notificationApi = Notification
- let nativeApp = false, failTest = null
+ let nativeApp = false, nativeAlerts = false, failTest = null
  let cryptoApi = require('node:crypto').webcrypto
  const reminders = compile('lib/notification-reminder.ts')
  const cache = new Map()
@@ -43,7 +43,7 @@ test('actual login reminder returns after a new login and opens native permissio
   pushSupport: () => supported ? 'supported' : 'ios-install', pushSupported: () => supported,
   pushSupportMessage: () => 'Open TCNP from your Home Screen to turn on notifications.',
   blockedHelp: () => 'Notifications are blocked in this browser. Allow them in the site settings.',
-  pushDisabled: () => disabled, devicePushConnected: async () => connected,
+  pushDisabled: () => disabled, devicePushConnected: async () => connected, devicePermission: async () => permission,
   enableDevicePush: async onProgress => {
    nativeRequests++; permission = 'granted'
    onProgress?.('Connecting this device…')
@@ -61,7 +61,7 @@ test('actual login reminder returns after a new login and opens native permissio
    if (name === '@/components/ui/button') return load('components/ui/button.tsx')
    if (name === '@/lib/utils') return { cn: require('clsx').clsx }
    if (name === '@/lib/device-push') return push
-   if (name === '@/lib/native-shell') return { isNativeShell: () => nativeApp, isDesktopShell: () => false }
+   if (name === '@/lib/native-shell') return { isNativeShell: () => nativeApp, isDesktopShell: () => false, hasNativeAlerts: () => nativeAlerts }
    if (name === '@/lib/notification-reminder') return reminders
    if (name === '@/lib/supabase/client') return { createClient: () => ({ auth: { getSession: async () => ({ data: { session: activeSession } }) } }) }
   } }), { window: dom.window, document, navigator: dom.window.navigator, Notification: notificationApi, localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, crypto: cryptoApi }))
@@ -135,22 +135,45 @@ test('actual login reminder returns after a new login and opens native permissio
   assert.equal(visible(), false)
   assert.equal(nativeRequests, 1)
  })
- await t.test('the Android app says once how to be alerted with the app closed, and keeps it in Settings', async () => {
+ await t.test('the Android app officers have now shows no notice on opening, and Settings says it in one line', async () => {
   nativeApp = true; supported = false
-  const words = /use Chrome for now: open Chrome, go to tcnp\.vercel\.app, sign in, install TCNP.*turn on notifications\. Keep this app as well if you share your location with the phone locked/
   const Notice = load('components/notifications/NativeAlertsNotice.tsx').NativeAlertsNotice
   await mount(Notice)
-  assert.match(document.body.textContent, words)
-  assert.equal(button('Enable notifications'), undefined)
-  await act(async () => button('Got it').click())
-  assert.equal(document.querySelector('[role=dialog]'), null)
-  await mount(Notice)
-  assert.equal(document.querySelector('[role=dialog]'), null, 'once only')
+  assert.equal(document.querySelector('[role=dialog]'), null, 'nothing to do there, so nothing is shown')
   await mount(load('components/notifications/DeviceNotificationControl.tsx').DeviceNotificationControl)
-  assert.match(document.body.textContent, words)
+  assert.match(document.body.textContent, /Alerts show while TCNP is open\. Update the app to get them when it is closed\./)
+  // They chose the app: it never sends them to the website or another browser.
+  for (const file of ['components/notifications/NativeAlertsNotice.tsx', 'components/notifications/DeviceNotificationControl.tsx']) assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /vercel\.app|open Chrome|install TCNP from/)
   nativeApp = false; supported = true
   const layout = fs.readFileSync('app/(dashboard)/layout.tsx', 'utf8')
   assert.match(layout, /\{canMountTracker && nativeShell && <ErrorBoundary name="NativeAlertsNotice" fallback=\{null\}><NativeAlertsNotice \/>/)
+ })
+ await t.test('the newer Android app asks once, in two lines, to switch alerts on, and not when the phone already allows them', async () => {
+  nativeApp = true; nativeAlerts = true; permission = 'default'; connected = false; disabled = false
+  const before = nativeRequests
+  const until = async done => { for (let i = 0; i < 1000 && !done(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) }) }
+  const Notice = load('components/notifications/NativeAlertsNotice.tsx').NativeAlertsNotice
+  const dialog = () => document.querySelector('[role=dialog]')
+  await mount(Notice); await until(dialog)
+  assert.equal(dialog().textContent, 'Turn on alertsGet TCNP alerts on this phone, even when the app is closed.Turn on')
+  await act(async () => button('Turn on').click()); await until(() => !dialog())
+  assert.equal(nativeRequests, before + 1)
+  assert.equal(dialog(), null)
+  await mount(load('components/notifications/DeviceNotificationControl.tsx').DeviceNotificationControl)
+  await until(() => button('Send test notification'))
+  assert.match(document.body.textContent, /even when TCNP is closed\.$|even when TCNP is closed\.Send test/)
+  assert.ok(button('Send test notification')); assert.ok(button('Turn off on this device'))
+  dom.window.localStorage.clear()
+  await mount(Notice); for (let i = 0; i < 20; i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)) })
+  assert.equal(dialog(), null, 'allowed already')
+  // A phone that was sent to Chrome by the older app is told once, briefly.
+  dom.window.localStorage.setItem('tcnp-native-alerts-notice-seen', 'true')
+  await mount(Notice); await until(dialog)
+  assert.equal(dialog().textContent, 'Alerts now come from this appTurn off TCNP notifications in Chrome on this phone, or they come twice.Got it')
+  await act(async () => button('Got it').click())
+  await mount(Notice); assert.equal(dialog(), null, 'once only')
+  dom.window.localStorage.clear()
+  nativeApp = false; nativeAlerts = false; nativeRequests = before
  })
  await t.test('a browser without the Notification API safely displays Home Screen/support guidance', async () => {
   disabled = false; supported = false; notificationApi = undefined; cryptoApi = {}; activeSession = session('login-five')

@@ -27,6 +27,26 @@ the Home Screen exactly as before; nothing here changes that.
 5. Switching sharing off, signing out, or another officer signing in on the
    same phone stops it.
 
+## How alerts work in the app (Android, from 1.0.3)
+
+The app has push of its own, in `modules/tcnp-push`, with no Firebase project.
+
+1. The officer taps Enable (or Android already allows TCNP). The page gives the
+   app TCNP's public push key, and Google Play services returns a web push
+   address, just as it does for Chrome.
+2. The page saves that address through `/api/notifications/devices`, like any
+   browser's. The server needs to know nothing about the app.
+3. A push wakes only `PushReceiver`, also with the app closed or the phone
+   asleep. It opens the sealed message and shows the alert.
+4. Signing out removes the address on the phone first, then on the server.
+
+The library that talks to Play services is UnifiedPush's embedded distributor
+(LGPL 2.1). A phone without Play services has alerts only while TCNP is open.
+After a "Force stop" in Settings, Android delivers nothing until TCNP is opened.
+
+`.github/workflows/android-app.yml` builds the app and tries all of this on a
+virtual phone with Google's real push service (`e2e/push.mjs`).
+
 ## Commands
 
 ```bash
@@ -80,5 +100,5 @@ for the Apple account during the build and can submit to TestFlight with
   cannot be changed afterwards.
 - The database migration `supabase/migrations/20261127100000_location_device_tokens.sql`
   must be applied, or the app cannot start sharing.
-- Notifications with the app closed are not in this version (they need a
-  Firebase project for Android and the Apple account for iPhone).
+- On iPhone, alerts with the app closed need the Apple account; officers use the
+  Home Screen app there, which has them.
