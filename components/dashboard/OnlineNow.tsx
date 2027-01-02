@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
 import { Button } from "@/components/ui/button"
@@ -34,6 +35,9 @@ function teamLabel(team: string | null) {
  * the tab is on screen (React Query pauses the interval in the background),
  * so it adds no always-on polling. `refreshKey` ties it to the page's
  * Refresh button.
+ *
+ * Tapping anyone else opens the programme chat with them mentioned, ready to
+ * be written to. Only their id goes in the address, never a name.
  */
 export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: string | null; refreshKey?: number }) {
   const [expanded, setExpanded] = useState(false)
@@ -76,7 +80,7 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
               </span>
             )}
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Officers with the app open in the last few minutes</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Officers with the app open in the last few minutes. Tap a name to message them in the programme chat.</p>
         </div>
         {(hidden > 0 || expanded) && list.length > COLLAPSED_COUNT && (
           <Button variant="ghost" size="sm" className="min-h-11 shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
@@ -99,8 +103,8 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
             {visible.map(officer => {
               const isMe = officer.id === currentUserId
               const detail = [officer.oscar, teamLabel(officer.team)].filter(Boolean).join(" · ")
-              return (
-                <li key={officer.id} className="flex max-w-full items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3">
+              const chip = (
+                <>
                   <span className="relative shrink-0">
                     <Avatar className="h-8 w-8">
                       {officer.photo_url && <AvatarImage src={officer.photo_url} alt="" />}
@@ -114,6 +118,17 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
                     </span>
                     {detail && <span className="block truncate text-[11px] leading-tight text-muted-foreground">{detail}</span>}
                   </span>
+                </>
+              )
+              const shape = "flex min-h-11 max-w-full items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3"
+              return (
+                <li key={officer.id} className="max-w-full">
+                  {isMe || !officer.full_name ? <div className={shape}>{chip}</div> : (
+                    <Link href={`/chat?mention=${officer.id}`} aria-label={`Message ${officer.full_name} in the programme chat`}
+                      className={`${shape} transition-colors hover:border-primary/50 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}>
+                      {chip}
+                    </Link>
+                  )}
                 </li>
               )
             })}
