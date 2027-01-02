@@ -38,7 +38,7 @@ function api(options = {}) {
   }
   const calls = []
   const writes = []
-  const rpcCalls = []
+  const rpcCalls = [], roomAlerts = []
   const notifications = new Map()
   let adminCreated = 0
   function result(kind, table, query) {
@@ -113,7 +113,7 @@ function api(options = {}) {
   const admin = load('app/api/admin/chat/route.ts', imports)
   const mentions = load('app/api/chat/mention-notifications/route.ts', imports)
   const request = (body, search = '') => ({ url: `https://app.test/api/admin/chat${search}`, json: async () => body })
-  return { admin, mentions, request, calls, writes, rpcCalls, notifications, adminCreated: () => adminCreated, config }
+  return { admin, mentions, request, calls, writes, rpcCalls, roomAlerts, notifications, adminCreated: () => adminCreated, config }
 }
 
 test('anonymous and inactive accounts cannot moderate or notify', async () => {
@@ -396,10 +396,22 @@ test('an answer tells the author of the message it answers, and says so', async 
   const rows = [...app.notifications.values()]
   assert.deepEqual(rows.map(row => [row.user_id, row.title, row.metadata.kind, row.metadata.sender_id, row.metadata.message_id]), [[MEMBER, 'Ada Obi replied to you', 'reply', CALLER, MESSAGE]])
   assert.match(rows[0].metadata.url, new RegExp(`^/chat\\?highlight=${MESSAGE}&programId=${PROGRAM}`))
+  assert.deepEqual(app.roomAlerts, [{ id: MESSAGE, sender: 'Ada Obi', already: [MEMBER] }], 'the rest of the room is alerted without them')
   // The phone asking again writes nothing new.
   await app.mentions.POST(app.request({ messageId: MESSAGE }))
   assert.equal(app.notifications.size, 1)
   assert.equal(app.calls.some(call => call.table === 'notifications' && call.action === 'select'), false, 'no search through everybody\'s notifications')
+})
+
+test('an ordinary message alerts the room, a restricted or refused one does not', async () => {
+  const app = api({ fullName: 'Ada Obi' })
+  Object.assign(app.config.message, { mentions: [], reply_to_id: null, is_private: false })
+  assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 200)
+  assert.deepEqual(app.roomAlerts, [{ id: MESSAGE, sender: 'Ada Obi', already: [] }]); assert.equal(app.notifications.size, 0)
+  app.config.message.is_private = true
+  await app.mentions.POST(app.request({ messageId: MESSAGE })); assert.equal(app.roomAlerts.length, 1)
+  app.config.message.is_private = false; app.config.allowed = false
+  assert.equal((await app.mentions.POST(app.request({ messageId: MESSAGE }))).status, 404); assert.equal(app.roomAlerts.length, 1)
 })
 
 test('one alert each: the answered officer who is also mentioned is told of the mention', async () => {

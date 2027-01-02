@@ -104,6 +104,7 @@ test('real notification banner, inbox and feedback controls work together withou
  const React = require('react'), { act } = React, { createRoot } = require('react-dom/client')
  let documentHasFocus = true, rows = [], writeError = null, deletes = [], sounds = [], vibrations = [], routes = [], muted = false
  const systemAlerts = [], badges = [], reads = [], marks = [], asked = []
+ let chatChoices = { supported: false, rooms: {} }
  const native = { opened: null, arrived: null }
  let trayClosed = [], openedFromTray = null, pushConnected = false, desktop = false, writeHold = null
  const audioListeners = new Set(), toastListeners = new Set(), toasts = new Map(), channels = [], errors = [], workerListeners = new Set()
@@ -151,6 +152,8 @@ test('real notification banner, inbox and feedback controls work together withou
   if (name === 'next/navigation') return { useRouter: () => router, usePathname: () => '/chat' }
   if (name === '@/lib/device-push') return { devicePushConnected: async () => pushConnected, syncAppBadge: async count => { badges.push(count) }, closeDeviceNotifications: async tags => { trayClosed.push(...tags) }, takeOpenedNotification: async () => openedFromTray }
   if (name === '@/lib/native-shell') return { isDesktopShell: () => desktop, isNativeShell: () => false, onNativeAlertOpened: listener => { native.opened = listener; return () => { native.opened = null } }, onNativeAlertArrived: listener => { native.arrived = listener; return () => { native.arrived = null } } }
+  if (name === '@tanstack/react-query') return { useQueryClient: () => ({}) }
+  if (name === '@/hooks/useChatAlertChoices') return { chatAlertChoicesFor: async () => chatChoices, roomAlerts: (choices, room, belongs) => choices.rooms[room] ?? choices.rooms['*'] ?? belongs }
   if (name === '@/lib/services/system-notification') return { showSystemNotification: async (title, options) => systemAlerts.push({ title, ...options }) }
   if (name === 'sonner') return { toast }
   if (name === '@/lib/utils') return { cn: require('clsx').clsx }
@@ -305,6 +308,17 @@ test('real notification banner, inbox and feedback controls work together withou
   await act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: message }))
   assert.equal(systemAlerts.length, 1)
   assert.ok(systemAlerts[0].onClickUrl.includes('programId=program'))
+  // A connected phone has it from the server, once the server sends these at all.
+  const PROGRAM_ID = '00000000-0000-4000-8000-000000000009', again = n => act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: { ...message, id: `chat-${n}`, program_id: PROGRAM_ID } }))
+  pushConnected = true
+  await again('two'); assert.equal(systemAlerts.length, 2, 'not yet on this database')
+  chatChoices = { supported: true, rooms: {} }
+  await again('three'); assert.equal(systemAlerts.length, 2)
+  // Switched off here: silent in every way, whether or not the phone is connected.
+  pushConnected = false; chatChoices = { supported: true, rooms: { [`program:${PROGRAM_ID}`]: false } }
+  const banners = toasts.size
+  await again('four'); assert.equal(systemAlerts.length, 2); assert.equal(toasts.size, banners)
+  chatChoices = { supported: false, rooms: {} }; toasts.clear()
   documentHasFocus = true
   await act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: { ...message, mentions: ['officer'] } }))
   assert.equal(toasts.size, 1)
