@@ -453,6 +453,24 @@ test('real notification banner, inbox and feedback controls work together withou
   unreadRooms.clearChatRoomOnScreen(roomId)
  })
 
+ await t.test('Mark all read covers what the panel shows, also an alert realtime missed', async () => {
+  await clear()
+  const older = alertRow('older', { kind: 'mission_request' }, { created_at: '2030-01-01T00:00:00.000Z' })
+  rows = [older]
+  await act(async () => dom.window.dispatchEvent(new dom.window.Event('online')))
+  await until(() => document.getElementById('notification-bell').getAttribute('aria-label') === 'Notifications (1 unread)')
+  await act(async () => document.getElementById('notification-bell').click())
+  const missed = alertRow('missed-row', { kind: 'mission_request' }, { created_at: '2030-01-01T00:00:03.000Z' })
+  rows = [missed, older]
+  const tab = [...document.querySelectorAll('#notification-panel button')].find(node => /^Unread/.test(node.textContent))
+  await act(async () => tab.click())
+  await until(() => document.getElementById('notification-panel').textContent.includes('Alert missed-row'))
+  await act(async () => button('Mark all read').click())
+  await until(() => marks.length)
+  assert.equal(marks.at(-1)['created_at<='], missed.created_at)
+  await act(async () => document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape' })))
+ })
+
  await t.test('an emergency that arrives while Mark all read is being saved stays unread and in the tray', async () => {
   await clear()
   const before = alertRow('before', { kind: 'mission_request' }, { created_at: '2030-01-01T00:00:00.000Z' })

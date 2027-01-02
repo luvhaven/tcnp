@@ -341,10 +341,11 @@ export function useNotifications() {
 
   /**
    * Every alert up to the newest one on screen. One that arrives while this is
-   * being saved stays unread and in the tray: nobody has seen it yet.
+   * being saved stays unread and in the tray: nobody has seen it yet. `shown`:
+   * rows the open panel read by itself, which can be newer than the ones here.
    */
-  const markAllAsRead = useCallback(async () => {
-    const listed = held.current
+  const markAllAsRead = useCallback(async (shown: AppNotification[] = []) => {
+    const listed = [...held.current, ...shown.filter((row) => !held.current.some((n) => n.id === row.id))]
     if (!userId || listed.length === 0) return
     const unread = listed.filter((n) => !n.is_read)
     const newest = listed.reduce((latest, n) =>

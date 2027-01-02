@@ -292,6 +292,9 @@ test('a refusal is said once and then waits for the officer, not sent every 30 s
   full.cannotWrite = true
   await full.syncService.syncAll({ quiet: true }); await full.syncService.syncAll({ quiet: true })
   assert.deepEqual([full.sent, full.said.length], [['a'], 1], 'also on a phone too full to write it down')
+  full.cannotWrite = false
+  await full.syncService.syncAll({ quiet: true })
+  assert.deepEqual([full.sent, full.refused], [['a'], [['a', 'This journey is already closed.']]], 'written down once the phone can, without sending it again')
   await full.syncService.syncAll({ refused: true })
   assert.deepEqual(full.sent, ['a', 'a'], 'unless the officer asks')
 

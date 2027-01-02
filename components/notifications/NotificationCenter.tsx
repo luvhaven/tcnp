@@ -364,7 +364,7 @@ export default function NotificationCenter() {
   const days = groupByDay(filtered)
   // Afterwards the tab is read again: a change that failed leaves the row as it was.
   const markRead = async (id: string) => { await markAsRead(id); await list.reload() }
-  const markAllRead = async () => { await markAllAsRead(); await list.reload() }
+  const markAllRead = async () => { await markAllAsRead(list.rows); await list.reload() }
   const dismissEvery = async () => {
     const done = await dismissAll()
     if (done) { undo(); list.drop(); await list.reload() }

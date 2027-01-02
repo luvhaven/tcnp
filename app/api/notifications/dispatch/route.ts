@@ -30,6 +30,10 @@ export async function POST(request: Request) {
     }
     return pending
   }
+  // An open page also shows an answer in chat, under this name: with the same
+  // one here the two replace each other, and the officer is alerted once.
+  const pushTag = (notice: any) => notice.metadata?.kind === 'reply' && typeof notice.metadata.message_id === 'string'
+    ? `chat-${notice.metadata.message_id}` : `tcnp-${notice.id}`
   async function deliver(job: any) {
     let delivered = false, code: string | null = null, retry: number | null = null
     const { data: sub, error: subError } = await db.from('device_push_subscriptions').select('*').eq('id', job.subscription_id).maybeSingle()
@@ -45,7 +49,7 @@ export async function POST(request: Request) {
           // What happened, who it is about and what to do, derived from type/kind
           // and the officer's name only: never the stored title or message,
           // which can name a Papa.
-          ...describeNotificationForDevice(notice as any, { names, total: about.total }), tag: `tcnp-${notice.id}`, targetUserId: sub.user_id,
+          ...describeNotificationForDevice(notice as any, { names, total: about.total }), tag: pushTag(notice), targetUserId: sub.user_id,
           notificationId: notice.id, critical: notice.type === 'broken_arrow',
           url: safeNotificationUrl(resolveNotificationRoute(notice as any) ?? (typeof notice.metadata?.url === 'string' ? notice.metadata.url : '/dashboard')),
         }), { vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey }, TTL: 86400, timeout: 5000, urgency: pushUrgency(notice as any) })

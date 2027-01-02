@@ -112,11 +112,12 @@ test('a test that was not sent says so', async () => {
 })
 
 test('dispatcher requires secret, sends generic payload, and expires rejected subscriptions', async () => {
+  let extra = {}
   const calls = [], sent = [], deleted = [], logged = []
   const config = { dispatchSecret: 'valid-secret', publicKey: 'public', privateKey: 'private', subject: 'https://tcnp.vercel.app' }
   const db = {
     rpc: async (name, args) => { calls.push({ name, args }); return { data: name === 'get_device_push_config' ? config : name === 'claim_notification_push' ? [{ id: 'job', lease_id: 'lease', notification_id: 'notice', subscription_id: 'device', attempts: 1 }] : null } },
-    from: table => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'device_push_subscriptions' ? { id: 'device', user_id: 'officer', ...subscription, p256dh: key(65), auth_key: key(16) } : table === 'notifications' ? { id: 'notice', user_id: 'officer', title: 'Sensitive name', metadata: { url: '/chat?programId=program' } } : { is_active: true, activation_status: 'active' } }) }) }), delete: () => ({ eq: async (_, id) => { deleted.push(id); return {} } }) }),
+    from: table => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: table === 'device_push_subscriptions' ? { id: 'device', user_id: 'officer', ...subscription, p256dh: key(65), auth_key: key(16) } : table === 'notifications' ? { id: 'notice', user_id: 'officer', title: 'Sensitive name', metadata: { ...extra, url: '/chat?programId=program' } } : { is_active: true, activation_status: 'active' } }) }) }), delete: () => ({ eq: async (_, id) => { deleted.push(id); return {} } }) }),
   }
   let expired = false
   const route = load('app/api/notifications/dispatch/route.ts', {
@@ -132,6 +133,11 @@ test('dispatcher requires secret, sends generic payload, and expires rejected su
   assert.equal(sent[0].title, 'Chat update'); assert.match(sent[0].body, /read and reply/)
   assert.equal(JSON.stringify(sent[0]).includes('Sensitive name'), false)
   assert.equal(sent[0].url, '/chat?programId=program')
+  assert.equal(sent[0].tag, 'tcnp-notice')
+  extra = { kind: 'reply', message_id: 'message-one' }
+  await route.POST(req('valid-secret'))
+  assert.equal(sent[1].tag, 'chat-message-one', 'the name the open page uses, so an answer alerts once')
+  extra = {}
   assert.deepEqual(logged, [])
   expired = true
   await route.POST(req('valid-secret'))
