@@ -385,20 +385,24 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
     assert.deepEqual(plain([db.writes[0].update.papa_id, db.writes[0].update.music_ministers_program_id]), ['ada', null])
   })
 
-  await t.test('cars from a finished programme are out of the list until asked for, and can still be used again', async () => {
+  await t.test('cars from a finished programme show by default, can be hidden, and can still be used again', async () => {
     const at = (id, name, status, rest) => car(id, { program_id: name, programs: { name, status }, ...rest })
     const all = [at('021', 'Easter', 'archived'), at('022', 'Lent', 'completed', { status: 'maintenance' }), at('023', 'New Year', 'active'), at('024', 'Retreat', 'planning'), car('025'), car('026', { program_id: 'p9', programs: null })]
     const onPage = () => all.map(one => one.call_sign).filter(name => document.querySelector(`[aria-label="Edit ${name}"]`))
     await open({ canManage: true }, all)
+    assert.equal(onPage().length, 6, 'every Cheetah shows, whatever its programme')
+    assert.equal(operations.listed.length, 6)
+    assert.match(document.getElementById('root').textContent, /Programme: Easter/, 'the card says which programme it is from')
+    await act(async () => button('Hide Cheetahs from finished programmes').click())
     assert.deepEqual(onPage(), ['CHEETAH-023', 'CHEETAH-024', 'CHEETAH-025', 'CHEETAH-026'])
     assert.deepEqual(operations.listed.map(one => one.id), ['023', '024', '025', '026'])
     assert.equal(operations.cheetahs.length, 6, 'past allocations still find their car')
     assert.ok(line('CHEETAH-021') && line('CHEETAH-022'), 'Add Cheetahs offers them')
     await act(async () => button('Show 2 from finished programmes').click())
     assert.equal(onPage().length, 6)
-    await act(async () => button('Hide Cheetahs from finished programmes').click())
-    assert.equal(onPage().length, 4)
     await open({ canManage: true }, all.slice(0, 2))
+    assert.equal(onPage().filter(name => /02[12]/.test(name)).length, 2)
+    await act(async () => button('Hide Cheetahs from finished programmes').click())
     assert.match(document.getElementById('root').textContent, /No Cheetahs on a current programme/)
     await open({ canManage: true }, all.slice(2))
     assert.doesNotMatch(document.getElementById('root').textContent, /finished programmes/, 'nothing hidden, nothing to say')

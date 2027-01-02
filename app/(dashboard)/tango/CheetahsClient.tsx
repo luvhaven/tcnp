@@ -156,7 +156,7 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   // Adding starts from the Cheetahs already in the fleet; the empty form is for a new car.
   const [pickerOpen, setPickerOpen] = useState(false)
   const [editingCheetah, setEditingCheetah] = useState<Cheetah | null>(null)
-  const [showFinished, setShowFinished] = useState(false)
+  const [showFinished, setShowFinished] = useState(true)
   const [expandedFlower, setExpandedFlower] = useState<string | null>(null)
 
   const [formData, setFormData] = useState<CheetahFormState>(blankCheetahForm)
@@ -190,8 +190,8 @@ export default function CheetahsClient({ initialCheetahs, initialCheetahsError =
   })
   const cheetahs = useMemo(() => withPapaNames<any>(cheetahsQuery.data ?? [], papaNamesQuery.data ?? []), [cheetahsQuery.data, papaNamesQuery.data])
   const fleetKnown = cheetahsQuery.data !== undefined
-  // Cars from a finished programme are out of the way until asked for. Adding
-  // Cheetahs still offers them, and putting one on a programme brings it back.
+  // Every Cheetah shows, those from finished programmes included: each card names
+  // its programme. They can be put out of the way with one press.
   const finished = cheetahs.filter(onFinishedProgramme)
   const listed = showFinished ? cheetahs : cheetahs.filter(cheetah => !onFinishedProgramme(cheetah))
   // A retired vehicle stays on the list but is not part of the working fleet.
