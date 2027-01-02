@@ -54,7 +54,7 @@ export function compareDenMembers(
     || (a.full_name ?? '').localeCompare(b.full_name ?? '')
 }
 
-export const DEN_TABS = ['overview', 'dashboard', 'plan', 'work', 'roster', 'guests', 'service', 'vendors', 'inventory', 'locations', 'repository', 'reports'] as const
+export const DEN_TABS = ['overview', 'dashboard', 'plan', 'work', 'roster', 'guests', 'vips', 'service', 'vendors', 'inventory', 'locations', 'repository', 'reports'] as const
 
 export type DenTab = (typeof DEN_TABS)[number]
 

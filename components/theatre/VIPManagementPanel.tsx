@@ -82,12 +82,14 @@ function OperationLine({ operation, withName = false }: { operation: VipOperatio
 const levelLabel = (level: string | null | undefined) => level === 'vvip' ? 'VVIP' : level === 'vip' ? 'VIP' : 'Standard'
 
 // Defaults to false so a caller that omits it gets read-only, not an open door.
-export default function VIPManagementPanel({ canManage: legacyCanManage = false, canCheckIn: mayCheckIn = false, theatreId = null }: {
+export default function VIPManagementPanel({ canManage: legacyCanManage = false, canCheckIn: mayCheckIn = false, theatreId = null, programId: fixedProgramId = null }: {
     /** Add, edit and remove people: an admin or the head of Victor. */
     canManage?: boolean
     /** Check people in and out: every member of Victor, as well as those who manage the list. */
     canCheckIn?: boolean
     theatreId?: string | null
+    /** Show this programme only, with no programme picker: the page it sits on has already chosen one (the Den). */
+    programId?: string | null
 }) {
     const supabase = createClient()
     const confirm = useConfirm()
@@ -133,7 +135,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
     })
 
     const appDefaultProgramme = useDefaultProgrammeId()
-    const effectiveProgramId = selectedProgramId || defaultFirst(programs, appDefaultProgramme).find((program: any) => program.status === 'active')?.id || programs[0]?.id || ''
+    const effectiveProgramId = fixedProgramId || selectedProgramId || defaultFirst(programs, appDefaultProgramme).find((program: any) => program.status === 'active')?.id || programs[0]?.id || ''
     const {
         data: loadedVips,
         isError: vipsError,
@@ -498,7 +500,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
 
     return (
         <div className="space-y-6">
-            <Card>
+            {!fixedProgramId && <Card>
                 <CardHeader>
                     <CardTitle>Senior ministers&apos; access</CardTitle>
                     <CardDescription>
@@ -521,7 +523,7 @@ export default function VIPManagementPanel({ canManage: legacyCanManage = false,
                     {programsError && programs.length === 0 && <div role="alert" className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-destructive"><span>The programmes could not be loaded.</span><Button type="button" variant="outline" size="sm" onClick={() => void refetchPrograms()}><RotateCw className="mr-2 h-4 w-4" aria-hidden="true" />Retry</Button></div>}
                     {!programsLoading && !programsError && programs.length === 0 && <p className="mt-3 text-sm text-muted-foreground">There are no programmes yet.</p>}
                 </CardContent>
-            </Card>
+            </Card>}
 
             {effectiveProgramId && (
                 <Card>

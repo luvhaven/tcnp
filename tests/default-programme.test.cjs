@@ -81,6 +81,9 @@ test('every screen that picks a programme for the officer reads the default', ()
     assert.ok(source.split('appDefaultProgramme').length > 2, `${file} uses it`)
   }
   assert.match(fs.readFileSync('app/(dashboard)/dashboard/page.tsx', 'utf8'), /defaultFirst\(\(programData \?\? \[\]\) as any\[\], defaultId\)\[0\]/)
+  // The Den shows the same list read-only, for one programme, to its lead, sub-leads and members on the programme.
+  assert.match(fs.readFileSync('components/den/DenVips.tsx', 'utf8'), /<VIPManagementPanel programId=\{programmeId\} \/>/)
+  assert.match(fs.readFileSync('app/(dashboard)/den/DenClient.tsx', 'utf8'), /canSee=\{denUnit\.canCoordinate \|\| denUnit\.isCommand \|\| \(denUnit\.isMember && activeOnProgramme === true\)\}/)
   assert.match(fs.readFileSync('app/api/chat/rooms/route.ts', 'utf8'), /program\.id === defaultProgramId \? 0 : 1/)
   // The hook lives apart from the plain functions, so helpers and server code can use those without React.
   assert.doesNotMatch(fs.readFileSync('lib/default-programme.ts', 'utf8'), /^import /m)

@@ -6,13 +6,14 @@ import { useSearchParams } from "next/navigation"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import {
   BarChart3, Boxes, CalendarDays, ClipboardCheck, ClipboardList, FileText, FolderOpen, Home,
-  LayoutDashboard, MapPin, Store, Users, UtensilsCrossed, type LucideIcon,
+  LayoutDashboard, MapPin, ShieldCheck, Store, Users, UtensilsCrossed, type LucideIcon,
 } from "lucide-react"
 import { DenProgrammeProvider } from "@/components/den/ChooseProgramme"
 import DenGuide from "@/components/den/DenGuide"
 import DenLocations from "@/components/den/DenLocations"
 import DenMenus from "@/components/den/DenMenus"
 import DenGuests from "@/components/den/DenGuests"
+import DenVips from "@/components/den/DenVips"
 import DenInventory from "@/components/den/DenInventory"
 import DenOverview from "@/components/den/DenOverview"
 import DenPlan from "@/components/den/DenPlan"
@@ -57,6 +58,7 @@ const TAB_LABEL: Record<DenTab, string> = {
   work: "Tasks & Checklists",
   roster: "Roster",
   guests: "Papas & needs",
+  vips: "VIPs",
   service: "Menus & Orders",
   vendors: "Vendors",
   inventory: "Inventory",
@@ -72,6 +74,7 @@ const TAB_ICON: Record<DenTab, LucideIcon> = {
   work: ClipboardList,
   roster: CalendarDays,
   guests: Users,
+  vips: ShieldCheck,
   service: UtensilsCrossed,
   vendors: Store,
   inventory: Boxes,
@@ -407,6 +410,16 @@ export default function DenClient({ initialDens, initialDensError = false, initi
             dens={dens}
             canCoordinate={denUnit.canCoordinate}
             currentUserId={currentUser?.id ?? null}
+          />
+        </TabsContent>
+
+        <TabsContent value="vips">
+          <DenVips
+            programmeId={programmeId}
+            programName={programName}
+            // The Den lead and sub-leads, the members on this programme, and leadership.
+            canSee={denUnit.canCoordinate || denUnit.isCommand || (denUnit.isMember && activeOnProgramme === true)}
+            checking={denUnit.isLoading || (denUnit.isMember && !denUnit.canCoordinate && !denUnit.isCommand && Boolean(programmeId) && activeOnProgramme === null)}
           />
         </TabsContent>
 
