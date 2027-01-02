@@ -31,11 +31,11 @@ const [PROGRAM, PAPA, MESSAGE] = [20, 21, 30].map(uuid)
 const KEY = { publicKey: 'public', privateKey: 'private', subject: 'https://tcnp.example' }
 
 function room({ devices = [], rpcError = null, sendError = null, dead = [] } = {}) {
-  let probes = 0, reads = 0
+  let probes = 0, reads = 0, keyReads = 0
   const pushed = [], asked = [], deleted = []
   const db = {
     rpc: async (name, args) => {
-      if (name === 'get_device_push_config') return { data: KEY, error: null }
+      if (name === 'get_device_push_config') { keyReads++; return { data: KEY, error: null } }
       if (args.target_room === '*') { probes++; return { data: [], error: rpcError } }
       asked.push(plain(args))
       return { data: devices, error: sendError }
@@ -61,7 +61,7 @@ function room({ devices = [], rpcError = null, sendError = null, dead = [] } = {
   })
   const { alertRoom } = load('lib/chat-room-alerts.ts')
   const say = (where, already = [], claim = async () => true) => alertRoom(db, { id: MESSAGE, sender_id: SENDER, program_id: PROGRAM, papa_id: null, team: null, ...where }, 'Ada Obi', already, claim)
-  return { say, pushed, asked, deleted, probes: () => probes, reads: () => reads }
+  return { say, pushed, asked, deleted, probes: () => probes, reads: () => reads, keyReads: () => keyReads }
 }
 const device = (n, user) => ({ id: `d${n}`, user_id: user, endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: 'p', auth_key: 'a' })
 
@@ -106,6 +106,7 @@ test('a burst of messages reads the room once, and a message already sent out is
   await r.say({}); const reads = r.reads()
   await r.say({}, [MEMBER]); assert.equal(r.reads(), reads)
   await r.say({}); assert.deepEqual(r.asked.map(ask => ask.members.includes(MEMBER)), [true, false, true], 'one message’s exceptions stay its own')
+  assert.equal(r.keyReads(), 1, 'the push keys are read once')
   assert.equal(await r.say({}, [], async () => false), 0); assert.equal(r.pushed.length, 3); assert.equal(r.asked.length, 3)
 })
 

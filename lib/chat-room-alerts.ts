@@ -76,6 +76,17 @@ async function roomAlertsInstalled(db: Db): Promise<boolean> {
   return installed
 }
 
+// The server's push keys change only when somebody replaces them.
+type Keys = { subject: string; publicKey: string; privateKey: string }
+let keys: { at: number; value: Keys } | null = null
+async function pushKeys(db: Db): Promise<Keys | null> {
+  if (keys && Date.now() - keys.at < 10 * 60_000) return keys.value
+  const { data, error } = await db.rpc('get_device_push_config')
+  if (error || !data?.publicKey || !data?.privateKey) return null
+  keys = { at: Date.now(), value: data }
+  return data
+}
+
 // A busy room asks who is in it once every half minute, not for each message.
 type People = Awaited<ReturnType<typeof peopleIn>>
 const held = new Map<string, { at: number; people: Promise<People> }>()
@@ -106,8 +117,8 @@ export async function alertRoom(db: Db, message: Message, sender: string, alread
   if (error) throw error
   const devices = (Array.isArray(data) ? data : []) as { id: string; user_id: string; endpoint: string; p256dh: string; auth_key: string }[]
   if (!devices.length) return 0
-  const { data: config, error: configError } = await db.rpc('get_device_push_config')
-  if (configError || !config?.publicKey || !config?.privateKey) return 0
+  const config = await pushKeys(db)
+  if (!config) return 0
 
   const params = new URLSearchParams({ highlight: message.id })
   if (scope.programId) params.set('programId', scope.programId)
