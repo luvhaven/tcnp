@@ -1,13 +1,16 @@
 'use client'
 
 import { startTransition, Suspense, useEffect, useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'next/navigation'
 import { AlertTriangle } from 'lucide-react'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { useChatUnreadRooms } from '@/hooks/useChatUnreadRooms'
 import { useMediaQuery } from '@/hooks/useMediaQuery'
 import { useWarmChats } from '@/hooks/useWarmChats'
+import { getChatRoomMembers } from '@/hooks/useChatConversation'
+import { conversationKey } from '@/lib/chat-conversation'
+import { programChatFor } from '@/lib/chat-mention-room'
 import type { ChatRoomSummary, ChatRoomsResponse } from '@/lib/chat-access'
 import { chatRoomDetail, chatRoomTitle } from '@/lib/chat-room-list'
 import { isPlatformAdministrator } from '@/lib/utils'
@@ -66,11 +69,30 @@ function ChatContent() {
   const requestedTeam = params.get('team')
   const requestedId = params.get('roomId')
   // An officer picked from "Online now": the chat opens with them mentioned.
-  // Without a room in the address, that is the Program chat.
+  // Without a room in the address, that is the Program chat. With several
+  // programmes open it is the one that officer is in (lib/chat-mention-room),
+  // which takes reading who is in each. Once chosen it is kept, so the chat
+  // does not change under what is being typed when a member list refreshes.
   const requestedMention = params.get('mention')
   const namesRoom = Boolean(requestedId || requestedPapa || requestedProgram || requestedTeam)
   const hasRequestedRoom = namesRoom || Boolean(requestedMention)
-  const requestedRoom = !namesRoom ? (requestedMention ? rooms.find(room => room.kind === 'program') : undefined) : rooms.find(room => requestedId ? room.id === requestedId : requestedPapa
+  const programRooms = requestedMention && !namesRoom ? rooms.filter(room => room.kind === 'program') : []
+  const [mentionRoom, setMentionRoom] = useState<{ id: string; requestKey: string } | null>(null)
+  const keptMentionRoom = mentionRoom?.requestKey === requestKey ? programRooms.find(room => room.id === mentionRoom.id) : undefined
+  const memberLists = useQueries({
+    // The conversation reads the same list under the same key, so the chat that opens asks for nothing twice.
+    queries: (keptMentionRoom || programRooms.length < 2 ? [] : programRooms).map(room => ({
+      queryKey: ['chat-room-members', me?.id, conversationKey({ programId: room.programId })],
+      queryFn: ({ signal }: { signal?: AbortSignal }) => getChatRoomMembers({ programId: room.programId }, signal),
+      staleTime: 30_000, retry: 1,
+    })),
+  })
+  const mentionProgramRoom = keptMentionRoom ?? programChatFor(requestedMention ?? '', programRooms, memberLists.map(list =>
+    list.data ? list.data.members.filter(member => !member.removed).map(member => member.id) : list.isError ? null : undefined))
+  if (mentionProgramRoom && mentionProgramRoom.id !== keptMentionRoom?.id) setMentionRoom({ id: mentionProgramRoom.id, requestKey })
+  // Still reading who is in each Program chat.
+  const choosingRoom = mentionProgramRoom === null
+  const requestedRoom = !namesRoom ? mentionProgramRoom ?? undefined : rooms.find(room => requestedId ? room.id === requestedId : requestedPapa
     ? room.papaId === requestedPapa && (!requestedProgram || room.programId === requestedProgram)
     // A program with a team value is its Music Ministers room; without one, the Program chat.
     : requestedProgram ? room.programId === requestedProgram && !room.papaId && room.team === requestedTeam
@@ -121,7 +143,7 @@ function ChatContent() {
     })
   }
   const platform = isPlatformAdministrator(me?.role, me?.has_admin_access)
-  const loading = userLoading || (Boolean(me) && query.isPending)
+  const loading = userLoading || (Boolean(me) && query.isPending) || choosingRoom
   const initialMessage = !selected && !consumedSeeds.includes(requestKey) ? params.get('message') || undefined : undefined
   const initialMention = !selected && !consumedSeeds.includes(requestKey) ? requestedMention || undefined : undefined
   useEffect(() => {
