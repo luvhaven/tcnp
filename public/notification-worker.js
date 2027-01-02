@@ -6,6 +6,8 @@ const BADGE_URL = '/__tcnp_push_badge__'
 // The alert that opened TCNP from closed, for the page to mark as read (lib/device-push.ts).
 const OPENED_URL = '/__tcnp_push_opened__'
 const DEVICES_API = '/api/notifications/devices'
+// How long a chat's alert stays quiet after it was heard (the Android app keeps the same time).
+const ROOM_QUIET_MS = 10 * 60 * 1000
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()))
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim ? self.clients.claim() : Promise.resolve()))
@@ -86,12 +88,27 @@ self.addEventListener('push', event => {
     // Android plays this pattern; iPhone, iPad and desktop use their own system alert.
     if (!options.silent && (payload.critical || feedback.vibration)) options.vibrate = payload.critical ? [200, 100, 200, 100, 400] : [200, 100, 200]
 
+    // A chat's messages share one alert: the first is heard, those of the next
+    // minutes only update it.
+    const room = payload.room === true && !otherAccount
+    if (room) {
+      let heardAt = 0
+      try { heardAt = Number((await self.registration.getNotifications({ tag: options.tag }))[0]?.data?.heardAt) || 0 } catch {}
+      if (!options.silent && !(Math.abs(Date.now() - heardAt) < ROOM_QUIET_MS)) { options.renotify = true; heardAt = Date.now() }
+      options.data.heardAt = heardAt
+    }
+
     await self.registration.showNotification(title, options)
+    // In front, the chat itself shows it; left here it would keep the next one quiet.
+    if (room && focused.length) {
+      try { for (const shown of await self.registration.getNotifications({ tag: options.tag })) shown.close() } catch {}
+    }
 
     if (!otherAccount && !test) {
       // App icon badge, like a messaging app. The page resets it to the true
-      // unread total, and while it is in front it has already counted this one.
-      if (!focused.length) {
+      // unread total, which has no ordinary chat messages in it, and while it is
+      // in front it has already counted this one.
+      if (!focused.length && !room) {
         try {
           const saved = await stored(BADGE_URL)
           const count = (saved ? Number(await saved.text()) || 0 : 0) + 1

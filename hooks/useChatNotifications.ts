@@ -51,7 +51,11 @@ export function useChatNotifications(currentUserId: string | null) {
 
         // A chat this officer switched off: only mentions and replies.
         const choices = await chatAlertChoicesFor(queryClient, currentUserId)
-        if (!isMentioned && !roomAlerts(choices, roomIdOfMessage(msg) ?? '', true)) return
+        if (!isMentioned && !roomAlerts(choices, roomIdOfMessage(msg) ?? '', true)) {
+          if (!msg.reply_to_id || msg.is_private) return
+          const { data: answered } = await (supabase as any).from('chat_messages').select('sender_id').eq('id', msg.reply_to_id).maybeSingle().then((answer: unknown) => answer, () => ({ data: null }))
+          if (answered?.sender_id !== currentUserId) return
+        }
 
         // Skip toast if user is on chat page and not mentioned
         if (isOnChatPage && !document.hidden && document.hasFocus() && !isMentioned) return

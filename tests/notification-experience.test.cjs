@@ -318,6 +318,12 @@ test('real notification banner, inbox and feedback controls work together withou
   pushConnected = false; chatChoices = { supported: true, rooms: { [`program:${PROGRAM_ID}`]: false } }
   const banners = toasts.size
   await again('four'); assert.equal(systemAlerts.length, 2); assert.equal(toasts.size, banners)
+  // An answer to this officer still comes through; one to somebody else does not.
+  const answer = (n, to) => act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: { ...message, id: `chat-${n}`, program_id: PROGRAM_ID, reply_to_id: to } }))
+  const inbox = rows; rows = [...rows, { id: 'mine', sender_id: 'officer' }, { id: 'theirs', sender_id: 'third-officer' }]
+  await answer('five', 'theirs'); assert.equal(systemAlerts.length, 2)
+  await answer('six', 'mine'); assert.equal(systemAlerts.length, 3); systemAlerts.length = 2
+  rows = inbox
   chatChoices = { supported: false, rooms: {} }; toasts.clear()
   documentHasFocus = true
   await act(async () => channels.find(channel => channel.name === 'chat-new-messages').INSERT({ new: { ...message, mentions: ['officer'] } }))

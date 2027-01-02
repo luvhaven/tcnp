@@ -100,6 +100,9 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
   const { choices: alertChoices, choose: chooseAlerts } = useChatAlertChoices(chat.me?.id)
   const [savingAlerts, setSavingAlerts] = useState(false)
   const alertsHere = roomAlerts(alertChoices, roomId, chat.membersData?.belongs !== false)
+  // In this chat only by position, as an admin or a lead, and nothing chosen yet.
+  const onlyWhileOpen = !alertsHere && alertChoices.rooms[roomId] === undefined && alertChoices.rooms['*'] === undefined
+  const alertsTitle = alertsHere ? 'Alerts from this chat are on' : onlyWhileOpen ? 'Alerts from this chat come only while TCNP is open' : 'Alerts from this chat are off'
   const switchAlerts = async () => {
     setSavingAlerts(true)
     try {
@@ -821,7 +824,7 @@ export default function ChatSystem({ programId, papaId, team, initialMessage, ro
         </div>
         <div className="flex shrink-0 items-center">
           <Button ref={searchButtonRef} variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label="Search this conversation" title="Search this conversation" aria-expanded={searchOpen} onClick={() => searchOpen ? closeSearch() : setSearchOpen(true)}><Search aria-hidden="true" className="h-5 w-5" /></Button>
-          {alertChoices.supported && chat.membersData && <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-pressed={alertsHere} aria-label="Alerts from this chat" title={alertsHere ? 'Alerts from this chat are on' : 'Alerts from this chat are off'} disabled={savingAlerts} onClick={() => void switchAlerts()}>{alertsHere ? <Bell aria-hidden="true" className="h-5 w-5" /> : <BellOff aria-hidden="true" className="h-5 w-5 text-muted-foreground" />}</Button>}
+          {alertChoices.supported && chat.membersData && <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-pressed={alertsHere} aria-label="Alerts from this chat" aria-description={alertsTitle} title={alertsTitle} disabled={savingAlerts} onClick={() => void switchAlerts()}>{alertsHere ? <Bell aria-hidden="true" className="h-5 w-5" /> : <BellOff aria-hidden="true" className="h-5 w-5 text-muted-foreground" />}</Button>}
           <Button variant="ghost" size="icon" className="h-10 w-10 rounded-full" aria-label={`${membersLabel} of ${roomLabel}`} title={membersLabel} onClick={() => onOpenMembers ? onOpenMembers() : setMembersOpen(true)}><Users aria-hidden="true" className="h-5 w-5" /></Button>
           {actions}
         </div>

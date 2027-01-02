@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import webPush from 'web-push'
 import { getChatRoomId, MUSIC_CHAT_TEAM, oscarSlugFromChatTeam, parseChatRoomScope, roomAlertTag, type ChatRoomScope } from '@/lib/chat-access'
 import { getAvailableProgramDutyOfficerIds, getChatRemovals, getPapaDutyOfficerIds } from '@/lib/chat-auto-membership'
@@ -10,7 +11,7 @@ import { PLATFORM_ACCESS_FILTER } from '@/lib/utils'
 /**
  * Alerts for ordinary chat messages, straight to the phones of the people in
  * the room (migration 20270112090000). One alert per room: the first is heard,
- * the rest only update it until the room is read. Nothing is stored, and a
+ * those of the next minutes only update it, and reading the room closes it. Nothing is stored, and a
  * device that misses one still finds the message unread in Chat.
  */
 
@@ -63,17 +64,45 @@ function roomWords(scope: ChatRoomScope): string {
   return scope.papaId ? 'a Papa chat' : 'the programme chat'
 }
 
-/** `already`: officers this message alerts by name, as a mention or a reply. */
-export async function alertRoom(db: Db, message: Message, sender: string, already: Iterable<string>): Promise<number> {
+const missing = (error: { code?: string } | null) => error?.code === 'PGRST202' || error?.code === '42883'
+let installed = false, askedAt = 0
+/** Whether this database has the function yet; asked before anything else is read. */
+async function roomAlertsInstalled(db: Db): Promise<boolean> {
+  if (installed) return true
+  if (Date.now() - askedAt < 5 * 60_000) return false
+  const { error } = await db.rpc('chat_alert_devices', { target_room: '*', members: [], others: [] })
+  if (error && !missing(error)) throw error
+  installed = !error; askedAt = Date.now()
+  return installed
+}
+
+// A busy room asks who is in it once every half minute, not for each message.
+type People = Awaited<ReturnType<typeof peopleIn>>
+const held = new Map<string, { at: number; people: Promise<People> }>()
+function peopleHeld(db: Db, roomId: string, scope: ChatRoomScope): Promise<People> {
+  const known = held.get(roomId)
+  if (known && Date.now() - known.at < 30_000) return known.people
+  if (held.size > 200) held.clear()
+  const people = peopleIn(db, scope)
+  held.set(roomId, { at: Date.now(), people })
+  people.catch(() => { if (held.get(roomId)?.people === people) held.delete(roomId) })
+  return people
+}
+
+/**
+ * `already`: officers this message alerts by name, as a mention or a reply.
+ * `claim`: false when this message was already sent out, so a phone asking the
+ * server again after a lost answer alerts nobody twice.
+ */
+export async function alertRoom(db: Db, message: Message, sender: string, already: Iterable<string>, claim: () => Promise<boolean>): Promise<number> {
   const scope = parseChatRoomScope({ programId: message.program_id, papaId: message.papa_id, team: message.team })
-  if (!scope) return 0
-  const { members, others } = await peopleIn(db, scope)
-  for (const id of [message.sender_id, ...already]) if (id) { members.delete(id); others.delete(id) }
-  if (!members.size && !others.size) return 0
+  if (!scope || !await roomAlertsInstalled(db) || !await claim()) return 0
   const roomId = getChatRoomId(scope)
-  const { data, error } = await db.rpc('chat_alert_devices', { target_room: roomId, members: [...members], others: [...others] })
-  // Not on this database yet: only mentions and replies alert, as before.
-  if (error?.code === 'PGRST202' || error?.code === '42883') return 0
+  const people = await peopleHeld(db, roomId, scope)
+  const except = new Set([message.sender_id, ...already])
+  const members = [...people.members].filter(id => !except.has(id)), others = [...people.others].filter(id => !except.has(id))
+  if (!members.length && !others.length) return 0
+  const { data, error } = await db.rpc('chat_alert_devices', { target_room: roomId, members, others })
   if (error) throw error
   const devices = (Array.isArray(data) ? data : []) as { id: string; user_id: string; endpoint: string; p256dh: string; auth_key: string }[]
   if (!devices.length) return 0
@@ -85,13 +114,17 @@ export async function alertRoom(db: Db, message: Message, sender: string, alread
   if (scope.papaId) params.set('papaId', scope.papaId)
   if (scope.team) params.set('team', scope.team)
   const words = { title: sender || 'New chat message', body: `Sent a message in ${roomWords(scope)}. Tap to read it.`, tag: roomAlertTag(roomId), room: true, url: `/chat?${params}` }
+  // A phone without a connection gets the newest alert of a chat, not all of
+  // them: Google drops everything it holds for a phone at a hundred, which would
+  // take an urgent alert with it.
+  const topic = createHash('sha256').update(roomId).digest('base64url').slice(0, 32)
   const gone: string[] = []
   let sent = 0
   const send = async (device: typeof devices[number]) => {
     if (!validPushEndpoint(device.endpoint)) return
     try {
       await webPush.sendNotification({ endpoint: device.endpoint, keys: { p256dh: device.p256dh, auth: device.auth_key } }, JSON.stringify({ ...words, targetUserId: device.user_id }), {
-        vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey }, TTL: 4 * 3600, timeout: 5000, urgency: 'high',
+        vapidDetails: { subject: config.subject, publicKey: config.publicKey, privateKey: config.privateKey }, TTL: 4 * 3600, timeout: 5000, urgency: 'high', topic,
       })
       sent++
     } catch (failure) {

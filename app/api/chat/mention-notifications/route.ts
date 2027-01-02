@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { after, NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { checkRateLimit } from '@/lib/security/rate-limit'
+import { checkRateLimit, checkUserRateLimit } from '@/lib/security/rate-limit'
 import { isServerFault } from '@/lib/supabase/error-utils'
 import { isPlatformAdministrator } from '@/lib/utils'
 import { getProgramChatAssignments } from '@/lib/chat-program-membership'
@@ -89,8 +89,10 @@ export async function POST(req: NextRequest) {
     let answeredId: string | null = null
     const alertOthers = () => {
       if (message.is_private) return
-      const already = [...mentionedIds, ...(answeredId ? [answeredId] : [])]
-      after(() => alertRoom(db, message, sender, already).catch(error => console.warn('[chat] Room alert not sent:', error?.code ?? error?.message)))
+      // As many as are told by name below; anyone past that is one of the room.
+      const already = [...(answeredId ? [answeredId] : []), ...mentionedIds].slice(0, MAX_RECIPIENTS)
+      const claim = async () => (await checkUserRateLimit(user.id, `chat-room-alert:${message.id}`, 1, MAX_MESSAGE_AGE_MS)).success
+      after(() => alertRoom(db, message, sender, already, claim).catch(error => console.warn('[chat] Room alert not sent:', error?.code ?? error?.message)))
     }
     if (!mentionedIds.size && !answersId) { alertOthers(); return NextResponse.json({ success: true, recipients: 0 }) }
 

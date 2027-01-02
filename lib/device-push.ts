@@ -384,6 +384,8 @@ export async function disconnectDevicePush(disable = true) {
     const registrations = await navigator.serviceWorker?.getRegistrations().catch(() => []) || []
     for (const reg of registrations) {
       if (!['/', PUSH_SCOPE].includes(new URL(reg.scope).pathname)) continue
+      // Left behind, a chat's alert would keep that chat quiet for the next officer.
+      if (!disable) for (const shown of await reg.getNotifications?.().catch(() => []) ?? []) if (shown.tag?.startsWith('room-')) shown.close()
       const sub = await reg.pushManager?.getSubscription().catch(() => null)
       if (!sub) continue
       // Logout must stay fast; delivery removes expired endpoints if this misses.

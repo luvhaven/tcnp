@@ -30,15 +30,18 @@ const [SENDER, MEMBER, DUTY, LEAD, ADMIN, REMOVED, MENTIONED] = [1, 2, 3, 4, 5, 
 const [PROGRAM, PAPA, MESSAGE] = [20, 21, 30].map(uuid)
 const KEY = { publicKey: 'public', privateKey: 'private', subject: 'https://tcnp.example' }
 
-function room({ devices = [], rpcError = null, dead = [] } = {}) {
+function room({ devices = [], rpcError = null, sendError = null, dead = [] } = {}) {
+  let probes = 0, reads = 0
   const pushed = [], asked = [], deleted = []
   const db = {
     rpc: async (name, args) => {
       if (name === 'get_device_push_config') return { data: KEY, error: null }
+      if (args.target_room === '*') { probes++; return { data: [], error: rpcError } }
       asked.push(plain(args))
-      return { data: devices, error: rpcError }
+      return { data: devices, error: sendError }
     },
     from: table => {
+      reads++
       const answer = { data: table === 'chat_room_memberships' ? [MEMBER, SENDER, REMOVED].map(user_id => ({ user_id })) : table === 'users' ? [{ id: ADMIN }] : [], error: null }
       const chain = { select: () => chain, eq: () => chain, is: () => chain, or: () => chain, delete: () => ({ in: async (_, ids) => { deleted.push(...ids); return { error: null } } }), then: (ok, no) => Promise.resolve(answer).then(ok, no) }
       return chain
@@ -57,8 +60,8 @@ function room({ devices = [], rpcError = null, dead = [] } = {}) {
     '@/lib/utils': { PLATFORM_ACCESS_FILTER: 'x', isPlatformAdministrator: () => false, OFFICER_TEAMS: [{ value: 'team_a' }] },
   })
   const { alertRoom } = load('lib/chat-room-alerts.ts')
-  const say = (where, already = []) => alertRoom(db, { id: MESSAGE, sender_id: SENDER, program_id: PROGRAM, papa_id: null, team: null, ...where }, 'Ada Obi', already)
-  return { say, pushed, asked, deleted }
+  const say = (where, already = [], claim = async () => true) => alertRoom(db, { id: MESSAGE, sender_id: SENDER, program_id: PROGRAM, papa_id: null, team: null, ...where }, 'Ada Obi', already, claim)
+  return { say, pushed, asked, deleted, probes: () => probes, reads: () => reads }
 }
 const device = (n, user) => ({ id: `d${n}`, user_id: user, endpoint: `https://fcm.googleapis.com/fcm/send/${n}`, p256dh: 'p', auth_key: 'a' })
 
@@ -82,6 +85,7 @@ test('the alert names the sender and the kind of chat, one per room, and opens t
   const { to, options, ...words } = r.pushed[0]
   assert.deepEqual(words, { title: 'Ada Obi', body: 'Sent a message in a Papa chat. Tap to read it.', tag: `room-papa:${PAPA}`, room: true, url: `/chat?highlight=${MESSAGE}&programId=${PROGRAM}&papaId=${PAPA}`, targetUserId: MEMBER })
   assert.equal(options.urgency, 'high')
+  assert.match(options.topic, /^[A-Za-z0-9_-]{32}$/, 'a phone without a connection keeps the newest per chat')
   assert.equal(r.pushed[1].targetUserId, DUTY)
 })
 
@@ -89,8 +93,20 @@ test('phones that are gone are removed, others stay, and a database without the 
   const r = room({ devices: [device(1, MEMBER), device(2, DUTY), device(3, DUTY)], dead: [[device(1).endpoint, 410], [device(2).endpoint, 500]] })
   assert.equal(await r.say({}), 1)
   assert.deepEqual(r.deleted, ['d1'])
-  assert.equal(await room({ rpcError: { code: 'PGRST202' } }).say({}), 0)
-  await assert.rejects(room({ rpcError: { code: '57014' } }).say({}))
+  const before = room({ rpcError: { code: 'PGRST202' } })
+  assert.equal(await before.say({}), 0); assert.equal(await before.say({}), 0)
+  assert.deepEqual([before.reads(), before.probes()], [0, 1], 'one question, and nothing read for each message')
+  const unsure = room({ rpcError: { code: '57014' } })
+  await assert.rejects(unsure.say({})); await assert.rejects(unsure.say({})); assert.equal(unsure.probes(), 2, 'no answer is not a no')
+  await assert.rejects(room({ sendError: { code: '57014' } }).say({}))
+})
+
+test('a burst of messages reads the room once, and a message already sent out is not sent again', async () => {
+  const r = room({ devices: [device(1, MEMBER)] })
+  await r.say({}); const reads = r.reads()
+  await r.say({}, [MEMBER]); assert.equal(r.reads(), reads)
+  await r.say({}); assert.deepEqual(r.asked.map(ask => ask.members.includes(MEMBER)), [true, false, true], 'one message’s exceptions stay its own')
+  assert.equal(await r.say({}, [], async () => false), 0); assert.equal(r.pushed.length, 3); assert.equal(r.asked.length, 3)
 })
 
 test('a choice for one chat comes before the general one, which comes before belonging', () => {
@@ -149,4 +165,28 @@ test('actual PostgreSQL: choices are the officer’s own, and decide which phone
   await assert.rejects(as(MEMBER, `SELECT public.chat_alert_devices('team:a', NULL, NULL)`), /permission denied/)
   for (const bad of ['everything', 'papa:1', `papa:${PAPA}x`, '']) await assert.rejects(choose(MEMBER, bad, false), /check constraint/)
   await assert.rejects(choose(MEMBER, '*', true), /check constraint/)
+})
+
+test('a chat’s browser alert sounds again only after ten minutes or once read, and never counts on the icon', async () => {
+  const handlers = {}, shown = [], stored = new Map(), badges = []
+  let tray = [], now = 1_800_000_000_000, windows = []
+  const registration = {
+    showNotification: async (title, options) => { shown.push(options); tray = tray.filter(item => item.tag !== options.tag); const item = { ...options, close: () => { tray = tray.filter(other => other !== item) } }; tray.push(item) },
+    getNotifications: async ({ tag }) => tray.filter(item => item.tag === tag),
+  }
+  const self = { location: { origin: 'https://tcnp.example' }, registration, addEventListener: (name, fn) => { handlers[name] = fn }, clients: { matchAll: async () => windows }, navigator: { setAppBadge: async count => badges.push(count) } }
+  const cache = { put: async (key, response) => stored.set(key, await response.text()), match: async key => stored.has(key) ? new Response(stored.get(key)) : undefined, delete: async key => stored.delete(key) }
+  class Clock extends Date { static now() { return now } }
+  vm.runInNewContext(fs.readFileSync('public/notification-worker.js', 'utf8'), { self, caches: { open: async () => cache }, Response, URL, Date: Clock })
+  const push = async (extra = { room: true, tag: 'room-team:a' }) => { let pending; handlers.push({ data: { json: () => ({ title: 'Ada', targetUserId: 'o', ...extra }) }, waitUntil: p => { pending = p } }); await pending; return shown.at(-1) }
+
+  windows = [{ url: 'https://tcnp.example/dashboard', focused: true, visibilityState: 'visible', postMessage() {} }]
+  const front = await push(); assert.equal(front.silent, true); assert.equal(tray.length, 0, 'nothing is left to keep the next one quiet')
+  windows = []
+  const first = await push(); assert.equal(first.silent, false); assert.equal(first.renotify, true)
+  now += 60_000; assert.equal((await push()).renotify, undefined); assert.equal(tray.length, 1)
+  now += 9 * 60_000 + 1; assert.equal((await push()).renotify, true, 'ten minutes after it was last heard')
+  tray = []; now += 1000; assert.equal((await push()).renotify, true, 'read or cleared: the next one is heard')
+  assert.deepEqual(badges, [])
+  const other = await push({ tag: 'tcnp-x' }); assert.equal(other.renotify, undefined); assert.deepEqual(badges, [1])
 })
