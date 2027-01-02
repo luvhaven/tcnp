@@ -22,7 +22,25 @@ const shot = name => quietly(() => writeFileSync(`shots/${name}.png`, execFileSy
 
 const logs = [], queue = []
 let device = null, saved = 0, removed = 0
-const send = (to, payload, urgency = 'high') => webPush.sendNotification(to, JSON.stringify(payload), { vapidDetails, TTL: 300, urgency })
+const sendOnce = (to, payload, urgency) => webPush.sendNotification(to, JSON.stringify(payload), { vapidDetails, TTL: 300, urgency })
+// Google can answer "gone" for an address it handed out a moment ago. How long
+// that lasts is printed: the server forgets a phone that is gone.
+const fresh = new Set()
+const send = async (to, payload, urgency = 'high') => {
+  const started = Date.now(), first = !fresh.has(to.endpoint)
+  fresh.add(to.endpoint)
+  for (;;) {
+    try {
+      const answer = await sendOnce(to, payload, urgency)
+      if (Date.now() - started > 900) console.log(`    accepted after ${((Date.now() - started) / 1000).toFixed(1)}s`)
+      return answer
+    } catch (error) {
+      if (!first || error.statusCode !== 410 || Date.now() - started > 60_000) throw error
+      console.log(`    not yet known to Google (${((Date.now() - started) / 1000).toFixed(1)}s)`)
+      await new Promise(done => setTimeout(done, 3000))
+    }
+  }
+}
 const notice = (id, more) => ({ title: `Title ${id}`, body: `Body ${id}`, tag: `tcnp-${id}`, notificationId: id, targetUserId: OFFICER, url: `/journeys?from=${id}`, critical: false, ...more })
 
 createServer(async (request, response) => {
