@@ -26,7 +26,30 @@ internal object PushAlerts {
 
   /** Set while TCNP's screens exist: whether a page is in front and listening, and how to tell it. */
   @Volatile var screen: Screen? = null
-  interface Screen { fun inFront(): Boolean; fun arrived(id: String) }
+  interface Screen { fun inFront(): Boolean; fun arrived(id: String); fun opened() }
+
+  /** The tapped alert not yet handed to the page. */
+  @Volatile private var opened: Map<String, String>? = null
+
+  /** An intent that reached TCNP: kept if it is an alert's tap not seen before. */
+  fun tapped(context: Context, intent: Intent) {
+    val url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotEmpty() } ?: return
+    // One tap opens once. Android hands the same one over again when it brings
+    // TCNP back later, from its icon or the list of recent apps.
+    val at = intent.getLongExtra(EXTRA_AT, 0L)
+    val store = PushStore(context)
+    if (at == store.handled) return
+    store.saveHandled(at)
+    opened = mapOf("url" to url, "id" to (intent.getStringExtra(EXTRA_ID) ?: ""))
+    screen?.opened()
+  }
+
+  /** Hands the tapped alert over, once. */
+  fun takeOpened(): Map<String, String>? {
+    val value = opened
+    opened = null
+    return value
+  }
 
   /** The two kinds the officer finds in the phone's own settings for TCNP. */
   fun prepareChannels(context: Context) {
