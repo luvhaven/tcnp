@@ -137,10 +137,10 @@ test('PostgreSQL takes a call sign only from the journey\'s duty officer; Comman
 test('the Journeys page offers movements only to the journey\'s duty officer', () => {
   const ts = require('typescript'), vm = require('node:vm')
   const load = file => {
-    const module = { exports: {} }
+    const loaded = { exports: {} }
     const code = ts.transpileModule(read(file), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 } }).outputText
-    vm.runInNewContext(code, { module, exports: module.exports, require: name => name.startsWith('@/') ? load(name.slice(2) + '.ts') : require(name) })
-    return module.exports
+    vm.runInNewContext(code, { module: loaded, exports: loaded.exports, require: name => name.startsWith('@/') ? load(name.slice(2) + '.ts') : require(name) })
+    return loaded.exports
   }
   const { callSignsFor, availableCallSigns } = load('components/journeys/next-call-sign.ts')
   const plain = value => JSON.parse(JSON.stringify(value))

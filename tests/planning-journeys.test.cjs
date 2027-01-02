@@ -57,7 +57,7 @@ const JOURNEYS = [
   { id: 'j2', status: 'planned', created_at: '2026-12-01T10:00:00Z', etd: '2026-12-28T11:00:00Z', eta: null, program_id: 'p1', papa_id: 'tolu', papas: { full_name: 'Tolu', title: '' }, origin: 'Theatre', destination: 'Nest', notes: 'Second' },
 ]
 const member = (id, name) => ({ user_id: id, status: 'acknowledged', users: { id, full_name: name, role: 'delta_oscar' } })
-async function openJourneys(t, { teams = async () => ({ ok: true, json: async () => ({ officers: [], duty_officers: [] }) }), send = async () => ({ state: 'received', receipt: { receivedAt: '2026-12-28T09:00:00Z' } }), address = '', answer = () => undefined } = {}) {
+async function openJourneys(t, { teams = async () => ({ ok: true, json: async () => ({ officers: [], duty_officers: [] }) }), send = async () => ({ state: 'received', receipt: { receivedAt: '2026-12-28T09:00:00Z' } }), address = '', answer = () => undefined, as = 'me' } = {}) {
   const db = database(call => answer(call) ?? (call.table === 'journeys' ? { data: call.action === 'select' ? JOURNEYS : [{ id: 'j1' }] }
     : call.table === 'papas_basic' ? { data: [{ id: 'grace', full_name: 'Grace', title: '', program_id: 'p1' }, { id: 'tolu', full_name: 'Tolu', title: '', program_id: 'p1' }] } : { data: [] }))
   const requests = [], changed = []
@@ -66,7 +66,7 @@ async function openJourneys(t, { teams = async () => ({ ok: true, json: async ()
   const page = await mount(t, (h, load) => h(load('app/(dashboard)/journeys/JourneysClient.tsx').default, { initialJourneys: JOURNEYS, initialPrograms: [{ id: 'p1', name: 'Retreat', status: 'active', theatre_id: null }] }), (h, nothing) => ({
     'next/navigation': { useSearchParams: () => new URLSearchParams(address) }, 'next/link': { default: () => null, __esModule: true },
     '@/lib/supabase/client': { createClient: () => db.client },
-    '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: 'me', role: 'admin', has_admin_access: false } }) }, '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() },
+    '@/hooks/useCurrentUser': { useCurrentUser: () => ({ data: { id: as, role: 'admin', has_admin_access: false } }) }, '@/hooks/useHeadedProgrammes': { useHeadedProgrammes: () => new Set() },
     '@/lib/journey-report': { sendJourneyReport: send, isReportableCallSign: sign => sign !== 'cancelled', receiptTime: () => '10:00' },
     '@/components/journeys/JourneyTimelineDialog': nothing, '@/components/journeys/OperationalReadiness': nothing, '@/components/operations/DutyJourneyActions': nothing,
     '@/components/journeys/DutyOfficerPicker': { default: ({ selected, onToggle, loading }) => h('div', { 'data-team': loading ? 'loading' : selected.join(',') }, h('button', { type: 'button', onClick: () => onToggle('new') }, 'Pick officer')), DutyOfficerPicker: ({ selected, onToggle, loading }) => h('div', { 'data-team': loading ? 'loading' : selected.join(',') }, h('button', { type: 'button', onClick: () => onToggle('new') }, 'Pick officer')) },
@@ -115,7 +115,8 @@ test('a duty team that could not be read is said to be unknown, and is not saved
 test('two taps send one report, and a report kept on the phone is not called received', skip, async t => {
   const sent = []
   let answer
-  const { page } = await openJourneys(t, { send: report => { sent.push(report); return new Promise(resolve => { answer = resolve }) } })
+  // Ada is the journey's duty officer: the movements are hers to send.
+  const { page } = await openJourneys(t, { as: 'ada', send: report => { sent.push(report); return new Promise(resolve => { answer = resolve }) } })
   await page.click('Update status of Grace')
   const button = page.buttons('First Course')[0]
   assert.ok(button)
@@ -126,6 +127,17 @@ test('two taps send one report, and a report kept on the phone is not called rec
   await page.act(async () => answer({ state: 'queued' })); await page.settle()
   assert.ok(page.said.some(([kind, message]) => kind === 'warning' && /Outbox/.test(message)), JSON.stringify(page.said))
   assert.ok(!page.said.some(([kind]) => kind === 'success'))
+})
+
+test('Command is offered no movement for a journey, only Broken Arrow and Cancel', skip, async t => {
+  const sent = []
+  const { page } = await openJourneys(t, { send: async report => { sent.push(report); return { state: 'received', receipt: { receivedAt: '2026-12-28T09:00:00Z' } } } })
+  await page.click('Update status of Grace')
+  for (const sign of ['First Course', 'Cocktail', 'Chapman', 'Dessert']) assert.equal(page.buttons(sign).length, 0, sign)
+  assert.equal(page.buttons('Broken Arrow').length, 1)
+  assert.equal(page.buttons('Cancel journey').length, 1)
+  assert.match(page.text(), /Only the duty officer sends the call signs for this journey, from My Operations\./)
+  assert.deepEqual(sent, [])
 })
 
 test('an alert about a finished journey opens it once, and leaves the address', skip, async t => {
