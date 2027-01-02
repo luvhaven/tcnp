@@ -23,19 +23,19 @@ private class TapListener : ReactActivityLifecycleListener {
   private var app: Context? = null
 
   override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
-    taken { app = activity?.applicationContext ?: app; activity?.intent }
+    taken(true) { app = activity?.applicationContext ?: app; activity?.intent }
   }
 
   override fun onNewIntent(intent: Intent?): Boolean {
-    taken { intent }
+    taken(false) { intent }
     return false
   }
 
   // Trouble with one tap must never stop TCNP from opening.
-  private fun taken(read: () -> Intent?) {
+  private fun taken(started: Boolean, read: () -> Intent?) {
     try {
       val intent = read() ?: return
-      PushAlerts.tapped(app ?: return, intent)
+      PushAlerts.tapped(app ?: return, intent, started)
     } catch (_: RuntimeException) {}
   }
 }

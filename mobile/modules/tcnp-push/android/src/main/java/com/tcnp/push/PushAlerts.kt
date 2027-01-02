@@ -31,15 +31,20 @@ internal object PushAlerts {
   /** The tapped alert not yet handed to the page. */
   @Volatile private var opened: Map<String, String>? = null
 
-  /** An intent that reached TCNP: kept if it is an alert's tap not seen before. */
-  fun tapped(context: Context, intent: Intent) {
+  /**
+   * An intent that reached TCNP: kept if it is an alert's tap not seen before.
+   * `started`: it is the one TCNP was started with. Android hands that one over
+   * again each time it brings TCNP back, from its icon or the list of recent
+   * apps, and one tap opens once. A tap on the running app is always a new one.
+   */
+  fun tapped(context: Context, intent: Intent, started: Boolean) {
     val url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotEmpty() } ?: return
-    // One tap opens once. Android hands the same one over again when it brings
-    // TCNP back later, from its icon or the list of recent apps.
-    val at = intent.getLongExtra(EXTRA_AT, 0L)
-    val store = PushStore(context)
-    if (at == store.handled) return
-    store.saveHandled(at)
+    if (started) {
+      val at = intent.getLongExtra(EXTRA_AT, 0L)
+      val store = PushStore(context)
+      if (at == store.handled) return
+      store.saveHandled(at)
+    }
     opened = mapOf("url" to url, "id" to (intent.getStringExtra(EXTRA_ID) ?: ""))
     screen?.opened()
   }

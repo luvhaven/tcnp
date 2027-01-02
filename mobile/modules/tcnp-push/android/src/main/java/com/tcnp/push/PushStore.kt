@@ -19,7 +19,7 @@ internal class PushStore(context: Context) {
   /** The officer switched both sound and vibration off in TCNP. */
   val quiet: Boolean get() = prefs.getBoolean("quiet", false)
 
-  /** The last tap that started TCNP (PushAlerts.EXTRA_AT). */
+  /** The tap TCNP was last started with (PushAlerts.EXTRA_AT). */
   val handled: Long get() = prefs.getLong("handled", 0L)
 
   fun keys(): PushKeys? {
