@@ -49,9 +49,12 @@ function tray() {
   const list = shell('dumpsys notification --noredact').split('mArchive')[0]
   return new Map([...list.matchAll(/NotificationRecord\((?=.*pkg=com\.tcnp\.central).*?tag=(\S+).*/g)].map(match => [match[1], match[0]]))
 }
+const running = () => quietly(() => shell(`pidof ${APP}`)).trim()
 /** What the phone wrote about push. */
 function phoneLog() {
-  const own = quietly(() => shell('logcat -d -s UP-FCMD:V C2mRequests:V MessengerIpcClient:V FirebaseReceiver:V TcnpPush:V AndroidRuntime:E')).split('\n')
+  // By process, not by name: the release build shortens the names the push library logs under.
+  const pid = running()
+  const own = [...quietly(() => shell('logcat -d -s AndroidRuntime:E')).split('\n').slice(-40), ...(pid ? quietly(() => shell(`logcat -d --pid=${pid}`)) : '').split('\n').filter(line => !/chromium|cr_|Choreographer|OpenGLRenderer|EGL_emulation|HWUI|Gralloc|libEGL|TrafficStats|nativeloader|Compatibility|ziparchive|\bart\b/i.test(line))]
   const google = quietly(() => shell('logcat -d *:W')).split('\n').filter(line => /InstanceID|Iid|c2dm|GCM|Gcm|Checkin/.test(line) && !/NetworkScheduler|GcmTask/.test(line))
   console.log('phone log:\n' + own.slice(-50).join('\n') + '\nfrom Google:\n' + google.slice(-15).join('\n'))
 }
@@ -88,7 +91,6 @@ function tap(text) {
   shell(`input tap ${(Number(box[1]) + Number(box[3])) >> 1} ${(Number(box[2]) + Number(box[4])) >> 1}`)
   return true
 }
-const running = () => quietly(() => shell(`pidof ${APP}`)).trim()
 const home = () => shell('input keyevent KEYCODE_HOME')
 
 adb('install', '-r', apk)
@@ -101,6 +103,10 @@ shot('1-open')
 console.log('Google Play services', quietly(() => shell('dumpsys package com.google.android.gms | grep versionName')).trim().split('\n')[0])
 const sdk = Number(shell('getprop ro.build.version.sdk'))
 console.log('Android API', sdk)
+// A phone just switched on has not yet told Google it exists, and until then no app on it can register.
+const known = () => /value=\d/.test(quietly(() => shell(`content query --uri content://com.google.android.gsf.gservices --where "name='android_id'"`))) || /Checkin Succeeded|finished with result: SUCCESS/.test(quietly(() => shell('logcat -d -s Checkin:*')))
+for (let i = 0; i < 60 && !known(); i++) await pause(2000)
+console.log('Google knows this phone:', known())
 const enabling = did('enable', 5)
 // Before Android 13 the phone does not ask.
 if (sdk >= 33) await until('Android asks for permission', () => tap(/^Allow$/))

@@ -213,3 +213,11 @@ test('the page knows the app has alerts from its first moment, and never takes a
   assert.equal(shell(`${ANDROID} TCNPApp/1.0.3 TCNPAlerts/1`, undefined, false), false, 'not in the app at all')
   assert.match(fs.readFileSync('mobile/App.tsx', 'utf8'), /TCNPApp\/\$\{APP_VERSION\}\$\{ALERTS_SUPPORTED \? ' TCNPAlerts\/1' : ''\}/)
 })
+
+test('nothing is asked of the activity while Android is still making it', () => {
+  // Doing so stopped the app from opening at all (found on the virtual phones).
+  const source = fs.readFileSync('mobile/modules/tcnp-push/android/src/main/java/com/tcnp/push/TcnpPushPackage.kt', 'utf8')
+  const made = source.slice(source.indexOf('createReactActivityLifecycleListeners'), source.indexOf('private class'))
+  assert.equal(/activityContext[?.]/.test(made.replace(/activityContext: Context\?/, '')), false)
+  assert.match(source, /override fun onCreate\(activity: Activity\?[^]*?activity\?\.applicationContext/)
+})

@@ -13,23 +13,29 @@ import expo.modules.core.interfaces.ReactActivityLifecycleListener
  * it back and delivers the alert at once.
  */
 class TcnpPushPackage : Package {
+  // `activityContext` is the activity while it is still being made. Asking it
+  // for anything at that moment stops TCNP from opening, so it is left alone.
   override fun createReactActivityLifecycleListeners(activityContext: Context?): List<ReactActivityLifecycleListener> =
-    listOf(object : ReactActivityLifecycleListener {
-      private var app: Context? = activityContext?.applicationContext
+    listOf(TapListener())
+}
 
-      override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
-        app = activity?.applicationContext ?: app
-        taken(activity?.intent)
-      }
+private class TapListener : ReactActivityLifecycleListener {
+  private var app: Context? = null
 
-      override fun onNewIntent(intent: Intent?): Boolean {
-        taken(intent)
-        return false
-      }
+  override fun onCreate(activity: Activity?, savedInstanceState: Bundle?) {
+    taken { app = activity?.applicationContext ?: app; activity?.intent }
+  }
 
-      // Trouble with one tap must never stop TCNP from opening.
-      private fun taken(intent: Intent?) {
-        try { PushAlerts.tapped(app ?: return, intent ?: return) } catch (_: RuntimeException) {}
-      }
-    })
+  override fun onNewIntent(intent: Intent?): Boolean {
+    taken { intent }
+    return false
+  }
+
+  // Trouble with one tap must never stop TCNP from opening.
+  private fun taken(read: () -> Intent?) {
+    try {
+      val intent = read() ?: return
+      PushAlerts.tapped(app ?: return, intent)
+    } catch (_: RuntimeException) {}
+  }
 }
