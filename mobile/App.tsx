@@ -248,7 +248,8 @@ function Shell() {
             ref={web}
             source={{ uri: APP_URL }}
             style={[styles.fill, { backgroundColor: background }]}
-            applicationNameForUserAgent={`TCNPApp/${APP_VERSION}`}
+            // The page reads "TCNPAlerts" at once; what is injected below can arrive after its first script.
+            applicationNameForUserAgent={`TCNPApp/${APP_VERSION}${ALERTS_SUPPORTED ? ' TCNPAlerts/1' : ''}`}
             injectedJavaScriptBeforeContentLoaded={insetScript(insets.bottom)}
             onMessage={event => { void onMessage(event) }}
             onNavigationStateChange={onNavigation}

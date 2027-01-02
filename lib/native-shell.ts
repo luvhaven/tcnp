@@ -153,7 +153,9 @@ export async function requestNativeLocationPermission(): Promise<NativeLocationS
  * browser's, so everything else treats the app like any other device.
  */
 export function hasNativeAlerts(): boolean {
-  return isNativeShell() && (window as NativeWindow).__TCNP_NATIVE__?.alerts === true
+  // The app says so twice: in what it injects, which on Android can arrive after
+  // the page's first script, and in its browser name, which is there from the start.
+  return isNativeShell() && ((window as NativeWindow).__TCNP_NATIVE__?.alerts === true || /\bTCNPAlerts\//.test(navigator.userAgent || ''))
 }
 export type NativeAlertPermission = 'granted' | 'denied' | 'undetermined'
 export async function getNativeAlertPermission(): Promise<NativeAlertPermission> {

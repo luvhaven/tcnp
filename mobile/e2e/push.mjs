@@ -51,8 +51,9 @@ function tray() {
 }
 /** What the phone wrote about push. */
 function phoneLog() {
-  const lines = quietly(() => shell('logcat -d')).split('\n').filter(line => /UP-FCMD|C2mRequests|MessengerIpc|FirebaseReceiver|TcnpPush|GCM|Gcm|Fcm|Checkin|AndroidRuntime|FATAL/.test(line) || /^\s+at .*(unifiedpush|tcnp)/.test(line))
-  console.log('phone log:\n' + lines.slice(-70).join('\n'))
+  const own = quietly(() => shell('logcat -d -s UP-FCMD:V C2mRequests:V MessengerIpcClient:V FirebaseReceiver:V TcnpPush:V AndroidRuntime:E')).split('\n')
+  const google = quietly(() => shell('logcat -d *:W')).split('\n').filter(line => /InstanceID|Iid|c2dm|GCM|Gcm|Checkin/.test(line) && !/NetworkScheduler|GcmTask/.test(line))
+  console.log('phone log:\n' + own.slice(-50).join('\n') + '\nfrom Google:\n' + google.slice(-15).join('\n'))
 }
 async function until(what, check, seconds = 45) {
   const started = Date.now()
@@ -98,9 +99,13 @@ await until('the app opens the page and says it has alerts', () => logs.includes
 shot('1-open')
 
 console.log('Google Play services', quietly(() => shell('dumpsys package com.google.android.gms | grep versionName')).trim().split('\n')[0])
+const sdk = Number(shell('getprop ro.build.version.sdk'))
+console.log('Android API', sdk)
 const enabling = did('enable', 5)
-await until('Android asks for permission', () => tap(/^Allow$/))
+// Before Android 13 the phone does not ask.
+if (sdk >= 33) await until('Android asks for permission', () => tap(/^Allow$/))
 await enabling
+phoneLog()
 if (!device?.endpoint.startsWith('https://fcm.googleapis.com/fcm/send/')) throw new Error('unexpected push address')
 await did('connected')
 

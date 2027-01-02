@@ -197,3 +197,17 @@ test('the app officers have now is never sent a message it does not know', async
   assert.equal(await p.push.devicePushConnected(), false); assert.equal(await p.push.devicePermission(), 'denied')
   assert.deepEqual(p.sent, [])
 })
+
+test('the page knows the app has alerts from its first moment, and never takes an older app for a new one', () => {
+  const shell = (userAgent, injected, inApp = true) => load('lib/native-shell.ts', {}, {
+    window: { ...(inApp && { ReactNativeWebView: { postMessage() {} } }), ...(injected && { __TCNP_NATIVE__: injected }) }, navigator: { userAgent },
+  }).hasNativeAlerts()
+  const ANDROID = 'Mozilla/5.0 (Linux; Android 14) Chrome/130 Mobile'
+  // What the app injects can arrive after the page's first script; its name is there from the start.
+  assert.equal(shell(`${ANDROID} TCNPApp/1.0.3 TCNPAlerts/1`), true)
+  assert.equal(shell(`${ANDROID} TCNPApp/1.0.3`, { alerts: true }), true)
+  assert.equal(shell(`${ANDROID} TCNPApp/1.0.2`), false, 'the app officers have now')
+  assert.equal(shell(`${ANDROID} TCNPApp/1.0.2`, { version: '1.0.2' }), false)
+  assert.equal(shell(`${ANDROID} TCNPApp/1.0.3 TCNPAlerts/1`, undefined, false), false, 'not in the app at all')
+  assert.match(fs.readFileSync('mobile/App.tsx', 'utf8'), /TCNPApp\/\$\{APP_VERSION\}\$\{ALERTS_SUPPORTED \? ' TCNPAlerts\/1' : ''\}/)
+})
