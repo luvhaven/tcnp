@@ -56,3 +56,16 @@ export function availableCallSigns(journey: CallSignJourney): string[] {
   signs.push('cancelled')
   return signs
 }
+
+/** The movements: where the Papa is. Only the journey's duty officer reports them. */
+export const MOVEMENT_CALL_SIGNS = ['first_course', 'cocktail', 'chapman', 'dessert']
+
+/**
+ * The dialog's list for this person. Anyone else who may open it (Command, a
+ * Head of Programme) keeps the exceptions: Broken Arrow for an officer who
+ * cannot send it, Cancel, and closing a journey that has no Papa.
+ */
+export function callSignsFor(journey: CallSignJourney, isDutyOfficer: boolean): string[] {
+  const signs = availableCallSigns(journey)
+  return isDutyOfficer ? signs : signs.filter(sign => !MOVEMENT_CALL_SIGNS.includes(sign))
+}
