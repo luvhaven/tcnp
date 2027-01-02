@@ -21,7 +21,7 @@ import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { Button } from '@/components/ui/button'
 
 /** The address parameters that name a room, or belong to the one it names. */
-const ROOM_PARAMS = ['roomId', 'programId', 'program', 'papaId', 'papa', 'team', 'message', 'highlight']
+const ROOM_PARAMS = ['roomId', 'programId', 'program', 'papaId', 'papa', 'team', 'message', 'highlight', 'mention']
 
 function ChatContent() {
   // `isError` is not the same as no user: it means the profile read never
@@ -65,8 +65,12 @@ function ChatContent() {
   const requestedPapa = params.get('papaId') || params.get('papa')
   const requestedTeam = params.get('team')
   const requestedId = params.get('roomId')
-  const hasRequestedRoom = Boolean(requestedId || requestedPapa || requestedProgram || requestedTeam)
-  const requestedRoom = rooms.find(room => requestedId ? room.id === requestedId : requestedPapa
+  // An officer picked from "Online now": the chat opens with them mentioned.
+  // Without a room in the address, that is the Program chat.
+  const requestedMention = params.get('mention')
+  const namesRoom = Boolean(requestedId || requestedPapa || requestedProgram || requestedTeam)
+  const hasRequestedRoom = namesRoom || Boolean(requestedMention)
+  const requestedRoom = !namesRoom ? (requestedMention ? rooms.find(room => room.kind === 'program') : undefined) : rooms.find(room => requestedId ? room.id === requestedId : requestedPapa
     ? room.papaId === requestedPapa && (!requestedProgram || room.programId === requestedProgram)
     // A program with a team value is its Music Ministers room; without one, the Program chat.
     : requestedProgram ? room.programId === requestedProgram && !room.papaId && room.team === requestedTeam
@@ -119,9 +123,10 @@ function ChatContent() {
   const platform = isPlatformAdministrator(me?.role, me?.has_admin_access)
   const loading = userLoading || (Boolean(me) && query.isPending)
   const initialMessage = !selected && !consumedSeeds.includes(requestKey) ? params.get('message') || undefined : undefined
+  const initialMention = !selected && !consumedSeeds.includes(requestKey) ? requestedMention || undefined : undefined
   useEffect(() => {
-    if (active && initialMessage) setConsumedSeeds(previous => previous.includes(requestKey) ? previous : [...previous, requestKey])
-  }, [active?.id, initialMessage, requestKey])
+    if (active && (initialMessage || initialMention)) setConsumedSeeds(previous => previous.includes(requestKey) ? previous : [...previous, requestKey])
+  }, [active?.id, initialMessage, initialMention, requestKey])
 
   const showConversation = hasRequestedRoom && (loading || Boolean(active))
   // Team and Oscar rooms fill themselves; only program rooms have members to manage.
@@ -129,7 +134,7 @@ function ChatContent() {
 
   return <div className="min-w-0">
     <h1 className="sr-only">Chat</h1>
-    {!loading && !roomsUnavailable && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="border-b bg-muted/30 px-4 py-3 text-sm text-muted-foreground">This conversation is unavailable. The programme may be completed, or you may need an invitation. Choose another chat from the list.</p>}
+    {!loading && !roomsUnavailable && hasRequestedRoom && !requestedRoom && !selected && <p role="status" className="border-b bg-muted/30 px-4 py-3 text-sm text-muted-foreground">{namesRoom ? 'This conversation is unavailable. The programme may be completed, or you may need an invitation. Choose another chat from the list.' : 'You are not in an open programme chat, so this officer cannot be mentioned there. Choose another chat from the list.'}</p>}
     {!loading && me && !me.team && !platform && (wide || !showConversation) && <details className="border-b bg-card px-4 py-3"><summary className="cursor-pointer text-sm font-medium">Choose your team</summary><div className="pt-3"><TeamChatRoom joinOnly /></div></details>}
     <ChatWorkspace key={`${me?.id}:${workspaceKey}`} rooms={rooms} selectedRoomId={active?.id ?? null} loading={loading}
       error={userUnavailable ? 'Your account could not be loaded just now. Please retry.'
@@ -137,7 +142,7 @@ function ChatContent() {
         : !me && !userLoading ? 'Sign in to load your conversations.' : null}
       wide={wide} showConversation={showConversation} unread={unread}
       onSelectRoom={selectRoom} onRetry={() => { void (userUnavailable ? refetchUser() : query.refetch()) }}>
-      {active && me && <ErrorBoundary key={`${active.id}:${version}`} fallback={<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><AlertTriangle className="h-6 w-6 text-muted-foreground" /><p className="text-sm">This conversation could not display.</p><div className="flex gap-2">{!wide && <Button variant="ghost" onClick={closeRoom}>All chats</Button>}<Button variant="outline" onClick={() => setVersion(value => value + 1)}>Try again</Button></div></div>}><ChatSystem key={`${me.id}:${active.id}:${version}`} programId={active.programId ?? undefined} papaId={active.papaId ?? undefined} team={active.team ?? undefined} roomLabel={chatRoomTitle(active)} roomDetail={chatRoomDetail(active)} avatar={<ChatRoomAvatar room={active} className="h-10 w-10" />} initialMessage={initialMessage} embedded
+      {active && me && <ErrorBoundary key={`${active.id}:${version}`} fallback={<div role="alert" className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center"><AlertTriangle className="h-6 w-6 text-muted-foreground" /><p className="text-sm">This conversation could not display.</p><div className="flex gap-2">{!wide && <Button variant="ghost" onClick={closeRoom}>All chats</Button>}<Button variant="outline" onClick={() => setVersion(value => value + 1)}>Try again</Button></div></div>}><ChatSystem key={`${me.id}:${active.id}:${version}`} programId={active.programId ?? undefined} papaId={active.papaId ?? undefined} team={active.team ?? undefined} roomLabel={chatRoomTitle(active)} roomDetail={chatRoomDetail(active)} avatar={<ChatRoomAvatar room={active} className="h-10 w-10" />} initialMessage={initialMessage} initialMention={initialMention} embedded
         onBack={wide ? undefined : closeRoom} onOpenMembers={() => setMembersOpen(true)} membersLabel={manages ? 'Manage members' : 'Members'}
         actions={platform ? <AdminChatControls programId={active.programId} papaId={active.papaId} programName={active.kind === 'program' || active.kind === 'papa' ? active.label : active.kind === 'music' ? `${active.label}, ${active.programName}` : null} team={active.team} teamName={active.kind === 'team' || active.kind === 'oscar' ? active.label : null} canManageAll onChanged={() => setVersion(value => value + 1)} /> : null} /></ErrorBoundary>}
     </ChatWorkspace>

@@ -300,3 +300,47 @@ test('a wide screen needs no back button and adds no steps while moving between 
   assert.equal(app.render().engine.props.onBack, undefined)
   assert.equal(app.entries.length, 1)
 })
+
+test('an officer picked from Online now opens the Program chat with them to mention, once', () => {
+  for (const wide of [true, false]) {
+    const app = workspace('mention=officer-nine', [team, papa, program], { wide })
+    const opened = app.render()
+    assert.equal(opened.frame.props.selectedRoomId, program.id)
+    assert.equal(opened.frame.props.showConversation, true)
+    assert.equal(opened.engine.props.programId, 'one')
+    assert.equal(opened.engine.props.papaId, undefined)
+    assert.equal(opened.engine.props.initialMention, 'officer-nine')
+    assert.equal(opened.statuses.length, 0)
+    const key = opened.engine.key
+    app.commitEffects()
+    // Same conversation, not remounted; the mention is not handed over again.
+    assert.equal(app.render().engine.key, key)
+    assert.equal(app.render().engine.props.initialMention, undefined)
+    // Choosing another chat drops the mention from the address.
+    app.render().frame.props.onSelectRoom(team)
+    assert.equal(app.render().engine.props.team, 'wisdom')
+    assert.equal(app.render().engine.props.initialMention, undefined)
+    assert.equal(app.entries.at(-1).query, 'roomId=team%3Awisdom')
+  }
+})
+
+test('a mention with a room in the address is for that room', () => {
+  const rendered = workspace('team=wisdom&mention=officer-nine').render()
+  assert.equal(rendered.frame.props.selectedRoomId, team.id)
+  assert.equal(rendered.engine.props.initialMention, 'officer-nine')
+})
+
+test('with no Program chat to open, a mention says so and opens no other conversation', () => {
+  const rendered = workspace('mention=officer-nine', [team, papa]).render()
+  assert.equal(rendered.engine, undefined)
+  assert.equal(rendered.frame.props.selectedRoomId, null)
+  assert.equal(rendered.statuses.length, 1)
+  assert.match(rendered.statuses[0].props.children, /not in an open programme chat/)
+})
+
+test('Online now links each officer but yourself to the chat, by id only', () => {
+  const card = fs.readFileSync('components/dashboard/OnlineNow.tsx', 'utf8')
+  assert.match(card, /isMe \|\| !officer\.full_name \? <div/)
+  assert.match(card, /href=\{`\/chat\?mention=\$\{officer\.id\}`\}/)
+  assert.doesNotMatch(card, /href=\{[^}]*full_name/)
+})
