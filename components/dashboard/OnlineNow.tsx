@@ -4,7 +4,9 @@ import { useState } from "react"
 import Link from "next/link"
 import { useQuery } from "@tanstack/react-query"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
+import { Loader2, MessageSquare, Phone, PhoneOff } from "lucide-react"
 import { Button } from "@/components/ui/button"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
 import { OFFICER_PRESENCE_REFRESH_MS } from "@/lib/presence"
 
 type OnlineOfficer = {
@@ -28,6 +30,69 @@ function teamLabel(team: string | null) {
   return team ? `Team ${team.charAt(0).toUpperCase()}${team.slice(1)}` : null
 }
 
+const CHIP = "flex min-h-11 max-w-full items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3"
+const ACTION = "flex min-h-14 min-w-[4.5rem] flex-col items-center justify-center gap-1 rounded-lg border px-3 py-2 text-xs font-medium"
+const ACTION_LIVE = "transition-colors hover:border-primary/50 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+
+/**
+ * One officer as a button that offers Message and Call.
+ *
+ * The list carries no phone numbers. This officer's number is asked for when
+ * they are tapped, so Call is a plain phone link by the time it is pressed: a
+ * phone may refuse a call that only starts after a wait.
+ */
+function OfficerActions({ officer, name, children }: { officer: OnlineOfficer; name: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false)
+  const { data: phone, isPending, error } = useQuery({
+    queryKey: ["online-officer-phone", officer.id],
+    queryFn: async () => {
+      const res = await fetch(`/api/officers/online/${officer.id}/phone`, { cache: "no-store" })
+      if (res.status === 404) throw new Error(`${name} is no longer online.`)
+      if (!res.ok) throw new Error("The number could not be loaded. Close this and tap again.")
+      const body = await res.json()
+      return (typeof body.phone === "string" && body.phone) || null
+    },
+    enabled: open,
+    staleTime: 5 * 60_000,
+    retry: 1,
+  })
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button type="button" aria-label={`Message or call ${name}`} className={`${CHIP} text-left ${ACTION_LIVE}`}>
+          {children}
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-auto min-w-44 p-3">
+        <p className="mb-2 truncate text-xs font-semibold">{name}</p>
+        <div className="flex gap-2">
+          <Link href={`/chat?mention=${officer.id}`} aria-label={`Message ${name} in the programme chat`} className={`${ACTION} ${ACTION_LIVE}`}>
+            <MessageSquare className="h-5 w-5" aria-hidden="true" />
+            Message
+          </Link>
+          {phone ? (
+            <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} aria-label={`Call ${name}`} onClick={() => setOpen(false)} className={`${ACTION} ${ACTION_LIVE}`}>
+              <Phone className="h-5 w-5" aria-hidden="true" />
+              Call
+            </a>
+          ) : (
+            <span aria-disabled="true" className={`${ACTION} text-muted-foreground opacity-60`}>
+              {isPending ? <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" /> : <PhoneOff className="h-5 w-5" aria-hidden="true" />}
+              Call
+            </span>
+          )}
+        </div>
+        {!phone && !isPending && (
+          <p role="status" className="mt-2 max-w-44 text-xs text-muted-foreground">
+            {error ? error.message : "No phone number on record."}
+          </p>
+        )}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 /**
  * Who has the app open right now, for every officer's dashboard.
  *
@@ -36,8 +101,9 @@ function teamLabel(team: string | null) {
  * so it adds no always-on polling. `refreshKey` ties it to the page's
  * Refresh button.
  *
- * Tapping anyone else opens the programme chat with them mentioned, ready to
- * be written to. Only their id goes in the address, never a name.
+ * Tapping anyone else offers Message and Call. Message opens the programme
+ * chat with them mentioned, ready to be written to; only their id goes in the
+ * address, never a name. Call dials their number.
  */
 export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: string | null; refreshKey?: number }) {
   const [expanded, setExpanded] = useState(false)
@@ -80,7 +146,7 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
               </span>
             )}
           </h2>
-          <p className="mt-0.5 text-xs text-muted-foreground">Officers with the app open in the last few minutes. Tap a name to message them in the programme chat.</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">Officers with the app open in the last few minutes. Tap a name to message or call them.</p>
         </div>
         {(hidden > 0 || expanded) && list.length > COLLAPSED_COUNT && (
           <Button variant="ghost" size="sm" className="min-h-11 shrink-0 text-xs text-muted-foreground hover:text-foreground" onClick={() => setExpanded(value => !value)} aria-expanded={expanded}>
@@ -120,14 +186,10 @@ export function OnlineNow({ currentUserId, refreshKey = 0 }: { currentUserId: st
                   </span>
                 </>
               )
-              const shape = "flex min-h-11 max-w-full items-center gap-2 rounded-full border bg-background py-1 pl-1 pr-3"
               return (
                 <li key={officer.id} className="max-w-full">
-                  {isMe || !officer.full_name ? <div className={shape}>{chip}</div> : (
-                    <Link href={`/chat?mention=${officer.id}`} aria-label={`Message ${officer.full_name} in the programme chat`}
-                      className={`${shape} transition-colors hover:border-primary/50 hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50`}>
-                      {chip}
-                    </Link>
+                  {isMe || !officer.full_name ? <div className={CHIP}>{chip}</div> : (
+                    <OfficerActions officer={officer} name={officer.full_name}>{chip}</OfficerActions>
                   )}
                 </li>
               )

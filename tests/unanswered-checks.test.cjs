@@ -94,7 +94,7 @@ for (const [name, file, helper, signedOut, refused] of [
 
 const params = { params: Promise.resolve({ id: OFFICER }) }
 const ROUTES = [
-  ['app/api/officers/list/route.ts', 'GET'], ['app/api/officers/online/route.ts', 'GET'],
+  ['app/api/officers/list/route.ts', 'GET'], ['app/api/officers/online/route.ts', 'GET'], ['app/api/officers/online/[id]/phone/route.ts', 'GET'],
   ['app/api/officers/by-program/route.ts', 'GET'], ['app/api/officers/participation/route.ts', 'GET'],
   ['app/api/officers/[id]/details/route.ts', 'GET'], ['app/api/officers/[id]/assignment/route.ts', 'PATCH'],
   ['app/api/officers/toggle-activation/route.ts', 'POST'], ['app/api/flights/route.ts', 'GET'], ['app/api/flights/watch/route.ts', 'GET'],
@@ -243,4 +243,34 @@ test('location: a whole muster on one Wi-Fi can start sharing, and an outage is 
       assert.equal((await route[method](request(body, { method }))).status, 401)
     }
   }
+})
+
+// ─── Calling an officer from "Online now" ───────────────────────────────────
+
+test('a phone number is only given for an officer who is online and listed, and nothing else with it', async t => {
+  quiet(t)
+  const route = 'app/api/officers/online/[id]/phone/route.ts'
+  const online = { ...ACTIVE, is_online: true, last_seen: new Date().toISOString(), is_directory_hidden: false, phone: ' +234 801 234 5678 ', email: 'ada@x.test' }
+  const ask = async (row, id = OTHER) => {
+    const response = await load(route, { read: users({ data: row, error: null }) }).GET(request({}, { method: 'GET' }), { params: Promise.resolve({ id }) })
+    return [response.status, await response.json()]
+  }
+  assert.deepEqual(await ask(online), [200, { phone: '+234 801 234 5678' }])
+  assert.deepEqual(await ask({ ...online, phone: null }), [200, { phone: null }])
+  assert.deepEqual(await ask({ ...online, phone: '  ' }), [200, { phone: null }])
+  for (const gone of [{ is_online: false }, { last_seen: new Date(Date.now() - 10 * 60_000).toISOString() }, { is_directory_hidden: true }]) {
+    assert.deepEqual(await ask({ ...online, ...gone }), [404, { error: 'This officer is no longer online.' }], JSON.stringify(gone))
+  }
+  assert.equal((await ask(online, 'not-an-id'))[0], 400)
+})
+
+test('Online now offers Message and Call on a tap, and carries no numbers in its list', () => {
+  const fs = require('node:fs')
+  const card = fs.readFileSync('components/dashboard/OnlineNow.tsx', 'utf8')
+  assert.match(card, /aria-label=\{`Message or call \$\{name\}`\}/)
+  assert.match(card, /href=\{`\/chat\?mention=\$\{officer\.id\}`\}/)
+  assert.match(card, /href=\{`tel:\$\{phone\.replace\(/)
+  // The number is asked for only once the officer is tapped.
+  assert.match(card, /queryKey: \["online-officer-phone", officer\.id\],[\s\S]*?enabled: open,/)
+  assert.doesNotMatch(fs.readFileSync('app/api/officers/online/route.ts', 'utf8'), /phone/)
 })
