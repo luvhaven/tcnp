@@ -7,7 +7,7 @@ try { ({ PGlite } = require(process.env.CHAT_POSTGRES_RUNTIME || path.resolve('.
 const id = n => `62000000-0000-4000-8000-${String(n).padStart(12, '0')}`
 const migration = name => fs.readFileSync(`supabase/migrations/${name}`, 'utf8')
 const read = file => fs.readFileSync(file, 'utf8')
-const FIX = '20270102090000_call_signs_duty_officer_only.sql'
+const FIX = '20270102130000_call_signs_duty_officer_only.sql'
 const DO = id(1), SECOND_DO = id(2), COMMAND = id(3), ADMIN = id(4), ALPHA_HEAD = id(5), NEST_ON_TEAM = id(6)
 const NEST_OFF_TEAM = id(7), VICTOR_HEAD = id(8), DECLINED_DO = id(9), INACTIVE_ADMIN = id(20), QA_DO = id(21), QA_COMMAND = id(22)
 const PROGRAMME = id(50), PAPA = id(51), LEGACY_LEAD = id(23), OUTSIDER = id(24), DO_WHO_IS_ADMIN = id(25)

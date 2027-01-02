@@ -72,7 +72,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
       toast.success(
         level === "sub_lead"
           ? `${member.full_name ?? "Officer"} is now a Sub-Team Lead`
-          : `${member.full_name ?? "Officer"} is now a Team Member`,
+          : `${member.full_name ?? "Officer"} is no longer a Sub-Team Lead`,
       )
     },
     onError: (error) => notifyError(error, "Could not change this officer's level"),
@@ -150,7 +150,7 @@ export default function DenTeam({ canManage, onOpenProfile }: Props) {
                       disabled={setLevel.isPending}
                       onClick={() => setLevel.mutate({ member, level: member.level === "sub_lead" ? "member" : "sub_lead" })}
                     >
-                      {member.level === "sub_lead" ? "Make member" : "Make sub-lead"}
+                      {member.level === "sub_lead" ? "Remove sub-lead" : "Make sub-lead"}
                     </Button>
                   )}
                 </li>

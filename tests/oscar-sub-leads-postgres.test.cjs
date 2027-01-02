@@ -265,4 +265,66 @@ test('actual PostgreSQL: sub-leads in every Oscar, and leads everywhere', { skip
       assert.equal(await opens(TANGO_A, null, null, 'swift'), true, 'team rooms belong to no programme')
     }
   })
+
+  await t.test('a Sub-Team Lead is removed by the Team Lead, an open programme\'s HOP, or leadership', async () => {
+    const REMOVAL = read('20270102120000_sub_lead_removal')
+    for (const statement of REMOVAL.replace(/--.*$/gm, '').match(/\b(?:DELETE FROM public\.|UPDATE public\.)[^;]*;/g) ?? []) assert.match(statement, /WHERE/, statement)
+    await db.exec(REMOVAL)
+    await db.exec(REMOVAL) // repeatable
+    await clearDecisions()
+    await db.exec(`UPDATE programs SET status = 'active', hop_user_id = '${ALPHA_B}' WHERE id = '${CRUSADE}'`)
+    const HOP = ALPHA_B
+    const decisions = async () => (await rows('SELECT 1 FROM oscar_sub_lead_decisions')).length
+    const listed = async who => (await as(who, 'SELECT user_id, unit_slug, set_by_leadership FROM oscar_sub_leads()')).map(row => `${row.unit_slug}:${row.user_id}${row.set_by_leadership ? ':leadership' : ''}`).sort()
+
+    // The Team Lead undoes leadership's appointment, and the choice is theirs again.
+    await setSub(HOC, ALPHA_A, true)
+    assert.deepEqual([(await team(ALPHA_LEAD))[ALPHA_A].set_by_leadership, (await team(ALPHA_LEAD))[ALPHA_A].can_change], [true, true])
+    assert.equal(await setSub(ALPHA_LEAD, ALPHA_A, false), 'member')
+    assert.deepEqual([await level(ALPHA_A), await titles(ALPHA_A), await decisions()], [{ access_level: 'member', managed_by_legacy: true }, [], 0])
+    assert.equal(await setSub(ALPHA_LEAD, ALPHA_A, true), 'sub_lead')
+    // Leadership's removal still stands.
+    await setSub(ADMIN, ALPHA_A, false)
+    await refused(setSub(ALPHA_LEAD, ALPHA_A, true), /Leadership has decided/)
+    assert.equal((await team(ALPHA_LEAD))[ALPHA_A].can_change, false)
+    // A direct write is held as before.
+    await setSub(ADMIN, ALPHA_A, true)
+    await refused(as(ALPHA_LEAD, `UPDATE unit_memberships SET access_level = 'member' WHERE user_id = '${ALPHA_A}' RETURNING id`), /Leadership has decided/)
+    await clearDecisions()
+
+    // Not another Oscar's Team Lead, and not an ordinary officer.
+    await setSub(TANGO_LEAD, TANGO_A, true, 'tango')
+    await setSub(ALPHA_LEAD, ALPHA_A, true)
+    for (const who of [ALPHA_LEAD, ALPHA_A, TANGO_A, COMMAND, DELTA]) await refused(setSub(who, TANGO_A, false, 'tango'), /Only the Team Lead, a programme's HOP/)
+    assert.deepEqual(await listed(TANGO_A), [])
+    assert.deepEqual(await listed(ALPHA_LEAD), [`alpha:${ALPHA_A}`], 'a Team Lead: their own Oscar')
+    assert.deepEqual(await listed(TANGO_LEAD), [`tango:${TANGO_A}`])
+
+    // The HOP of an open programme removes in any Oscar, and appoints nobody.
+    const everyone = [`alpha:${ALPHA_A}`, `november_den:${DEN_SUB}`, `tango:${TANGO_A}`]
+    assert.deepEqual(await listed(HOP), everyone)
+    assert.deepEqual(await listed(ADMIN), everyone)
+    assert.deepEqual(await listed(HOC), everyone)
+    await refused(setSub(HOP, TANGO_A, true, 'tango'), /Only the Team Lead, an administrator/)
+    await refused(setSub(HOP, ALPHA_LEAD, false), /already the Team Lead/)
+    let seen = await team(HOP)
+    assert.deepEqual([seen[ALPHA_A].can_change, seen[HOP].can_change, seen[ALPHA_LEAD].can_change], [true, false, false], 'sub-leads only')
+    assert.equal(await setSub(HOP, TANGO_A, false, 'tango'), 'member')
+    assert.deepEqual([await titles(TANGO_A, CRUSADE), await decisions()], [[], 0], 'not a decision: the Team Lead may appoint again')
+    assert.equal(await setSub(TANGO_LEAD, TANGO_A, true, 'tango'), 'sub_lead')
+    await setSub(TANGO_LEAD, TANGO_A, false, 'tango')
+    // Also one leadership appointed.
+    await setSub(ADMIN, TANGO_A, true, 'tango')
+    assert.deepEqual(await listed(HOP), [everyone[0], everyone[1], `${everyone[2]}:leadership`])
+    assert.equal(await setSub(HOP, TANGO_A, false, 'tango'), 'member')
+    assert.equal(await decisions(), 0)
+    assert.equal((await sent(TANGO_A)).filter(row => !/Sub-Team Lead/.test(row.title)).length, 0, 'no alert for a removal')
+
+    // The right ends with the programme.
+    await db.exec(`UPDATE programs SET status = 'completed' WHERE id = '${CRUSADE}'`)
+    await refused(setSub(HOP, ALPHA_A, false), /Only the Team Lead, a programme's HOP/)
+    assert.deepEqual(await listed(HOP), [])
+    assert.equal((await team(HOP))[ALPHA_A].can_change, false)
+    assert.equal((await level(ALPHA_A)).access_level, 'sub_lead')
+  })
 })
