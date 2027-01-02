@@ -186,11 +186,18 @@ export function onNativeAlertArrived(listener: (notificationId: string) => void)
   return () => window.removeEventListener(ALERT_ARRIVED_EVENT, onArrived)
 }
 
+// While a page asks for tapped alerts the app leaves it to sound what arrives in
+// front. The app is told when the last such page stops or is replaced (a reload,
+// the sign-in page, an error page), or it would stay silent for a page that is gone.
+let alertListeners = 0
+const stoppedListening = () => postToNative({ type: 'alert:listening', on: false })
+
 /** Calls back with each alert the officer tapped, including the one that started the app. */
 export function onNativeAlertOpened(listener: (alert: { id: string; url: string }) => void) {
   if (!hasNativeAlerts()) return () => {}
   install()
   let live = true
+  alertListeners++
   const take = async () => {
     try {
       const { alert } = await requestNative<{ alert: { id: string; url: string } | null }>('alert:opened')
@@ -198,9 +205,20 @@ export function onNativeAlertOpened(listener: (alert: { id: string; url: string 
     } catch { /* The alert is still in the bell. */ }
   }
   const onOpen = () => { void take() }
+  // A page brought back whole from the browser's memory asks again.
+  const onShow = (event: Event) => { if ((event as PageTransitionEvent).persisted) void take() }
   window.addEventListener(ALERT_OPEN_EVENT, onOpen)
+  window.addEventListener('pagehide', stoppedListening)
+  window.addEventListener('pageshow', onShow)
   void take()
-  return () => { live = false; window.removeEventListener(ALERT_OPEN_EVENT, onOpen) }
+  return () => {
+    if (!live) return
+    live = false
+    window.removeEventListener(ALERT_OPEN_EVENT, onOpen)
+    window.removeEventListener('pagehide', stoppedListening)
+    window.removeEventListener('pageshow', onShow)
+    if (--alertListeners === 0) stoppedListening()
+  }
 }
 
 async function deviceTokenRequest(method: 'POST' | 'DELETE', deviceId: string, platform: string) {

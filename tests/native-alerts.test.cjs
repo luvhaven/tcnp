@@ -69,6 +69,7 @@ test('the phone sounds alerts itself until a signed-in page is up, and again onc
   assert.match(app, /case 'alert:opened':[^]{0,160}setPageListening\(true\)/)
   assert.match(app, /setPageListening\(false\) \}, \[failed, attempt\]\)/)
   assert.match(app, /onRenderProcessGone=\{\(\) => \{ setPageListening\(false\)/)
+  assert.match(app, /case 'alert:listening':[^]{0,140}if \(message\.on === false\) setPageListening\(false\)/)
   assert.match(fs.readFileSync('mobile/modules/tcnp-push/android/src/main/java/com/tcnp/push/TcnpPushModule.kt', 'utf8'), /inFront\(\) = listening &&/)
 })
 
@@ -220,4 +221,38 @@ test('nothing is asked of the activity while Android is still making it', () => 
   const made = source.slice(source.indexOf('createReactActivityLifecycleListeners'), source.indexOf('private class'))
   assert.equal(/activityContext[?.]/.test(made.replace(/activityContext: Context\?/, '')), false)
   assert.match(source, /override fun onCreate\(activity: Activity\?[^]*?activity\?\.applicationContext/)
+})
+
+test('the app is told when the page that sounds alerts stops or is replaced', async () => {
+  // Otherwise an alert arriving over a reloading page, the sign-in page or an
+  // error page would make no sound: the app would still leave it to the page.
+  const stopped = p => p.sent.filter(message => message.type === 'alert:listening')
+  const p = pages()
+  const first = p.bridge.onNativeAlertOpened(() => {}), second = p.bridge.onNativeAlertOpened(() => {})
+  await until(() => p.sent.filter(message => message.type === 'alert:opened').length === 2)
+  first(); first(); assert.deepEqual(stopped(p), [], 'another part of the page still listens')
+  second(); assert.deepEqual(stopped(p), [{ type: 'alert:listening', on: false }])
+
+  const reloading = pages()
+  const stop = reloading.bridge.onNativeAlertOpened(() => {})
+  reloading.win.dispatchEvent(new Event('pagehide'))
+  assert.deepEqual(stopped(reloading), [{ type: 'alert:listening', on: false }])
+  const asked = () => reloading.sent.filter(message => message.type === 'alert:opened').length
+  await until(() => asked() === 1)
+  reloading.win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }))
+  await until(() => asked() === 2)
+  stop()
+})
+
+test('a tapped alert is opened once, however Android hands it back', () => {
+  const folder = 'mobile/modules/tcnp-push/android/src/main/java/com/tcnp/push/'
+  const alerts = fs.readFileSync(folder + 'PushAlerts.kt', 'utf8'), store = fs.readFileSync(folder + 'PushStore.kt', 'utf8')
+  const tapped = alerts.slice(alerts.indexOf('fun tapped('), alerts.indexOf('fun takeOpened('))
+  // Every tap is remembered, also one on the running app: Android starts TCNP
+  // with that one again from the list of recent apps.
+  assert.match(tapped, /val fresh = PushStore\(context\)\.addHandled\(intent\.getLongExtra\(EXTRA_AT, 0L\)\)\r?\n\s+if \(started && \(!fresh \|\| intent\.flags and Intent\.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0\)\) return/)
+  assert.match(store, /if \(value in known\) return false/)
+  assert.match(store, /takeLast\(TAPS_KEPT\)/)
+  // Signing out does not forget them.
+  assert.match(store, /fun clear\(\) \{[^]*?keepTaps[^]*?putString\("taps", keepTaps\)/)
 })

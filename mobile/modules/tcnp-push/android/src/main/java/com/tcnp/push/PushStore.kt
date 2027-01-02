@@ -19,8 +19,8 @@ internal class PushStore(context: Context) {
   /** The officer switched both sound and vibration off in TCNP. */
   val quiet: Boolean get() = prefs.getBoolean("quiet", false)
 
-  /** The tap TCNP was last started with (PushAlerts.EXTRA_AT). */
-  val handled: Long get() = prefs.getLong("handled", 0L)
+  /** The taps already opened, newest last (PushAlerts.EXTRA_AT). */
+  val handled: List<Long> get() = (prefs.getString("taps", null) ?: "").split(',').mapNotNull { it.toLongOrNull() }
 
   fun keys(): PushKeys? {
     val privateKey = prefs.getString("private", null) ?: return null
@@ -45,12 +45,21 @@ internal class PushStore(context: Context) {
   fun saveOwner(value: String?) = prefs.edit().apply { if (value == null) remove("owner") else putString("owner", value) }.apply()
   fun saveQuiet(value: Boolean) = prefs.edit().putBoolean("quiet", value).apply()
 
-  fun saveHandled(value: Long) = prefs.edit().putLong("handled", value).apply()
+  /** Remembers a tap as opened. False when it already was. */
+  @Synchronized
+  fun addHandled(value: Long): Boolean {
+    val known = handled
+    if (value in known) return false
+    prefs.edit().putString("taps", (known + value).takeLast(TAPS_KEPT).joinToString(",")).commit()
+    return true
+  }
 
   @Synchronized
   fun clear() {
     val keepQuiet = quiet
-    val keepHandled = handled
-    prefs.edit().clear().putBoolean("quiet", keepQuiet).putLong("handled", keepHandled).commit()
+    val keepTaps = prefs.getString("taps", null)
+    prefs.edit().clear().putBoolean("quiet", keepQuiet).apply { if (keepTaps != null) putString("taps", keepTaps) }.commit()
   }
+
+  private companion object { const val TAPS_KEPT = 24 }
 }

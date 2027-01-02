@@ -55,7 +55,7 @@ const IOS_ONLY: Partial<WebViewProps> = Platform.OS === 'ios' ? {
   decelerationRate: 'normal',
 } : {}
 
-type BridgeMessage = { type?: unknown; id?: unknown; token?: unknown; ingestUrl?: unknown; dark?: unknown; background?: unknown; name?: unknown; mime?: unknown; data?: unknown; tags?: unknown; key?: unknown; owner?: unknown; quiet?: unknown }
+type BridgeMessage = { type?: unknown; id?: unknown; token?: unknown; ingestUrl?: unknown; dark?: unknown; background?: unknown; name?: unknown; mime?: unknown; data?: unknown; tags?: unknown; key?: unknown; owner?: unknown; quiet?: unknown; on?: unknown }
 
 export default function App() {
   return (
@@ -184,6 +184,10 @@ function Shell() {
           // Asked by a signed-in page once it is up: it now sounds what arrives in front.
           setPageListening(true)
           answer({ alert: takeOpenedAlert() })
+          break
+        case 'alert:listening':
+          // That page stopped, or is being replaced: alerts sound by themselves again.
+          if (message.on === false) setPageListening(false)
           break
         case 'location:stop':
           await stopTracking()

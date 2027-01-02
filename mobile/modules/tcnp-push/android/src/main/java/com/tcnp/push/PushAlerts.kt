@@ -33,18 +33,15 @@ internal object PushAlerts {
 
   /**
    * An intent that reached TCNP: kept if it is an alert's tap not seen before.
-   * `started`: it is the one TCNP was started with. Android hands that one over
-   * again each time it brings TCNP back, from its icon or the list of recent
-   * apps, and one tap opens once. A tap on the running app is always a new one.
+   * `started`: it is the one TCNP was started with. Android hands the last tap
+   * over again when it brings TCNP back from the list of recent apps, even days
+   * later, and one tap opens once. A tap on the running app is always a new one,
+   * and is remembered so that it is not opened again that way.
    */
   fun tapped(context: Context, intent: Intent, started: Boolean) {
     val url = intent.getStringExtra(EXTRA_URL)?.takeIf { it.isNotEmpty() } ?: return
-    if (started) {
-      val at = intent.getLongExtra(EXTRA_AT, 0L)
-      val store = PushStore(context)
-      if (at == store.handled) return
-      store.saveHandled(at)
-    }
+    val fresh = PushStore(context).addHandled(intent.getLongExtra(EXTRA_AT, 0L))
+    if (started && (!fresh || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0)) return
     opened = mapOf("url" to url, "id" to (intent.getStringExtra(EXTRA_ID) ?: ""))
     screen?.opened()
   }
