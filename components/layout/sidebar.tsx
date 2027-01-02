@@ -63,24 +63,28 @@ function MobileAccountActions({ userId, onClose }: { userId?: string | null; onC
       router.push("/login")
     } finally { setLeaving(false) }
   }
-  const row = "flex min-h-11 w-full items-center gap-3 rounded-lg px-3 text-left text-sm font-medium transition-colors active:bg-muted"
+  // Kept low: every row here is one fewer page in the list above. The switch
+  // takes a line, and the bell and Log out share the next.
+  const row = "flex min-h-11 min-w-0 items-center gap-2 rounded-lg px-3 text-left text-sm font-medium transition-colors active:bg-muted"
   return (
-    <div className="space-y-1 border-t border-border/50 p-2">
-      <button type="button" className={cn(row, "text-foreground")} onClick={() => { onClose?.(); window.dispatchEvent(new Event(OPEN_NOTIFICATIONS_EVENT)) }}>
-        <Bell className="h-4 w-4 text-muted-foreground" aria-hidden="true" />
-        <span>Notifications</span>
-        {unread > 0 && <Badge variant="destructive" className="ml-auto font-semibold" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</Badge>}
-      </button>
+    <div className="border-t border-border/50 px-2 pt-1">
       <div className="rounded-lg px-2"><MenuLocationSwitch idPrefix="more" /></div>
-      <button
-        type="button"
-        disabled={leaving}
-        className={cn(row, "text-destructive disabled:opacity-60")}
-        onClick={() => void logOut()}
-      >
-        <LogOut className="h-4 w-4" aria-hidden="true" />
-        <span>{leaving ? "Logging out…" : "Log out"}</span>
-      </button>
+      <div className="grid grid-cols-2 gap-1">
+        <button type="button" className={cn(row, "text-foreground")} onClick={() => { onClose?.(); window.dispatchEvent(new Event(OPEN_NOTIFICATIONS_EVENT)) }}>
+          <Bell className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="truncate">Notifications</span>
+          {unread > 0 && <Badge variant="destructive" className="ml-auto shrink-0 font-semibold" aria-label={`${unread} unread`}>{unread > 99 ? "99+" : unread}</Badge>}
+        </button>
+        <button
+          type="button"
+          disabled={leaving}
+          className={cn(row, "justify-end text-destructive disabled:opacity-60")}
+          onClick={() => void logOut()}
+        >
+          <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span className="truncate">{leaving ? "Logging out…" : "Log out"}</span>
+        </button>
+      </div>
     </div>
   )
 }
@@ -290,8 +294,9 @@ export function Sidebar({ isMobile = false, onClose }: SidebarProps) {
 
       {/* Footer */}
       {!(collapsed && !isMobile) && (
-        <div className={cn("border-t border-border/50 bg-background/50 p-4 backdrop-blur-sm", isMobile ? "pb-[calc(1rem+var(--safe-bottom))]" : "mt-auto")}>
-          <div className="flex flex-col gap-1 text-xs text-muted-foreground">
+        <div className={cn("bg-background/50 backdrop-blur-sm", isMobile ? "px-5 pb-[calc(0.375rem+var(--safe-bottom))] pt-0.5" : "mt-auto border-t border-border/50 p-4")}>
+          {/* One line on a phone, where the height is wanted for the pages. */}
+          <div className={cn("flex text-xs text-muted-foreground", isMobile ? "items-center justify-between gap-2" : "flex-col gap-1")}>
             <span>Version {packageInfo.version}</span>
             <span>&copy; {new Date().getFullYear()} TCNP</span>
           </div>

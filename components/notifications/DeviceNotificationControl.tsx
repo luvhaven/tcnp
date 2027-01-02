@@ -10,10 +10,11 @@ import {
 } from '@/lib/device-push'
 
 const ENABLED = 'On for this device — you’ll be alerted even when TCNP is closed.'
-// The older app sent officers to Chrome for this, which would now alert them twice.
-const enabledMessage = () => hasNativeAlerts() ? `${ENABLED} If you also turned on TCNP notifications in Chrome on this phone, turn them off there, or each alert comes twice.` : ENABLED
-// In words, not a link: inside the app a TCNP link opens in the app itself.
-const IN_ANDROID_APP = 'Alerts appear in this app only while it is open. To get them when it is closed, use Chrome for now: open Chrome, go to tcnp.vercel.app, sign in, install TCNP from there and turn on notifications. Keep this app as well if you share your location with the phone locked.'
+// The older app sent officers to Chrome for this, which would now alert them twice (same key as NativeAlertsNotice).
+const sentToChrome = () => { try { return localStorage.getItem('tcnp-native-alerts-notice-seen') === 'true' } catch { return false } }
+const enabledMessage = () => hasNativeAlerts() && sentToChrome() ? `${ENABLED} Turn off TCNP notifications in Chrome on this phone, or they come twice.` : ENABLED
+// An app from before 1.0.3. Never sends the officer to the website: they chose the app.
+const IN_ANDROID_APP = 'Alerts show while TCNP is open. Update the app to get them when it is closed.'
 const TEST_SENT = 'Test sent. It should arrive within a few seconds. If nothing appears, allow banners and sounds for TCNP in your device’s notification settings and turn off Do Not Disturb / Focus.'
 const errorMessage = (error: unknown) => error instanceof Error && error.message ? error.message : 'Could not update device notifications. Please try again.'
 
