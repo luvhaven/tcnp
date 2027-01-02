@@ -98,9 +98,13 @@ await until('in front: it is in the tray', () => tray().has('tcnp-front'))
 await did('test')
 await until('the test from Settings is shown', () => tray().has('tcnp-device-test'))
 
+await send(device, notice('room-front', { room: true }))
 home(); await pause(2000)
 await send(device, notice('behind'))
 await until('behind other apps: shown', () => tray().get('tcnp-behind'))
+if (tray().has('tcnp-room-front')) throw new Error('a room message was put in the tray while TCNP was in front')
+for (const words of ['one', 'two']) await send(device, notice('room', { room: true, title: words }))
+await until('a room’s messages share one alert, updated', () => /two/.test(shell('dumpsys notification --noredact').split('mArchive')[0].split('tag=tcnp-room ')[1]?.split('NotificationRecord(')[0] ?? ''))
 shot('2-behind')
 
 await pause(3000); shell(`am kill ${APP}`)

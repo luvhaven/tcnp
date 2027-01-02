@@ -35,7 +35,7 @@ test('actual login reminder returns after a new login and opens native permissio
  let activeSession = session('login-one'), permission = 'default', connected = false, disabled = false, supported = true, nativeRequests = 0, testNotifications = 0
  const Notification = { get permission() { return permission } }
  let notificationApi = Notification
- let nativeApp = false, failTest = null
+ let nativeApp = false, nativeAlerts = false, failTest = null
  let cryptoApi = require('node:crypto').webcrypto
  const reminders = compile('lib/notification-reminder.ts')
  const cache = new Map()
@@ -43,7 +43,7 @@ test('actual login reminder returns after a new login and opens native permissio
   pushSupport: () => supported ? 'supported' : 'ios-install', pushSupported: () => supported,
   pushSupportMessage: () => 'Open TCNP from your Home Screen to turn on notifications.',
   blockedHelp: () => 'Notifications are blocked in this browser. Allow them in the site settings.',
-  pushDisabled: () => disabled, devicePushConnected: async () => connected,
+  pushDisabled: () => disabled, devicePushConnected: async () => connected, devicePermission: async () => permission,
   enableDevicePush: async onProgress => {
    nativeRequests++; permission = 'granted'
    onProgress?.('Connecting this device…')
@@ -61,7 +61,7 @@ test('actual login reminder returns after a new login and opens native permissio
    if (name === '@/components/ui/button') return load('components/ui/button.tsx')
    if (name === '@/lib/utils') return { cn: require('clsx').clsx }
    if (name === '@/lib/device-push') return push
-   if (name === '@/lib/native-shell') return { isNativeShell: () => nativeApp, isDesktopShell: () => false }
+   if (name === '@/lib/native-shell') return { isNativeShell: () => nativeApp, isDesktopShell: () => false, hasNativeAlerts: () => nativeAlerts }
    if (name === '@/lib/notification-reminder') return reminders
    if (name === '@/lib/supabase/client') return { createClient: () => ({ auth: { getSession: async () => ({ data: { session: activeSession } }) } }) }
   } }), { window: dom.window, document, navigator: dom.window.navigator, Notification: notificationApi, localStorage: dom.window.localStorage, sessionStorage: dom.window.sessionStorage, crypto: cryptoApi }))
@@ -151,6 +151,23 @@ test('actual login reminder returns after a new login and opens native permissio
   nativeApp = false; supported = true
   const layout = fs.readFileSync('app/(dashboard)/layout.tsx', 'utf8')
   assert.match(layout, /\{canMountTracker && nativeShell && <ErrorBoundary name="NativeAlertsNotice" fallback=\{null\}><NativeAlertsNotice \/>/)
+ })
+ await t.test('the newer Android app asks once to switch alerts on, and not when the phone already allows them', async () => {
+  nativeApp = true; nativeAlerts = true; permission = 'default'; connected = false; disabled = false
+  const before = nativeRequests
+  const Notice = load('components/notifications/NativeAlertsNotice.tsx').NativeAlertsNotice
+  await mount(Notice)
+  assert.match(document.querySelector('[role=dialog]').textContent, /even when TCNP is closed/)
+  await act(async () => button('Enable notifications').click())
+  assert.equal(nativeRequests, before + 1)
+  assert.equal(document.querySelector('[role=dialog]'), null)
+  await mount(load('components/notifications/DeviceNotificationControl.tsx').DeviceNotificationControl)
+  assert.match(document.body.textContent, /even when TCNP is closed/)
+  assert.ok(button('Send test notification')); assert.ok(button('Turn off on this device'))
+  dom.window.localStorage.clear()
+  await mount(Notice)
+  assert.equal(document.querySelector('[role=dialog]'), null, 'allowed already')
+  nativeApp = false; nativeAlerts = false; nativeRequests = before
  })
  await t.test('a browser without the Notification API safely displays Home Screen/support guidance', async () => {
   disabled = false; supported = false; notificationApi = undefined; cryptoApi = {}; activeSession = session('login-five')

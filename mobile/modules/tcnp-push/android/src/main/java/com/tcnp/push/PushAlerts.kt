@@ -50,6 +50,10 @@ internal object PushAlerts {
     val body = message.optString("body").ifBlank { "You have a new update. Open TCNP to view it." }.take(300)
     // In front, TCNP's own banner has the sound; the test must still be heard.
     val inFront = screen?.inFront() == true
+    // A chat room's messages share one alert: the first is heard, the rest only
+    // update it. In front the chat itself shows them.
+    val room = message.optBoolean("room")
+    if (room && inFront) return
 
     val open = (context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return)
       .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -62,6 +66,7 @@ internal object PushAlerts {
       .setCategory(NotificationCompat.CATEGORY_MESSAGE)
       .setPriority(if (critical) NotificationCompat.PRIORITY_MAX else NotificationCompat.PRIORITY_HIGH)
       .setDefaults(NotificationCompat.DEFAULT_ALL)
+      .setOnlyAlertOnce(room)
       .setSilent(!test && (inFront || (quiet && !critical)))
       .build()
     try { manager.notify(tag, 0, notification) } catch (_: SecurityException) { return }
