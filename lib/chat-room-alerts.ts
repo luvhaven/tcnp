@@ -144,6 +144,7 @@ export async function alertRoom(db: Db, message: Message, sender: string, alread
     }
   }
   for (let at = 0; at < devices.length; at += 25) await Promise.all(devices.slice(at, at + 25).map(send))
-  if (gone.length) await db.from('device_push_subscriptions').delete().in('id', gone)
+  // Not one saved in the last two minutes: Google can be early with "gone" for a new address (lib/push-validation.ts).
+  if (gone.length) await db.from('device_push_subscriptions').delete().in('id', gone).lt('updated_at', new Date(Date.now() - 2 * 60_000).toISOString())
   return sent
 }

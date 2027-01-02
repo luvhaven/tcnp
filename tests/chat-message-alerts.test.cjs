@@ -43,7 +43,7 @@ function room({ devices = [], rpcError = null, sendError = null, dead = [] } = {
     from: table => {
       reads++
       const answer = { data: table === 'chat_room_memberships' ? [MEMBER, SENDER, REMOVED].map(user_id => ({ user_id })) : table === 'users' ? [{ id: ADMIN }] : [], error: null }
-      const chain = { select: () => chain, eq: () => chain, is: () => chain, or: () => chain, delete: () => ({ in: async (_, ids) => { deleted.push(...ids); return { error: null } } }), then: (ok, no) => Promise.resolve(answer).then(ok, no) }
+      const chain = { select: () => chain, eq: () => chain, is: () => chain, or: () => chain, delete: () => ({ in: (_, ids) => ({ lt: async (column, before) => { assert.equal(column, 'updated_at'); assert.ok(Date.now() - Date.parse(before) >= 2 * 60_000 - 1000, 'a phone just connected is kept'); deleted.push(...ids); return { error: null } } }) }), then: (ok, no) => Promise.resolve(answer).then(ok, no) }
       return chain
     },
   }
