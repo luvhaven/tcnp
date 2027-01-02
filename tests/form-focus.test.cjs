@@ -63,6 +63,7 @@ test('real React dialog forms preserve typing, selection, keyboard focus and sub
         if (name === '@/lib/photo-upload') return { preparePhotoForUpload: async file => file, PHOTO_CACHE_SECONDS: '31536000' }
         if (name === '@/lib/photo-thumb-upload') return { uploadPhotoWithThumb: async () => ({ path: 'p', error: null }) }
         if (name === '@/lib/photo-thumb') return load('lib/photo-thumb.ts')
+        if (name === '@/lib/vip-reuse') return load('lib/vip-reuse.ts')
         if (name === '@/lib/security/upload-validation') return load('lib/security/upload-validation.ts')
         if (name === '@/components/providers/CelebrateProvider') return { useCelebrate: () => () => {} }
         if (name === 'next/link') return { __esModule: true, default: ({ children, ...props }) => React.createElement('a', props, children) }

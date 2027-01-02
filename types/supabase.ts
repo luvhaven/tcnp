@@ -7228,6 +7228,7 @@ export type Database = {
           organization: string | null
           photo_url: string | null
           program_id: string | null
+          spouse_present: boolean | null
           theatre_id: string | null
           title: string | null
           updated_at: string | null
@@ -7244,6 +7245,7 @@ export type Database = {
           organization?: string | null
           photo_url?: string | null
           program_id?: string | null
+          spouse_present?: boolean | null
           theatre_id?: string | null
           title?: string | null
           updated_at?: string | null
@@ -7260,6 +7262,7 @@ export type Database = {
           organization?: string | null
           photo_url?: string | null
           program_id?: string | null
+          spouse_present?: boolean | null
           theatre_id?: string | null
           title?: string | null
           updated_at?: string | null
