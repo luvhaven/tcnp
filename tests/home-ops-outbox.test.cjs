@@ -224,12 +224,15 @@ test('a report saved while the storage is already opening gets a full wait of it
 })
 
 test('a reading the phone never answers is given up and done again, so it holds nothing up', async () => {
-  const quick = (run, wait) => setTimeout(run, wait === 8000 ? 20 : wait)
+  // Only the reading that gets stuck is cut short; on a busy computer the others may take longer.
+  let hurry = false
+  const quick = (run, wait) => setTimeout(run, wait === 8000 && hurry ? (hurry = false, 20) : wait)
   const rows = new Map()
   const ctx = openQueue({ cookie: me, rows, globals: { setTimeout: quick } })
   await ctx.offlineQueue.addToQueue('journey_report', distress)
   const [stuck] = ctx.phone.connections
   stuck.transaction = () => ({ objectStore: () => ({ getAll: () => ({}) }) })
+  hurry = true
   assert.equal((await ctx.offlineQueue.getAllPending()).length, 1)
   assert.equal(stuck.closed, true)
 })
