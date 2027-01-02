@@ -16,6 +16,8 @@ import { formatLagosDateTime, formatLagosTime } from '@/lib/lagos-date'
 import { isOpenProgramme } from '@/lib/use-programmes'
 import { useCurrentUser } from '@/hooks/useCurrentUser'
 import { eoStatus, passedCount, type EoCheck } from './eo-check'
+import { onlyOrDefault } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -50,7 +52,8 @@ export default function EOChecklist({ programs, programsFailed = false, onRetryP
     const [chosenId, setChosenId] = useState<string | null>(null)
 
     const openPrograms = useMemo(() => programs.filter(isOpenProgramme), [programs])
-    const defaultId = openPrograms.length === 1 ? openPrograms[0].id : ''
+    const appDefaultProgramme = useDefaultProgrammeId()
+  const defaultId = onlyOrDefault(openPrograms, appDefaultProgramme)?.id ?? ''
     // A choice that no longer exists (programme deleted) falls back to the default.
     const programId = chosenId && programs.some(p => p.id === chosenId) ? chosenId : defaultId
     const program = programs.find(p => p.id === programId) ?? null

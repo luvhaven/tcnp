@@ -51,6 +51,8 @@ import {
     ClipboardList,
     UsersRound
 } from "lucide-react"
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // Equipment types with icons
 const EQUIPMENT_TYPES = [
@@ -169,6 +171,7 @@ function EchoPageContent() {
     const canEditItem = (item: Pick<Equipment, 'program_id'>) => canManage || echoWork.canWork(item.program_id)
     // Programmes a programme worker may file equipment under (managers may use any, or none).
     const workablePrograms = programs.filter(program => echoWork.workable.has(program.id))
+    const appDefaultProgramme = useDefaultProgrammeId()
     const canAddEquipment = canManage || workablePrograms.length > 0
     // eo_logs_echo_insert: own row, Echo member or admin/Command (is_admin()).
     const canLogEoCheck = echoUnit.isMember || echoUnit.isCommand || echoUnit.isPlatformAdmin
@@ -359,7 +362,7 @@ function EchoPageContent() {
         resetForm()
         // A programme worker files equipment under a programme they work on.
         if (!canManage && workablePrograms.length > 0) {
-            const start = { ...EMPTY_FORM, program_id: workablePrograms[0].id }
+            const start = { ...EMPTY_FORM, program_id: defaultFirst(workablePrograms, appDefaultProgramme)[0].id }
             setFormData(start)
             setOpenedWith(start)
         }

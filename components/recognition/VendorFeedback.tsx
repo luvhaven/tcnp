@@ -17,6 +17,7 @@ import { todayInLagos } from "@/lib/lagos-date"
 import { useProgrammes } from "@/lib/use-programmes"
 import { RecognitionLoadError } from "@/components/recognition/RecognitionLoadError"
 import { programmeToReview } from "@/components/recognition/recognition-logic"
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 type Programme = { id: string; name: string; status: string | null; start_date: string | null; end_date: string | null }
 type Vendor = { id: string; name: string; cuisine_note: string | null }
@@ -65,7 +66,10 @@ export default function VendorFeedback({ userId }: { userId: string | null }) {
 }
 
 function VendorCard({ vendor, userId, programs, summary, feedback }: { vendor: Vendor; userId: string; programs: Programme[]; summary: { ratings: number; average: number } | null; feedback: Feedback[] }) {
-  const [programId, setProgramId] = useState(() => programmeToReview(programs, todayInLagos()))
+  const appDefaultProgramme = useDefaultProgrammeId()
+  // Worked out afresh until the officer picks one, so it follows the default programme once that has loaded.
+  const [pickedProgramId, setProgramId] = useState<string | null>(null)
+  const programId = pickedProgramId ?? programmeToReview(programs, todayInLagos(), appDefaultProgramme)
   const mine = feedback.find((f) => f.reviewer_id === userId && (f.program_id ?? "") === programId)
   const others = feedback.filter((f) => f.reviewer_id !== userId && f.comment)
 

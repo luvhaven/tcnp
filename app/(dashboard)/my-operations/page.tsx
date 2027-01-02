@@ -1,6 +1,8 @@
 "use client"
 
 import { Fragment, useState, useEffect, useMemo, useRef } from 'react'
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 import MyDenWork from '@/components/den/MyDenWork'
 import MyUnitTasksCard from '@/components/units/MyUnitTasksCard'
 import Link from 'next/link'
@@ -63,6 +65,9 @@ export default function MyOperationsPage() {
     userId, userRole, isAdminUser, liveState,
     loadFailed, reload, patchJourney, patchOwnDutyOfficer, markReportSubmitted,
   } = useMyOperations()
+  // Of the officer's programmes, the default programme is the one named first.
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const firstProgramme = defaultFirst(activePrograms, appDefaultProgramme)[0]
   const { data: currentUser } = useCurrentUser()
   // Same check /tracking/live applies, so the link never leads to "Access Restricted".
   // The Oscar is a display label, never leadership (passed as null).
@@ -267,10 +272,10 @@ export default function MyOperationsPage() {
             <Radio className="mb-3 h-10 w-10 text-muted-foreground" aria-hidden />
             <h2 className="mb-1 text-lg font-semibold">No active mission</h2>
             <p className="max-w-md text-sm text-muted-foreground">
-              {activePrograms.length > 0 && !activePrograms[0].assigned_at && isAdminUser
-                ? <>The current programme is <strong>{activePrograms[0].name}</strong>. A journey assigned to you will appear here.</>
-                : activePrograms.length > 0
-                ? <>You are deployed to <strong>{activePrograms[0].name}</strong> as <strong>{activePrograms[0].assigned_title || 'Protocol Officer'}</strong>. Journey assignments will appear here once scheduled.</>
+              {firstProgramme && !firstProgramme.assigned_at && isAdminUser
+                ? <>The current programme is <strong>{firstProgramme.name}</strong>. A journey assigned to you will appear here.</>
+                : firstProgramme
+                ? <>You are deployed to <strong>{firstProgramme.name}</strong> as <strong>{firstProgramme.assigned_title || 'Protocol Officer'}</strong>. Journey assignments will appear here once scheduled.</>
                 : 'You have no active journey assignments. Contact your Tango Oscar or Captain to receive an assignment.'}
             </p>
             {pendingReports.length > 0 && (

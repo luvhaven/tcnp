@@ -68,7 +68,7 @@ test('the daily record: numbers for the day, each person\'s days newest first, a
   ])
 })
 
-test('the screen: a button and a label on every person, the count, the daily record, and only managers can record', () => {
+test('the screen: a button and a label on every person, the count, the daily record, and Victor members record', () => {
   const panel = fs.readFileSync('components/theatre/VIPManagementPanel.tsx', 'utf8')
   assert.match(panel, /aria-label=\{`Check \$\{isIn\(vip\) \? 'out' : 'in'\} \$\{vip\.full_name\}`\}/)
   assert.match(panel, /<PresenceBadge where=\{where\[vip\.id\]\} known=\{presenceKnown\}/)
@@ -77,7 +77,11 @@ test('the screen: a button and a label on every person, the count, the daily rec
   assert.match(panel, /Daily record/)
   // The officer sends only who and which way; the database fills in the rest.
   assert.match(panel, /\.insert\(\{ vip_id: vip\.id, action \}\)/)
-  assert.match(panel, /const recordOperation = async[\s\S]{0,120}if \(!canManage\) \{/)
+  assert.match(panel, /const recordOperation = async[\s\S]{0,120}if \(!canCheckIn\) \{/)
+  // Every Victor member checks people in and out; adding, editing and removing stay with an admin and the Victor head.
+  assert.match(panel, /const canCheckIn = mayCheckIn \|\| legacyCanManage/)
+  assert.match(panel, /\{canCheckIn && <div className="mt-3 space-y-2 border-t pt-3">[\s\S]*?\{canManage && <div className="flex gap-2">/)
+  assert.match(fs.readFileSync('app/(dashboard)/victor/TheatresClient.tsx', 'utf8'), /canManage=\{canEditSeats\} canCheckIn=\{victorAccess\.isMember \|\| canEditSeats\}/)
   // "Could not check" is not shown as "nobody is in".
   assert.match(panel, /\{presenceKnown \? inCount : '–'\}/)
   assert.match(panel, /Status not loaded/)

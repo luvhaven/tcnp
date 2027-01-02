@@ -41,6 +41,7 @@ import {
 import { createClient } from "@/lib/supabase/client"
 import { useProgrammes } from "@/lib/use-programmes"
 import { isAdmin } from "@/lib/utils"
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // The dashboard is the only tab that draws charts, so its chart library is
 // loaded when that tab is first opened rather than with the page.
@@ -125,7 +126,8 @@ export default function DenClient({ initialDens, initialDensError = false, initi
   const programsQuery = useProgrammes()
   const { programmes: programs } = programsQuery
   const programsLoaded = programsQuery.data !== undefined
-  const selectedProgram = resolveDenProgramme(chosenProgram, programs, programsLoaded)
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const selectedProgram = resolveDenProgramme(chosenProgram, programs, programsLoaded, appDefaultProgramme)
 
   const role = currentUser?.role ?? null
 

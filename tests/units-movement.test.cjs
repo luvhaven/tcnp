@@ -19,6 +19,9 @@ function load(file, imports = {}, globals = {}) {
   const resolve = name => {
     if (name in imports) return imports[name]
     if (name === '@/lib/notify') return { notifyError() {}, friendlyErrorMessage: () => '', databaseRefusal: () => null, UserFacingError }
+    // No default programme is set in these tests: every screen chooses as it did before there was one.
+    if (name === '@/lib/use-default-programme') return { useDefaultProgrammeId: () => null }
+    if (name === '@/lib/default-programme') return load('lib/default-programme.ts', imports)
     if (name === '@/lib/lagos-date' || name === '@/lib/save-check') return load(`${name.slice(2)}.ts`, imports)
     if (name === 'react' || name === 'react/jsx-runtime') return require(name)
     return anything

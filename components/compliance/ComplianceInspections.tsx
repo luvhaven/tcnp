@@ -35,6 +35,7 @@ import {
   type InspectionFilters,
   type InspectionRow,
 } from "@/components/compliance/inspection-logic"
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 const supabase = createClient()
 
@@ -105,6 +106,7 @@ export default function ComplianceInspections({
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<InspectionRow | null>(null)
   const [filters, setFilters] = useState<InspectionFilters>(DEFAULT_INSPECTION_FILTERS)
+  const appDefaultProgramme = useDefaultProgrammeId()
   const [acknowledging, setAcknowledging] = useState<InspectionRow | null>(null)
   const [ackNote, setAckNote] = useState("")
 
@@ -336,7 +338,7 @@ export default function ComplianceInspections({
           programs={programs}
           editing={editing}
           currentUserId={currentUserId}
-          defaultProgramme={filters.programId !== "all" && filters.programId !== "none" ? filters.programId : runningProgrammeId(programs)}
+          defaultProgramme={filters.programId !== "all" && filters.programId !== "none" ? filters.programId : runningProgrammeId(programs, appDefaultProgramme)}
         />
       )}
 

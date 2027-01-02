@@ -23,6 +23,8 @@ import { programmeWorkNotice } from '@/lib/site-unit-permissions'
 import { notifyError } from '@/lib/notify'
 import { fromLocalInputValue, toLocalInputValue } from '@/lib/den-work'
 import { cn } from '@/lib/utils'
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // ───────────────────────── Pure logic (tested in tests/alpha-timeline.test.cjs) ─────────────────────────
 
@@ -324,11 +326,13 @@ export default function AOArrivalTimeline({ access, initialProgrammeId = null, i
         staleTime: 5 * 60_000,
     })
     const programmes = useMemo(() => programmesQuery.data ?? [], [programmesQuery.data])
+    const appDefaultProgramme = useDefaultProgrammeId()
     const programmeId = useMemo(() => {
         if (chosenProgramme && programmes.some(p => p.id === chosenProgramme)) return chosenProgramme
-        const live = programmes.find(p => p.status === 'active') ?? programmes.find(p => p.status === 'planning')
+        const inOrder = defaultFirst(programmes, appDefaultProgramme)
+        const live = inOrder.find(p => p.status === 'active') ?? inOrder.find(p => p.status === 'planning')
         return (live ?? programmes[0])?.id ?? null
-    }, [chosenProgramme, programmes])
+    }, [chosenProgramme, programmes, appDefaultProgramme])
 
     const boardQuery = useQuery({
         queryKey: alphaBoardKey(programmeId),

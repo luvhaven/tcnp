@@ -7,8 +7,10 @@ export type AlarmTarget = '' | 'all' | (string & {})
  * What the alarm opens on: the programme now running, else no choice at all.
  * It must never open aimed at every officer because programmes did not load.
  */
-export function defaultAlarmTarget(programmes: readonly { id: string; status: string | null }[] | undefined): AlarmTarget {
-  return programmes?.find((programme) => programme.status === 'active')?.id ?? ''
+export function defaultAlarmTarget(programmes: readonly { id: string; status: string | null }[] | undefined, defaultId: string | null = null): AlarmTarget {
+  // With two programmes running, the default programme is the one offered.
+  const running = (programmes ?? []).filter((programme) => programme.status === 'active')
+  return (running.find((programme) => programme.id === defaultId) ?? running[0])?.id ?? ''
 }
 
 /** The programme sent with the alarm: null means every active officer, and only because "all" was chosen. */

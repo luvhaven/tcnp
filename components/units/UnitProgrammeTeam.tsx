@@ -20,6 +20,8 @@ import { notifyError } from "@/lib/notify"
 import { createClient } from "@/lib/supabase/client"
 import type { UnitSlug } from "@/lib/unit-access"
 import { cn } from "@/lib/utils"
+import { onlyOrDefault } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // ── Pure helpers (exported for tests/unit-tasks.test.cjs) ──
 
@@ -192,7 +194,8 @@ export default function UnitProgrammeTeam({ unitSlug, programId: controlledProgr
   const addressPick = addressProgramme && programmes.data?.some(program => program.id === addressProgramme) ? addressProgramme : null
   // During a programme there is usually only one to choose.
   const running = programmes.data?.filter(program => program.status === "active") ?? []
-  const onlyRunning = running.length === 1 ? running[0].id : null
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const onlyRunning = onlyOrDefault(running, appDefaultProgramme)?.id ?? null
   const programId = controlled ? controlledProgram : ownProgram !== undefined ? ownProgram : addressPick ?? onlyRunning
   const team = useQuery({
     queryKey: unitProgrammeTeamKey(unitSlug, programId),

@@ -43,6 +43,7 @@ import { didNotTakePlace } from "@/lib/journey-not-held"
 import { useOnlineStatus } from "@/hooks/useBrowserSnapshot"
 import ConnectionStatusPill from "@/components/operations/ConnectionStatusPill"
 import DashboardLoading from "./loading"
+import { defaultFirst, fetchDefaultProgrammeId } from '@/lib/default-programme'
 
 // ─── Lazy-loaded charts ────────────────────────────────────────────────────────
 
@@ -274,12 +275,16 @@ export default function DashboardPage() {
         const loadActiveProgram = async () => {
           // The program name is contextual. A failure here must not suppress a
           // user's independently verified assignments or the rest of the page.
-          const { data: programData, error: programError } = await supabase
-            .from("programs")
-            .select(canViewGlobalDashboard ? "id, name" : "id")
-            .eq("status", "active")
-            .order("created_at", { ascending: false })
-            .limit(1)
+          // Several programmes can run at once: the default programme is the one shown.
+          const [{ data: programData, error: programError }, defaultId] = await Promise.all([
+            supabase
+              .from("programs")
+              .select(canViewGlobalDashboard ? "id, name" : "id")
+              .eq("status", "active")
+              .order("created_at", { ascending: false })
+              .limit(20),
+            fetchDefaultProgrammeId(supabase as any),
+          ])
 
           if (programError) {
             reportError(programError, {
@@ -288,7 +293,7 @@ export default function DashboardPage() {
             })
             return undefined
           }
-          return (programData?.[0] as any) ?? null
+          return defaultFirst((programData ?? []) as any[], defaultId)[0] ?? null
         }
 
         // Officer-specific assigned duties: the duty-officer rows decide which

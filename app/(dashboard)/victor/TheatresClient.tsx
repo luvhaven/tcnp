@@ -2,7 +2,6 @@
 
 import { useState } from "react"
 import { useSearchParams } from "next/navigation"
-import PapaBriefingsSection from "@/components/papas/PapaBriefingsSection"
 import DenChecklist from "@/components/theatre/DenChecklist"
 import { createClient } from "@/lib/supabase/client"
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query"
@@ -121,17 +120,6 @@ export default function TheatresClient({
   const canEditSeats = victorAccess.canManage
   // Routine checks: any Victor member, or Command/admin, logs their own round.
   const canUseRoutineCheck = victorAccess.isMember || victorAccess.isCommand
-  // Briefing config from the membership level, never from the role or Oscar
-  // text: coordinators edit the Victor fields, members and Command read them.
-  // This matches papas/[id]/role-update exactly: it allows canCoordinate, or
-  // can_work_unit_programme('victor', P), which for Victor is platform admin
-  // or member AND active on P AND can_coordinate_unit (Victor has no
-  // head-issued grants), so a plain member can never edit there either.
-  const briefingRole = victorAccess.canCoordinate
-    ? 'head_victor_oscar'
-    : victorAccess.isMember || victorAccess.isCommand
-      ? 'victor_oscar'
-      : null
 
   const saveMutation = useMutation({
     mutationFn: async (data: any) => {
@@ -289,20 +277,6 @@ export default function TheatresClient({
         />
       )}
 
-      {/* ── Papa briefings (config from the Victor membership level) ── */}
-      {briefingRole && (
-        <div className="border rounded-xl p-4 bg-muted/30">
-          <PapaBriefingsSection role={briefingRole} userId={currentUser?.id ?? null} />
-        </div>
-      )}
-
-      {/* Stats Cards */}
-      <StatGrid columns={3}>
-        <StatCard label="Total Venues" value={theatresLoading ? '—' : theatres.length} />
-        <StatCard label="Total Capacity" tone="success" value={theatresLoading ? '—' : theatres.reduce((sum, t) => sum + (t.capacity || 0), 0).toLocaleString()} />
-        <StatCard label="Average Capacity" tone="primary" value={theatresLoading ? '—' : theatres.length > 0 ? Math.round(theatres.reduce((sum, t) => sum + (t.capacity || 0), 0) / theatres.length).toLocaleString() : 0} />
-      </StatGrid>
-
       {theatresError && (
         <div role="alert" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-sm">
           <span>{theatres.length > 0 ? 'The venues could not be refreshed and may be out of date.' : 'The venues could not be loaded. Please try again.'}</span>
@@ -367,7 +341,13 @@ export default function TheatresClient({
         {/* Not the venues first and then the round: the page would change under a thumb. */}
         {choosingLanding && <Skeleton className="h-40 w-full rounded-xl" />}
 
-        <TabsContent value="venues">
+        <TabsContent value="venues" className="space-y-4">
+          {/* The venues in numbers */}
+          <StatGrid columns={3}>
+            <StatCard label="Total Venues" value={theatresLoading ? '—' : theatres.length} />
+            <StatCard label="Total Capacity" tone="success" value={theatresLoading ? '—' : theatres.reduce((sum, t) => sum + (t.capacity || 0), 0).toLocaleString()} />
+            <StatCard label="Average Capacity" tone="primary" value={theatresLoading ? '—' : theatres.length > 0 ? Math.round(theatres.reduce((sum, t) => sum + (t.capacity || 0), 0) / theatres.length).toLocaleString() : 0} />
+          </StatGrid>
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center space-x-2">
@@ -468,7 +448,7 @@ export default function TheatresClient({
             </div>
 
             {selectedTheatreId ? (
-              <VIPManagementPanel canManage={canEditSeats} theatreId={selectedTheatreId} />
+              <VIPManagementPanel canManage={canEditSeats} canCheckIn={victorAccess.isMember || canEditSeats} theatreId={selectedTheatreId} />
             ) : (
               <Card>
                 <CardContent className="flex flex-col items-center justify-center py-12">

@@ -87,7 +87,12 @@ export async function GET() {
     const programs = (programRows ?? []).filter(isChatProgramOpen) as { id: string; name: string; status: string }[]
     // The programme that is running stands before those still being planned.
     const running = (program: { status: string | null }) => (program.status ?? '').trim().toLowerCase() === 'active'
-    programs.sort((a, b) => Number(running(b)) - Number(running(a)))
+    // Of several running, the default programme (set on the Programmes page) stands first.
+    // No default, or the read fails: the order is as it was.
+    const { data: defaultRow } = await db.from('default_programme').select('program_id').maybeSingle()
+    const defaultProgramId = (defaultRow as { program_id?: string | null } | null)?.program_id ?? null
+    const rank = (program: { id: string; status: string | null }) => running(program) ? (program.id === defaultProgramId ? 0 : 1) : 2
+    programs.sort((a, b) => rank(a) - rank(b))
     const programIds = programs.map(program => program.id)
     const allowedPapaIds = [...memberships.flatMap(row => row.papa_id ? [row.papa_id] : []), ...dutyPapaIds]
     const isRemoved = (programId: string, papaId: string | null) => removed.some(row => row.program_id === programId && row.papa_id === papaId)

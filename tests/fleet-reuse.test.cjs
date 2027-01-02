@@ -224,6 +224,8 @@ test('Cheetahs page: tick cars onto a programme, or create a new one', { skip: !
       },
     },
   }
+  imports['@/lib/default-programme'] = compile('lib/default-programme.ts')
+  imports['@/lib/use-default-programme'] = { useDefaultProgrammeId: () => null }
   imports['@/components/tango/FleetPicker'] = compile('components/tango/FleetPicker.tsx', imports)
   const Page = compile('app/(dashboard)/tango/CheetahsClient.tsx', imports, { window: dom.window, document }).default
   const root = createRoot(document.getElementById('root'))

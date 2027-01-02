@@ -31,6 +31,8 @@ import { useProgrammes } from "@/lib/use-programmes"
 import {
   duplicateRow, guestsOffPlan, readSeatPlan, rowsToText, saveSeatPlan, withoutSeatText, type SeatRow, type SeatedGuest,
 } from "@/components/theatre/seat-plan"
+import { defaultFirst } from '@/lib/default-programme'
+import { useDefaultProgrammeId } from '@/lib/use-default-programme'
 
 // ─── Singleton client ───
 const supabase = createClient()
@@ -193,7 +195,8 @@ export default function SeatArrangements({ canEdit, currentUserId }: Props) {
     },
   })
   const arrangements = useMemo(() => arrangementsQuery.data ?? [], [arrangementsQuery.data])
-  const running = programs.find(p => p.status === "active" && arrangements.some(a => a.program_id === p.id))
+  const appDefaultProgramme = useDefaultProgrammeId()
+  const running = defaultFirst(programs, appDefaultProgramme).find(p => p.status === "active" && arrangements.some(a => a.program_id === p.id))
   const filterProgram = pickedProgram ?? running?.id ?? "all"
 
   const filtered = useMemo(() => arrangements.filter(a => {
