@@ -91,7 +91,7 @@ test('what the app is built from', () => {
   assert.match(read('android/src/main/java/com/tcnp/push/PushAlerts.kt'), /manager\.notify\(tag, 0, notification\)/)
   assert.match(read('android/src/main/java/com/tcnp/push/TcnpPushModule.kt'), /manager\.cancel\(it, 0\)/)
   // Expo finds the tap catcher by its file name and this import; without either no tap would open anything.
-  assert.match(read('android/src/main/java/com/tcnp/push/TcnpPushPackage.kt'), /import expo\.modules\.core\.interfaces\.Package\n[^]*class TcnpPushPackage : Package/)
+  assert.match(read('android/src/main/java/com/tcnp/push/TcnpPushPackage.kt'), /import expo\.modules\.core\.interfaces\.Package\r?\n[^]*class TcnpPushPackage : Package/)
   const { expo } = JSON.parse(fs.readFileSync('mobile/app.json', 'utf8'))
   assert.equal(expo.android.package, 'com.tcnp.central'); assert.equal(expo.version, '1.0.3'); assert.equal(expo.android.versionCode, 4)
 })
