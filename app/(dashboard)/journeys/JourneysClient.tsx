@@ -65,7 +65,7 @@ import type { PickerOfficer } from "@/lib/duty-officer-picker"
 import { DutyJourneyActions } from '@/components/operations/DutyJourneyActions'
 import { journeyTypeForEditedRoute, journeyTypeForRoute, SELF_ARRIVAL } from '@/lib/journey-type'
 import { useHeadedProgrammes } from '@/hooks/useHeadedProgrammes'
-import { availableCallSigns } from '@/components/journeys/next-call-sign'
+import { callSignsFor, MOVEMENT_CALL_SIGNS } from '@/components/journeys/next-call-sign'
 import {
   BLANK_JOURNEY_FORM, byUrgency, changedJourneyFields, JOURNEY_PLACES, journeyFormChanged, journeyFormErrors, journeyFormFrom,
   otherJourneyFor, theatreForRoute, type JourneyForm, type JourneyFormErrors,
@@ -164,6 +164,17 @@ const FINISHED_JOURNEY_STATUSES = new Set<string>(FINISHED_STATUSES)
 /** The lead duty officer, or any officer on the journey's duty team who has accepted it. */
 const isOnDutyTeam = (journey: Journey, userId: string) => journey.assigned_do_id === userId
   || Boolean(journey.journey_duty_officers?.some(row => row.user_id === userId && row.status === 'acknowledged'))
+/**
+ * Who sends the movements (First Course, Cocktail, Chapman, Dessert): an officer
+ * who has accepted this journey, or its lead from before teams were recorded.
+ * Same rule as report_journey_call_sign. Command does not.
+ */
+const isDutyOfficerOf = (journey: Journey, userId: string | null | undefined) => {
+  if (!userId) return false
+  const own = journey.journey_duty_officers?.find(row => row.user_id === userId)
+  if (own) return (own.status ?? 'acknowledged') === 'acknowledged'
+  return (journey.assigned_duty_officer_id ?? journey.assigned_do_id) === userId
+}
 const isActiveJourneyStatus = (status?: string | null) => !!status && !FINISHED_JOURNEY_STATUSES.has(status)
 /** Planned, never started, and its programme is over: listed with the finished journeys. */
 const neverRan = (journey: Journey) => didNotTakePlace(journey, journey.programs, Date.now())
@@ -818,6 +829,11 @@ export default function JourneysClient({
         toast.error('You are not authorized to update this journey')
         return
       }
+      // A movement says where the Papa is: only his duty officer sends it.
+      if (MOVEMENT_CALL_SIGNS.includes(newStatus) && !isDutyOfficerOf(journey, resolvedUserId)) {
+        toast.error('Only the duty officer on this journey sends its call signs')
+        return
+      }
 
       // Call signs go through the same one-request path as My Operations and
       // the Operations Monitor: status, timeline and (for Broken Arrow) the
@@ -925,6 +941,7 @@ export default function JourneysClient({
   // that has already moved on. It closes when the journey is finished elsewhere.
   const callSignJourney = callSignFor ? liveJourneys.find(journey => journey.id === callSignFor.id) ?? null : null
   const canUpdateSelectedJourney = canUpdateJourney(callSignJourney)
+  const isSelectedJourneyDutyOfficer = Boolean(callSignJourney && isDutyOfficerOf(callSignJourney, resolvedUserId))
 
   // Broken Arrow raises an incident and Cancelled ends the journey: ask first.
   const executeCallSign = async (journey: Journey, callSign: string) => {
@@ -1705,7 +1722,7 @@ export default function JourneysClient({
           <DialogHeader>
             <DialogTitle>Update status</DialogTitle>
             <DialogDescription>
-              Send a call sign for {papaNameOf(callSignJourney)}
+              {isSelectedJourneyDutyOfficer ? 'Send a call sign for' : 'Journey of'} {papaNameOf(callSignJourney)}
             </DialogDescription>
           </DialogHeader>
 
@@ -1724,9 +1741,14 @@ export default function JourneysClient({
 
               <div className="space-y-2">
                 {callSignJourney.papa_id && <DutyJourneyActions journey={callSignJourney} onChanged={() => { setCallSignFor(null); void refreshJourneys() }} />}
-                <p id="call-signs-label" className="text-sm font-medium leading-none">Call signs you can send now:</p>
+                <p id="call-signs-label" className="text-sm font-medium leading-none">{isSelectedJourneyDutyOfficer ? 'Call signs you can send now:' : 'What you can do:'}</p>
+                {!isSelectedJourneyDutyOfficer && (
+                  <p className="text-sm text-muted-foreground">
+                    Only {callSignJourney.assigned_do?.full_name || 'the duty officer'} sends the call signs for this journey, from My Operations.
+                  </p>
+                )}
                 <div className="grid gap-2" role="group" aria-labelledby="call-signs-label">
-                  {availableCallSigns(callSignJourney).map((callSign) => (
+                  {callSignsFor(callSignJourney, isSelectedJourneyDutyOfficer).map((callSign) => (
                     <Button
                       key={callSign}
                       variant={callSign === 'broken_arrow' ? 'destructive' : 'outline'}
