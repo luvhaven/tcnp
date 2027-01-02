@@ -236,7 +236,7 @@ const sections = [
       },
       {
         heading: 'Sub-Team Leads',
-        body: 'Every unit can have Sub-Team Leads, who help the Team Lead run it. Open the unit\'s **Programme team** tab (the Den shows its team on the overview) and choose **Make sub-lead** beside a member, or **Make member** to change them back. The Team Lead chooses for their own unit. Admins and the Head of Command can choose in any unit and have the final say: a choice they made is marked **Set by leadership**, and only they can change it.\n\nTeam Leads and Sub-Team Leads are added automatically to every programme being planned or running, and to every chat group.',
+        body: 'Every unit can have Sub-Team Leads, who help the Team Lead run it. Open the unit\'s **Programme team** tab (the Den shows its team on the overview) and choose **Make sub-lead** beside a member, or **Remove sub-lead** to change them back. The Team Lead chooses and removes for their own unit. Admins and the Head of Command can do both in any unit; a choice they made is marked **Set by leadership**, and when they remove someone the Team Lead cannot appoint that officer again. The HOP of a programme being planned or running can also remove a Sub-Team Lead: on **Programmes**, open the programme\'s menu and choose **Sub-Team Leads**.\n\nTeam Leads and Sub-Team Leads are added automatically to every programme being planned or running, and to every chat group.',
       },
       {
         heading: 'Programme team tab',

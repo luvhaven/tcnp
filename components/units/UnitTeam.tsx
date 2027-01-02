@@ -21,7 +21,8 @@ function initials(name: string | null) {
 
 /**
  * An Oscar's team: who leads, who assists, who serves. The Team Lead, admins
- * and the Head of Command choose Sub-Team Leads here. The Den has its own
+ * and the Head of Command choose and remove Sub-Team Leads here; the HOP of an
+ * open programme can remove one. The Den has its own
  * version of this list (DenTeam).
  */
 export default function UnitTeam({ unitSlug, className }: { unitSlug: UnitSlug; className?: string }) {
@@ -37,7 +38,7 @@ export default function UnitTeam({ unitSlug, className }: { unitSlug: UnitSlug; 
     const makeSubLead = member.access_level !== "sub_lead"
     const name = member.full_name ?? "The officer"
     setSubLead.mutate({ userId: member.user_id, makeSubLead }, {
-      onSuccess: () => toast.success(`${name} is now a ${makeSubLead ? "Sub-Team Lead" : "Team Member"}`),
+      onSuccess: () => toast.success(makeSubLead ? `${name} is now a Sub-Team Lead` : `${name} is no longer a Sub-Team Lead`),
       onError: error => notifyError(error, "Could not change this officer's level"),
     })
   }
@@ -53,7 +54,7 @@ export default function UnitTeam({ unitSlug, className }: { unitSlug: UnitSlug; 
         <CardDescription>
           {canChoose
             ? "Choose who assists the Team Lead. A Sub-Team Lead helps run the unit, and is on every open programme and in every chat group."
-            : "The Team Lead chooses Sub-Team Leads. Admins and the Head of Command have the final say."}
+            : "The Team Lead chooses Sub-Team Leads. Admins and the Head of Command can choose and remove them in any unit."}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -85,12 +86,12 @@ export default function UnitTeam({ unitSlug, className }: { unitSlug: UnitSlug; 
                     <Button
                       variant="ghost"
                       className="h-11 shrink-0 px-3 text-xs"
-                      aria-label={subLead ? `Make ${name} a Team Member` : `Make ${name} a Sub-Team Lead`}
+                      aria-label={subLead ? `Remove ${name} as Sub-Team Lead` : `Make ${name} a Sub-Team Lead`}
                       pending={setSubLead.isPending && setSubLead.variables?.userId === member.user_id}
                       disabled={setSubLead.isPending}
                       onClick={() => change(member)}
                     >
-                      {subLead ? "Make member" : "Make sub-lead"}
+                      {subLead ? "Remove sub-lead" : "Make sub-lead"}
                     </Button>
                   )}
                 </li>
