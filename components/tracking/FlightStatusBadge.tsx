@@ -33,7 +33,7 @@ export default function FlightStatusBadge({ flightNumber, departureTime, arrival
 
     // Shared per flight number: two badges for one flight make one request, and
     // the last answer stays up while it refreshes. Hidden tabs do not refresh.
-    const { data, isFetched } = useQuery({
+    const { data } = useQuery({
         queryKey: flightSignalKey(flightNumber),
         enabled: inWindow,
         queryFn: async (): Promise<FlightSignal | null> => {
@@ -50,7 +50,7 @@ export default function FlightStatusBadge({ flightNumber, departureTime, arrival
 
     if (!flightNumber) return null
 
-    const { tone, label, signal } = flightBadge(times, data ?? null, isFetched, now)
+    const { tone, label, signal } = flightBadge(times, data ?? null, now)
     const { Icon, className } = TONES[tone]
 
     return (

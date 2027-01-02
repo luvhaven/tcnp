@@ -783,15 +783,15 @@ export default function JourneyStatusTable() {
 
     // CSV Export
     const handleExportCSV = () => {
-        const headers = ['Papa', 'Title', 'DO Name', 'Cheetah', 'Status', 'ETA', 'ETD', 'Last Updated']
+        const headers = ['Papa', 'Title', 'DO Name', 'Cheetah', 'Status', 'ETD', 'ETA', 'Last Updated']
         const rows = filteredJourneys.map(j => [
             j.papas?.full_name ?? '',
             j.papas?.title ?? '',
             j.duty_officers?.find(d => d.is_lead)?.users?.full_name ?? j.assigned_do?.full_name ?? '',
             j.cheetahs?.call_sign ?? '',
             j.status || j.current_call_sign || '',
-            j.eta ? new Date(j.eta).toLocaleString('en-GB') : '',
             j.etd ? new Date(j.etd).toLocaleString('en-GB') : '',
+            j.eta ? new Date(j.eta).toLocaleString('en-GB') : '',
             j.status_updated_at ? new Date(j.status_updated_at).toLocaleString('en-GB') : '',
         ])
         const csv = [headers, ...rows]
@@ -1294,12 +1294,12 @@ export default function JourneyStatusTable() {
                                     </div>
                                     <dl className="mt-3 grid grid-cols-2 gap-2 text-xs">
                                         <div className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
-                                            <dt className="text-muted-foreground">ETA</dt>
-                                            <dd className="font-medium tabular-nums">{eta ?? '—'}</dd>
-                                        </div>
-                                        <div className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
                                             <dt className="text-muted-foreground">ETD</dt>
                                             <dd className="font-medium tabular-nums">{etd ?? '—'}</dd>
+                                        </div>
+                                        <div className="min-w-0 rounded-md bg-muted/40 px-2 py-1.5">
+                                            <dt className="text-muted-foreground">ETA</dt>
+                                            <dd className="font-medium tabular-nums">{eta ?? '—'}</dd>
                                         </div>
                                     </dl>
                                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -1322,8 +1322,8 @@ export default function JourneyStatusTable() {
                                     <TableHead className="font-semibold">Papa</TableHead>
                                     <TableHead className="font-semibold">DO Team</TableHead>
                                     <TableHead className="font-semibold">Status</TableHead>
-                                    <TableHead className="font-semibold">ETA</TableHead>
                                     <TableHead className="font-semibold">ETD</TableHead>
+                                    <TableHead className="font-semibold">ETA</TableHead>
                                     <TableHead className="font-semibold">Updated</TableHead>
                                     <TableHead className="font-semibold">Actions</TableHead>
                                 </TableRow>
@@ -1359,18 +1359,18 @@ export default function JourneyStatusTable() {
                                             <TableCell>{renderDOTeam(journey)}</TableCell>
                                             <TableCell><div className="flex flex-col items-start">{renderStatus(journey)}{renderSitrep(journey)}{renderCall(journey)}</div></TableCell>
                                             <TableCell>
-                                                {eta ? (
-                                                    <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">
-                                                        <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
-                                                        {eta}
-                                                    </div>
-                                                ) : <span className="text-muted-foreground text-xs">—</span>}
-                                            </TableCell>
-                                            <TableCell>
                                                 {etd ? (
                                                     <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">
                                                         <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
                                                         {etd}
+                                                    </div>
+                                                ) : <span className="text-muted-foreground text-xs">—</span>}
+                                            </TableCell>
+                                            <TableCell>
+                                                {eta ? (
+                                                    <div className="flex items-center gap-1 whitespace-nowrap text-sm tabular-nums">
+                                                        <Clock className="h-3 w-3 text-muted-foreground" aria-hidden="true" />
+                                                        {eta}
                                                     </div>
                                                 ) : <span className="text-muted-foreground text-xs">—</span>}
                                             </TableCell>
@@ -1466,20 +1466,10 @@ export default function JourneyStatusTable() {
                     <DialogHeader>
                         <DialogTitle>Set Journey Times</DialogTitle>
                         <DialogDescription>
-                            Update ETA and ETD for {selectedJourneyForTimes?.papas?.full_name ?? 'this journey'}
+                            Update ETD and ETA for {selectedJourneyForTimes?.papas?.full_name ?? 'this journey'}
                         </DialogDescription>
                     </DialogHeader>
                     <div className="space-y-4 py-4">
-                        <div className="space-y-2">
-                            <label htmlFor="ops-monitor-eta" className="text-sm font-medium">ETA — Estimated Time of Arrival</label>
-                            <input
-                                id="ops-monitor-eta"
-                                type="datetime-local"
-                                value={timesForm.eta}
-                                onChange={(e) => setTimesForm(prev => ({ ...prev, eta: e.target.value }))}
-                                className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/60"
-                            />
-                        </div>
                         <div className="space-y-2">
                             <label htmlFor="ops-monitor-etd" className="text-sm font-medium">ETD — Estimated Time of Departure</label>
                             <input
@@ -1487,6 +1477,16 @@ export default function JourneyStatusTable() {
                                 type="datetime-local"
                                 value={timesForm.etd}
                                 onChange={(e) => setTimesForm(prev => ({ ...prev, etd: e.target.value }))}
+                                className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/60"
+                            />
+                        </div>
+                        <div className="space-y-2">
+                            <label htmlFor="ops-monitor-eta" className="text-sm font-medium">ETA — Estimated Time of Arrival</label>
+                            <input
+                                id="ops-monitor-eta"
+                                type="datetime-local"
+                                value={timesForm.eta}
+                                onChange={(e) => setTimesForm(prev => ({ ...prev, eta: e.target.value }))}
                                 className="w-full rounded-md border bg-background px-3 py-2 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-primary/60"
                             />
                         </div>

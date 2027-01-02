@@ -36,19 +36,19 @@ const tomorrow = { departureTime: '2026-12-28T08:00:00Z', arrivalTime: '2026-12-
 test('an aircraft flying today under a Papa\'s number says nothing about his flight tomorrow', () => {
   assert.equal(shouldAskForFlight(tomorrow, now), false)
   assert.equal(shouldAskForFlight({}, now), false, 'a flight with no times cannot be matched to a day')
-  const badge = flightBadge(tomorrow, airborne, true, now)
+  const badge = flightBadge(tomorrow, airborne, now)
   assert.equal(badge.tone, 'schedule')
   assert.match(badge.label, /^Due to leave/)
   assert.equal(badge.signal, null)
-  assert.equal(flightBadge(today, airborne, true, now).label, 'In the air')
+  assert.equal(flightBadge(today, airborne, now).label, 'In the air')
 })
 
 test('a schedule is never worded as a sighting', () => {
-  assert.equal(flightBadge(today, null, true, now).label, 'Due to land 13:00, no live signal')
-  assert.equal(flightBadge(today, null, true, Date.parse('2026-12-27T13:00:00Z')).label, 'Was due to land 13:00, not confirmed')
-  assert.equal(flightBadge({}, null, true, now).label, '', 'the number alone')
+  assert.equal(flightBadge(today, null, now).label, 'Due to land 13:00')
+  assert.equal(flightBadge(today, null, Date.parse('2026-12-27T13:00:00Z')).label, 'Was due to land 13:00, not confirmed')
+  assert.equal(flightBadge({}, null, now).label, '', 'the number alone')
   // The last signal is dropped once it is old, with its speed and height.
-  const old = flightBadge(today, { ...airborne, lastContactMs: now - 10 * 60_000 }, true, now)
+  const old = flightBadge(today, { ...airborne, lastContactMs: now - 10 * 60_000 }, now)
   assert.equal(old.tone, 'schedule')
   assert.equal(old.signal, null)
 })
